@@ -11,6 +11,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 COPY --from=build /build/target/release/botbookd /usr/local/bin/botbookd
 COPY --from=build /build/target/release/serverctl /usr/local/bin/serverctl
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint
+COPY third-party-notices /usr/share/doc/botbook/third-party-notices
 ENV DATA_DIR=/data PUID=1000 PGID=1000 BIND_ADDR=127.0.0.1:8080
 VOLUME ["/data"]
 HEALTHCHECK --interval=30s --timeout=3s CMD test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8080/health)" = 401

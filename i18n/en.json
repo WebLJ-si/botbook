@@ -12,5 +12,6 @@
   "storage_error": "Storage error",
   "audit_invalid": "Audit verification failed",
   "driver_unavailable": "Agent driver unavailable",
-  "rate_limited": "Too many attempts; try later"
+  "rate_limited": "Too many attempts; try later",
+  "channel_unavailable": "Channel unavailable"
 }

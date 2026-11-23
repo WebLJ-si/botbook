@@ -24,7 +24,7 @@ Status vocabulary: DONE only with evidence; PARTIAL; NOT DONE; COULD NOT TEST (e
 - [x] REST, SSE and generated OpenAPI (API integration + actual-process smoke).
 - [ ] AgentDriver and mock complete; real Claude/Codex profiles/drivers NOT DONE (fail-closed unavailable driver).
 - [ ] Fail-closed sandbox abstraction.
-- [ ] Channel abstraction; optional Telegram reference.
+- [ ] Channel abstraction and default-off Telegram codec/HTTP reference tested; daemon credential/sender-binding/durable ingest/outbox integration NOT DONE.
 - [ ] Mock daemon, initial setup, profile/agent metadata API, separate private directories and serverctl paths complete; real runner configuration/login/transport NOT DONE.
 - [x] Durable queue, task approvals/events, lead binding, mechanical SHA-256/JSON operations, persistent sessions/history and summary/context (basic memory layers 1/2) verified.
 - [ ] Docker/Compose/PUID/PGID/healthcheck examples, CI workflow and docs added; Compose static validation passed; base Docker image/runtime/PUID/health checks passed on Desktop ARM64; Compose boot/TrueNAS remain unverified.
@@ -100,3 +100,11 @@ The smoke script uses a temporary DATA_DIR, no model calls and no printed creden
 - Driver interface receives structured context; mock remains explicitly an echo. Actual provider memory/resume is not claimed.
 - `sh scripts/check-core.sh`: 25 Rust tests + core/MFA process smokes pass. Actual-process flow covers restart/history, profile handoff, snapshot/summary preservation, future-message exclusion and role-field injection rejection.
 - Profile milestone 3ee3650 passed Linux CI 45157104462 (core/container).
+
+### Telegram reference transport milestone — 2026-11-23
+- Optional/default-off codec, explicit sender/session allowlist policy, bounded HTTPS getUpdates/sendMessage transport with redirects/proxies/retries disabled and redacted errors.
+- Pure plain-text Unicode-safe rendering; ignored updates still advance the proposed poll offset, but caller controls durable acknowledgement.
+- Five local fixture tests; no real Telegram requests/messages and no daemon activation yet. See docs/channels.md for remaining gateway/outbox work.
+- Dependency scan initially rejected CDLA root-certificate data; supplier license reviewed/retained and a package/version-specific exception added, without selecting a project license.
+- Full check-core target now comprises 30 Rust tests plus core/MFA process smokes; final result recorded at commit after execution.
+- Session/context milestone cbe5569 passed Linux CI 45180343952 (core/container).

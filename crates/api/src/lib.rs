@@ -40,7 +40,7 @@ impl IntoResponse for ApiError {
             Error::NotFound => StatusCode::NOT_FOUND,
             Error::Conflict => StatusCode::CONFLICT,
             Error::InvalidInput => StatusCode::BAD_REQUEST,
-            Error::DriverUnavailable => StatusCode::SERVICE_UNAVAILABLE,
+            Error::DriverUnavailable | Error::ChannelUnavailable => StatusCode::SERVICE_UNAVAILABLE,
             _ => StatusCode::INTERNAL_SERVER_ERROR,
         };
         (

@@ -22,6 +22,8 @@ pub enum Error {
     AuditInvalid,
     #[error("rate_limited")]
     RateLimited,
+    #[error("channel_unavailable")]
+    ChannelUnavailable,
     #[error("driver_unavailable")]
     DriverUnavailable,
 }
