@@ -1,4 +1,4 @@
-use botbook_core::{Error, Execution};
+use botbook_core::{DriverKind, Error, Execution};
 use botbook_daemon::{lock, primary_org, store};
 use botbook_drivers::{AgentDriver, MockDriver};
 use std::{future::IntoFuture, net::SocketAddr, time::Duration};
@@ -49,7 +49,14 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                 let mut org = store.open(org)?;
                 if let Some(task) = org.claim()? {
                     let result = match &task.execution {
-                        Execution::Mock => MockDriver.answer(&task.input),
+                        Execution::Mock | Execution::Agent => {
+                            match org.profile_for_worker(task.profile_id)?.kind {
+                                DriverKind::Mock => MockDriver.answer(&task.input),
+                                DriverKind::ClaudeCli | DriverKind::CodexCli => {
+                                    Err(Error::DriverUnavailable)
+                                }
+                            }
+                        }
                         Execution::Mechanical { operation } => {
                             botbook_drivers::mechanical::run(operation, &task.input)
                         }

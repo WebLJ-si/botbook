@@ -155,6 +155,8 @@ pub struct Task {
     pub shared: bool,
     pub execution: Execution,
     pub error: Option<String>,
+    pub agent_id: Uuid,
+    pub profile_id: Uuid,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct Event {
@@ -246,6 +248,7 @@ pub enum MechanicalOperation {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Execution {
+    Agent,
     #[default]
     Mock,
     Mechanical {
@@ -258,4 +261,46 @@ pub struct EnqueueRequest<'a> {
     pub approval: bool,
     pub key: &'a str,
     pub execution: &'a Execution,
+    pub agent_id: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DriverKind {
+    Mock,
+    ClaudeCli,
+    CodexCli,
+}
+impl DriverKind {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Mock => "mock",
+            Self::ClaudeCli => "claude_cli",
+            Self::CodexCli => "codex_cli",
+        }
+    }
+}
+impl std::str::FromStr for DriverKind {
+    type Err = Error;
+    fn from_str(value: &str) -> Result<Self> {
+        match value {
+            "mock" => Ok(Self::Mock),
+            "claude_cli" => Ok(Self::ClaudeCli),
+            "codex_cli" => Ok(Self::CodexCli),
+            _ => Err(Error::InvalidInput),
+        }
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct Profile {
+    pub id: Uuid,
+    pub name: String,
+    pub kind: DriverKind,
+    pub subscription_opt_in: bool,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct Agent {
+    pub id: Uuid,
+    pub name: String,
+    pub profile_id: Uuid,
 }

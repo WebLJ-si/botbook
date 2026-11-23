@@ -117,6 +117,35 @@ with tempfile.TemporaryDirectory(prefix="botbook-smoke-") as directory:
         assert "event: completed" in request(approved_path + "/events", raw=True)
         specification = request(f"/v1/orgs/{org}/openapi.json")
         assert specification["components"]["securitySchemes"]["bearer"]["scheme"] == "bearer"
+        profiles_path = f"/v1/orgs/{org}/profiles"
+        request(profiles_path, "POST", {"name": "denied", "kind": "mock"}, auth=reader, expected=403)
+        request(profiles_path, auth=guest, expected=403)
+        profile = request(profiles_path, "POST", {"name": "isolated-codex", "kind": "codex_cli"}, expected=201)
+        assert profile["execution_available"] is False
+        assert profile["profile"]["subscription_opt_in"] is False
+        config = json.loads(run([str(BIN / "serverctl"), "profile-paths", profile["profile"]["id"]], env, token + "\n"))
+        assert Path(config["config"]).is_relative_to(Path(directory))
+        assert not list(Path(config["config"]).iterdir())
+        agents_path = f"/v1/orgs/{org}/agents"
+        agent = request(agents_path, "POST", {"name": "isolated-worker", "profile_id": profile["profile"]["id"]}, expected=201)
+        blocked = request(path, "POST", {"input": "no unsafe fallback", "approval": False,
+                         "agent_id": agent["id"], "execution": {"kind": "agent"}},
+                         extra={"Idempotency-Key": "unavailable-runner"}, expected=201)
+        blocked_path = path + "/" + blocked["id"]
+        assert "event: failed" in request(blocked_path + "/events", raw=True)
+        assert request(blocked_path)["error"] == "driver_unavailable"
+        no_fallback = request(path, "POST", {"input": "default must not impersonate CLI", "approval": False, "agent_id": agent["id"]}, extra={"Idempotency-Key": "no-mock-fallback"}, expected=201)
+        no_fallback_path = path + "/" + no_fallback["id"]
+        assert "event: failed" in request(no_fallback_path + "/events", raw=True)
+        assert request(no_fallback_path)["error"] == "driver_unavailable"
+
+        mock = request(profiles_path, "POST", {"name": "second-mock", "kind": "mock"}, expected=201)
+        request(agents_path + "/" + agent["id"] + "/profile", "POST", {"profile_id": mock["profile"]["id"]}, expected=204)
+        bound = request(path, "POST", {"input": "bound to profile", "approval": False,
+                        "agent_id": agent["id"], "execution": {"kind": "agent"}},
+                        extra={"Idempotency-Key": "bound-mock"}, expected=201)
+        assert bound["profile_id"] == mock["profile"]["id"]
+        assert "data: mock: bound to profile" in request(path + "/" + bound["id"] + "/events", raw=True)
         mechanical = request(path, "POST", {"input": "abc", "approval": False,
                              "execution": {"kind": "mechanical", "operation": {"op": "sha256"}}},
                              extra={"Idempotency-Key": "mechanical-hash"}, expected=201)

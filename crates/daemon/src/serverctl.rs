@@ -29,7 +29,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|arg| arg == "--help") || args.is_empty() {
         println!(
-            "serverctl init <organization> <owner> (password on stdin)\nserverctl verify-audit\nserverctl backup\nserverctl add-user <name> <role> <scope> (admin token, then password on stdin)\nserverctl openapi"
+            "serverctl init <organization> <owner> (password on stdin)\nserverctl profile-paths <id> (admin token on stdin)\nserverctl verify-audit\nserverctl backup\nserverctl add-user <name> <role> <scope> (admin token, then password on stdin)\nserverctl openapi"
         );
         return Ok(());
     }
@@ -68,6 +68,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             println!(
                 "{}",
                 serde_json::json!({"organization_id":org,"token":token.expose(),"driver":"mock"})
+            );
+        }
+        ["profile-paths", id] => {
+            let token = secret_line()?;
+            let org = store.open(primary_org(&store)?)?;
+            let actor = org.authenticate(&token)?;
+            let paths = org.profile_paths(&actor, Uuid::parse_str(id)?)?;
+            println!(
+                "{}",
+                serde_json::json!({"home":paths.home,"config":paths.config,"workspace":paths.workspace})
             );
         }
         ["verify-audit"] => {

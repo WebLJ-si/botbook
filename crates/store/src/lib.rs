@@ -13,6 +13,7 @@ use std::{
 mod identity;
 mod keystore;
 mod mfa;
+mod profiles;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -28,6 +29,11 @@ fn uuid(value: String) -> Result<Uuid> {
     Uuid::parse_str(&value).map_err(storage)
 }
 fn private_dir(path: &Path) -> Result<()> {
+    if let Ok(metadata) = fs::symlink_metadata(path)
+        && !metadata.file_type().is_dir()
+    {
+        return Err(Error::Storage);
+    }
     fs::create_dir_all(path).map_err(storage)?;
     #[cfg(unix)]
     {
@@ -105,7 +111,7 @@ impl Store {
         .map_err(storage)?;
         let profile = Uuid::new_v4();
         tx.execute(
-            "INSERT INTO profiles VALUES (?1,'mock',0)",
+            "INSERT INTO profiles(id,kind,subscription_opt_in,name) VALUES (?1,'mock',0,'default-mock')",
             [profile.to_string()],
         )
         .map_err(storage)?;
@@ -128,6 +134,7 @@ impl Store {
 
 pub struct OrgStore {
     conn: Connection,
+    folder: PathBuf,
     key: std::sync::Arc<botbook_auth::crypto::VaultKey>,
 }
 impl OrgStore {
@@ -146,10 +153,10 @@ impl OrgStore {
         let version: i64 = conn
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .map_err(storage)?;
-        if version > 4 {
+        if version > 5 {
             return Err(Error::Storage);
         }
-        if version < 4 {
+        if version < 5 {
             let tx = conn
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(storage)?;
@@ -172,9 +179,17 @@ impl OrgStore {
                 tx.execute_batch(include_str!("../migrations/004-mechanical.sql"))
                     .map_err(storage)?;
             }
+            if current < 5 {
+                tx.execute_batch(include_str!("../migrations/005-profiles.sql"))
+                    .map_err(storage)?;
+            }
             tx.commit().map_err(storage)?;
         }
-        Ok(Self { conn, key })
+        Ok(Self {
+            conn,
+            key,
+            folder: path.parent().ok_or(Error::Storage)?.to_path_buf(),
+        })
     }
     pub fn authenticate(&self, token: &Secret) -> Result<Principal> {
         let row = self.conn.query_row("SELECT u.id,u.role,t.scope,t.id FROM tokens t JOIN users u ON u.id=t.user_id WHERE t.hash=?1 AND t.revoked=0 AND t.expires_at>?2", params![digest(token.expose().as_bytes()),now()?], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?))).optional().map_err(storage)?.ok_or(Error::Unauthorized)?;
@@ -243,6 +258,7 @@ impl OrgStore {
                 approval,
                 key,
                 execution: &Execution::Mock,
+                agent_id: None,
             },
         )
     }
@@ -257,6 +273,7 @@ impl OrgStore {
             approval,
             key,
             execution,
+            agent_id,
         } = *request;
         let execution = serde_json::to_string(execution).map_err(storage)?;
         actor.write()?;
@@ -271,12 +288,14 @@ impl OrgStore {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage)?;
-        let existing: Option<(String,String,bool,bool,String)> = tx.query_row("SELECT id,input,shared,requires_approval,execution FROM tasks WHERE created_by=?1 AND idempotency_key=?2", params![actor.user_id.to_string(),key], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).optional().map_err(storage)?;
-        if let Some((id, old_input, old_shared, state, old_execution)) = existing {
+        let (agent_id, profile_id) = profiles::resolve_agent(&tx, agent_id)?;
+        let existing: Option<(String,String,bool,bool,String,String)> = tx.query_row("SELECT id,input,shared,requires_approval,execution,agent_id FROM tasks WHERE created_by=?1 AND idempotency_key=?2", params![actor.user_id.to_string(),key], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?))).optional().map_err(storage)?;
+        if let Some((id, old_input, old_shared, state, old_execution, old_agent)) = existing {
             if old_input != input
                 || old_shared != shared
                 || state != approval
                 || old_execution != execution
+                || old_agent != agent_id.to_string()
             {
                 return Err(Error::Conflict);
             }
@@ -290,7 +309,7 @@ impl OrgStore {
         } else {
             "queued"
         };
-        tx.execute("INSERT INTO tasks(id,input,state,shared,created_by,idempotency_key,created_at,requires_approval,execution) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)", params![id.to_string(),input,state,shared,actor.user_id.to_string(),key,now()?,approval,execution]).map_err(storage)?;
+        tx.execute("INSERT INTO tasks(id,input,state,shared,created_by,idempotency_key,created_at,requires_approval,execution,agent_id,profile_id) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)", params![id.to_string(),input,state,shared,actor.user_id.to_string(),key,now()?,approval,execution,agent_id.to_string(),profile_id.to_string()]).map_err(storage)?;
         audit(
             &tx,
             &actor.user_id.to_string(),
@@ -302,10 +321,10 @@ impl OrgStore {
         self.task(actor, id)
     }
     pub fn task(&self, actor: &Principal, id: Uuid) -> Result<Task> {
-        let (input, state, output, shared, execution, error) = self
+        let (input, state, output, shared, execution, error,agent,profile) = self
             .conn
             .query_row(
-                "SELECT input,state,output,shared,execution,error_key FROM tasks WHERE id=?1",
+                "SELECT input,state,output,shared,execution,error_key,agent_id,profile_id FROM tasks WHERE id=?1",
                 [id.to_string()],
                 |r| {
                     Ok((
@@ -315,6 +334,8 @@ impl OrgStore {
                         r.get::<_, bool>(3)?,
                         r.get::<_, String>(4)?,
                         r.get::<_, Option<String>>(5)?,
+                        r.get::<_,String>(6)?,
+                        r.get::<_,String>(7)?,
                     ))
                 },
             )
@@ -329,6 +350,8 @@ impl OrgStore {
             shared,
             execution: serde_json::from_str(&execution).map_err(storage)?,
             error,
+            agent_id: uuid(agent)?,
+            profile_id: uuid(profile)?,
         };
         actor.read(task.shared)?;
         Ok(task)
@@ -398,8 +421,8 @@ impl OrgStore {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage)?;
-        let row = tx.query_row("SELECT id,input,shared,execution FROM tasks WHERE state='queued' ORDER BY created_at,id LIMIT 1", [], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,bool>(2)?,r.get::<_,String>(3)?))).optional().map_err(storage)?;
-        let Some((id, input, shared, execution)) = row else {
+        let row = tx.query_row("SELECT id,input,shared,execution,agent_id,profile_id FROM tasks WHERE state='queued' ORDER BY created_at,id LIMIT 1", [], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,bool>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?))).optional().map_err(storage)?;
+        let Some((id, input, shared, execution, agent, profile)) = row else {
             return Ok(None);
         };
         let id = uuid(id)?;
@@ -419,6 +442,8 @@ impl OrgStore {
             output: None,
             execution: serde_json::from_str(&execution).map_err(storage)?,
             error: None,
+            agent_id: uuid(agent)?,
+            profile_id: uuid(profile)?,
         }))
     }
     pub fn complete(&mut self, task: Uuid, output: &str) -> Result<()> {
@@ -695,6 +720,7 @@ mod tests {
             approval: false,
             key: "mechanical",
             execution: &execution,
+            agent_id: None,
         };
         let task = db.enqueue_request(&actor, &request).unwrap();
         assert_eq!(task.execution, execution);

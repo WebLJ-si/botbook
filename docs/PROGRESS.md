@@ -25,7 +25,7 @@ Status vocabulary: DONE only with evidence; PARTIAL; NOT DONE; COULD NOT TEST (e
 - [ ] AgentDriver and mock complete; real Claude/Codex profiles/drivers NOT DONE (fail-closed unavailable driver).
 - [ ] Fail-closed sandbox abstraction.
 - [ ] Channel abstraction; optional Telegram reference.
-- [ ] Mock daemon, initial owner/org/profile setup and serverctl complete; full profile/configuration surface NOT DONE.
+- [ ] Mock daemon, initial setup, profile/agent metadata API, separate private directories and serverctl paths complete; real runner configuration/login/transport NOT DONE.
 - [ ] Queue, approvals, persistent events and lead/mock profile complete; pure mechanical SHA-256/JSON validation/selection complete; full sessions/memory NOT DONE.
 - [ ] Docker/Compose/PUID/PGID/healthcheck examples, CI workflow and docs added; Compose static validation passed; base Docker image/runtime/PUID/health checks passed on Desktop ARM64; Compose boot/TrueNAS remain unverified.
 - [ ] scripts/gate-f1.sh passed with explicit mock/real distinction.
@@ -85,3 +85,10 @@ The smoke script uses a temporary DATA_DIR, no model calls and no printed creden
 - Driver errors persist a failed task/event/audit and leave the worker serving subsequent requests.
 - `sh scripts/check-core.sh`: fmt/clippy, 21 Rust tests, dependency checks and core/MFA actual-process smokes pass; core smoke includes successful mechanical hash and failed JSON task with live health afterwards.
 - Prior container milestone 65351f0 passed Linux CI 45155520360, both core and x86 container jobs.
+
+### Profile and agent-binding milestone — 2026-11-23
+- Admin-managed mock/Claude/Codex profile metadata and agent binding API; isolated UUID-only private home/config/workspace paths, no credential import.
+- Claude opt-in off by default. CLI readiness explicitly unavailable; default execution never impersonates a CLI with a mock.
+- Tasks capture profile/agent IDs when queued; rebind affects future tasks only. Migration 005 preserves old lead/mock bindings.
+- `sh scripts/check-core.sh`: 23 Rust tests plus core/MFA process smokes; tests cover separate paths, symlink rejection, binding snapshot, roles, actual-process unavailable CLI task and explicit bound mock task.
+- Mechanical milestone 7138584 passed Linux CI 45156104487.
