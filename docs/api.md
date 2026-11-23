@@ -1,6 +1,6 @@
 # Development API
 
-All tenant routes require `Authorization: Bearer <token>` and operate on the database for `{org}`. Tokens are hashed at rest, organization-bound, expire after 30 days and carry read/write/admin scope. The role is independently checked. Password login, refresh/reissue endpoints, MFA and rate limiting are NOT implemented; use only on loopback for development.
+All tenant routes require `Authorization: Bearer <token>` and operate on the database for `{org}`. Tokens are hashed at rest, organization-bound, expire after 30 days and carry read/write/admin scope. The role is independently checked. Password login issues one-hour sessions; persistent login budgets allow five attempts per account per five-minute bucket and thirty per organization per minute. Two concurrent login hashes are allowed per process. MFA is pending; use only on loopback for development.
 
 | Method | Path | Policy |
 |---|---|---|
@@ -24,3 +24,16 @@ Use `serverctl openapi` for generated schema without starting the server. Error 
 `serverctl add-user <name> <role> <scope>` reads the administrator token and the new password on successive stdin lines and prints a new token. It cannot create another owner. `serverctl backup` creates a uniquely named SQLite backup below DATA_DIR through the online backup API and runs integrity_check. Backup can run while the daemon writes.
 
 Hash chaining detects modified rows, missing interior rows and invalid sequence/hash links. It does not detect a fully rewritten chain or tail truncation without an external trusted checkpoint; external anchoring is NOT implemented. Audit verify does not provide a signature or proof against a privileged database administrator.
+
+## Identity API
+
+- `POST /v1/orgs/{org}/auth/login`: JSON username/password; authenticates credentials, derives maximum scope from the current role, and returns `{token,info}` with a one-hour expiry. Passwords are never accepted as command arguments. Unknown account and invalid password return the same 401; an existing Argon2 hash is verified for unknown accounts too. Expensive hashing runs outside SQLite write transactions and the async executor. Persistent account/org budgets return 429 and survive restart.
+- `GET /v1/orgs/{org}/tokens`: list the caller's token metadata only (up to 100), without raw tokens or hashes.
+- `POST /v1/orgs/{org}/tokens`: JSON scope/lifetime_seconds (60–2592000). Caller role and token scope independently cap delegation. Expiry cannot exceed the parent token's expiry.
+- `POST /v1/orgs/{org}/tokens/rotate`: replaces the caller's token, preserving scope and expiry, and atomically revokes the old one.
+- `DELETE /v1/orgs/{org}/tokens/{id}`: revoke one's own token; revoking another user's token requires admin role and scope.
+- `POST /v1/orgs/{org}/auth/logout`: revoke the presented token.
+
+Token delivery is the sole intentional credential output from authentication operations and has `Cache-Control: no-store`. Errors never include submitted credential values. The Secret wrapper redacts Debug/Display and zeroizes its owned buffer on drop; this is not a claim that transport buffers or all temporary third-party allocations are erased.
+
+Migration 002 assigns identifiers to existing hashed tokens without invalidating their credentials. A migration test verifies a version-one database remains usable. Token issue/revoke/rotate and login results are audited transactionally. Self-service token operations are available to readers/guests for their own identity, while data-write policy remains unchanged.

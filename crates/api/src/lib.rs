@@ -15,10 +15,12 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{convert::Infallible, time::Duration};
 use utoipa::{OpenApi, ToSchema};
+mod identity;
 
 #[derive(Clone)]
 pub struct ApiState {
     pub store: Store,
+    login_slots: std::sync::Arc<tokio::sync::Semaphore>,
 }
 pub struct ApiError(Error);
 impl From<Error> for ApiError {
@@ -30,6 +32,7 @@ impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let status = match self.0 {
             Error::Unauthorized => StatusCode::UNAUTHORIZED,
+            Error::RateLimited => StatusCode::TOO_MANY_REQUESTS,
             Error::Forbidden => StatusCode::FORBIDDEN,
             Error::NotFound => StatusCode::NOT_FOUND,
             Error::Conflict => StatusCode::CONFLICT,
@@ -37,7 +40,12 @@ impl IntoResponse for ApiError {
             Error::DriverUnavailable => StatusCode::SERVICE_UNAVAILABLE,
             _ => StatusCode::INTERNAL_SERVER_ERROR,
         };
-        (status, Json(json!({"error":self.0.to_string()}))).into_response()
+        (
+            status,
+            [("cache-control", "no-store")],
+            Json(json!({"error":self.0.to_string()})),
+        )
+            .into_response()
     }
 }
 fn bearer(headers: &HeaderMap) -> Result<Secret, ApiError> {
@@ -85,8 +93,9 @@ async fn create_task(
     State(state): State<ApiState>,
     Path(org): Path<Uuid>,
     headers: HeaderMap,
-    Json(body): Json<CreateTask>,
+    body: Result<Json<CreateTask>, axum::extract::rejection::JsonRejection>,
 ) -> Result<(StatusCode, Json<Task>), ApiError> {
+    let Json(body) = body.map_err(|_| Error::InvalidInput)?;
     let token = bearer(&headers)?;
     let key = headers
         .get("idempotency-key")
@@ -210,7 +219,7 @@ async fn spec(
     Ok(Json(openapi()))
 }
 #[derive(OpenApi)]
-#[openapi(paths(create_task,get_task,approve_task,task_events,health,spec),components(schemas(CreateTask,Task)),modifiers(&Security))]
+#[openapi(paths(create_task,get_task,approve_task,task_events,health,spec,identity::login,identity::list_tokens,identity::create_token,identity::rotate,identity::revoke,identity::logout),components(schemas(CreateTask,Task)),modifiers(&Security))]
 struct ApiDoc;
 struct Security;
 impl utoipa::Modify for Security {
@@ -229,6 +238,7 @@ pub fn openapi() -> Value {
 }
 pub fn router(store: Store) -> Router {
     Router::new()
+        .merge(identity::router())
         .route("/health", get(health))
         .route("/v1/orgs/{org}/openapi.json", get(spec))
         .route("/v1/orgs/{org}/tasks", post(create_task))
@@ -236,7 +246,10 @@ pub fn router(store: Store) -> Router {
         .route("/v1/orgs/{org}/tasks/{task}/approve", post(approve_task))
         .route("/v1/orgs/{org}/tasks/{task}/events", get(task_events))
         .layer(DefaultBodyLimit::max(40 * 1024))
-        .with_state(ApiState { store })
+        .with_state(ApiState {
+            store,
+            login_slots: std::sync::Arc::new(tokio::sync::Semaphore::new(2)),
+        })
 }
 
 #[cfg(test)]

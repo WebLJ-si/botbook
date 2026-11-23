@@ -1,5 +1,5 @@
 //! One SQLite WAL database per organization; mutations and their audit records commit together.
-use botbook_auth::{digest, hash_password, new_token};
+use botbook_auth::{digest, hash_password};
 use botbook_core::{Error, Event, Principal, Result, Role, Scope, Secret, Task, Uuid};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use std::{
@@ -7,6 +7,8 @@ use std::{
     path::{Path, PathBuf},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
+
+mod identity;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -123,7 +125,7 @@ pub struct OrgStore {
 }
 impl OrgStore {
     fn open(path: PathBuf) -> Result<Self> {
-        let conn = Connection::open(&path).map_err(storage)?;
+        let mut conn = Connection::open(&path).map_err(storage)?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -137,16 +139,30 @@ impl OrgStore {
         let version: i64 = conn
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .map_err(storage)?;
-        if version == 0 {
-            conn.execute_batch(include_str!("../migrations/001.sql"))
-                .map_err(storage)?;
-        } else if version != 1 {
+        if version > 2 {
             return Err(Error::Storage);
+        }
+        if version < 2 {
+            let tx = conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(storage)?;
+            let current: i64 = tx
+                .pragma_query_value(None, "user_version", |r| r.get(0))
+                .map_err(storage)?;
+            if current == 0 {
+                tx.execute_batch(include_str!("../migrations/001.sql"))
+                    .map_err(storage)?;
+            }
+            if current < 2 {
+                tx.execute_batch(include_str!("../migrations/002-identity.sql"))
+                    .map_err(storage)?;
+            }
+            tx.commit().map_err(storage)?;
         }
         Ok(Self { conn })
     }
     pub fn authenticate(&self, token: &Secret) -> Result<Principal> {
-        let row = self.conn.query_row("SELECT u.id,u.role,t.scope FROM tokens t JOIN users u ON u.id=t.user_id WHERE t.hash=?1 AND t.revoked=0 AND t.expires_at>?2", params![digest(token.expose().as_bytes()),now()?], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?))).optional().map_err(storage)?.ok_or(Error::Unauthorized)?;
+        let row = self.conn.query_row("SELECT u.id,u.role,t.scope,t.id FROM tokens t JOIN users u ON u.id=t.user_id WHERE t.hash=?1 AND t.revoked=0 AND t.expires_at>?2", params![digest(token.expose().as_bytes()),now()?], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?))).optional().map_err(storage)?.ok_or(Error::Unauthorized)?;
         let scope = match row.2.as_str() {
             "read" => Scope::Read,
             "write" => Scope::Write,
@@ -157,6 +173,7 @@ impl OrgStore {
             user_id: uuid(row.0)?,
             role: row.1.parse()?,
             scope,
+            token_id: uuid(row.3)?,
         })
     }
     pub fn create_user(
@@ -420,18 +437,7 @@ impl OrgStore {
     }
 }
 fn issue(tx: &Transaction<'_>, user: Uuid, scope: Scope) -> Result<Secret> {
-    let token = new_token();
-    tx.execute(
-        "INSERT INTO tokens(hash,user_id,scope,expires_at) VALUES (?1,?2,?3,?4)",
-        params![
-            digest(token.expose().as_bytes()),
-            user.to_string(),
-            scope.key(),
-            now()? + 86400 * 30
-        ],
-    )
-    .map_err(storage)?;
-    Ok(token)
+    Ok(identity::issue_until(tx, user, scope, now()? + 86400 * 30)?.token)
 }
 fn chain_hash(seq: i64, actor: &str, action: &str, target: &str, prev: &str) -> Result<String> {
     let record = serde_json::to_vec(&(seq, actor, action, target, prev)).map_err(storage)?;
@@ -469,7 +475,7 @@ fn event(tx: &Transaction<'_>, task: Uuid, kind: &str, data: &str) -> Result<()>
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn fixture() -> (tempfile::TempDir, Store, Uuid, Secret) {
+    pub(crate) fn fixture() -> (tempfile::TempDir, Store, Uuid, Secret) {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::new(dir.path()).unwrap();
         let (id, token) = store

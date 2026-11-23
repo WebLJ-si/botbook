@@ -83,6 +83,15 @@ with tempfile.TemporaryDirectory(prefix="botbook-smoke-") as directory:
         start()
         # A second daemon must not recover or steal work from the live process.
         run([str(BIN / "botbookd")], env, expected=1)
+        identity = f"/v1/orgs/{org}"
+        session = request(identity + "/auth/login", "POST", {"username": "owner", "password": PASSWORD})
+        limited = request(identity + "/tokens", "POST", {"scope": "read", "lifetime_seconds": 600}, auth=session["token"])
+        request(identity + "/tokens", "POST", {"scope": "admin", "lifetime_seconds": 600}, auth=limited["token"], expected=403)
+        rotated = request(identity + "/tokens/rotate", "POST", auth=limited["token"])
+        request(identity + "/tokens", auth=limited["token"], expected=401)
+        request(identity + "/tokens/" + rotated["info"]["id"], "DELETE", auth=rotated["token"], expected=204)
+        request(identity + "/tokens", auth=rotated["token"], expected=401)
+        request(identity + "/auth/logout", "POST", auth=session["token"], expected=204)
         path = f"/v1/orgs/{org}/tasks"
         request(path, "POST", {"input": "forbidden"}, auth=reader,
                 extra={"Idempotency-Key": "reader"}, expected=403)

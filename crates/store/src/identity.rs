@@ -1,0 +1,339 @@
+//! Identity operations. Rate budgets are persistent, and token writes are audited atomically.
+use super::{OrgStore, audit, now, storage, uuid};
+use botbook_auth::{digest, new_token, verify_password};
+use botbook_core::{Error, Principal, Result, Role, Scope, Secret, TokenGrant, TokenInfo, Uuid};
+use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
+
+pub(super) fn issue_until(
+    tx: &Transaction<'_>,
+    user: Uuid,
+    scope: Scope,
+    expires_at: i64,
+) -> Result<TokenGrant> {
+    let token = new_token();
+    let info = TokenInfo {
+        id: Uuid::new_v4(),
+        user_id: user,
+        scope,
+        expires_at,
+        revoked: false,
+    };
+    tx.execute(
+        "INSERT INTO tokens(id,hash,user_id,scope,expires_at) VALUES (?1,?2,?3,?4,?5)",
+        params![
+            info.id.to_string(),
+            digest(token.expose().as_bytes()),
+            user.to_string(),
+            scope.key(),
+            expires_at
+        ],
+    )
+    .map_err(storage)?;
+    Ok(TokenGrant { token, info })
+}
+impl OrgStore {
+    /// Both successful and failed logins spend a slot; this bounds Argon2 work and token minting.
+    pub fn login(&mut self, username: &str, password: &Secret) -> Result<TokenGrant> {
+        self.login_at(username, password, now()?)
+    }
+    fn login_at(&mut self, username: &str, password: &Secret, time: i64) -> Result<TokenGrant> {
+        if username.is_empty() || username.len() > 200 || password.expose().len() > 1024 {
+            return Err(Error::Unauthorized);
+        }
+        self.reserve_login(username, time)?;
+        let account: Option<(String, String, String)> = self
+            .conn
+            .query_row(
+                "SELECT id,password_hash,role FROM users WHERE name=?1",
+                [username],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()
+            .map_err(storage)?;
+        // Verify an actual Argon2 hash even for an unknown account. Do not expose existence in errors.
+        let fallback: String = self
+            .conn
+            .query_row(
+                "SELECT password_hash FROM users WHERE role='owner' LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(storage)?;
+        let hash = Secret::new(account.as_ref().map(|a| a.1.clone()).unwrap_or(fallback));
+        let valid = verify_password(password, &hash).is_ok() && account.is_some();
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        if !valid {
+            audit(
+                &tx,
+                "anonymous",
+                "login.denied",
+                &digest(username.as_bytes()),
+            )?;
+            tx.commit().map_err(storage)?;
+            return Err(Error::Unauthorized);
+        }
+        let (user, _, role) = account.ok_or(Error::Unauthorized)?;
+        let role: Role = role.parse()?;
+        let user = uuid(user)?;
+        let grant = issue_until(&tx, user, role.max_scope(), time + 3600)?;
+        audit(
+            &tx,
+            &user.to_string(),
+            "login.succeeded",
+            &grant.info.id.to_string(),
+        )?;
+        tx.commit().map_err(storage)?;
+        Ok(grant)
+    }
+    fn reserve_login(&mut self, username: &str, time: i64) -> Result<()> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        // Bounded retention: one account row per attempted username, removed after ten minutes.
+        tx.execute("DELETE FROM login_limits WHERE bucket < ?1", [time - 600])
+            .map_err(storage)?;
+        for (key, window, limit) in [
+            ("global".to_owned(), 60, 30),
+            (format!("user:{}", digest(username.as_bytes())), 300, 5),
+        ] {
+            let bucket = time - time % window;
+            let attempts: Option<(i64, i64)> = tx
+                .query_row(
+                    "SELECT bucket,attempts FROM login_limits WHERE key=?1",
+                    [&key],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()
+                .map_err(storage)?;
+            if matches!(attempts,Some((old,n)) if old==bucket && n>=limit) {
+                audit(
+                    &tx,
+                    "anonymous",
+                    "login.rate_limited",
+                    &digest(username.as_bytes()),
+                )?;
+                tx.commit().map_err(storage)?;
+                return Err(Error::RateLimited);
+            }
+            tx.execute("INSERT INTO login_limits(key,bucket,attempts) VALUES (?1,?2,1) ON CONFLICT(key) DO UPDATE SET bucket=excluded.bucket, attempts=CASE WHEN login_limits.bucket=excluded.bucket THEN login_limits.attempts+1 ELSE 1 END",params![key,bucket]).map_err(storage)?;
+        }
+        tx.commit().map_err(storage)
+    }
+    pub fn tokens(&self, actor: &Principal) -> Result<Vec<TokenInfo>> {
+        let mut stmt=self.conn.prepare("SELECT id,scope,expires_at,revoked FROM tokens WHERE user_id=?1 ORDER BY expires_at DESC,id LIMIT 100").map_err(storage)?;
+        let rows = stmt
+            .query_map([actor.user_id.to_string()], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, i64>(2)?,
+                    r.get::<_, bool>(3)?,
+                ))
+            })
+            .map_err(storage)?;
+        rows.map(|row| {
+            let (id, scope, expires_at, revoked) = row.map_err(storage)?;
+            let scope = match scope.as_str() {
+                "read" => Scope::Read,
+                "write" => Scope::Write,
+                "admin" => Scope::Admin,
+                _ => return Err(Error::Storage),
+            };
+            Ok(TokenInfo {
+                id: uuid(id)?,
+                user_id: actor.user_id,
+                scope,
+                expires_at,
+                revoked,
+            })
+        })
+        .collect()
+    }
+    pub fn create_token(
+        &mut self,
+        actor: &Principal,
+        scope: Scope,
+        lifetime_seconds: i64,
+    ) -> Result<TokenGrant> {
+        if !actor.scope.permits(scope) || !actor.role.max_scope().permits(scope) {
+            return Err(Error::Forbidden);
+        }
+        if !(60..=86400 * 30).contains(&lifetime_seconds) {
+            return Err(Error::InvalidInput);
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        let time = now()?;
+        let parent_expiry:i64=tx.query_row("SELECT expires_at FROM tokens WHERE id=?1 AND user_id=?2 AND revoked=0 AND expires_at>?3",params![actor.token_id.to_string(),actor.user_id.to_string(),time],|r|r.get(0)).optional().map_err(storage)?.ok_or(Error::Unauthorized)?;
+        let grant = issue_until(
+            &tx,
+            actor.user_id,
+            scope,
+            parent_expiry.min(time + lifetime_seconds),
+        )?;
+        audit(
+            &tx,
+            &actor.user_id.to_string(),
+            "token.created",
+            &grant.info.id.to_string(),
+        )?;
+        tx.commit().map_err(storage)?;
+        Ok(grant)
+    }
+    pub fn revoke_token(&mut self, actor: &Principal, id: Uuid) -> Result<()> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        let user: String = tx
+            .query_row(
+                "SELECT user_id FROM tokens WHERE id=?1",
+                [id.to_string()],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(storage)?
+            .ok_or(Error::NotFound)?;
+        if user != actor.user_id.to_string() {
+            actor.admin()?;
+        }
+        tx.execute("UPDATE tokens SET revoked=1 WHERE id=?1", [id.to_string()])
+            .map_err(storage)?;
+        audit(
+            &tx,
+            &actor.user_id.to_string(),
+            "token.revoked",
+            &id.to_string(),
+        )?;
+        tx.commit().map_err(storage)
+    }
+    /// Rotation preserves expiry and scope; it cannot extend the lifetime of a stolen token.
+    pub fn rotate_token(&mut self, actor: &Principal) -> Result<TokenGrant> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        let expiry:i64=tx.query_row("SELECT expires_at FROM tokens WHERE id=?1 AND user_id=?2 AND revoked=0 AND expires_at>?3",params![actor.token_id.to_string(),actor.user_id.to_string(),now()?],|r|r.get(0)).optional().map_err(storage)?.ok_or(Error::Unauthorized)?;
+        tx.execute(
+            "UPDATE tokens SET revoked=1 WHERE id=?1",
+            [actor.token_id.to_string()],
+        )
+        .map_err(storage)?;
+        let grant = issue_until(&tx, actor.user_id, actor.scope, expiry)?;
+        audit(
+            &tx,
+            &actor.user_id.to_string(),
+            "token.rotated",
+            &grant.info.id.to_string(),
+        )?;
+        tx.commit().map_err(storage)?;
+        Ok(grant)
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::fixture;
+    #[test]
+    fn password_login_throttle_persists_and_scopes_cannot_escalate() {
+        let (_dir, store, id, token) = fixture();
+        let mut db = store.open(id).unwrap();
+        let admin = db.authenticate(&token).unwrap();
+        let grant = db
+            .login("owner", &Secret::new("password for tests".into()))
+            .unwrap();
+        assert_eq!(grant.info.scope, Scope::Admin);
+        let read = db.create_token(&admin, Scope::Read, 600).unwrap();
+        let reader = db.authenticate(&read.token).unwrap();
+        assert!(db.create_token(&reader, Scope::Write, 600).is_err());
+        assert!(db.create_token(&admin, Scope::Read, 86400 * 31).is_err());
+        let rotated = db.rotate_token(&reader).unwrap();
+        assert_eq!(rotated.info.expires_at, read.info.expires_at);
+        assert!(db.authenticate(&read.token).is_err());
+        let current = db.authenticate(&rotated.token).unwrap();
+        db.revoke_token(&current, rotated.info.id).unwrap();
+        assert!(db.authenticate(&rotated.token).is_err());
+        assert!(db.tokens(&admin).unwrap().iter().any(|token| token.revoked));
+        for _ in 0..5 {
+            assert!(matches!(
+                db.login_at("unknown", &Secret::new("incorrect".into()), 900),
+                Err(Error::Unauthorized)
+            ));
+        }
+        drop(db);
+        let mut db = store.open(id).unwrap();
+        assert!(matches!(
+            db.login_at("unknown", &Secret::new("incorrect".into()), 901),
+            Err(Error::RateLimited)
+        ));
+        assert!(matches!(
+            db.login_at("unknown", &Secret::new("incorrect".into()), 1200),
+            Err(Error::Unauthorized)
+        ));
+        assert!(db.verify_audit().is_ok());
+    }
+    #[test]
+    fn non_admin_cannot_revoke_another_users_token() {
+        let (_dir, store, id, token) = fixture();
+        let mut db = store.open(id).unwrap();
+        let admin = db.authenticate(&token).unwrap();
+        let member = db
+            .create_user(
+                &admin,
+                "member",
+                &Secret::new("member password test".into()),
+                Role::Member,
+                Scope::Write,
+            )
+            .unwrap();
+        let member = db.authenticate(&member).unwrap();
+        assert!(db.revoke_token(&member, admin.token_id).is_err());
+        assert!(db.authenticate(&token).is_ok());
+    }
+    #[test]
+    fn version_one_upgrade_preserves_existing_credentials() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::Store::new(dir.path()).unwrap();
+        let id = Uuid::new_v4();
+        let user = Uuid::new_v4();
+        let folder = dir.path().join("organizations").join(id.to_string());
+        std::fs::create_dir(&folder).unwrap();
+        let conn = rusqlite::Connection::open(folder.join("store.sqlite")).unwrap();
+        conn.execute_batch(include_str!("../migrations/001.sql"))
+            .unwrap();
+        let password = Secret::new("old version password".into());
+        let hash = botbook_auth::hash_password(&password).unwrap();
+        conn.execute(
+            "INSERT INTO users VALUES (?1,'owner',?2,'owner')",
+            params![user.to_string(), hash.expose()],
+        )
+        .unwrap();
+        let token = new_token();
+        conn.execute(
+            "INSERT INTO tokens(hash,user_id,scope,expires_at) VALUES (?1,?2,'admin',?3)",
+            params![
+                digest(token.expose().as_bytes()),
+                user.to_string(),
+                now().unwrap() + 3600
+            ],
+        )
+        .unwrap();
+        drop(conn);
+        let mut db = store.open(id).unwrap();
+        let actor = db.authenticate(&token).unwrap();
+        assert_eq!(actor.user_id, user);
+        assert!(!actor.token_id.is_nil());
+        assert!(db.login("owner", &password).is_ok());
+        let version: i64 = db
+            .conn
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, 2);
+    }
+}

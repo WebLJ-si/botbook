@@ -20,6 +20,8 @@ pub enum Error {
     Storage,
     #[error("audit_invalid")]
     AuditInvalid,
+    #[error("rate_limited")]
+    RateLimited,
     #[error("driver_unavailable")]
     DriverUnavailable,
 }
@@ -27,13 +29,20 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 /// Explicit exposure is required; Debug and Display cannot reveal credentials.
 #[derive(Clone)]
-pub struct Secret(String);
+pub struct Secret(zeroize::Zeroizing<String>);
 impl Secret {
     pub fn new(value: String) -> Self {
-        Self(value)
+        Self(zeroize::Zeroizing::new(value))
     }
     pub fn expose(&self) -> &str {
         &self.0
+    }
+}
+impl<'de> Deserialize<'de> for Secret {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        String::deserialize(deserializer).map(Self::new)
     }
 }
 impl fmt::Debug for Secret {
@@ -47,7 +56,7 @@ impl fmt::Display for Secret {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Role {
     Owner,
@@ -90,7 +99,7 @@ impl std::str::FromStr for Role {
     }
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Scope {
     Read,
@@ -111,6 +120,7 @@ pub struct Principal {
     pub user_id: Uuid,
     pub role: Role,
     pub scope: Scope,
+    pub token_id: Uuid,
 }
 impl Principal {
     pub fn read(&self, shared: bool) -> Result<()> {
@@ -168,6 +178,7 @@ mod tests {
                 user_id: Uuid::new_v4(),
                 role,
                 scope: Scope::Read,
+                token_id: Uuid::new_v4(),
             };
             assert!(p.write().is_err());
             assert_eq!(p.read(false).is_ok(), role != Role::Guest);
@@ -177,6 +188,7 @@ mod tests {
             user_id: Uuid::new_v4(),
             role: Role::Member,
             scope: Scope::Admin,
+            token_id: Uuid::new_v4(),
         };
         assert!(p.write().is_ok());
         assert!(p.admin().is_err());
@@ -186,5 +198,37 @@ mod tests {
         let secret = Secret::new("sensitive".into());
         assert_eq!(format!("{secret:?}"), "[REDACTED]");
         assert_eq!(format!("{secret}"), "[REDACTED]");
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct TokenInfo {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub scope: Scope,
+    pub expires_at: i64,
+    pub revoked: bool,
+}
+#[derive(Debug)]
+pub struct TokenGrant {
+    pub token: Secret,
+    pub info: TokenInfo,
+}
+impl Scope {
+    pub fn permits(self, requested: Self) -> bool {
+        match self {
+            Self::Read => requested == Self::Read,
+            Self::Write => requested != Self::Admin,
+            Self::Admin => true,
+        }
+    }
+}
+impl Role {
+    pub fn max_scope(self) -> Scope {
+        match self {
+            Self::Owner | Self::Admin => Scope::Admin,
+            Self::Member => Scope::Write,
+            Self::Reader | Self::Guest => Scope::Read,
+        }
     }
 }

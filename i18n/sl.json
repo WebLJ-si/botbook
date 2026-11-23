@@ -1,6 +1,16 @@
 {
-  "owner": "Lastnik", "admin": "Skrbnik", "member": "Član", "reader": "Bralec", "guest": "Gost",
-  "unauthorized": "Potrebna je prijava", "forbidden": "Dostop ni dovoljen", "not_found": "Ni najdeno",
-  "conflict": "Zahteva je v sporu z obstoječimi podatki", "invalid_input": "Neveljaven vnos", "storage_error": "Napaka shrambe",
-  "audit_invalid": "Preverjanje revizijske sledi ni uspelo", "driver_unavailable": "Gonilnik agenta ni na voljo"
+  "owner": "Lastnik",
+  "admin": "Skrbnik",
+  "member": "Član",
+  "reader": "Bralec",
+  "guest": "Gost",
+  "unauthorized": "Potrebna je prijava",
+  "forbidden": "Dostop ni dovoljen",
+  "not_found": "Ni najdeno",
+  "conflict": "Zahteva je v sporu z obstoječimi podatki",
+  "invalid_input": "Neveljaven vnos",
+  "storage_error": "Napaka shrambe",
+  "audit_invalid": "Preverjanje revizijske sledi ni uspelo",
+  "driver_unavailable": "Gonilnik agenta ni na voljo",
+  "rate_limited": "Preveč poskusov; poskusite pozneje"
 }

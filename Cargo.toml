@@ -29,3 +29,4 @@ fs2 = "0.4.3"
 botbook-api = { path = "crates/api" }
 botbook-drivers = { path = "crates/drivers" }
 tower = { version = "0.5", features = ["util"] }
+zeroize = "1.9.2"
