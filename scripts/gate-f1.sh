@@ -2,5 +2,5 @@
 set -eu
 cd "$(dirname "$0")/.."
 sh scripts/check-core.sh
-printf '%s\n' 'F1 NOT DONE: mock core checks passed, but CLI drivers, sandbox integration, channel reference and full CLI/container integration gate are not implemented/verified. See docs/PROGRESS.md.'
+printf '%s\n' 'F1 NOT DONE: core/wizard/channel fixture checks passed, but real Claude/Codex transport and a proven per-agent sandbox remain unavailable. Real CLI integration cannot pass; see docs/PROGRESS.md and docs/QUESTIONS.md.'
 exit 1

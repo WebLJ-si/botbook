@@ -53,7 +53,9 @@ pub(super) async fn login(
         .login_slots
         .try_acquire_owned()
         .map_err(|_| Error::RateLimited)?;
+    let reservation = state.store.api_operation()?;
     let grant = tokio::task::spawn_blocking(move || {
+        let _reservation = reservation;
         let _permit = permit;
         state
             .store

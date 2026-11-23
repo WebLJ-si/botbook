@@ -123,6 +123,7 @@ pub(super) async fn send(
                 execution: &Execution::Agent,
                 agent_id: None,
                 session_id: Some(session),
+                channel_id: None,
             },
         )
     })

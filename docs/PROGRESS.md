@@ -24,8 +24,8 @@ Status vocabulary: DONE only with evidence; PARTIAL; NOT DONE; COULD NOT TEST (e
 - [x] REST, SSE and generated OpenAPI (API integration + actual-process smoke).
 - [ ] AgentDriver and mock complete; real Claude/Codex profiles/drivers NOT DONE (fail-closed unavailable driver).
 - [ ] Fail-closed sandbox abstraction.
-- [ ] Channel abstraction and default-off Telegram codec/HTTP reference tested; encrypted admin configuration/member-token binding complete; daemon activation/durable ingest/outbox integration NOT DONE.
-- [ ] Mock daemon, initial setup, profile/agent metadata API, separate private directories and serverctl paths complete; real runner configuration/login/transport NOT DONE.
+- [x] Default-off Telegram channel: encrypted configuration, explicit activation, scoped service identity, durable ingest/outbox, supervised polling/delivery and uncertainty resolution (fake/local transport tests; real account COULD NOT TEST).
+- [ ] Mock daemon, localized first-run wizard, profile/agent metadata API, separate private directories and serverctl paths complete; real runner configuration/login/transport NOT DONE.
 - [x] Durable queue, task approvals/events, lead binding, mechanical SHA-256/JSON operations, persistent sessions/history and summary/context (basic memory layers 1/2) verified.
 - [ ] Docker/Compose/PUID/PGID/healthcheck examples, CI workflow and docs added; Compose static validation passed; base Docker image/runtime/PUID/health checks passed on Desktop ARM64; Compose boot/TrueNAS remain unverified.
 - [ ] scripts/gate-f1.sh passed with explicit mock/real distinction.
@@ -51,13 +51,12 @@ Status vocabulary: DONE only with evidence; PARTIAL; NOT DONE; COULD NOT TEST (e
 No web UI, voice, 3D or business-specific bots are in scope.
 
 ## Latest verification
-Latest core/identity/MFA milestone: 19 Rust tests and both actual-process smokes passed. Real CLI/sandbox/channel/session/mechanical and container acceptance work remain incomplete. Spike verdict details are in docs/spikes/SUMMARY.md.
+Combined integration check: 72 Rust tests pass, fmt/clippy -D warnings, cargo-deny, binary build, core/MFA/wizard actual-process smokes pass. This includes the pure router foundation, first-run wizard and Telegram gateway; separate commits/snapshot checks preserve independently buildable milestones. No real provider calls.
 
 ## Actual-process evidence
-`sh scripts/check-core.sh` passes fmt, clippy -D warnings, 10 Rust tests, dependency checks, binary build and scripts/smoke-core.py.
-The smoke script uses a temporary DATA_DIR, no model calls and no printed credentials; tests setup, duplicate setup rejection, reader/guest denial, queued-task restart, SSE answer, approvals, generated OpenAPI, online backup, audit tampering and exclusive daemon locking.
-`docker compose config --quiet` passes; image/runtime not executed. The daemon binds loopback only. No production-readiness claim.
-`scripts/gate-f1.sh` deliberately fails after core checks because mandatory F1 features remain NOT DONE, rather than presenting a mock-only foundation as a completed phase.
+`sh scripts/check-core.sh` uses temporary DATA_DIR values and synthetic credentials. It checks mock HTTP/SSE, durable restart, approvals/rejection, roles, scoped identity/MFA, sessions/context, mechanical tasks, unavailable CLI behavior, backups, audit tampering, exclusive lock and localized first-run setup.
+`docker compose config --quiet` passed; the earlier base image passed ARM64 runtime smoke. The latest wizard/gateway image also passed a fresh ARM64 Docker smoke (read-only root, PUID/PGID, wizard, default-off channels, graceful restart, SSE, backup/audit). Actual Compose boot remains unverified. The daemon binds loopback only; no production-readiness claim.
+`scripts/gate-f1.sh` deliberately fails after core checks because real CLI transport and a proven per-agent sandbox remain unavailable. Pure router policy is tested groundwork, not completed F2 fallback execution.
 
 ### Identity milestone — 2026-11-23
 - Login, self-service token listing/issuance/rotation/revocation/logout implemented with audit and no-store responses.
@@ -114,4 +113,21 @@ The smoke script uses a temporary DATA_DIR, no model calls and no printed creden
 - Stores only a reference to a valid member/write server token. Owner/admin authority rejected; expiry/revocation/current role checked for runtime access; rotation restricted to the same immutable member identity.
 - Configuration responses never reflect credentials. No activation endpoint/daemon polling yet, no real Telegram calls.
 - `sh scripts/check-core.sh`: 33 Rust tests plus core/MFA process smokes pass; tests cover encryption, duplicate bot, restricted authority, revocation, same-identity rotation and API no-reflection/default-off behavior.
-- Prior Telegram transport milestone 07ca8bd passed Linux CI 45182147485 (core/container).
+- Prior Telegram transport milestone 07ca8bd passed Linux CI 45182147485 (core/container). Configuration 25e78c9 also passed both CI jobs, run 45183516839.
+
+### Router policy foundation — 2026-11-23
+- 08b9d16 pushed: typed pure routing decisions, manual chains, auto/ask/never, subscription-before-API, explicit spending consent, quota/login/usage/hour filtering and defer/unavailable outcomes.
+- Eleven policy tests pass. No live observations, profile selection persistence or runtime fallback integration; F2 acceptance remains incomplete. See docs/router.md.
+
+### First-run wizard — 2026-11-23
+- Local en/sl wizard validates bounded input, hides terminal passwords, confirms them and creates the organization/owner/first profile. Atomic metadata publication under daemon lock; existing setup refused before prompts.
+- Mock works locally; Claude/Codex metadata stays isolated and execution unavailable, subscription opt-in false, no provider login/credential import.
+- Exact staged snapshot passed full check-core independently: 47 Rust tests plus core/MFA/wizard process smokes. Interactive terminal masking not exercised. See docs/first-run.md.
+
+### Telegram gateway and lifecycle — 2026-11-23
+- Migration 008: durable inbox/dedup/cursor and per-chunk pending/inflight/sent/uncertain journal. Explicit admin activation/delivery metadata/uncertainty resolution; approval rejection unblocks session work.
+- Separate supervised polling/delivery loops recheck scoped service authority, back off on failures and complete issued operations before joining/recovery. Restart never automatically resends uncertain chunks.
+- API blocking operations tracked before submission, so handler cancellation cannot release storage ownership early; shutdown closes new API work and retains daemon lock until issued writes finish.
+- Combined check-core: 72 Rust tests plus core/MFA/wizard process smokes pass. Gateway tests use fake transport; HTTP codec tests use loopback only. No real Telegram account/model calls; real-account behavior unverified. See docs/channels.md.
+
+Container evidence for gateway integration: `docker build -t botbook:dev .` succeeded (image ID sha256:442c6a9841dbcea484ab0dc89c010bd28ee15c87d5a5f271889cd768d0f8cab9; local multi-platform manifest sha256:739355ac593b935df071dca171c3e19575b2f1eb2bcb153925f09bb17b5888d9). `python3 scripts/smoke-docker.py` passed including wizard setup/reinitialization denial, default-off channels and graceful exit code zero. No actual provider calls. Router 08b9d16 and wizard a17dc6b passed both Linux CI jobs, runs 45235803361 and 45236136453.

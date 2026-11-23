@@ -115,6 +115,14 @@ with tempfile.TemporaryDirectory(prefix="botbook-smoke-") as directory:
         request(approved_path + "/approve", "POST", auth=reader, expected=403)
         request(approved_path + "/approve", "POST", expected=204)
         assert "event: completed" in request(approved_path + "/events", raw=True)
+        rejected = request(path, "POST", {"input": "reject this task"},
+                           extra={"Idempotency-Key": "rejection"}, expected=201)
+        rejected_path = path + "/" + rejected["id"]
+        request(rejected_path + "/reject", "POST", auth=reader, expected=403)
+        request(rejected_path + "/reject", "POST", expected=204)
+        assert request(rejected_path)["error"] == "approval_rejected"
+        assert "event: failed" in request(rejected_path + "/events", raw=True)
+        request(rejected_path + "/approve", "POST", expected=409)
         specification = request(f"/v1/orgs/{org}/openapi.json")
         assert specification["components"]["securitySchemes"]["bearer"]["scheme"] == "bearer"
         profiles_path = f"/v1/orgs/{org}/profiles"

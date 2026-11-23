@@ -322,6 +322,7 @@ mod tests {
             execution: &Execution::Agent,
             agent_id: None,
             session_id: Some(session.id),
+            channel_id: None,
         };
         let one = db
             .enqueue_request(&actor, &message("first", "one"))
@@ -413,6 +414,7 @@ mod tests {
                     execution: &execution,
                     agent_id: None,
                     session_id: Some(shared.id),
+                    channel_id: None,
                 },
             )
             .unwrap();

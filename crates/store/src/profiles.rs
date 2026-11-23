@@ -301,6 +301,7 @@ mod tests {
                     execution: &Execution::Agent,
                     agent_id: Some(agent.id),
                     session_id: None,
+                    channel_id: None,
                 },
             )
             .unwrap();

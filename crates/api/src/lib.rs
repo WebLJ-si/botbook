@@ -15,6 +15,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{convert::Infallible, time::Duration};
 use utoipa::{OpenApi, ToSchema};
+mod approvals;
 mod channels;
 mod identity;
 mod mfa;
@@ -41,7 +42,9 @@ impl IntoResponse for ApiError {
             Error::NotFound => StatusCode::NOT_FOUND,
             Error::Conflict => StatusCode::CONFLICT,
             Error::InvalidInput => StatusCode::BAD_REQUEST,
-            Error::DriverUnavailable | Error::ChannelUnavailable => StatusCode::SERVICE_UNAVAILABLE,
+            Error::DriverUnavailable | Error::ChannelUnavailable | Error::ServiceStopping => {
+                StatusCode::SERVICE_UNAVAILABLE
+            }
             _ => StatusCode::INTERNAL_SERVER_ERROR,
         };
         (
@@ -67,7 +70,9 @@ async fn db<T: Send + 'static>(
     token: Secret,
     operation: impl FnOnce(&mut OrgStore, Principal) -> botbook_core::Result<T> + Send + 'static,
 ) -> Result<T, ApiError> {
+    let reservation = store.api_operation()?;
     tokio::task::spawn_blocking(move || {
+        let _reservation = reservation;
         let mut db = store.open(org)?;
         let actor = db.authenticate(&token)?;
         operation(&mut db, actor)
@@ -75,6 +80,51 @@ async fn db<T: Send + 'static>(
     .await
     .map_err(|_| ApiError(Error::Storage))?
     .map_err(Into::into)
+}
+
+#[cfg(test)]
+mod shutdown_tests {
+    use super::*;
+    use std::sync::Arc;
+
+    #[tokio::test]
+    async fn cancelled_handler_remains_tracked_until_blocking_write_finishes() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path()).unwrap();
+        let (org, token) = store
+            .bootstrap("Test", "owner", &Secret::new("owner test password".into()))
+            .unwrap();
+        let started = Arc::new(tokio::sync::Notify::new());
+        let notify = started.clone();
+        let (release, wait) = std::sync::mpsc::channel();
+        let work_store = store.clone();
+        let work = tokio::spawn(async move {
+            db(work_store, org, token, move |database, actor| {
+                notify.notify_one();
+                wait.recv().map_err(|_| Error::Storage)?;
+                database.create_session(&actor, None, "Issued before shutdown", false)
+            })
+            .await
+            .is_ok()
+        });
+        tokio::time::timeout(Duration::from_secs(5), started.notified())
+            .await
+            .unwrap();
+        work.abort();
+        let _ = work.await;
+        store.close_api().unwrap();
+        assert_eq!(store.pending_api_operations().unwrap(), 1);
+        assert!(matches!(store.api_operation(), Err(Error::ServiceStopping)));
+        release.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while store.pending_api_operations().unwrap() != 0 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(store.open(org).unwrap().verify_audit().unwrap(), 2);
+    }
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -121,6 +171,7 @@ async fn create_task(
                 execution: &body.execution,
                 agent_id: body.agent_id,
                 session_id: None,
+                channel_id: None,
             },
         )
     })
@@ -238,7 +289,7 @@ async fn spec(
     Ok(Json(openapi()))
 }
 #[derive(OpenApi)]
-#[openapi(paths(create_task,get_task,approve_task,task_events,health,spec,identity::login,identity::list_tokens,identity::create_token,identity::rotate,identity::revoke,identity::logout,mfa::begin,mfa::confirm,mfa::disable,profiles::profiles,profiles::create_profile,profiles::agents,profiles::create_agent,profiles::rebind,sessions::list,sessions::create,sessions::session,sessions::messages,sessions::send,sessions::summary,sessions::context,sessions::task_context,channels::list,channels::create,channels::channel,channels::rotate),components(schemas(CreateTask,Task)),modifiers(&Security))]
+#[openapi(paths(create_task,get_task,approve_task,task_events,health,spec,identity::login,identity::list_tokens,identity::create_token,identity::rotate,identity::revoke,identity::logout,mfa::begin,mfa::confirm,mfa::disable,profiles::profiles,profiles::create_profile,profiles::agents,profiles::create_agent,profiles::rebind,sessions::list,sessions::create,sessions::session,sessions::messages,sessions::send,sessions::summary,sessions::context,sessions::task_context,channels::list,channels::create,channels::channel,channels::rotate,channels::enable,channels::deliveries,channels::resolve,approvals::reject),components(schemas(CreateTask,Task)),modifiers(&Security))]
 struct ApiDoc;
 struct Security;
 impl utoipa::Modify for Security {
@@ -262,6 +313,7 @@ pub fn router(store: Store) -> Router {
         .merge(profiles::router())
         .merge(sessions::router())
         .merge(channels::router())
+        .merge(approvals::router())
         .route("/health", get(health))
         .route("/v1/orgs/{org}/openapi.json", get(spec))
         .route("/v1/orgs/{org}/tasks", post(create_task))

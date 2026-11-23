@@ -26,6 +26,8 @@ pub enum Error {
     ChannelUnavailable,
     #[error("driver_unavailable")]
     DriverUnavailable,
+    #[error("service_stopping")]
+    ServiceStopping,
 }
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -266,6 +268,7 @@ pub struct EnqueueRequest<'a> {
     pub execution: &'a Execution,
     pub agent_id: Option<Uuid>,
     pub session_id: Option<Uuid>,
+    pub channel_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
@@ -373,4 +376,25 @@ pub struct TelegramSetup<'a> {
 pub struct TelegramRuntime {
     pub config: TelegramConfig,
     pub bot_token: Secret,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct TelegramDelivery {
+    pub id: Uuid,
+    pub task_id: Uuid,
+    pub part: i64,
+    pub state: String,
+    pub remote_message_id: Option<i64>,
+    pub error: Option<String>,
+}
+#[derive(Debug)]
+pub struct TelegramReply {
+    pub task_id: Uuid,
+    pub output: Option<String>,
+    pub error: Option<String>,
+}
+pub struct TelegramDeliveryClaim {
+    pub id: Uuid,
+    pub chat_id: i64,
+    pub text: String,
 }

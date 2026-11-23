@@ -14,6 +14,8 @@
   "driver_unavailable": "Gonilnik agenta ni na voljo",
   "rate_limited": "Preveč poskusov; poskusite pozneje",
   "channel_unavailable": "Kanal ni na voljo",
+  "service_stopping": "Strežnik se ustavlja",
+  "approval_rejected": "Odobritev opravila je bila zavrnjena",
   "wizard_intro": "Začetna nastavitev. Geslo mora vsebovati od 12 do 1024 bajtov. Vrstice pri cevnem vhodu: organizacija, lastnik, geslo, potrditev, gonilnik.",
   "wizard_organization": "Ime organizacije:",
   "wizard_owner": "Uporabniško ime lastnika:",

@@ -26,9 +26,13 @@ with tempfile.TemporaryDirectory(prefix="botbook-docker-") as directory:
     identity = ["-e", "PUID=" + PUID, "-e", "PGID=" + PGID]
     try:
         docker(["volume", "create", volume])
-        initialized = docker(["run", "--rm", "--read-only", "-i", *mounted, *identity, IMAGE, "serverctl", "init", "Docker", "owner"], PASSWORD + "\n")
-        setup = json.loads(initialized.stdout)
+        initialized = docker(["run", "--rm", "--read-only", "-i", *mounted, *identity, IMAGE, "serverctl", "wizard", "en"], f"Docker\nowner\n{PASSWORD}\n{PASSWORD}\nmock\n")
+        assert PASSWORD not in initialized.stdout
+        setup = json.loads(initialized.stdout.splitlines()[-1])
+        assert setup["execution_available"] is True
         org, token = setup["organization_id"], setup["token"]
+        repeated = docker(["run", "--rm", "--read-only", "-i", *mounted, *identity, IMAGE, "serverctl", "wizard", "en"], "", check=False)
+        assert repeated.returncode == 1 and not repeated.stdout
         docker(["run", "-d", "--read-only", "--name", name, *mounted, *identity, "-e", "MOCK_WORKER_INTERVAL_MS=5000", IMAGE])
         created = True
         execution = ["exec", "--user", PUID + ":" + PGID]
@@ -60,6 +64,8 @@ with tempfile.TemporaryDirectory(prefix="botbook-docker-") as directory:
             raise AssertionError("Container readiness timeout")
 
         ready()
+        channels, status = request(f"/v1/orgs/{org}/channels/telegram")
+        assert status == 200 and json.loads(channels) == []
         process = docker([*execution, name, "cat", "/proc/1/status"]).stdout
         assert next(line for line in process.splitlines() if line.startswith("Uid:")).split()[1] == PUID
         assert next(line for line in process.splitlines() if line.startswith("Gid:")).split()[1] == PGID
@@ -78,6 +84,7 @@ with tempfile.TemporaryDirectory(prefix="botbook-docker-") as directory:
         task = json.loads(payload)
         assert task["state"] == "queued"
         docker(["stop", "--time", "10", name])
+        assert json.loads(docker(["inspect", name]).stdout)[0]["State"]["ExitCode"] == 0
         docker(["start", name])
         ready()
         payload, status = request(f"/v1/orgs/{org}/tasks/{task['id']}/events")
@@ -85,7 +92,7 @@ with tempfile.TemporaryDirectory(prefix="botbook-docker-") as directory:
         assert "audit_ok" in docker([*execution, name, "serverctl", "verify-audit"]).stdout
         backup = docker([*execution, name, "serverctl", "backup"]).stdout.strip()
         assert backup.startswith("/data/backup-")
-        print("PASS: Docker setup, /data-only volume, PUID/PGID, no extra privileges/socket/ports, queue restart, mock SSE, backup and audit")
+        print("PASS: Docker wizard, /data-only volume, PUID/PGID, default-off channels, graceful restart, mock SSE, backup and audit")
     finally:
         if created:
             docker(["rm", "--force", name], check=False)

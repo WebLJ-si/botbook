@@ -17,6 +17,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut database = store.open(org)?;
     database.verify_audit()?;
     database.recover()?;
+    database.recover_telegram_deliveries()?;
     drop(database);
     let address: SocketAddr = std::env::var("BIND_ADDR")
         .unwrap_or_else(|_| "127.0.0.1:8080".into())
@@ -37,6 +38,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     let (stop, mut receiver) = tokio::sync::watch::channel(false);
     let mut server_stop = receiver.clone();
+    let channel_store = store.clone();
+    let channel_stop = receiver.clone();
+    let lifecycle = store.clone();
     let server = axum::serve(listener, app)
         .with_graceful_shutdown(async move {
             let _ = server_stop.changed().await;
@@ -44,6 +48,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .into_future();
     let mut worker = tokio::spawn(async move {
         loop {
+            if *receiver.borrow() || receiver.has_changed().is_err() {
+                return Ok::<(), Error>(());
+            }
             let store = store.clone();
             tokio::task::spawn_blocking(move || -> botbook_core::Result<()> {
                 let mut org = store.open(org)?;
@@ -79,12 +86,50 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     });
+    let mut channels = tokio::spawn(botbook_daemon::channel_supervisor::run(
+        channel_store,
+        org,
+        channel_stop,
+    ));
     tokio::pin!(server);
-    tokio::select! {
-        result=&mut server => { result?; },
-        result=&mut worker => { result??; return Err(Error::Storage.into()); },
-        result=shutdown_signal() => { result?; let _=stop.send(true); let _=tokio::time::timeout(Duration::from_secs(5),server).await; worker.await??; },
+    // Never detach a worker with an outstanding SQLite/HTTP cycle. The daemon lock must
+    // outlive all cooperative joins and channel recovery, on failures as well as signals.
+    let (finished, mut outcome) = tokio::select! {
+        _=&mut server => {(1,Err(Error::Storage))},
+        result=&mut worker => {(2,unexpected_worker(result))},
+        result=&mut channels => {(3,unexpected_worker(result))},
+        result=shutdown_signal() => {(0,result.map_err(|_|Error::Storage))},
+    };
+    // This closes the submission gate, including handlers whose request body is still arriving.
+    if let Err(error) = lifecycle.close_api() {
+        outcome = Err(error);
     }
+    let _ = stop.send(true);
+    if finished != 2
+        && let Err(error) = join_worker(worker.await)
+        && outcome.is_ok()
+    {
+        outcome = Err(error);
+    }
+    if finished != 3
+        && let Err(error) = join_worker(channels.await)
+        && outcome.is_ok()
+    {
+        outcome = Err(error);
+    }
+    if finished != 1 {
+        // Only HTTP connection drainage is bounded; no background mutator is abandoned.
+        if let Ok(Err(_)) = tokio::time::timeout(Duration::from_secs(5), server).await
+            && outcome.is_ok()
+        {
+            outcome = Err(Error::Storage);
+        }
+    }
+    while lifecycle.pending_api_operations()? != 0 {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    outcome?;
+
     Ok(())
 }
 
@@ -98,5 +143,19 @@ async fn shutdown_signal() -> std::io::Result<()> {
     #[cfg(not(unix))]
     {
         tokio::signal::ctrl_c().await
+    }
+}
+
+fn join_worker(
+    result: std::result::Result<botbook_core::Result<()>, tokio::task::JoinError>,
+) -> botbook_core::Result<()> {
+    result.map_err(|_| Error::Storage)?
+}
+fn unexpected_worker(
+    result: std::result::Result<botbook_core::Result<()>, tokio::task::JoinError>,
+) -> botbook_core::Result<()> {
+    match join_worker(result) {
+        Ok(()) => Err(Error::Storage),
+        Err(error) => Err(error),
     }
 }

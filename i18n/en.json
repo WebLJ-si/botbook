@@ -14,6 +14,8 @@
   "driver_unavailable": "Agent driver unavailable",
   "rate_limited": "Too many attempts; try later",
   "channel_unavailable": "Channel unavailable",
+  "service_stopping": "The server is stopping",
+  "approval_rejected": "The task approval was rejected",
   "wizard_intro": "First-run setup. Passwords must contain 12 to 1024 bytes. Piped input: organization, owner, password, confirmation, driver.",
   "wizard_organization": "Organization name:",
   "wizard_owner": "Owner username:",

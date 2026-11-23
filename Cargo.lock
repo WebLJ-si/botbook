@@ -244,6 +244,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "botbook-api",
+ "botbook-channels",
  "botbook-core",
  "botbook-drivers",
  "botbook-store",

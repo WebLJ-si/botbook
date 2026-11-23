@@ -82,3 +82,11 @@ Profile directories are generated solely from UUIDs under the organization's pro
 Tasks persist an explicit enqueue sequence; a session's earlier unfinished task blocks later turns, including awaiting approval. Other sessions can proceed. Queue ordering no longer depends on random UUID sorting within the same second. Each task snapshots profile, summary and enqueue revision. First claim captures logical user/assistant turns through the task's own user message, including earlier replies published later, but excludes future user turns and its own answer. Completion appends one assistant message in the same transaction as task/event/audit; duplicate completion cannot duplicate a reply.
 
 Context content is bounded to 32 KiB (metadata excluded), at most 20 recent messages and at most 8 KiB summary, with UTF-8-safe truncation reported explicitly. Session previews use a consistent SQLite read transaction. Context is passed through the driver interface as structured data; the mock driver still returns a deterministic echo. Mock handoff tests demonstrate server-side history preservation, not real-model memory or prompt-injection immunity. CLI integration and actual provider resume remain unverified.
+
+## First-run setup and task rejection
+
+`serverctl wizard sl` or `serverctl wizard en` creates the owner, first organization and initial profile through local bounded prompts; see [first-run.md](first-run.md). It cannot be called over HTTP and refuses an existing setup. Terminal passwords are hidden; the initial token is intentionally delivered once to the operator.
+
+`POST /v1/orgs/{org}/tasks/{task}/reject` requires admin role/scope and an awaiting_approval task. It atomically records failed state, approval_rejected error, an event and audit entry; later session work can proceed. Repeated rejection or rejection after execution starts returns 409.
+
+Telegram activation/delivery resolution endpoints are documented in [channels.md](channels.md), including the explicit uncertainty decision. New API blocking work returns 503/service_stopping once graceful shutdown starts; already issued writes are drained while the daemon retains its lock.

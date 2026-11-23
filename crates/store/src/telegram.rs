@@ -1,5 +1,5 @@
 //! Default-off channel configuration; credential output is restricted to the trusted worker.
-use super::{OrgStore, audit, now, storage, uuid};
+use super::{OrgStore, audit, now, storage, uuid, validate_actor};
 use botbook_auth::digest;
 use botbook_core::{
     Error, Principal, Result, Role, Scope, Secret, TelegramConfig, TelegramRuntime, TelegramSetup,
@@ -64,6 +64,7 @@ impl OrgStore {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage)?;
+        validate_actor(&tx, actor)?;
         let count: i64 = tx
             .query_row("SELECT count(*) FROM telegram_channels", [], |r| r.get(0))
             .map_err(storage)?;
@@ -187,6 +188,7 @@ impl OrgStore {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage)?;
+        validate_actor(&tx, actor)?;
         tx.execute(
             "UPDATE telegram_channels SET enabled=?1 WHERE id=?2",
             params![enabled, id.to_string()],
@@ -223,6 +225,7 @@ impl OrgStore {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage)?;
+        validate_actor(&tx, actor)?;
         tx.execute(
             "UPDATE telegram_channels SET service_token_id=?1 WHERE id=?2",
             params![service.token_id.to_string(), id.to_string()],

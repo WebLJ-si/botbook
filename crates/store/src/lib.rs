@@ -10,12 +10,15 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+mod approvals;
 mod identity;
 mod keystore;
+mod lifecycle;
 mod mfa;
 mod profiles;
 mod sessions;
 mod telegram;
+mod telegram_delivery;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -49,6 +52,7 @@ fn private_dir(path: &Path) -> Result<()> {
 pub struct Store {
     root: PathBuf,
     key: std::sync::Arc<botbook_auth::crypto::VaultKey>,
+    lifecycle: lifecycle::Lifecycle,
 }
 impl Store {
     pub fn new(root: impl AsRef<Path>) -> Result<Self> {
@@ -61,10 +65,21 @@ impl Store {
         Ok(Self {
             root: root.to_path_buf(),
             key: keystore::load(root)?,
+            lifecycle: lifecycle::Lifecycle::default(),
         })
     }
     pub fn root(&self) -> &Path {
         &self.root
+    }
+    pub fn api_operation(&self) -> Result<lifecycle::ApiOperation> {
+        self.lifecycle.reserve()
+    }
+    /// Call before signalling workers; retain the daemon lock until pending API work is zero.
+    pub fn close_api(&self) -> Result<()> {
+        self.lifecycle.close()
+    }
+    pub fn pending_api_operations(&self) -> Result<usize> {
+        self.lifecycle.pending()
     }
     pub fn open(&self, id: Uuid) -> Result<OrgStore> {
         let path = self
@@ -164,10 +179,10 @@ impl OrgStore {
         let version: i64 = conn
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .map_err(storage)?;
-        if version > 7 {
+        if version > 8 {
             return Err(Error::Storage);
         }
-        if version < 7 {
+        if version < 8 {
             let tx = conn
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(storage)?;
@@ -200,6 +215,10 @@ impl OrgStore {
             }
             if current < 7 {
                 tx.execute_batch(include_str!("../migrations/007-telegram.sql"))
+                    .map_err(storage)?;
+            }
+            if current < 8 {
+                tx.execute_batch(include_str!("../migrations/008-telegram-delivery.sql"))
                     .map_err(storage)?;
             }
             tx.commit().map_err(storage)?;
@@ -279,6 +298,7 @@ impl OrgStore {
                 execution: &Execution::Mock,
                 agent_id: None,
                 session_id: None,
+                channel_id: None,
             },
         )
     }
@@ -295,6 +315,7 @@ impl OrgStore {
             execution,
             agent_id,
             session_id,
+            channel_id,
         } = *request;
         let execution = serde_json::to_string(execution).map_err(storage)?;
         actor.write()?;
@@ -308,6 +329,13 @@ impl OrgStore {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage)?;
+        validate_actor(&tx, actor)?;
+        if let Some(channel) = channel_id {
+            let permitted:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM telegram_channels c JOIN tokens t ON t.id=c.service_token_id JOIN users u ON u.id=t.user_id WHERE c.id=?1 AND c.enabled=1 AND c.session_id=?2 AND c.service_user_id=?3 AND t.id=?4 AND t.revoked=0 AND t.expires_at>?5 AND u.role='member' AND t.scope='write')",params![channel.to_string(),session_id.map(|id|id.to_string()),actor.user_id.to_string(),actor.token_id.to_string(),now()?],|r|r.get(0)).map_err(storage)?;
+            if !permitted {
+                return Err(Error::Forbidden);
+            }
+        }
         let mut summary = String::new();
         let mut revision = None;
         let (agent_id, profile_id, shared) = if let Some(session) = session_id {
@@ -580,6 +608,14 @@ impl OrgStore {
         usize::try_from(count).map_err(storage)
     }
 }
+pub(crate) fn validate_actor(tx: &Transaction<'_>, actor: &Principal) -> Result<()> {
+    let valid:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM tokens t JOIN users u ON u.id=t.user_id WHERE t.id=?1 AND u.id=?2 AND u.role=?3 AND t.scope=?4 AND t.revoked=0 AND t.expires_at>?5)",params![actor.token_id.to_string(),actor.user_id.to_string(),actor.role.key(),actor.scope.key(),now()?],|r|r.get(0)).map_err(storage)?;
+    if valid {
+        Ok(())
+    } else {
+        Err(Error::Unauthorized)
+    }
+}
 fn issue(tx: &Transaction<'_>, user: Uuid, scope: Scope) -> Result<Secret> {
     Ok(identity::issue_until(tx, user, scope, now()? + 86400 * 30)?.token)
 }
@@ -767,6 +803,7 @@ mod tests {
             execution: &execution,
             agent_id: None,
             session_id: None,
+            channel_id: None,
         };
         let task = db.enqueue_request(&actor, &request).unwrap();
         assert_eq!(task.execution, execution);

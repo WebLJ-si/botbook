@@ -9,6 +9,7 @@ use std::{collections::BTreeSet, time::Duration};
 const MAX_RESPONSE: usize = 1024 * 1024;
 #[derive(Debug)]
 pub struct PollBatch {
+    pub received_updates: usize,
     pub messages: Vec<IncomingMessage>,
     pub next_offset: i64,
 }
@@ -204,6 +205,7 @@ impl Telegram {
             return Ok(PollBatch {
                 messages: Vec::new(),
                 next_offset: offset,
+                received_updates: 0,
             });
         }
         if offset < 0 {
@@ -219,6 +221,7 @@ impl Telegram {
             return Err(Error::ChannelUnavailable);
         }
         let mut batch = PollBatch {
+            received_updates: updates.len(),
             messages: Vec::new(),
             next_offset: offset,
         };

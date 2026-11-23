@@ -31,6 +31,8 @@ pub fn primary_org(store: &Store) -> Result<Uuid> {
     serde_json::from_slice(&data).map_err(|_| Error::Storage)
 }
 
+pub mod telegram;
+
 /// Local first-run initialization; publish non-secret metadata atomically while holding daemon lock.
 pub fn initialize(
     store: &Store,
@@ -79,4 +81,5 @@ pub fn initialize(
     Ok((org, token))
 }
 
+pub mod channel_supervisor;
 pub mod wizard;
