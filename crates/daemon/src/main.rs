@@ -48,10 +48,13 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             tokio::task::spawn_blocking(move || -> botbook_core::Result<()> {
                 let mut org = store.open(org)?;
                 if let Some(task) = org.claim()? {
+                    let context = org.context_for_worker(task.id)?;
                     let result = match &task.execution {
                         Execution::Mock | Execution::Agent => {
                             match org.profile_for_worker(task.profile_id)?.kind {
-                                DriverKind::Mock => MockDriver.answer(&task.input),
+                                DriverKind::Mock => {
+                                    MockDriver.answer_with_context(&task.input, context.as_ref())
+                                }
                                 DriverKind::ClaudeCli | DriverKind::CodexCli => {
                                     Err(Error::DriverUnavailable)
                                 }

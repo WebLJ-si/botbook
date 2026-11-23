@@ -68,3 +68,17 @@ Execution configuration participates in the idempotency contract. Reusing the sa
 POST tasks accepts optional agent_id (defaults to lead), and optional `execution:{kind:"agent"}` to use its bound profile. Migration 005 attaches old tasks to the existing lead/mock profile. Each newly queued task captures both agent ID and profile ID: rebindings affect future tasks only. Both agent/default mock execution reject a non-mock profile with a durable driver_unavailable failure; there is no implicit mock substitution for a CLI profile. Mechanical execution remains a non-LLM data operation.
 
 Profile directories are generated solely from UUIDs under the organization's profiles directory: separate home/config/workspace directories, mode 0700. No credentials are imported. Existing symlinks at these private directory paths are rejected. `serverctl profile-paths <uuid>` reads an administrator token on stdin and returns local operator paths, not credential values. This provisions storage; it is not a completed Claude/Codex login or sandbox implementation. Real headless execution, approval/MCP transport and profile login remain pending.
+
+## Server-owned sessions and memory
+
+- `GET/POST /v1/orgs/{org}/sessions`: list visible sessions or create with title, optional agent_id and shared (default false). Sharing requires admin; ordinary session creation requires write scope/role.
+- `GET /sessions/{session}`: metadata, summary and revision. Guests see only shared sessions.
+- `GET /sessions/{session}/messages?before=<id>`: latest 100 messages, chronological publication order, with a cursor for older history.
+- `POST /sessions/{session}/messages`: content, optional approval (default true), and Idempotency-Key header. Atomically appends the user message and enqueues an agent task; repeats do not duplicate history. Server assigns roles; a supplied role field is rejected.
+- `POST /sessions/{session}/summary`: summary (up to 8 KiB), expected_revision; stale updates return 409. Summary is user-authored data, never server instructions.
+- `GET /sessions/{session}/context`: bounded latest history/summary preview, trust=untrusted_data and frozen=false.
+- `GET /tasks/{task}/context`: context for that task, or 404 for non-session work. On first claim it is persisted with frozen=true; retry/recovery reuses it.
+
+Tasks persist an explicit enqueue sequence; a session's earlier unfinished task blocks later turns, including awaiting approval. Other sessions can proceed. Queue ordering no longer depends on random UUID sorting within the same second. Each task snapshots profile, summary and enqueue revision. First claim captures logical user/assistant turns through the task's own user message, including earlier replies published later, but excludes future user turns and its own answer. Completion appends one assistant message in the same transaction as task/event/audit; duplicate completion cannot duplicate a reply.
+
+Context content is bounded to 32 KiB (metadata excluded), at most 20 recent messages and at most 8 KiB summary, with UTF-8-safe truncation reported explicitly. Session previews use a consistent SQLite read transaction. Context is passed through the driver interface as structured data; the mock driver still returns a deterministic echo. Mock handoff tests demonstrate server-side history preservation, not real-model memory or prompt-injection immunity. CLI integration and actual provider resume remain unverified.

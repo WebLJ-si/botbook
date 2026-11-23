@@ -1,0 +1,11 @@
+CREATE TABLE sessions (id TEXT PRIMARY KEY,agent_id TEXT NOT NULL REFERENCES agents(id),title TEXT NOT NULL,shared INTEGER NOT NULL CHECK(shared IN (0,1)),summary TEXT NOT NULL DEFAULT '',revision INTEGER NOT NULL DEFAULT 0,created_by TEXT NOT NULL REFERENCES users(id));
+ALTER TABLE tasks ADD COLUMN session_id TEXT REFERENCES sessions(id);
+ALTER TABLE tasks ADD COLUMN context_summary TEXT NOT NULL DEFAULT '';
+ALTER TABLE tasks ADD COLUMN context_revision INTEGER;
+ALTER TABLE tasks ADD COLUMN context_snapshot TEXT CHECK(context_snapshot IS NULL OR json_valid(context_snapshot));
+ALTER TABLE tasks ADD COLUMN enqueue_seq INTEGER NOT NULL DEFAULT 0;
+UPDATE tasks SET enqueue_seq=rowid;
+CREATE UNIQUE INDEX tasks_enqueue_seq ON tasks(enqueue_seq);
+CREATE TABLE session_messages (id INTEGER PRIMARY KEY AUTOINCREMENT,session_id TEXT NOT NULL REFERENCES sessions(id),task_id TEXT NOT NULL REFERENCES tasks(id),role TEXT NOT NULL CHECK(role IN ('user','assistant')),content TEXT NOT NULL,UNIQUE(task_id,role));
+CREATE INDEX session_messages_lookup ON session_messages(session_id,id);
+PRAGMA user_version=6;

@@ -3,7 +3,14 @@ use botbook_core::{Error, Result};
 
 pub trait AgentDriver: Send + Sync {
     fn name(&self) -> &'static str;
-    fn answer(&self, untrusted_input: &str) -> Result<String>;
+    fn answer(&self, untrusted_input: &str) -> Result<String> {
+        self.answer_with_context(untrusted_input, None)
+    }
+    fn answer_with_context(
+        &self,
+        untrusted_input: &str,
+        context: Option<&botbook_core::SessionContext>,
+    ) -> Result<String>;
 }
 /// Deterministic test double. It has no tools, subprocesses or network access.
 pub struct MockDriver;
@@ -11,7 +18,11 @@ impl AgentDriver for MockDriver {
     fn name(&self) -> &'static str {
         "mock"
     }
-    fn answer(&self, untrusted_input: &str) -> Result<String> {
+    fn answer_with_context(
+        &self,
+        untrusted_input: &str,
+        _context: Option<&botbook_core::SessionContext>,
+    ) -> Result<String> {
         Ok(format!("mock: {untrusted_input}"))
     }
 }
@@ -21,7 +32,11 @@ impl AgentDriver for UnavailableCliDriver {
     fn name(&self) -> &'static str {
         "unavailable_cli"
     }
-    fn answer(&self, _: &str) -> Result<String> {
+    fn answer_with_context(
+        &self,
+        _: &str,
+        _context: Option<&botbook_core::SessionContext>,
+    ) -> Result<String> {
         Err(Error::DriverUnavailable)
     }
 }

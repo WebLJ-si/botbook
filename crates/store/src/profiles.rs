@@ -300,6 +300,7 @@ mod tests {
                     key: "binding",
                     execution: &Execution::Agent,
                     agent_id: Some(agent.id),
+                    session_id: None,
                 },
             )
             .unwrap();

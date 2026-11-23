@@ -158,6 +158,45 @@ with tempfile.TemporaryDirectory(prefix="botbook-smoke-") as directory:
         assert "event: failed" in request(failed_path + "/events", raw=True)
         assert request(failed_path)["error"] == "invalid_input"
         assert request("/health", extra={"X-Organization-ID": org})["status"] == "ok"
+        sessions_path = f"/v1/orgs/{org}/sessions"
+        conversation = request(sessions_path, "POST", {"title": "Persistent chat", "agent_id": agent["id"]}, expected=201)
+        conversation_path = sessions_path + "/" + conversation["id"]
+        request(conversation_path, auth=guest, expected=403)
+        request(conversation_path + "/messages", "POST", {"content": "reader cannot write"}, auth=reader,
+                extra={"Idempotency-Key": "session-denied"}, expected=403)
+        request(conversation_path + "/messages", "POST", {"content": "data", "role": "system"},
+                extra={"Idempotency-Key": "role-injection"}, expected=400)
+        request(conversation_path + "/summary", "POST", {"summary": "handoff summary", "expected_revision": 0})
+        first = request(conversation_path + "/messages", "POST", {"content": "first session turn", "approval": False},
+                        extra={"Idempotency-Key": "session-first"}, expected=201)
+        assert "event: completed" in request(path + "/" + first["id"] + "/events", raw=True)
+        stop()
+        start()
+        assert len(request(conversation_path + "/messages")) == 2
+        second = request(conversation_path + "/messages", "POST", {"content": "second session turn", "approval": True},
+                         extra={"Idempotency-Key": "session-second"}, expected=201)
+        current_revision = request(conversation_path)["revision"]
+        request(conversation_path + "/summary", "POST", {"summary": "changed for future turns", "expected_revision": current_revision})
+        request(conversation_path + "/summary", "POST", {"summary": "stale write", "expected_revision": 0}, expected=409)
+        handoff = request(profiles_path, "POST", {"name": "handoff-mock", "kind": "mock"}, expected=201)
+        request(agents_path + "/" + agent["id"] + "/profile", "POST", {"profile_id": handoff["profile"]["id"]}, expected=204)
+        third = request(conversation_path + "/messages", "POST", {"content": "future session turn", "approval": False},
+                        extra={"Idempotency-Key": "session-third"}, expected=201)
+        assert request(path + "/" + third["id"])["state"] == "queued"
+        request(path + "/" + second["id"] + "/approve", "POST", expected=204)
+        assert "event: completed" in request(path + "/" + second["id"] + "/events", raw=True)
+        frozen = request(path + "/" + second["id"] + "/context")
+        assert frozen["frozen"] is True and frozen["trust"] == "untrusted_data"
+        assert frozen["summary"] == "handoff summary"
+        assert [message["content"] for message in frozen["messages"]] == ["first session turn", "mock: first session turn", "second session turn"]
+        assert "event: completed" in request(path + "/" + third["id"] + "/events", raw=True)
+        transferred = request(path + "/" + third["id"] + "/context")
+        assert len(transferred["messages"]) == 5 and transferred["summary"] == "changed for future turns"
+        assert third["profile_id"] == handoff["profile"]["id"]
+        assert second["profile_id"] != third["profile_id"]
+        assert len(request(conversation_path + "/messages")) == 6
+        request(conversation_path + "/context", auth=guest, expected=403)
+        assert request(conversation_path + "/context")["trust"] == "untrusted_data"
         backup = Path(run([str(BIN / "serverctl"), "backup"], env).strip())
         assert backup.is_relative_to(Path(directory))
         with sqlite3.connect(backup) as database:

@@ -14,6 +14,7 @@ mod identity;
 mod keystore;
 mod mfa;
 mod profiles;
+mod sessions;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -132,6 +133,15 @@ impl Store {
     }
 }
 
+struct StoredTaskRequest {
+    id: String,
+    input: String,
+    shared: bool,
+    approval: bool,
+    execution: String,
+    agent: String,
+    session: Option<String>,
+}
 pub struct OrgStore {
     conn: Connection,
     folder: PathBuf,
@@ -153,10 +163,10 @@ impl OrgStore {
         let version: i64 = conn
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .map_err(storage)?;
-        if version > 5 {
+        if version > 6 {
             return Err(Error::Storage);
         }
-        if version < 5 {
+        if version < 6 {
             let tx = conn
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(storage)?;
@@ -181,6 +191,10 @@ impl OrgStore {
             }
             if current < 5 {
                 tx.execute_batch(include_str!("../migrations/005-profiles.sql"))
+                    .map_err(storage)?;
+            }
+            if current < 6 {
+                tx.execute_batch(include_str!("../migrations/006-sessions.sql"))
                     .map_err(storage)?;
             }
             tx.commit().map_err(storage)?;
@@ -259,6 +273,7 @@ impl OrgStore {
                 key,
                 execution: &Execution::Mock,
                 agent_id: None,
+                session_id: None,
             },
         )
     }
@@ -274,32 +289,57 @@ impl OrgStore {
             key,
             execution,
             agent_id,
+            session_id,
         } = *request;
         let execution = serde_json::to_string(execution).map_err(storage)?;
         actor.write()?;
         if input.is_empty() || input.len() > 32768 || key.is_empty() || key.len() > 200 {
             return Err(Error::InvalidInput);
         }
-        // Visibility changes are administrative; guests must never gain data through a member's toggle.
-        if shared {
+        if shared && session_id.is_none() {
             actor.admin()?;
         }
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage)?;
-        let (agent_id, profile_id) = profiles::resolve_agent(&tx, agent_id)?;
-        let existing: Option<(String,String,bool,bool,String,String)> = tx.query_row("SELECT id,input,shared,requires_approval,execution,agent_id FROM tasks WHERE created_by=?1 AND idempotency_key=?2", params![actor.user_id.to_string(),key], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?))).optional().map_err(storage)?;
-        if let Some((id, old_input, old_shared, state, old_execution, old_agent)) = existing {
-            if old_input != input
-                || old_shared != shared
-                || state != approval
-                || old_execution != execution
-                || old_agent != agent_id.to_string()
+        let mut summary = String::new();
+        let mut revision = None;
+        let (agent_id, profile_id, shared) = if let Some(session) = session_id {
+            let (bound, shared, context, version): (String, bool, String, i64) = tx
+                .query_row(
+                    "SELECT agent_id,shared,summary,revision FROM sessions WHERE id=?1",
+                    [session.to_string()],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                )
+                .optional()
+                .map_err(storage)?
+                .ok_or(Error::NotFound)?;
+            actor.read(shared)?;
+            let bound = uuid(bound)?;
+            if agent_id.is_some_and(|requested| requested != bound) {
+                return Err(Error::InvalidInput);
+            }
+            let (agent, profile) = profiles::resolve_agent(&tx, Some(bound))?;
+            summary = context;
+            revision = Some(version + 1);
+            (agent, profile, shared)
+        } else {
+            let (agent, profile) = profiles::resolve_agent(&tx, agent_id)?;
+            (agent, profile, shared)
+        };
+        let old=tx.query_row("SELECT id,input,shared,requires_approval,execution,agent_id,session_id FROM tasks WHERE created_by=?1 AND idempotency_key=?2",params![actor.user_id.to_string(),key],|r|Ok(StoredTaskRequest{id:r.get(0)?,input:r.get(1)?,shared:r.get(2)?,approval:r.get(3)?,execution:r.get(4)?,agent:r.get(5)?,session:r.get(6)?})).optional().map_err(storage)?;
+        if let Some(old) = old {
+            if old.input != input
+                || old.shared != shared
+                || old.approval != approval
+                || old.execution != execution
+                || old.agent != agent_id.to_string()
+                || old.session != session_id.map(|id| id.to_string())
             {
                 return Err(Error::Conflict);
             }
-            let id = uuid(id)?;
+            let id = uuid(old.id)?;
             drop(tx);
             return self.task(actor, id);
         }
@@ -309,39 +349,33 @@ impl OrgStore {
         } else {
             "queued"
         };
-        tx.execute("INSERT INTO tasks(id,input,state,shared,created_by,idempotency_key,created_at,requires_approval,execution,agent_id,profile_id) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)", params![id.to_string(),input,state,shared,actor.user_id.to_string(),key,now()?,approval,execution,agent_id.to_string(),profile_id.to_string()]).map_err(storage)?;
+        tx.execute("INSERT INTO tasks(id,input,state,shared,created_by,idempotency_key,created_at,requires_approval,execution,agent_id,profile_id,session_id,context_summary,context_revision,enqueue_seq) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,(SELECT COALESCE(MAX(enqueue_seq),0)+1 FROM tasks))",params![id.to_string(),input,state,shared,actor.user_id.to_string(),key,now()?,approval,execution,agent_id.to_string(),profile_id.to_string(),session_id.map(|id|id.to_string()),summary,revision]).map_err(storage)?;
         audit(
             &tx,
             &actor.user_id.to_string(),
             "task.created",
             &id.to_string(),
         )?;
+        if let Some(session) = session_id {
+            tx.execute("INSERT INTO session_messages(session_id,task_id,role,content) VALUES (?1,?2,'user',?3)",params![session.to_string(),id.to_string(),input]).map_err(storage)?;
+            tx.execute(
+                "UPDATE sessions SET revision=revision+1 WHERE id=?1",
+                [session.to_string()],
+            )
+            .map_err(storage)?;
+            audit(
+                &tx,
+                &actor.user_id.to_string(),
+                "session.message_added",
+                &session.to_string(),
+            )?;
+        }
         event(&tx, id, state, "")?;
         tx.commit().map_err(storage)?;
         self.task(actor, id)
     }
     pub fn task(&self, actor: &Principal, id: Uuid) -> Result<Task> {
-        let (input, state, output, shared, execution, error,agent,profile) = self
-            .conn
-            .query_row(
-                "SELECT input,state,output,shared,execution,error_key,agent_id,profile_id FROM tasks WHERE id=?1",
-                [id.to_string()],
-                |r| {
-                    Ok((
-                        r.get::<_, String>(0)?,
-                        r.get::<_, String>(1)?,
-                        r.get::<_, Option<String>>(2)?,
-                        r.get::<_, bool>(3)?,
-                        r.get::<_, String>(4)?,
-                        r.get::<_, Option<String>>(5)?,
-                        r.get::<_,String>(6)?,
-                        r.get::<_,String>(7)?,
-                    ))
-                },
-            )
-            .optional()
-            .map_err(storage)?
-            .ok_or(Error::NotFound)?;
+        let (input,state,output,shared,execution,error,agent,profile,session)=self.conn.query_row("SELECT input,state,output,shared,execution,error_key,agent_id,profile_id,session_id FROM tasks WHERE id=?1",[id.to_string()],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,Option<String>>(2)?,r.get::<_,bool>(3)?,r.get::<_,String>(4)?,r.get::<_,Option<String>>(5)?,r.get::<_,String>(6)?,r.get::<_,String>(7)?,r.get::<_,Option<String>>(8)?))).optional().map_err(storage)?.ok_or(Error::NotFound)?;
         let task = Task {
             id,
             input,
@@ -352,6 +386,7 @@ impl OrgStore {
             error,
             agent_id: uuid(agent)?,
             profile_id: uuid(profile)?,
+            session_id: session.map(uuid).transpose()?,
         };
         actor.read(task.shared)?;
         Ok(task)
@@ -421,20 +456,12 @@ impl OrgStore {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage)?;
-        let row = tx.query_row("SELECT id,input,shared,execution,agent_id,profile_id FROM tasks WHERE state='queued' ORDER BY created_at,id LIMIT 1", [], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,bool>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?))).optional().map_err(storage)?;
-        let Some((id, input, shared, execution, agent, profile)) = row else {
+        let row=tx.query_row("SELECT t.id,t.input,t.shared,t.execution,t.agent_id,t.profile_id,t.session_id FROM tasks t WHERE t.state='queued' AND (t.session_id IS NULL OR NOT EXISTS(SELECT 1 FROM tasks earlier WHERE earlier.session_id=t.session_id AND earlier.enqueue_seq<t.enqueue_seq AND earlier.state IN ('awaiting_approval','queued','running'))) ORDER BY t.enqueue_seq LIMIT 1",[],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,bool>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?,r.get::<_,Option<String>>(6)?))).optional().map_err(storage)?;
+        let Some((id, input, shared, execution, agent, profile, session)) = row else {
             return Ok(None);
         };
         let id = uuid(id)?;
-        tx.execute(
-            "UPDATE tasks SET state='running' WHERE id=?1",
-            [id.to_string()],
-        )
-        .map_err(storage)?;
-        audit(&tx, "daemon", "task.started", &id.to_string())?;
-        event(&tx, id, "running", "")?;
-        tx.commit().map_err(storage)?;
-        Ok(Some(Task {
+        let task = Task {
             id,
             input,
             shared,
@@ -444,7 +471,18 @@ impl OrgStore {
             error: None,
             agent_id: uuid(agent)?,
             profile_id: uuid(profile)?,
-        }))
+            session_id: session.map(uuid).transpose()?,
+        };
+        tx.execute(
+            "UPDATE tasks SET state='running' WHERE id=?1",
+            [id.to_string()],
+        )
+        .map_err(storage)?;
+        audit(&tx, "daemon", "task.started", &id.to_string())?;
+        event(&tx, id, "running", "")?;
+        sessions::capture(&tx, id)?;
+        tx.commit().map_err(storage)?;
+        Ok(Some(task))
     }
     pub fn complete(&mut self, task: Uuid, output: &str) -> Result<()> {
         let tx = self
@@ -462,6 +500,8 @@ impl OrgStore {
             return Err(Error::Conflict);
         }
         audit(&tx, "daemon", "task.completed", &task.to_string())?;
+        tx.execute("INSERT INTO session_messages(session_id,task_id,role,content) SELECT session_id,id,'assistant',?1 FROM tasks WHERE id=?2 AND session_id IS NOT NULL",params![output,task.to_string()]).map_err(storage)?;
+        tx.execute("UPDATE sessions SET revision=revision+1 WHERE id=(SELECT session_id FROM tasks WHERE id=?1)",[task.to_string()]).map_err(storage)?;
         event(&tx, task, "answer", output)?;
         event(&tx, task, "completed", "")?;
         tx.commit().map_err(storage)
@@ -721,6 +761,7 @@ mod tests {
             key: "mechanical",
             execution: &execution,
             agent_id: None,
+            session_id: None,
         };
         let task = db.enqueue_request(&actor, &request).unwrap();
         assert_eq!(task.execution, execution);

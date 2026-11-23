@@ -26,7 +26,7 @@ Status vocabulary: DONE only with evidence; PARTIAL; NOT DONE; COULD NOT TEST (e
 - [ ] Fail-closed sandbox abstraction.
 - [ ] Channel abstraction; optional Telegram reference.
 - [ ] Mock daemon, initial setup, profile/agent metadata API, separate private directories and serverctl paths complete; real runner configuration/login/transport NOT DONE.
-- [ ] Queue, approvals, persistent events and lead/mock profile complete; pure mechanical SHA-256/JSON validation/selection complete; full sessions/memory NOT DONE.
+- [x] Durable queue, task approvals/events, lead binding, mechanical SHA-256/JSON operations, persistent sessions/history and summary/context (basic memory layers 1/2) verified.
 - [ ] Docker/Compose/PUID/PGID/healthcheck examples, CI workflow and docs added; Compose static validation passed; base Docker image/runtime/PUID/health checks passed on Desktop ARM64; Compose boot/TrueNAS remain unverified.
 - [ ] scripts/gate-f1.sh passed with explicit mock/real distinction.
 
@@ -92,3 +92,11 @@ The smoke script uses a temporary DATA_DIR, no model calls and no printed creden
 - Tasks capture profile/agent IDs when queued; rebind affects future tasks only. Migration 005 preserves old lead/mock bindings.
 - `sh scripts/check-core.sh`: 23 Rust tests plus core/MFA process smokes; tests cover separate paths, symlink rejection, binding snapshot, roles, actual-process unavailable CLI task and explicit bound mock task.
 - Mechanical milestone 7138584 passed Linux CI 45156104487.
+
+### Sessions and memory milestone — 2026-11-23
+- Migration 006 adds sessions, user/assistant history, summary/revision, explicit FIFO sequence and context snapshots; no duplicate messages on idempotent retry/completion.
+- Shared visibility, writer permissions, optimistic summary updates and untrusted-data role labeling enforced.
+- First claim freezes bounded context; retries preserve it and future turns cannot alter it. Earlier replies are included even when published after a subsequent user message. Per-session ordering includes approval-blocked turns.
+- Driver interface receives structured context; mock remains explicitly an echo. Actual provider memory/resume is not claimed.
+- `sh scripts/check-core.sh`: 25 Rust tests + core/MFA process smokes pass. Actual-process flow covers restart/history, profile handoff, snapshot/summary preservation, future-message exclusion and role-field injection rejection.
+- Profile milestone 3ee3650 passed Linux CI 45157104462 (core/container).

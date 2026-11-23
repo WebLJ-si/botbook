@@ -157,6 +157,7 @@ pub struct Task {
     pub error: Option<String>,
     pub agent_id: Uuid,
     pub profile_id: Uuid,
+    pub session_id: Option<Uuid>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct Event {
@@ -262,6 +263,7 @@ pub struct EnqueueRequest<'a> {
     pub key: &'a str,
     pub execution: &'a Execution,
     pub agent_id: Option<Uuid>,
+    pub session_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
@@ -303,4 +305,42 @@ pub struct Agent {
     pub id: Uuid,
     pub name: String,
     pub profile_id: Uuid,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct Session {
+    pub id: Uuid,
+    pub agent_id: Uuid,
+    pub title: String,
+    pub shared: bool,
+    pub summary: String,
+    pub revision: i64,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MessageRole {
+    User,
+    Assistant,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct SessionMessage {
+    pub id: i64,
+    pub task_id: Uuid,
+    pub role: MessageRole,
+    pub content: String,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ContextTrust {
+    UntrustedData,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct SessionContext {
+    pub frozen: bool,
+    pub session_id: Uuid,
+    pub revision: i64,
+    pub trust: ContextTrust,
+    pub summary: String,
+    pub messages: Vec<SessionMessage>,
+    pub truncated: bool,
 }

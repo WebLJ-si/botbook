@@ -18,6 +18,7 @@ use utoipa::{OpenApi, ToSchema};
 mod identity;
 mod mfa;
 mod profiles;
+mod sessions;
 
 #[derive(Clone)]
 pub struct ApiState {
@@ -118,6 +119,7 @@ async fn create_task(
                 key: &key,
                 execution: &body.execution,
                 agent_id: body.agent_id,
+                session_id: None,
             },
         )
     })
@@ -235,7 +237,7 @@ async fn spec(
     Ok(Json(openapi()))
 }
 #[derive(OpenApi)]
-#[openapi(paths(create_task,get_task,approve_task,task_events,health,spec,identity::login,identity::list_tokens,identity::create_token,identity::rotate,identity::revoke,identity::logout,mfa::begin,mfa::confirm,mfa::disable,profiles::profiles,profiles::create_profile,profiles::agents,profiles::create_agent,profiles::rebind),components(schemas(CreateTask,Task)),modifiers(&Security))]
+#[openapi(paths(create_task,get_task,approve_task,task_events,health,spec,identity::login,identity::list_tokens,identity::create_token,identity::rotate,identity::revoke,identity::logout,mfa::begin,mfa::confirm,mfa::disable,profiles::profiles,profiles::create_profile,profiles::agents,profiles::create_agent,profiles::rebind,sessions::list,sessions::create,sessions::session,sessions::messages,sessions::send,sessions::summary,sessions::context,sessions::task_context),components(schemas(CreateTask,Task)),modifiers(&Security))]
 struct ApiDoc;
 struct Security;
 impl utoipa::Modify for Security {
@@ -257,6 +259,7 @@ pub fn router(store: Store) -> Router {
         .merge(identity::router())
         .merge(mfa::router())
         .merge(profiles::router())
+        .merge(sessions::router())
         .route("/health", get(health))
         .route("/v1/orgs/{org}/openapi.json", get(spec))
         .route("/v1/orgs/{org}/tasks", post(create_task))
