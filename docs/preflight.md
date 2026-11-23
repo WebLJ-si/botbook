@@ -1,0 +1,11 @@
+# Preflight — 2026-11-23
+- rustc 1.99.1 (58cf8f9c3 2026-10-13), cargo 1.99.1 (5f94df478 2026-08-27).
+- docker 29.0.1; daemon unavailable (socket absent).
+- claude 2.1.220; status command reports API configuration, subscription NOT VERIFIED.
+- codex-cli 0.146.0; `codex login status`: Logged in using ChatGPT.
+- `git ls-remote origin` succeeds; target repository initially empty.
+- `curl -I https://index.crates.io/config.json`: HTTP 200.
+- OpenMausBot shallow clone succeeded into /tmp/botbook-openmausbot.
+- cargo-deny 0.21.0 available.
+- Source design docs/nacrt.md absent; provisional guide saved in docs/implementation-guide.md.
+- No credential files inspected or copied; no model requests made.

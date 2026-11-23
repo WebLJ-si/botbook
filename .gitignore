@@ -1,0 +1,6 @@
+/target/
+/data/
+/.env
+/spikes/**/work/
+*.sqlite*
+.DS_Store
