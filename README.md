@@ -26,7 +26,7 @@ cargo run -p botbook-daemon --bin serverctl -- verify-audit
 cargo run -p botbook-daemon --bin serverctl -- backup
 ```
 
-Setup/admin credentials are supplied via stdin, never command arguments. Setup and add-user return a token once to stdout; do not redirect that output into shared logs. See [docs/api.md](docs/api.md) for requests and [docs/truenas.md](docs/truenas.md) for container limitations. Docker Desktop ARM64 image/runtime smoke passed; TrueNAS and actual Compose boot remain unverified. Per-agent Linux isolation probes failed on this Desktop kernel.
+Setup/admin credentials are supplied via stdin, never command arguments. Setup and add-user return a token once to stdout; do not redirect that output into shared logs. See [docs/api.md](docs/api.md) for requests and [docs/truenas.md](docs/truenas.md) for container limitations. Docker Desktop ARM64 runtime and isolated Compose boot smokes passed; Linux host networking and TrueNAS remain unverified. Per-agent Linux isolation probes failed on this Desktop kernel.
 
 ## Boundaries
 

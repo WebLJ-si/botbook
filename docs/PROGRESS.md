@@ -27,7 +27,7 @@ Status vocabulary: DONE only with evidence; PARTIAL; NOT DONE; COULD NOT TEST (e
 - [x] Default-off Telegram channel: encrypted configuration, explicit activation, scoped service identity, durable ingest/outbox, supervised polling/delivery and uncertainty resolution (fake/local transport tests; real account COULD NOT TEST).
 - [ ] Mock daemon, localized first-run wizard, profile/agent metadata API, separate private directories and serverctl paths complete; real runner configuration/login/transport NOT DONE.
 - [x] Durable queue, task approvals/events, lead binding, mechanical SHA-256/JSON operations, persistent sessions/history and summary/context (basic memory layers 1/2) verified.
-- [ ] Docker/Compose/PUID/PGID/healthcheck examples, CI workflow and docs added; Compose static validation passed; base Docker image/runtime/PUID/health checks passed on Desktop ARM64; Compose boot/TrueNAS remain unverified.
+- [ ] Docker/Compose/PUID/PGID/healthcheck and CI verified on Desktop ARM64, including isolated Compose boot; Linux host-network/TrueNAS variant remains unverified.
 - [ ] scripts/gate-f1.sh passed with explicit mock/real distinction.
 
 ## F2 — accounts, memory, local agents
@@ -55,7 +55,7 @@ Combined integration check: 72 Rust tests pass, fmt/clippy -D warnings, cargo-de
 
 ## Actual-process evidence
 `sh scripts/check-core.sh` uses temporary DATA_DIR values and synthetic credentials. It checks mock HTTP/SSE, durable restart, approvals/rejection, roles, scoped identity/MFA, sessions/context, mechanical tasks, unavailable CLI behavior, backups, audit tampering, exclusive lock and localized first-run setup.
-`docker compose config --quiet` passed; the earlier base image passed ARM64 runtime smoke. The latest wizard/gateway image also passed a fresh ARM64 Docker smoke (read-only root, PUID/PGID, wizard, default-off channels, graceful restart, SSE, backup/audit). Actual Compose boot remains unverified. The daemon binds loopback only; no production-readiness claim.
+`docker compose config --quiet` passed; the earlier base image passed ARM64 runtime smoke. The latest wizard/gateway image also passed a fresh ARM64 Docker smoke (read-only root, PUID/PGID, wizard, default-off channels, graceful restart, SSE, backup/audit). Isolated Compose boot passed with a private volume and no network; Linux host networking/TrueNAS remain unverified. The daemon binds loopback only; no production-readiness claim.
 `scripts/gate-f1.sh` deliberately fails after core checks because real CLI transport and a proven per-agent sandbox remain unavailable. Pure router policy is tested groundwork, not completed F2 fallback execution.
 
 ### Identity milestone — 2026-11-23
@@ -131,3 +131,7 @@ Combined integration check: 72 Rust tests pass, fmt/clippy -D warnings, cargo-de
 - Combined check-core: 72 Rust tests plus core/MFA/wizard process smokes pass. Gateway tests use fake transport; HTTP codec tests use loopback only. No real Telegram account/model calls; real-account behavior unverified. See docs/channels.md.
 
 Container evidence for gateway integration: `docker build -t botbook:dev .` succeeded (image ID sha256:442c6a9841dbcea484ab0dc89c010bd28ee15c87d5a5f271889cd768d0f8cab9; local multi-platform manifest sha256:739355ac593b935df071dca171c3e19575b2f1eb2bcb153925f09bb17b5888d9). `python3 scripts/smoke-docker.py` passed including wizard setup/reinitialization denial, default-off channels and graceful exit code zero. No actual provider calls. Router 08b9d16 and wizard a17dc6b passed both Linux CI jobs, runs 45235803361 and 45236136453.
+
+### Compose runtime verification — 2026-11-23
+- `python3 scripts/smoke-compose.py` passes using the repository Compose service plus a validated private-volume/no-network/read-only test override. Creates owner via Slovenian wizard; verifies PUID/PGID, default-off channels, mock SSE, graceful stop/restart, durable task read and audit. Cleanup removes only the unique test project/volume and is checked.
+- CI container job runs this alongside direct Docker smoke. Latest full check-core still passes 72 Rust tests and three process smokes. TrueNAS hardware and production Linux host-network variant remain unverified.
