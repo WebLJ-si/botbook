@@ -8,3 +8,4 @@ cargo deny check
 cargo build --workspace
 python3 scripts/smoke-core.py
 python3 scripts/smoke-mfa.py
+python3 scripts/smoke-wizard.py

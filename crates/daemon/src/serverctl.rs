@@ -1,7 +1,7 @@
 use botbook_core::{Error, Role, Scope, Secret, Uuid};
-use botbook_daemon::{lock, primary_org, store};
+use botbook_daemon::{initialize, primary_org, store, wizard};
 use std::{
-    io::{self, BufRead, Write},
+    io::{self, BufRead},
     str::FromStr,
 };
 
@@ -29,7 +29,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|arg| arg == "--help") || args.is_empty() {
         println!(
-            "serverctl init <organization> <owner> (password on stdin)\nserverctl profile-paths <id> (admin token on stdin)\nserverctl verify-audit\nserverctl backup\nserverctl add-user <name> <role> <scope> (admin token, then password on stdin)\nserverctl openapi"
+            "{}\nserverctl init <organization> <owner> (password on stdin)\nserverctl profile-paths <id> (admin token on stdin)\nserverctl verify-audit\nserverctl backup\nserverctl add-user <name> <role> <scope> (admin token, then password on stdin)\nserverctl openapi",
+            wizard::help_text("en")?
         );
         return Ok(());
     }
@@ -45,31 +46,18 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .as_slice()
     {
         ["init", name, owner] => {
-            let _lock = lock(&store)?;
-            let config = store.root().join("organization.json");
-            if config.exists() {
-                return Err(Error::Conflict.into());
-            }
             let password = secret_line()?;
-            let (org, token) = store.bootstrap(name, owner, &password)?;
-            let value = serde_json::to_vec(&org)?;
-            // create_new prevents replacement, even if another local initializer races us.
-            let mut options = std::fs::OpenOptions::new();
-            options.create_new(true).write(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                options.mode(0o600);
-            }
-            let mut file = options.open(config)?;
-            file.write_all(&value)?;
-            file.sync_all()?;
+            let (org, token) = initialize(&store, name, owner, &password)?;
             // Deliberate one-time credential delivery to the calling administrator, not a log.
             println!(
                 "{}",
                 serde_json::json!({"organization_id":org,"token":token.expose(),"driver":"mock"})
             );
         }
+        ["wizard"] | ["wizard", "en"] => wizard::run(&store, "en")
+            .map_err(|error| io::Error::other(wizard::error_text("en", &error)))?,
+        ["wizard", "sl"] => wizard::run(&store, "sl")
+            .map_err(|error| io::Error::other(wizard::error_text("sl", &error)))?,
         ["profile-paths", id] => {
             let token = secret_line()?;
             let org = store.open(primary_org(&store)?)?;

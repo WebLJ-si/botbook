@@ -13,5 +13,16 @@
   "audit_invalid": "Preverjanje revizijske sledi ni uspelo",
   "driver_unavailable": "Gonilnik agenta ni na voljo",
   "rate_limited": "Preveč poskusov; poskusite pozneje",
-  "channel_unavailable": "Kanal ni na voljo"
+  "channel_unavailable": "Kanal ni na voljo",
+  "wizard_intro": "Začetna nastavitev. Geslo mora vsebovati od 12 do 1024 bajtov. Vrstice pri cevnem vhodu: organizacija, lastnik, geslo, potrditev, gonilnik.",
+  "wizard_organization": "Ime organizacije:",
+  "wizard_owner": "Uporabniško ime lastnika:",
+  "wizard_password": "Geslo lastnika (v terminalu je skrito):",
+  "wizard_confirm_password": "Potrdite geslo lastnika:",
+  "wizard_driver": "Začetni gonilnik [mock/claude/codex, privzeto mock]:",
+  "wizard_mock_ready": "Nastavitev je končana. Vodilni agent uporablja lokalni poskusni gonilnik mock.",
+  "wizard_cli_unavailable": "Nastavitev je končana. Vodilni agent uporablja metapodatke izbranega profila CLI. Pravo izvajanje CLI ni na voljo. Uporaba naročnine je izklopljena; prijava pri ponudniku in uvoz poverilnic nista bila izvedena.",
+  "wizard_profile_failed": "Organizacija je nastavljena, nastavitev profila pa ni uspela. Konfiguracijo dokončajte z začetnim žetonom ali prijavo z geslom lastnika.",
+  "wizard_secure_token": "Spodnji začetni skrbniški žeton shranite v varen upravljalnik gesel. Tukaj je prikazan samo enkrat; izpis naj ostane zaseben.",
+  "wizard_help": "serverctl wizard [en|sl] (začetna nastavitev; gesli sta v terminalu skriti)"
 }

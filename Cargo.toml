@@ -33,3 +33,4 @@ zeroize = "1.9.2"
 chacha20poly1305 = "0.10.1"
 totp-rs = { version = "6.0.0", default-features = false, features = ["std", "otpauth", "zeroize"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
+rpassword = "7.5.5"

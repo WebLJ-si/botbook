@@ -13,5 +13,16 @@
   "audit_invalid": "Audit verification failed",
   "driver_unavailable": "Agent driver unavailable",
   "rate_limited": "Too many attempts; try later",
-  "channel_unavailable": "Channel unavailable"
+  "channel_unavailable": "Channel unavailable",
+  "wizard_intro": "First-run setup. Passwords must contain 12 to 1024 bytes. Piped input: organization, owner, password, confirmation, driver.",
+  "wizard_organization": "Organization name:",
+  "wizard_owner": "Owner username:",
+  "wizard_password": "Owner password (hidden in a terminal):",
+  "wizard_confirm_password": "Confirm owner password:",
+  "wizard_driver": "Initial driver [mock/claude/codex, default mock]:",
+  "wizard_mock_ready": "Setup complete. The lead agent uses the local mock driver.",
+  "wizard_cli_unavailable": "Setup complete. The lead agent uses the selected CLI profile metadata. Real CLI execution is unavailable. Subscription use is disabled; no provider login or credential import was performed.",
+  "wizard_profile_failed": "The organization was initialized, but profile setup failed. Use the initial token or sign in with the owner password to finish configuration.",
+  "wizard_secure_token": "Save the initial administrator token below in a secure password manager. It is shown once here; keep this output private.",
+  "wizard_help": "serverctl wizard [en|sl] (interactive setup; passwords hidden in a terminal)"
 }

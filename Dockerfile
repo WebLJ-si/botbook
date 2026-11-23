@@ -3,6 +3,7 @@ FROM rust:1-bookworm AS build
 WORKDIR /build
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
+COPY i18n ./i18n
 RUN cargo build --locked --release -p botbook-daemon
 
 FROM debian:bookworm-slim
