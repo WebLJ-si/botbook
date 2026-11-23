@@ -51,7 +51,7 @@ Status vocabulary: DONE only with evidence; PARTIAL; NOT DONE; COULD NOT TEST (e
 No web UI, voice, 3D or business-specific bots are in scope.
 
 ## Latest verification
-Combined integration check: 72 Rust tests pass, fmt/clippy -D warnings, cargo-deny, binary build, core/MFA/wizard actual-process smokes pass. This includes the pure router foundation, first-run wizard and Telegram gateway; separate commits/snapshot checks preserve independently buildable milestones. No real provider calls.
+Latest integration check: 78 Rust tests pass, fmt/clippy -D warnings, cargo-deny, binary build, core/MFA/wizard actual-process smokes pass. This includes the pure router foundation, first-run wizard and Telegram gateway; separate commits/snapshot checks preserve independently buildable milestones. No real provider calls.
 
 ## Actual-process evidence
 `sh scripts/check-core.sh` uses temporary DATA_DIR values and synthetic credentials. It checks mock HTTP/SSE, durable restart, approvals/rejection, roles, scoped identity/MFA, sessions/context, mechanical tasks, unavailable CLI behavior, backups, audit tampering, exclusive lock and localized first-run setup.
@@ -135,3 +135,8 @@ Container evidence for gateway integration: `docker build -t botbook:dev .` succ
 ### Compose runtime verification — 2026-11-23
 - `python3 scripts/smoke-compose.py` passes using the repository Compose service plus a validated private-volume/no-network/read-only test override. Creates owner via Slovenian wizard; verifies PUID/PGID, default-off channels, mock SSE, graceful stop/restart, durable task read and audit. Cleanup removes only the unique test project/volume and is checked.
 - CI container job runs this alongside direct Docker smoke. Latest full check-core still passes 72 Rust tests and three process smokes. TrueNAS hardware and production Linux host-network variant remain unverified.
+
+### CLI output protocol foundation — 2026-11-23
+- Bounded single-turn Claude JSON/JSONL and Codex JSONL decoders select final answer/session ID, preserve explicitly reported Codex token counts, reject malformed/truncated/failed/nonzero-exit output and never reflect provider diagnostics as public errors.
+- Six synthetic fixture tests pass; complete check-core passes 78 Rust tests plus core/MFA/wizard process smokes. No subprocess or real provider run; I/O supervision, approval/MCP round trips and isolated login remain pending. See decisions/012-cli-output-contract.md.
+- Compose milestone 7e49759 passed both Linux CI jobs, run 45237267303; gateway 150d439 passed both jobs, run 45236746997.

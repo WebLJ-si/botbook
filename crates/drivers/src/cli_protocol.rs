@@ -1,0 +1,351 @@
+//! Bounded, single-turn CLI stdout decoding. This module never starts a process or grants tools.
+use botbook_core::{DriverKind, Error, Result, Uuid};
+use serde_json::Value;
+
+const MAX_LINE: usize = 128 * 1024;
+const MAX_TRANSCRIPT: usize = 1024 * 1024;
+const MAX_ANSWER: usize = 32 * 1024;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum State {
+    Initial,
+    Ready,
+    Active,
+    Complete,
+    Failed,
+}
+
+/// Counts explicitly reported by Codex, not quota availability or a billing estimate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TokenUsage {
+    pub input: u64,
+    pub cached_input: u64,
+    pub output: u64,
+}
+
+/// Intentionally does not implement Debug: never accidentally log CLI answer content.
+pub struct CliResult {
+    pub answer: String,
+    pub session_id: Uuid,
+    pub usage: Option<TokenUsage>,
+}
+
+/// Feed one complete JSON line at a time. A failed decoder cannot recover by seeing later success.
+/// The future process supervisor must also bound reads *before* allocating a complete line.
+pub struct Decoder {
+    kind: DriverKind,
+    state: State,
+    bytes: usize,
+    session: Option<Uuid>,
+    answer: Option<String>,
+    usage: Option<TokenUsage>,
+}
+
+fn unavailable(_: impl std::fmt::Debug) -> Error {
+    Error::DriverUnavailable
+}
+fn text<'a>(value: &'a Value, field: &str) -> Result<&'a str> {
+    value
+        .get(field)
+        .and_then(Value::as_str)
+        .ok_or(Error::DriverUnavailable)
+}
+fn answer(value: &str) -> Result<String> {
+    if value.trim().is_empty() || value.len() > MAX_ANSWER {
+        return Err(Error::DriverUnavailable);
+    }
+    Ok(value.to_owned())
+}
+
+impl Decoder {
+    pub fn new(kind: DriverKind) -> Result<Self> {
+        if kind == DriverKind::Mock {
+            return Err(Error::InvalidInput);
+        }
+        Ok(Self {
+            kind,
+            state: State::Initial,
+            bytes: 0,
+            session: None,
+            answer: None,
+            usage: None,
+        })
+    }
+    pub fn push_line(&mut self, line: &str) -> Result<()> {
+        let outcome = self.accept(line);
+        if outcome.is_err() {
+            // Do not preserve a partially successful result after malformed/failing output.
+            self.state = State::Failed;
+            self.answer = None;
+            self.usage = None;
+        }
+        outcome
+    }
+    fn accept(&mut self, line: &str) -> Result<()> {
+        if matches!(self.state, State::Failed | State::Complete) || line.len() > MAX_LINE {
+            return Err(Error::DriverUnavailable);
+        }
+        self.bytes = self
+            .bytes
+            .checked_add(line.len() + 1)
+            .ok_or(Error::DriverUnavailable)?;
+        if self.bytes > MAX_TRANSCRIPT {
+            return Err(Error::DriverUnavailable);
+        }
+        let event: Value = serde_json::from_str(line).map_err(unavailable)?;
+        let event_type = text(&event, "type")?;
+        match self.kind {
+            DriverKind::ClaudeCli => self.claude(&event, event_type),
+            DriverKind::CodexCli => self.codex(&event, event_type),
+            DriverKind::Mock => Err(Error::DriverUnavailable),
+        }
+    }
+    fn set_session(&mut self, raw: &str) -> Result<()> {
+        let session = Uuid::parse_str(raw).map_err(unavailable)?;
+        if self.session.is_some_and(|previous| previous != session) {
+            return Err(Error::DriverUnavailable);
+        }
+        self.session = Some(session);
+        Ok(())
+    }
+    fn claude(&mut self, event: &Value, event_type: &str) -> Result<()> {
+        match event_type {
+            "system" if event.get("subtype").and_then(Value::as_str) == Some("init") => {
+                if self.state != State::Initial {
+                    return Err(Error::DriverUnavailable);
+                }
+                self.set_session(text(event, "session_id")?)?;
+                self.state = State::Active;
+            }
+            "result" => {
+                if text(event, "subtype")? != "success"
+                    || event.get("is_error").and_then(Value::as_bool) != Some(false)
+                {
+                    return Err(Error::DriverUnavailable);
+                }
+                self.set_session(text(event, "session_id")?)?;
+                self.answer = Some(answer(text(event, "result")?)?);
+                self.state = State::Complete;
+            }
+            // Partial text, tool output, raw diagnostic fields and reasoning are never answers.
+            _ => {}
+        }
+        Ok(())
+    }
+    fn codex(&mut self, event: &Value, event_type: &str) -> Result<()> {
+        match event_type {
+            "thread.started" => {
+                if self.state != State::Initial {
+                    return Err(Error::DriverUnavailable);
+                }
+                self.set_session(text(event, "thread_id")?)?;
+                self.state = State::Ready;
+            }
+            "turn.started" => {
+                if self.state != State::Ready {
+                    return Err(Error::DriverUnavailable);
+                }
+                self.state = State::Active;
+            }
+            "item.started" | "item.updated" | "item.completed" => {
+                if self.state != State::Active {
+                    return Err(Error::DriverUnavailable);
+                }
+                let item = event
+                    .get("item")
+                    .filter(|item| item.is_object())
+                    .ok_or(Error::DriverUnavailable)?;
+                let item_type = text(item, "type")?;
+                if event_type == "item.completed" && item_type == "agent_message" {
+                    // Codex can publish commentary before the final message: keep the last completed one.
+                    self.answer = Some(answer(text(item, "text")?)?);
+                }
+            }
+            "turn.completed" => {
+                if self.state != State::Active || self.answer.is_none() {
+                    return Err(Error::DriverUnavailable);
+                }
+                let usage = event.get("usage").ok_or(Error::DriverUnavailable)?;
+                let count = |field| {
+                    usage
+                        .get(field)
+                        .and_then(Value::as_u64)
+                        .ok_or(Error::DriverUnavailable)
+                };
+                let usage = TokenUsage {
+                    input: count("input_tokens")?,
+                    cached_input: count("cached_input_tokens")?,
+                    output: count("output_tokens")?,
+                };
+                if usage.cached_input > usage.input {
+                    return Err(Error::DriverUnavailable);
+                }
+                self.usage = Some(usage);
+                self.state = State::Complete;
+            }
+            "turn.failed" | "error" => return Err(Error::DriverUnavailable),
+            // Unknown progress events are bounded and ignored, never used as authority/completion.
+            _ => {}
+        }
+        Ok(())
+    }
+    /// A terminal success record alone is insufficient: the supervisor must supply actual exit status.
+    pub fn finish(self, exit_code: i32) -> Result<CliResult> {
+        if exit_code != 0 || self.state != State::Complete {
+            return Err(Error::DriverUnavailable);
+        }
+        Ok(CliResult {
+            answer: self.answer.ok_or(Error::DriverUnavailable)?,
+            session_id: self.session.ok_or(Error::DriverUnavailable)?,
+            usage: self.usage,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    const SESSION: &str = "00000000-0000-4000-8000-000000000001";
+    fn started() -> Decoder {
+        let mut decoder = Decoder::new(DriverKind::CodexCli).unwrap();
+        decoder
+            .push_line(&json!({"type":"thread.started","thread_id":SESSION}).to_string())
+            .unwrap();
+        decoder.push_line(r#"{"type":"turn.started"}"#).unwrap();
+        decoder
+    }
+    fn message(decoder: &mut Decoder, text: &str) {
+        decoder.push_line(&json!({"type":"item.completed","item":{"id":"reply","type":"agent_message","text":text}}).to_string()).unwrap();
+    }
+    fn completed(decoder: &mut Decoder) {
+        decoder.push_line(r#"{"type":"turn.completed","usage":{"input_tokens":100,"cached_input_tokens":80,"output_tokens":5}}"#).unwrap();
+    }
+    fn claude_success() -> String {
+        json!({"type":"result","subtype":"success","is_error":false,"session_id":SESSION,"result":"final answer"}).to_string()
+    }
+
+    #[test]
+    fn codex_uses_last_completed_answer_and_explicit_usage_not_tool_or_partial_text() {
+        let mut decoder = started();
+        decoder.push_line(r#"{"type":"item.completed","item":{"type":"command_execution","command":"do not execute","aggregated_output":"private diagnostic"}}"#).unwrap();
+        message(&mut decoder, "commentary");
+        decoder
+            .push_line(
+                r#"{"type":"item.updated","item":{"type":"agent_message","text":"partial"}}"#,
+            )
+            .unwrap();
+        message(&mut decoder, "final answer");
+        completed(&mut decoder);
+        let result = decoder.finish(0).unwrap();
+        assert_eq!(result.answer, "final answer");
+        assert_eq!(result.session_id.to_string(), SESSION);
+        assert_eq!(
+            result.usage,
+            Some(TokenUsage {
+                input: 100,
+                cached_input: 80,
+                output: 5
+            })
+        );
+    }
+    #[test]
+    fn claude_accepts_single_json_result_or_stream_final_and_ignores_partial_text() {
+        for stream in [false, true] {
+            let mut decoder = Decoder::new(DriverKind::ClaudeCli).unwrap();
+            if stream {
+                decoder
+                    .push_line(
+                        &json!({"type":"system","subtype":"init","session_id":SESSION}).to_string(),
+                    )
+                    .unwrap();
+                decoder
+                    .push_line(r#"{"type":"stream_event","event":{"delta":{"text":"partial"}}}"#)
+                    .unwrap();
+            }
+            decoder.push_line(&claude_success()).unwrap();
+            let result = decoder.finish(0).unwrap();
+            assert_eq!(result.answer, "final answer");
+            assert!(result.usage.is_none());
+        }
+    }
+    #[test]
+    fn failure_latches_and_does_not_reflect_provider_diagnostics() {
+        for line in [
+            r#"{"type":"turn.failed","error":{"message":"secret fixture value"}}"#,
+            r#"{"type":"error","message":"secret fixture value"}"#,
+            "invalid secret fixture value",
+        ] {
+            let mut decoder = started();
+            message(&mut decoder, "partial answer");
+            assert_eq!(
+                decoder.push_line(line).unwrap_err().to_string(),
+                "driver_unavailable"
+            );
+            assert!(decoder.push_line(r#"{"type":"turn.completed","usage":{"input_tokens":1,"cached_input_tokens":0,"output_tokens":1}}"#).is_err());
+            assert!(decoder.finish(0).is_err());
+        }
+        let mut decoder = Decoder::new(DriverKind::ClaudeCli).unwrap();
+        assert!(decoder.push_line(r#"{"type":"result","subtype":"error_max_turns","is_error":true,"errors":["secret fixture value"]}"#).is_err());
+        assert!(decoder.push_line(&claude_success()).is_err());
+    }
+    #[test]
+    fn exit_failure_truncation_and_trailing_records_cannot_publish_success() {
+        let mut decoder = started();
+        message(&mut decoder, "incomplete");
+        assert!(decoder.finish(0).is_err());
+        let mut decoder = started();
+        message(&mut decoder, "answer");
+        completed(&mut decoder);
+        assert!(decoder.finish(1).is_err());
+        let mut decoder = Decoder::new(DriverKind::ClaudeCli).unwrap();
+        decoder.push_line(&claude_success()).unwrap();
+        assert!(
+            decoder
+                .push_line(r#"{"type":"result","is_error":true}"#)
+                .is_err()
+        );
+        assert!(decoder.finish(0).is_err());
+    }
+    #[test]
+    fn bounds_apply_to_lines_transcripts_and_final_utf8_bytes() {
+        let mut decoder = started();
+        assert!(decoder.push_line(&"x".repeat(MAX_LINE + 1)).is_err());
+        let mut decoder = started();
+        let record = json!({"type":"progress","text":"x".repeat(1024)}).to_string();
+        let mut failed = false;
+        for _ in 0..1024 {
+            if decoder.push_line(&record).is_err() {
+                failed = true;
+                break;
+            }
+        }
+        assert!(failed);
+        let mut decoder = started();
+        let record = json!({"type":"item.completed","item":{"type":"agent_message","text":"ž".repeat(MAX_ANSWER / 2 + 1)}}).to_string();
+        assert!(decoder.push_line(&record).is_err());
+    }
+    #[test]
+    fn malformed_identity_order_usage_and_success_flags_are_rejected() {
+        assert!(Decoder::new(DriverKind::Mock).is_err());
+        let mut decoder = Decoder::new(DriverKind::CodexCli).unwrap();
+        assert!(decoder.push_line(r#"{"type":"turn.started"}"#).is_err());
+        let mut decoder = started();
+        message(&mut decoder, "answer");
+        assert!(decoder.push_line(r#"{"type":"turn.completed","usage":{"input_tokens":1,"cached_input_tokens":2,"output_tokens":0}}"#).is_err());
+        for field in ["subtype", "is_error", "session_id", "result"] {
+            let mut record: Value = serde_json::from_str(&claude_success()).unwrap();
+            record.as_object_mut().unwrap().remove(field);
+            let mut decoder = Decoder::new(DriverKind::ClaudeCli).unwrap();
+            assert!(decoder.push_line(&record.to_string()).is_err());
+        }
+        let mut decoder = Decoder::new(DriverKind::ClaudeCli).unwrap();
+        decoder
+            .push_line(
+                &json!({"type":"system","subtype":"init","session_id":Uuid::new_v4()}).to_string(),
+            )
+            .unwrap();
+        assert!(decoder.push_line(&claude_success()).is_err());
+    }
+}

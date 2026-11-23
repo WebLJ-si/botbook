@@ -5,3 +5,5 @@ Observed: 2.1.220; help advertises print, stream-json, resume, MCP config and pe
 Verdict: PARTIAL. Status isolation is observed, but this is not a complete isolation/security proof. The helper never opens credential files or makes model requests.
 COULD NOT TEST: real response, session resume, permission round trip, MCP tool execution, statusLine and rate_limits.five_hour/seven_day. Profiles require independent login and guide's network conflict Q5 must be resolved.
 Plan effect: Claude subscription opt-in remains off. No real Claude driver enabled.
+
+Offline implementation evidence (2026-11-23): bounded final-result decoder accepts basic documented result/session fields and rejects error/truncated/nonzero-exit fixtures. Current online documentation contains newer CLI features; compatibility with an actual isolated 2.1.220 run is not proven. No provider calls. See decisions/012-cli-output-contract.md.

@@ -55,5 +55,6 @@ mod tests {
     }
 }
 
+pub mod cli_protocol;
 pub mod mechanical;
 pub mod router;
