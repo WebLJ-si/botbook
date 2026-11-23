@@ -9,7 +9,7 @@ use axum::{
     },
     routing::{get, post},
 };
-use botbook_core::{Error, Principal, Secret, Task, Uuid};
+use botbook_core::{EnqueueRequest, Error, Execution, Principal, Secret, Task, Uuid};
 use botbook_store::{OrgStore, Store};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -84,6 +84,8 @@ pub struct CreateTask {
     shared: bool,
     #[serde(default = "approval_default")]
     approval: bool,
+    #[serde(default)]
+    execution: Execution,
 }
 fn approval_default() -> bool {
     true
@@ -104,7 +106,16 @@ async fn create_task(
         .ok_or(Error::InvalidInput)?
         .to_owned();
     let task = db(state.store, org, token, move |db, actor| {
-        db.enqueue(&actor, &body.input, body.shared, body.approval, &key)
+        db.enqueue_request(
+            &actor,
+            &EnqueueRequest {
+                input: &body.input,
+                shared: body.shared,
+                approval: body.approval,
+                key: &key,
+                execution: &body.execution,
+            },
+        )
     })
     .await?;
     Ok((StatusCode::CREATED, Json(task)))

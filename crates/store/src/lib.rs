@@ -1,6 +1,8 @@
 //! One SQLite WAL database per organization; mutations and their audit records commit together.
 use botbook_auth::{digest, hash_password};
-use botbook_core::{Error, Event, Principal, Result, Role, Scope, Secret, Task, Uuid};
+use botbook_core::{
+    EnqueueRequest, Error, Event, Execution, Principal, Result, Role, Scope, Secret, Task, Uuid,
+};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use std::{
     fs,
@@ -144,10 +146,10 @@ impl OrgStore {
         let version: i64 = conn
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .map_err(storage)?;
-        if version > 3 {
+        if version > 4 {
             return Err(Error::Storage);
         }
-        if version < 3 {
+        if version < 4 {
             let tx = conn
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(storage)?;
@@ -164,6 +166,10 @@ impl OrgStore {
             }
             if current < 3 {
                 tx.execute_batch(include_str!("../migrations/003-mfa.sql"))
+                    .map_err(storage)?;
+            }
+            if current < 4 {
+                tx.execute_batch(include_str!("../migrations/004-mechanical.sql"))
                     .map_err(storage)?;
             }
             tx.commit().map_err(storage)?;
@@ -229,6 +235,30 @@ impl OrgStore {
         approval: bool,
         key: &str,
     ) -> Result<Task> {
+        self.enqueue_request(
+            actor,
+            &EnqueueRequest {
+                input,
+                shared,
+                approval,
+                key,
+                execution: &Execution::Mock,
+            },
+        )
+    }
+    pub fn enqueue_request(
+        &mut self,
+        actor: &Principal,
+        request: &EnqueueRequest<'_>,
+    ) -> Result<Task> {
+        let EnqueueRequest {
+            input,
+            shared,
+            approval,
+            key,
+            execution,
+        } = *request;
+        let execution = serde_json::to_string(execution).map_err(storage)?;
         actor.write()?;
         if input.is_empty() || input.len() > 32768 || key.is_empty() || key.len() > 200 {
             return Err(Error::InvalidInput);
@@ -241,9 +271,13 @@ impl OrgStore {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage)?;
-        let existing: Option<(String,String,bool,bool)> = tx.query_row("SELECT id,input,shared,requires_approval FROM tasks WHERE created_by=?1 AND idempotency_key=?2", params![actor.user_id.to_string(),key], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).optional().map_err(storage)?;
-        if let Some((id, old_input, old_shared, state)) = existing {
-            if old_input != input || old_shared != shared || state != approval {
+        let existing: Option<(String,String,bool,bool,String)> = tx.query_row("SELECT id,input,shared,requires_approval,execution FROM tasks WHERE created_by=?1 AND idempotency_key=?2", params![actor.user_id.to_string(),key], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).optional().map_err(storage)?;
+        if let Some((id, old_input, old_shared, state, old_execution)) = existing {
+            if old_input != input
+                || old_shared != shared
+                || state != approval
+                || old_execution != execution
+            {
                 return Err(Error::Conflict);
             }
             let id = uuid(id)?;
@@ -256,7 +290,7 @@ impl OrgStore {
         } else {
             "queued"
         };
-        tx.execute("INSERT INTO tasks(id,input,state,shared,created_by,idempotency_key,created_at,requires_approval) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)", params![id.to_string(),input,state,shared,actor.user_id.to_string(),key,now()?,approval]).map_err(storage)?;
+        tx.execute("INSERT INTO tasks(id,input,state,shared,created_by,idempotency_key,created_at,requires_approval,execution) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)", params![id.to_string(),input,state,shared,actor.user_id.to_string(),key,now()?,approval,execution]).map_err(storage)?;
         audit(
             &tx,
             &actor.user_id.to_string(),
@@ -268,24 +302,34 @@ impl OrgStore {
         self.task(actor, id)
     }
     pub fn task(&self, actor: &Principal, id: Uuid) -> Result<Task> {
-        let task = self
+        let (input, state, output, shared, execution, error) = self
             .conn
             .query_row(
-                "SELECT input,state,output,shared FROM tasks WHERE id=?1",
+                "SELECT input,state,output,shared,execution,error_key FROM tasks WHERE id=?1",
                 [id.to_string()],
                 |r| {
-                    Ok(Task {
-                        id,
-                        input: r.get(0)?,
-                        state: r.get(1)?,
-                        output: r.get(2)?,
-                        shared: r.get(3)?,
-                    })
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, Option<String>>(2)?,
+                        r.get::<_, bool>(3)?,
+                        r.get::<_, String>(4)?,
+                        r.get::<_, Option<String>>(5)?,
+                    ))
                 },
             )
             .optional()
             .map_err(storage)?
             .ok_or(Error::NotFound)?;
+        let task = Task {
+            id,
+            input,
+            state,
+            output,
+            shared,
+            execution: serde_json::from_str(&execution).map_err(storage)?,
+            error,
+        };
         actor.read(task.shared)?;
         Ok(task)
     }
@@ -354,8 +398,8 @@ impl OrgStore {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage)?;
-        let row = tx.query_row("SELECT id,input,shared FROM tasks WHERE state='queued' ORDER BY created_at,id LIMIT 1", [], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,bool>(2)?))).optional().map_err(storage)?;
-        let Some((id, input, shared)) = row else {
+        let row = tx.query_row("SELECT id,input,shared,execution FROM tasks WHERE state='queued' ORDER BY created_at,id LIMIT 1", [], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,bool>(2)?,r.get::<_,String>(3)?))).optional().map_err(storage)?;
+        let Some((id, input, shared, execution)) = row else {
             return Ok(None);
         };
         let id = uuid(id)?;
@@ -373,6 +417,8 @@ impl OrgStore {
             shared,
             state: "running".into(),
             output: None,
+            execution: serde_json::from_str(&execution).map_err(storage)?,
+            error: None,
         }))
     }
     pub fn complete(&mut self, task: Uuid, output: &str) -> Result<()> {
@@ -393,6 +439,25 @@ impl OrgStore {
         audit(&tx, "daemon", "task.completed", &task.to_string())?;
         event(&tx, task, "answer", output)?;
         event(&tx, task, "completed", "")?;
+        tx.commit().map_err(storage)
+    }
+    pub fn fail(&mut self, task: Uuid, error: &Error) -> Result<()> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        if tx
+            .execute(
+                "UPDATE tasks SET state='failed',error_key=?1 WHERE id=?2 AND state='running'",
+                params![error.to_string(), task.to_string()],
+            )
+            .map_err(storage)?
+            != 1
+        {
+            return Err(Error::Conflict);
+        }
+        audit(&tx, "daemon", "task.failed", &task.to_string())?;
+        event(&tx, task, "failed", &error.to_string())?;
         tx.commit().map_err(storage)
     }
     /// Destination must be selected under DATA_DIR by the trusted caller.
@@ -615,5 +680,40 @@ mod tests {
             .execute("UPDATE tokens SET revoked=0,expires_at=0", [])
             .unwrap();
         assert!(org.authenticate(&token).is_err());
+    }
+    #[test]
+    fn execution_is_part_of_idempotency_and_failures_are_durable() {
+        let (_dir, store, id, token) = fixture();
+        let mut db = store.open(id).unwrap();
+        let actor = db.authenticate(&token).unwrap();
+        let execution = Execution::Mechanical {
+            operation: botbook_core::MechanicalOperation::Sha256,
+        };
+        let request = EnqueueRequest {
+            input: "abc",
+            shared: false,
+            approval: false,
+            key: "mechanical",
+            execution: &execution,
+        };
+        let task = db.enqueue_request(&actor, &request).unwrap();
+        assert_eq!(task.execution, execution);
+        assert!(matches!(
+            db.enqueue(&actor, "abc", false, false, "mechanical"),
+            Err(Error::Conflict)
+        ));
+        let claim = db.claim().unwrap().unwrap();
+        assert_eq!(claim.execution, execution);
+        db.fail(task.id, &Error::DriverUnavailable).unwrap();
+        drop(db);
+        let db = store.open(id).unwrap();
+        let failed = db.task(&actor, task.id).unwrap();
+        assert_eq!(failed.state, "failed");
+        assert_eq!(failed.error.as_deref(), Some("driver_unavailable"));
+        assert_eq!(
+            db.events(&actor, task.id, 0).unwrap().last().unwrap().kind,
+            "failed"
+        );
+        assert!(db.verify_audit().is_ok());
     }
 }

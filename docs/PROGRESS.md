@@ -26,7 +26,7 @@ Status vocabulary: DONE only with evidence; PARTIAL; NOT DONE; COULD NOT TEST (e
 - [ ] Fail-closed sandbox abstraction.
 - [ ] Channel abstraction; optional Telegram reference.
 - [ ] Mock daemon, initial owner/org/profile setup and serverctl complete; full profile/configuration surface NOT DONE.
-- [ ] Queue, approvals, persistent events and lead/mock profile complete; full sessions/memory and mechanical operations NOT DONE.
+- [ ] Queue, approvals, persistent events and lead/mock profile complete; pure mechanical SHA-256/JSON validation/selection complete; full sessions/memory NOT DONE.
 - [ ] Docker/Compose/PUID/PGID/healthcheck examples, CI workflow and docs added; Compose static validation passed; base Docker image/runtime/PUID/health checks passed on Desktop ARM64; Compose boot/TrueNAS remain unverified.
 - [ ] scripts/gate-f1.sh passed with explicit mock/real distinction.
 
@@ -78,3 +78,10 @@ The smoke script uses a temporary DATA_DIR, no model calls and no printed creden
 - TOTP milestone b454374 passed Linux CI 45154304243.
 - Standalone S3 Linux probe compiled with fmt/clippy and tested: required Landlock/bubblewrap policies FAILED on this LinuxKit kernel. Diagnostic seccomp removal did not resolve either. No relaxed production setting chosen.
 - Added an independent Linux container build/smoke CI job; pending its result. Sibling orchestration and per-agent sandbox are not implied by base-container success.
+
+### Mechanical task milestone — 2026-11-23
+- Typed SHA-256/JSON validation/top-level selection run through the durable queue, without LLMs or shell access.
+- Execution configuration is persisted and part of idempotency; old tasks migrate to mock unchanged.
+- Driver errors persist a failed task/event/audit and leave the worker serving subsequent requests.
+- `sh scripts/check-core.sh`: fmt/clippy, 21 Rust tests, dependency checks and core/MFA actual-process smokes pass; core smoke includes successful mechanical hash and failed JSON task with live health afterwards.
+- Prior container milestone 65351f0 passed Linux CI 45155520360, both core and x86 container jobs.

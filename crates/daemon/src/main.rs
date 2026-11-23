@@ -1,4 +1,4 @@
-use botbook_core::Error;
+use botbook_core::{Error, Execution};
 use botbook_daemon::{lock, primary_org, store};
 use botbook_drivers::{AgentDriver, MockDriver};
 use std::{future::IntoFuture, net::SocketAddr, time::Duration};
@@ -48,8 +48,16 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             tokio::task::spawn_blocking(move || -> botbook_core::Result<()> {
                 let mut org = store.open(org)?;
                 if let Some(task) = org.claim()? {
-                    let answer = MockDriver.answer(&task.input)?;
-                    org.complete(task.id, &answer)?;
+                    let result = match &task.execution {
+                        Execution::Mock => MockDriver.answer(&task.input),
+                        Execution::Mechanical { operation } => {
+                            botbook_drivers::mechanical::run(operation, &task.input)
+                        }
+                    };
+                    match result {
+                        Ok(answer) => org.complete(task.id, &answer)?,
+                        Err(error) => org.fail(task.id, &error)?,
+                    };
                 }
                 Ok(())
             })

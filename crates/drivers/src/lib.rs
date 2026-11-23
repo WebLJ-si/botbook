@@ -39,3 +39,5 @@ mod tests {
         assert!(UnavailableCliDriver.answer(payload).is_err());
     }
 }
+
+pub mod mechanical;

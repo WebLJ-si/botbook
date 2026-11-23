@@ -153,6 +153,8 @@ pub struct Task {
     pub state: String,
     pub output: Option<String>,
     pub shared: bool,
+    pub execution: Execution,
+    pub error: Option<String>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct Event {
@@ -231,4 +233,29 @@ impl Role {
             Self::Reader | Self::Guest => Scope::Read,
         }
     }
+}
+
+/// Mechanical operations are typed data transformations, never shell fragments.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum MechanicalOperation {
+    Sha256,
+    JsonValidate,
+    JsonSelect { keys: Vec<String> },
+}
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Execution {
+    #[default]
+    Mock,
+    Mechanical {
+        operation: MechanicalOperation,
+    },
+}
+pub struct EnqueueRequest<'a> {
+    pub input: &'a str,
+    pub shared: bool,
+    pub approval: bool,
+    pub key: &'a str,
+    pub execution: &'a Execution,
 }

@@ -117,6 +117,18 @@ with tempfile.TemporaryDirectory(prefix="botbook-smoke-") as directory:
         assert "event: completed" in request(approved_path + "/events", raw=True)
         specification = request(f"/v1/orgs/{org}/openapi.json")
         assert specification["components"]["securitySchemes"]["bearer"]["scheme"] == "bearer"
+        mechanical = request(path, "POST", {"input": "abc", "approval": False,
+                             "execution": {"kind": "mechanical", "operation": {"op": "sha256"}}},
+                             extra={"Idempotency-Key": "mechanical-hash"}, expected=201)
+        mechanical_path = path + "/" + mechanical["id"]
+        assert "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" in request(mechanical_path + "/events", raw=True)
+        failed = request(path, "POST", {"input": "not JSON", "approval": False,
+                         "execution": {"kind": "mechanical", "operation": {"op": "json_validate"}}},
+                         extra={"Idempotency-Key": "mechanical-failure"}, expected=201)
+        failed_path = path + "/" + failed["id"]
+        assert "event: failed" in request(failed_path + "/events", raw=True)
+        assert request(failed_path)["error"] == "invalid_input"
+        assert request("/health", extra={"X-Organization-ID": org})["status"] == "ok"
         backup = Path(run([str(BIN / "serverctl"), "backup"], env).strip())
         assert backup.is_relative_to(Path(directory))
         with sqlite3.connect(backup) as database:
