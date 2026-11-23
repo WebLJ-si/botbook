@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 use std::{convert::Infallible, time::Duration};
 use utoipa::{OpenApi, ToSchema};
 mod identity;
+mod mfa;
 
 #[derive(Clone)]
 pub struct ApiState {
@@ -219,7 +220,7 @@ async fn spec(
     Ok(Json(openapi()))
 }
 #[derive(OpenApi)]
-#[openapi(paths(create_task,get_task,approve_task,task_events,health,spec,identity::login,identity::list_tokens,identity::create_token,identity::rotate,identity::revoke,identity::logout),components(schemas(CreateTask,Task)),modifiers(&Security))]
+#[openapi(paths(create_task,get_task,approve_task,task_events,health,spec,identity::login,identity::list_tokens,identity::create_token,identity::rotate,identity::revoke,identity::logout,mfa::begin,mfa::confirm,mfa::disable),components(schemas(CreateTask,Task)),modifiers(&Security))]
 struct ApiDoc;
 struct Security;
 impl utoipa::Modify for Security {
@@ -239,6 +240,7 @@ pub fn openapi() -> Value {
 pub fn router(store: Store) -> Router {
     Router::new()
         .merge(identity::router())
+        .merge(mfa::router())
         .route("/health", get(health))
         .route("/v1/orgs/{org}/openapi.json", get(spec))
         .route("/v1/orgs/{org}/tasks", post(create_task))

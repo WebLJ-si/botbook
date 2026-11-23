@@ -1,6 +1,6 @@
 # Development API
 
-All tenant routes require `Authorization: Bearer <token>` and operate on the database for `{org}`. Tokens are hashed at rest, organization-bound, expire after 30 days and carry read/write/admin scope. The role is independently checked. Password login issues one-hour sessions; persistent login budgets allow five attempts per account per five-minute bucket and thirty per organization per minute. Two concurrent login hashes are allowed per process. MFA is pending; use only on loopback for development.
+All tenant routes require `Authorization: Bearer <token>` and operate on the database for `{org}`. Tokens are hashed at rest, organization-bound, expire after 30 days and carry read/write/admin scope. The role is independently checked. Password login issues one-hour sessions; persistent login budgets allow five attempts per account per five-minute bucket and thirty per organization per minute. Two concurrent login hashes are allowed per process. TOTP MFA is available; remote exposure remains disabled.
 
 | Method | Path | Policy |
 |---|---|---|
@@ -19,7 +19,7 @@ Use `serverctl openapi` for generated schema without starting the server. Error 
 
 ## Storage and administration
 
-`DATA_DIR/organization.json` identifies the primary organization; `DATA_DIR/organizations/<uuid>/store.sqlite` contains its WAL database. Setup creates the owner, a mock profile, and a lead agent. Direct untrusted strings are never used as directory components. The daemon takes an exclusive file lock before recovering running tasks and verifies the audit before serving.
+`DATA_DIR/vault.key` is the private application encryption key; `vault-key.required` prevents silent replacement if it is lost. `DATA_DIR/organization.json` identifies the primary organization; `DATA_DIR/organizations/<uuid>/store.sqlite` contains its WAL database. Setup creates the owner, a mock profile, and a lead agent. Direct untrusted strings are never used as directory components. The daemon takes an exclusive file lock before recovering running tasks and verifies the audit before serving.
 
 `serverctl add-user <name> <role> <scope>` reads the administrator token and the new password on successive stdin lines and prints a new token. It cannot create another owner. `serverctl backup` creates a uniquely named SQLite backup below DATA_DIR through the online backup API and runs integrity_check. Backup can run while the daemon writes.
 
@@ -37,3 +37,18 @@ Hash chaining detects modified rows, missing interior rows and invalid sequence/
 Token delivery is the sole intentional credential output from authentication operations and has `Cache-Control: no-store`. Errors never include submitted credential values. The Secret wrapper redacts Debug/Display and zeroizes its owned buffer on drop; this is not a claim that transport buffers or all temporary third-party allocations are erased.
 
 Migration 002 assigns identifiers to existing hashed tokens without invalidating their credentials. A migration test verifies a version-one database remains usable. Token issue/revoke/rotate and login results are audited transactionally. Self-service token operations are available to readers/guests for their own identity, while data-write policy remains unchanged.
+
+## TOTP MFA
+
+Authenticated self-service, with password reauthentication and the same bounded Argon2 execution:
+
+- `POST /v1/orgs/{org}/auth/totp/enroll`, JSON password: creates a ten-minute pending enrollment; returns base32 secret, provisioning URI and expiry once (`no-store`). Active MFA cannot be overwritten this way.
+- `POST .../auth/totp/confirm`, JSON password/code: activates the pending secret, returns `{authentication:{token,info},recovery_codes:[...]}`. All previous tokens are revoked. Eight high-entropy recovery codes are delivered once; only their hashes are stored.
+- `POST .../auth/totp/disable`, JSON password/code: accepts an unused authenticator or recovery code, removes MFA and revokes all existing tokens. Log in again afterwards.
+- Login accepts optional `code`. Once MFA is active, password alone is insufficient. Accepted TOTP steps are monotonic and consumed transactionally, including concurrent requests. Recovery codes are deleted atomically after use.
+
+Algorithm: SHA-1, six digits, thirty-second steps, one adjacent step of skew. Enrollment confirmation consumes its code: subsequent login must wait for a new step or use an unused recovery code. Passkeys are not implemented; TOTP is the initial second-factor method.
+
+TOTP secrets use versioned XChaCha20-Poly1305 envelopes with random 24-byte nonces and user/purpose-bound authenticated data. `vault.key` (32 random bytes, mode 0600) is atomically published under DATA_DIR; owned key/plaintext buffers are zeroized. This protects a database-only disclosure, not an attacker who can read the entire DATA_DIR or running process. SQLite-only backup does not include this key: encrypted secrets require the original key on restore. Full-server encrypted backup/key rotation remain future work. Never paste the key into chat or logs.
+
+`sh scripts/check-core.sh` now also runs scripts/smoke-mfa.py against actual binaries. It verifies enrollment, replay rejection, recovery-code single use, token revocation, restart, persistent throttling, and fail-closed startup after key loss using temporary data only.

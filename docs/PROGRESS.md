@@ -20,7 +20,7 @@ Status vocabulary: DONE only with evidence; PARTIAL; NOT DONE; COULD NOT TEST (e
 ## F1 — core
 - [x] Types, typed errors and role policy (core/auth tests).
 - [x] SQLite migrations, per-organization stores, online backup (four store tests).
-- [ ] Argon2id storage, scoped expiring hashed tokens and audit verification complete; password login with persistent throttling and token lifecycle API complete; MFA NOT DONE.
+- [x] Argon2id login, persistent throttling, scoped token lifecycle, TOTP MFA/recovery, audit verification (19 tests + core/MFA process smoke).
 - [x] REST, SSE and generated OpenAPI (API integration + actual-process smoke).
 - [ ] AgentDriver and mock complete; real Claude/Codex profiles/drivers NOT DONE (fail-closed unavailable driver).
 - [ ] Fail-closed sandbox abstraction.
@@ -51,7 +51,7 @@ Status vocabulary: DONE only with evidence; PARTIAL; NOT DONE; COULD NOT TEST (e
 No web UI, voice, 3D or business-specific bots are in scope.
 
 ## Latest verification
-Core milestone: `cargo test --workspace`: 8 tests passed. API, daemon and remaining F1 features are not yet complete. Spike verdict details are in docs/spikes/SUMMARY.md.
+Latest core/identity/MFA milestone: 19 Rust tests and both actual-process smokes passed. Real CLI/sandbox/channel/session/mechanical and container acceptance work remain incomplete. Spike verdict details are in docs/spikes/SUMMARY.md.
 
 ## Actual-process evidence
 `sh scripts/check-core.sh` passes fmt, clippy -D warnings, 10 Rust tests, dependency checks, binary build and scripts/smoke-core.py.
@@ -64,4 +64,11 @@ The smoke script uses a temporary DATA_DIR, no model calls and no printed creden
 - Delegation is capped by both role and originating token scope/expiry; rotation cannot extend expiry.
 - Login budgets persist in SQLite and Argon2 concurrency is bounded. Unknown-account and wrong-password errors match.
 - Version-one migration preserves existing credentials. Owned Secret buffers zeroize on drop.
-- `sh scripts/check-core.sh`: 14 Rust tests passed plus actual-process smoke; MFA remains next.
+- `sh scripts/check-core.sh`: 14 Rust tests passed plus actual-process smoke; implemented and pushed as 0e5a783. Linux CI run 45153334666 succeeded.
+
+### MFA milestone — 2026-11-23
+- TOTP pending/confirmation/disable with password reauthentication, encrypted secrets and one-use recovery codes.
+- Confirmation revokes prior tokens; disable revokes all tokens. TOTP/recovery reuse is rejected atomically.
+- RFC test vector and two simultaneous logins with one code tested; only one succeeds.
+- DATA_DIR application key published atomically; no silent key regeneration after loss. Ciphertext tamper/identity binding tested.
+- `sh scripts/check-core.sh`: fmt/clippy, 19 Rust tests, cargo-deny, build, core and MFA process smokes pass. No model calls/credential copying.

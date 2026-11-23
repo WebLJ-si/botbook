@@ -30,3 +30,5 @@ botbook-api = { path = "crates/api" }
 botbook-drivers = { path = "crates/drivers" }
 tower = { version = "0.5", features = ["util"] }
 zeroize = "1.9.2"
+chacha20poly1305 = "0.10.1"
+totp-rs = { version = "6.0.0", default-features = false, features = ["std", "otpauth", "zeroize"] }

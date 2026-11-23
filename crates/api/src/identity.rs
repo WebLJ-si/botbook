@@ -16,6 +16,9 @@ pub struct Login {
     username: String,
     #[schema(value_type=String,format=Password,write_only)]
     password: Secret,
+    #[serde(default)]
+    #[schema(value_type=Option<String>,write_only)]
+    code: Option<Secret>,
 }
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -25,8 +28,8 @@ pub struct CreateToken {
 }
 #[derive(Serialize, ToSchema)]
 pub struct TokenResponse {
-    token: String,
-    info: TokenInfo,
+    pub(super) token: String,
+    pub(super) info: TokenInfo,
 }
 fn grant_response(grant: TokenGrant) -> Response {
     (
@@ -52,7 +55,10 @@ pub(super) async fn login(
         .map_err(|_| Error::RateLimited)?;
     let grant = tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        state.store.open(org)?.login(&body.username, &body.password)
+        state
+            .store
+            .open(org)?
+            .login_with_factor(&body.username, &body.password, body.code.as_ref())
     })
     .await
     .map_err(|_| Error::Storage)??;

@@ -59,3 +59,6 @@ mod tests {
         assert_eq!(digest(a.expose().as_bytes()).len(), 64);
     }
 }
+
+pub mod crypto;
+pub mod totp;

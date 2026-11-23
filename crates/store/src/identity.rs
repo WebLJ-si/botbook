@@ -34,9 +34,27 @@ pub(super) fn issue_until(
 impl OrgStore {
     /// Both successful and failed logins spend a slot; this bounds Argon2 work and token minting.
     pub fn login(&mut self, username: &str, password: &Secret) -> Result<TokenGrant> {
-        self.login_at(username, password, now()?)
+        self.login_with_factor(username, password, None)
     }
+    pub fn login_with_factor(
+        &mut self,
+        username: &str,
+        password: &Secret,
+        factor: Option<&Secret>,
+    ) -> Result<TokenGrant> {
+        self.login_factor_at(username, password, factor, now()?)
+    }
+    #[cfg(test)]
     fn login_at(&mut self, username: &str, password: &Secret, time: i64) -> Result<TokenGrant> {
+        self.login_factor_at(username, password, None, time)
+    }
+    pub(super) fn login_factor_at(
+        &mut self,
+        username: &str,
+        password: &Secret,
+        factor: Option<&Secret>,
+        time: i64,
+    ) -> Result<TokenGrant> {
         if username.is_empty() || username.len() > 200 || password.expose().len() > 1024 {
             return Err(Error::Unauthorized);
         }
@@ -78,6 +96,11 @@ impl OrgStore {
         let (user, _, role) = account.ok_or(Error::Unauthorized)?;
         let role: Role = role.parse()?;
         let user = uuid(user)?;
+        if let Err(error) = super::mfa::consume(&tx, &self.key, user, factor, time) {
+            audit(&tx, &user.to_string(), "login.denied", &user.to_string())?;
+            tx.commit().map_err(storage)?;
+            return Err(error);
+        }
         let grant = issue_until(&tx, user, role.max_scope(), time + 3600)?;
         audit(
             &tx,
@@ -88,7 +111,7 @@ impl OrgStore {
         tx.commit().map_err(storage)?;
         Ok(grant)
     }
-    fn reserve_login(&mut self, username: &str, time: i64) -> Result<()> {
+    pub(super) fn reserve_login(&mut self, username: &str, time: i64) -> Result<()> {
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -334,6 +357,6 @@ mod tests {
             .conn
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 2);
+        assert_eq!(version, 3);
     }
 }

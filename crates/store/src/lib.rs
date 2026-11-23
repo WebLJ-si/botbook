@@ -9,6 +9,8 @@ use std::{
 };
 
 mod identity;
+mod keystore;
+mod mfa;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -36,6 +38,7 @@ fn private_dir(path: &Path) -> Result<()> {
 #[derive(Clone, Debug)]
 pub struct Store {
     root: PathBuf,
+    key: std::sync::Arc<botbook_auth::crypto::VaultKey>,
 }
 impl Store {
     pub fn new(root: impl AsRef<Path>) -> Result<Self> {
@@ -47,6 +50,7 @@ impl Store {
         private_dir(&root.join("organizations"))?;
         Ok(Self {
             root: root.to_path_buf(),
+            key: keystore::load(root)?,
         })
     }
     pub fn root(&self) -> &Path {
@@ -61,7 +65,7 @@ impl Store {
         if !path.is_file() {
             return Err(Error::NotFound);
         }
-        OrgStore::open(path)
+        OrgStore::open(path, self.key.clone())
     }
     /// Trusted local bootstrap, never exposed as a remotely callable setup endpoint.
     pub fn bootstrap(
@@ -81,7 +85,7 @@ impl Store {
         let id = Uuid::new_v4();
         let path = self.root.join("organizations").join(id.to_string());
         private_dir(&path)?;
-        let mut org = OrgStore::open(path.join("store.sqlite"))?;
+        let mut org = OrgStore::open(path.join("store.sqlite"), self.key.clone())?;
         let tx = org
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -122,9 +126,10 @@ impl Store {
 
 pub struct OrgStore {
     conn: Connection,
+    key: std::sync::Arc<botbook_auth::crypto::VaultKey>,
 }
 impl OrgStore {
-    fn open(path: PathBuf) -> Result<Self> {
+    fn open(path: PathBuf, key: std::sync::Arc<botbook_auth::crypto::VaultKey>) -> Result<Self> {
         let mut conn = Connection::open(&path).map_err(storage)?;
         #[cfg(unix)]
         {
@@ -139,10 +144,10 @@ impl OrgStore {
         let version: i64 = conn
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .map_err(storage)?;
-        if version > 2 {
+        if version > 3 {
             return Err(Error::Storage);
         }
-        if version < 2 {
+        if version < 3 {
             let tx = conn
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(storage)?;
@@ -157,9 +162,13 @@ impl OrgStore {
                 tx.execute_batch(include_str!("../migrations/002-identity.sql"))
                     .map_err(storage)?;
             }
+            if current < 3 {
+                tx.execute_batch(include_str!("../migrations/003-mfa.sql"))
+                    .map_err(storage)?;
+            }
             tx.commit().map_err(storage)?;
         }
-        Ok(Self { conn })
+        Ok(Self { conn, key })
     }
     pub fn authenticate(&self, token: &Secret) -> Result<Principal> {
         let row = self.conn.query_row("SELECT u.id,u.role,t.scope,t.id FROM tokens t JOIN users u ON u.id=t.user_id WHERE t.hash=?1 AND t.revoked=0 AND t.expires_at>?2", params![digest(token.expose().as_bytes()),now()?], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?))).optional().map_err(storage)?.ok_or(Error::Unauthorized)?;
@@ -582,7 +591,7 @@ mod tests {
         let destination = dir.path().join("backup.sqlite");
         org.backup(&destination).unwrap();
         handle.join().unwrap();
-        let backup = OrgStore::open(destination).unwrap();
+        let backup = OrgStore::open(destination, store.key.clone()).unwrap();
         assert!(backup.verify_audit().is_ok());
         assert_eq!(
             org.conn
