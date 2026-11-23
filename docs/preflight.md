@@ -9,3 +9,5 @@
 - cargo-deny 0.21.0 available.
 - Source design docs/nacrt.md absent; provisional guide saved in docs/implementation-guide.md.
 - No credential files inspected or copied; no model requests made.
+- Later update: Docker Desktop started; base mock image/runtime smoke passed on Linux/aarch64.
+- Later S3 result: Landlock/bubblewrap required policies FAILED in this LinuxKit environment; no production privilege relaxation selected.

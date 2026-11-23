@@ -27,7 +27,7 @@ Status vocabulary: DONE only with evidence; PARTIAL; NOT DONE; COULD NOT TEST (e
 - [ ] Channel abstraction; optional Telegram reference.
 - [ ] Mock daemon, initial owner/org/profile setup and serverctl complete; full profile/configuration surface NOT DONE.
 - [ ] Queue, approvals, persistent events and lead/mock profile complete; full sessions/memory and mechanical operations NOT DONE.
-- [ ] Docker/Compose/PUID/PGID/healthcheck examples, CI workflow and docs added; Compose static validation passed; image/TrueNAS execution COULD NOT TEST (no daemon).
+- [ ] Docker/Compose/PUID/PGID/healthcheck examples, CI workflow and docs added; Compose static validation passed; base Docker image/runtime/PUID/health checks passed on Desktop ARM64; Compose boot/TrueNAS remain unverified.
 - [ ] scripts/gate-f1.sh passed with explicit mock/real distinction.
 
 ## F2 — accounts, memory, local agents
@@ -72,3 +72,9 @@ The smoke script uses a temporary DATA_DIR, no model calls and no printed creden
 - RFC test vector and two simultaneous logins with one code tested; only one succeeds.
 - DATA_DIR application key published atomically; no silent key regeneration after loss. Ciphertext tamper/identity binding tested.
 - `sh scripts/check-core.sh`: fmt/clippy, 19 Rust tests, cargo-deny, build, core and MFA process smokes pass. No model calls/credential copying.
+
+### Container and sandbox milestone — 2026-11-23
+- Docker Desktop started; base image built and actual read-only-root container smoke passed (PUID/PGID, /data-only state, queue restart, SSE, healthcheck, backup, audit).
+- TOTP milestone b454374 passed Linux CI 45154304243.
+- Standalone S3 Linux probe compiled with fmt/clippy and tested: required Landlock/bubblewrap policies FAILED on this LinuxKit kernel. Diagnostic seccomp removal did not resolve either. No relaxed production setting chosen.
+- Added an independent Linux container build/smoke CI job; pending its result. Sibling orchestration and per-agent sandbox are not implied by base-container success.

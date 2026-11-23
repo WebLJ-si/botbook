@@ -4,3 +4,4 @@
 /spikes/**/work/
 *.sqlite*
 .DS_Store
+/spikes/**/target/

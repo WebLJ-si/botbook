@@ -1,4 +1,4 @@
-# Development/mock image. Docker execution has NOT been verified on this host.
+# Development/mock image. Desktop ARM64 smoke tested; real CLI execution remains unavailable.
 FROM rust:1-bookworm AS build
 WORKDIR /build
 COPY Cargo.toml Cargo.lock ./
