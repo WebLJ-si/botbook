@@ -15,6 +15,7 @@ mod keystore;
 mod mfa;
 mod profiles;
 mod sessions;
+mod telegram;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -163,10 +164,10 @@ impl OrgStore {
         let version: i64 = conn
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .map_err(storage)?;
-        if version > 6 {
+        if version > 7 {
             return Err(Error::Storage);
         }
-        if version < 6 {
+        if version < 7 {
             let tx = conn
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(storage)?;
@@ -195,6 +196,10 @@ impl OrgStore {
             }
             if current < 6 {
                 tx.execute_batch(include_str!("../migrations/006-sessions.sql"))
+                    .map_err(storage)?;
+            }
+            if current < 7 {
+                tx.execute_batch(include_str!("../migrations/007-telegram.sql"))
                     .map_err(storage)?;
             }
             tx.commit().map_err(storage)?;

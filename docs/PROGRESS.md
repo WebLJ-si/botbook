@@ -24,7 +24,7 @@ Status vocabulary: DONE only with evidence; PARTIAL; NOT DONE; COULD NOT TEST (e
 - [x] REST, SSE and generated OpenAPI (API integration + actual-process smoke).
 - [ ] AgentDriver and mock complete; real Claude/Codex profiles/drivers NOT DONE (fail-closed unavailable driver).
 - [ ] Fail-closed sandbox abstraction.
-- [ ] Channel abstraction and default-off Telegram codec/HTTP reference tested; daemon credential/sender-binding/durable ingest/outbox integration NOT DONE.
+- [ ] Channel abstraction and default-off Telegram codec/HTTP reference tested; encrypted admin configuration/member-token binding complete; daemon activation/durable ingest/outbox integration NOT DONE.
 - [ ] Mock daemon, initial setup, profile/agent metadata API, separate private directories and serverctl paths complete; real runner configuration/login/transport NOT DONE.
 - [x] Durable queue, task approvals/events, lead binding, mechanical SHA-256/JSON operations, persistent sessions/history and summary/context (basic memory layers 1/2) verified.
 - [ ] Docker/Compose/PUID/PGID/healthcheck examples, CI workflow and docs added; Compose static validation passed; base Docker image/runtime/PUID/health checks passed on Desktop ARM64; Compose boot/TrueNAS remain unverified.
@@ -108,3 +108,10 @@ The smoke script uses a temporary DATA_DIR, no model calls and no printed creden
 - Dependency scan initially rejected CDLA root-certificate data; supplier license reviewed/retained and a package/version-specific exception added, without selecting a project license.
 - Full check-core target now comprises 30 Rust tests plus core/MFA process smokes; final result recorded at commit after execution.
 - Session/context milestone cbe5569 passed Linux CI 45180343952 (core/container).
+
+### Telegram configuration milestone — 2026-11-23
+- Migration 007 and admin configuration API: encrypted bot token, hidden duplicate-bot fingerprint, explicit chat/user/session mapping, max eight bots, default disabled/approval required.
+- Stores only a reference to a valid member/write server token. Owner/admin authority rejected; expiry/revocation/current role checked for runtime access; rotation restricted to the same immutable member identity.
+- Configuration responses never reflect credentials. No activation endpoint/daemon polling yet, no real Telegram calls.
+- `sh scripts/check-core.sh`: 33 Rust tests plus core/MFA process smokes pass; tests cover encryption, duplicate bot, restricted authority, revocation, same-identity rotation and API no-reflection/default-off behavior.
+- Prior Telegram transport milestone 07ca8bd passed Linux CI 45182147485 (core/container).

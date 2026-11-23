@@ -346,3 +346,31 @@ pub struct SessionContext {
     pub messages: Vec<SessionMessage>,
     pub truncated: bool,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct TelegramConfig {
+    pub id: Uuid,
+    pub name: String,
+    pub enabled: bool,
+    pub session_id: Uuid,
+    pub chat_id: i64,
+    pub allowed_users: Vec<u64>,
+    pub service_user_id: Uuid,
+    pub require_approval: bool,
+    pub next_offset: i64,
+    pub last_error: Option<String>,
+}
+pub struct TelegramSetup<'a> {
+    pub name: &'a str,
+    pub session_id: Uuid,
+    pub chat_id: i64,
+    pub allowed_users: &'a [u64],
+    pub bot_token: &'a Secret,
+    pub service_token: &'a Secret,
+    pub require_approval: bool,
+}
+#[derive(Debug)]
+pub struct TelegramRuntime {
+    pub config: TelegramConfig,
+    pub bot_token: Secret,
+}
