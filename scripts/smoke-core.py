@@ -129,7 +129,7 @@ with tempfile.TemporaryDirectory(prefix="botbook-smoke-") as directory:
         request(profiles_path, "POST", {"name": "denied", "kind": "mock"}, auth=reader, expected=403)
         request(profiles_path, auth=guest, expected=403)
         profile = request(profiles_path, "POST", {"name": "isolated-codex", "kind": "codex_cli"}, expected=201)
-        assert profile["execution_available"] is False
+        assert profile["execution_available"] is None
         assert profile["profile"]["subscription_opt_in"] is False
         config = json.loads(run([str(BIN / "serverctl"), "profile-paths", profile["profile"]["id"]], env, token + "\n"))
         assert Path(config["config"]).is_relative_to(Path(directory))
@@ -141,11 +141,11 @@ with tempfile.TemporaryDirectory(prefix="botbook-smoke-") as directory:
                          extra={"Idempotency-Key": "unavailable-runner"}, expected=201)
         blocked_path = path + "/" + blocked["id"]
         assert "event: failed" in request(blocked_path + "/events", raw=True)
-        assert request(blocked_path)["error"] == "driver_unavailable"
+        assert request(blocked_path)["error"] in ("driver_unavailable", "sandbox_unavailable", "provider_login_required")
         no_fallback = request(path, "POST", {"input": "default must not impersonate CLI", "approval": False, "agent_id": agent["id"]}, extra={"Idempotency-Key": "no-mock-fallback"}, expected=201)
         no_fallback_path = path + "/" + no_fallback["id"]
         assert "event: failed" in request(no_fallback_path + "/events", raw=True)
-        assert request(no_fallback_path)["error"] == "driver_unavailable"
+        assert request(no_fallback_path)["error"] in ("driver_unavailable", "sandbox_unavailable", "provider_login_required")
 
         mock = request(profiles_path, "POST", {"name": "second-mock", "kind": "mock"}, expected=201)
         request(agents_path + "/" + agent["id"] + "/profile", "POST", {"profile_id": mock["profile"]["id"]}, expected=204)

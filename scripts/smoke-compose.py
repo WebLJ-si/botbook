@@ -11,19 +11,29 @@ PUID, PGID = "12345", "12346"
 
 with tempfile.TemporaryDirectory(prefix="botbook-compose-") as directory:
     project = Path(directory).name
-    override = Path(directory, "override.json")
-    override.write_text(json.dumps({
-        "services": {"botbook": {
-            "image": "botbook:dev",
-            "pull_policy": "never",
-            "network_mode": "none",
-            "read_only": True,
-            "environment": {"PUID": PUID, "PGID": PGID},
-            "volumes": [{"type": "volume", "source": "smoke-data", "target": "/data"}],
-            "healthcheck": {"interval": "1s", "timeout": "3s", "retries": 30},
-        }},
-        "volumes": {"smoke-data": {}},
-    }))
+    override = Path(directory, "override.yaml")
+    # Compose's explicit reset removes published ports rather than merging an empty list.
+    override.write_text(f"""services:
+  botbook:
+    image: botbook:dev
+    pull_policy: never
+    network_mode: none
+    ports: !reset []
+    read_only: true
+    environment:
+      PUID: '{PUID}'
+      PGID: '{PGID}'
+    volumes:
+      - type: volume
+        source: smoke-data
+        target: /data
+    healthcheck:
+      interval: 1s
+      timeout: 3s
+      retries: 30
+volumes:
+  smoke-data: {{}}
+""")
     prefix = ["docker", "compose", "--project-name", project,
               "--file", str(ROOT / "compose.yaml"), "--file", str(override)]
 
@@ -40,6 +50,7 @@ with tempfile.TemporaryDirectory(prefix="botbook-compose-") as directory:
         service = config["services"]["botbook"]
         # Verify merge semantics before starting anything: never use the repository bind mount.
         assert service["network_mode"] == "none" and service["read_only"]
+        assert not service.get("ports")
         assert len(service["volumes"]) == 1
         assert service["volumes"][0]["type"] == "volume"
         assert service["volumes"][0]["target"] == "/data"
@@ -81,6 +92,7 @@ with tempfile.TemporaryDirectory(prefix="botbook-compose-") as directory:
         assert state["HostConfig"]["NetworkMode"] == "none"
         assert not state["HostConfig"]["Privileged"]
         assert not state["HostConfig"].get("CapAdd")
+        assert not state["HostConfig"].get("PortBindings")
         assert [mount["Destination"] for mount in state["Mounts"]] == ["/data"]
         process = compose([*execution, "cat", "/proc/1/status"]).stdout
         for key, value in [("Uid:", PUID), ("Gid:", PGID)]:

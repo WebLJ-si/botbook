@@ -22,8 +22,8 @@ Status vocabulary: DONE only with evidence; PARTIAL; NOT DONE; COULD NOT TEST (e
 - [x] SQLite migrations, per-organization stores, online backup (four store tests).
 - [x] Argon2id login, persistent throttling, scoped token lifecycle, TOTP MFA/recovery, audit verification (19 tests + core/MFA process smoke).
 - [x] REST, SSE and generated OpenAPI (API integration + actual-process smoke).
-- [ ] AgentDriver and mock complete; real Claude/Codex profiles/drivers NOT DONE (fail-closed unavailable driver).
-- [ ] Fail-closed sandbox abstraction.
+- [ ] Mock and real constrained Claude/Codex invocation implemented with personal profiles/login checks; actual provider-account response/resume/approval/MCP verification COULD NOT TEST.
+- [ ] Linux Landlock ABI6/seccomp helper implemented with fixed self-test; actual enforcement unavailable on local LinuxKit (kernel feature not compiled). Strict supported-Linux CI gate added.
 - [x] Default-off Telegram channel: encrypted configuration, explicit activation, scoped service identity, durable ingest/outbox, supervised polling/delivery and uncertainty resolution (fake/local transport tests; real account COULD NOT TEST).
 - [ ] Mock daemon, localized first-run wizard, profile/agent metadata API, separate private directories and serverctl paths complete; real runner configuration/login/transport NOT DONE.
 - [x] Durable queue, task approvals/events, lead binding, mechanical SHA-256/JSON operations, persistent sessions/history and summary/context (basic memory layers 1/2) verified.
@@ -51,7 +51,7 @@ Status vocabulary: DONE only with evidence; PARTIAL; NOT DONE; COULD NOT TEST (e
 No web UI, voice, 3D or business-specific bots are in scope.
 
 ## Latest verification
-Latest integration check: 78 Rust tests pass, fmt/clippy -D warnings, cargo-deny, binary build, core/MFA/wizard actual-process smokes pass. This includes the pure router foundation, first-run wizard and Telegram gateway; separate commits/snapshot checks preserve independently buildable milestones. No real provider calls.
+Latest runtime integration check: 118 Rust tests pass, fmt/clippy -D warnings, cargo-deny, binary build, core/MFA/wizard actual-process smokes pass. This includes the pure router foundation, first-run wizard and Telegram gateway; separate commits/snapshot checks preserve independently buildable milestones. No real provider calls.
 
 ## Actual-process evidence
 `sh scripts/check-core.sh` uses temporary DATA_DIR values and synthetic credentials. It checks mock HTTP/SSE, durable restart, approvals/rejection, roles, scoped identity/MFA, sessions/context, mechanical tasks, unavailable CLI behavior, backups, audit tampering, exclusive lock and localized first-run setup.
@@ -140,3 +140,12 @@ Container evidence for gateway integration: `docker build -t botbook:dev .` succ
 - Bounded single-turn Claude JSON/JSONL and Codex JSONL decoders select final answer/session ID, preserve explicitly reported Codex token counts, reject malformed/truncated/failed/nonzero-exit output and never reflect provider diagnostics as public errors.
 - Six synthetic fixture tests pass; complete check-core passes 78 Rust tests plus core/MFA/wizard process smokes. No subprocess or real provider run; I/O supervision, approval/MCP round trips and isolated login remain pending. See decisions/012-cli-output-contract.md.
 - Compose milestone 7e49759 passed both Linux CI jobs, run 45237267303; gateway 150d439 passed both jobs, run 45236746997.
+
+### UI-ready runtime implementation — 2026-11-24
+- Added orgless browser login/me, exact default-off CORS, runtime capabilities and owner-only profile status/consent/provider onboarding APIs. Schema009 binds profiles to one human; another admin cannot borrow a paid profile. Busy profiles defer queued model work.
+- Real CLI runner enforces pins, subscription auth, bounded stdin/stdout/stderr, process-group cancellation/join and no inherited credentials. Linux helper enforces Landlock ABI6, seccomp, resource/IPC limits; unsupported hosts fail closed. No privileged fallback.
+- One image bundles Node22.23.5/Claude2.1.220/Codex0.146.0/Caddy2.11.8. Same-origin UI assets under DATA_DIR/ui; internal API loopback, published gateway loopback8090, supervised shutdown. Docker/Compose/UI smokes passed an intermediate image; final shared snapshot checks pending.
+- Previous combined check-core passed116 Rust tests plus three process smokes; subsequent lease test/connection glue is being rechecked. Synthetic provider onboarding only, no real login/model response. Actual DockerLinuxKit kernel lacks Landlock, so real runtime not verified here. Native Linux isolation/logged-out CLI test is a separate strict CI job.
+- Latest user also requested org/group chats, shared instructions, proactive internal collaboration, restricted inter-org communication and one machine perorg. Work is parallel; schema010/API integration remain pending and must not be presented as completed transport/scheduling.
+
+Final base verification: check-core passes 118 Rust tests plus core/MFA/wizard actual-process smokes. Docker build and all three Docker/Compose/UI-gateway smokes pass against final compiled base (ARM64 manifest sha256:585b720a99d1e1d06a8dbf49496d0ddce7a5a246784c323588bb13e5e406308d). Static UI fixture validates orgless login/me/scope denial/task/SSE/restart and joined Caddy-failure shutdown. Model tasks are cancelled and profile-busy work deferred rather than run during login. Native strict isolation/vendor-startup job pending first CI run; real account/model response still COULD NOT TEST. Subsequent collaboration010/API files remain unlinked until this base milestone commits.

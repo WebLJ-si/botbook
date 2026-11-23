@@ -7,6 +7,7 @@ publish.workspace = true
 [dependencies]
 botbook-core.workspace = true
 botbook-store.workspace = true
+botbook-drivers.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 axum.workspace = true
@@ -14,6 +15,8 @@ utoipa.workspace = true
 tokio.workspace = true
 async-stream.workspace = true
 futures-core.workspace = true
+tower-http.workspace = true
+url.workspace = true
 [dev-dependencies]
 tempfile.workspace = true
 tower.workspace = true

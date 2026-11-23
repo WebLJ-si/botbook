@@ -23,3 +23,21 @@ jobs:
       - run: docker build -t botbook:dev .
       - run: python3 scripts/smoke-docker.py
       - run: python3 scripts/smoke-compose.py
+      - run: python3 scripts/smoke-ui.py
+  sandbox:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
+        with:
+          toolchain: 1.99.1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.23.5
+      - name: Install pinned CLIs in sandbox runtime paths
+        run: |
+          sudo install -m 0755 "$(command -v node)" /usr/local/bin/node
+          sudo env PATH="$PATH" npm install --global --prefix /usr/local --cache "$RUNNER_TEMP/botbook-npm-cache" --no-audit --no-fund @anthropic-ai/claude-code@2.1.220 @openai/codex@0.146.0
+      - run: cargo build --locked -p botbook-sandbox
+      - name: Verify kernel isolation and logged-out CLI startup
+        run: python3 scripts/smoke-isolated-clis.py --require-enforcement

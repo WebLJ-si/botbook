@@ -28,6 +28,14 @@ pub enum Error {
     DriverUnavailable,
     #[error("service_stopping")]
     ServiceStopping,
+    #[error("sandbox_unavailable")]
+    SandboxUnavailable,
+    #[error("subscription_required")]
+    SubscriptionRequired,
+    #[error("provider_login_required")]
+    ProviderLoginRequired,
+    #[error("profile_busy")]
+    ProfileBusy,
 }
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -301,6 +309,7 @@ impl std::str::FromStr for DriverKind {
 #[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct Profile {
     pub id: Uuid,
+    pub owner_user_id: Uuid,
     pub name: String,
     pub kind: DriverKind,
     pub subscription_opt_in: bool,

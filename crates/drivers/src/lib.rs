@@ -55,6 +55,9 @@ mod tests {
     }
 }
 
+pub mod cli_connections;
 pub mod cli_protocol;
+pub mod cli_runner;
 pub mod mechanical;
 pub mod router;
+pub mod runtime;

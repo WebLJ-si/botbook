@@ -1,6 +1,6 @@
 # Botbook
 
-Rust foundation for a self-hosted multi-agent server. **Development only; mock driver only. F1 is incomplete.** No web UI is included. Progress, external prerequisites and unimplemented features are tracked in [docs/PROGRESS.md](docs/PROGRESS.md) and [docs/QUESTIONS.md](docs/QUESTIONS.md).
+Rust backend for a self-hosted multi-agent server. **Development build; real CLI execution requires a supported Linux sandbox and an isolated user login.** No web UI is included. Progress, external prerequisites and unimplemented features are tracked in [docs/PROGRESS.md](docs/PROGRESS.md) and [docs/QUESTIONS.md](docs/QUESTIONS.md).
 
 Current capabilities: per-organization SQLite WAL, password/token login and TOTP MFA, role checks, durable tasks/approvals/rejection, SSE replay, audit verification, online backups, isolated profile metadata, sessions/context, mechanical operations, localized first-run wizard and optional Telegram ingest/replies with durable delivery recovery.
 
@@ -17,7 +17,7 @@ cargo run -p botbook-daemon --bin serverctl -- wizard en
 cargo run -p botbook-daemon --bin botbookd
 ```
 
-The API binds to `127.0.0.1:8080`. Non-loopback binding is rejected in this development build. Setup is local and refuses a second initialization. Claude/Codex credentials are not imported. No model requests are made.
+The API binds to `127.0.0.1:8080`. Non-loopback binding is rejected in this development build. Setup is local and refuses a second initialization. Claude/Codex credentials are not imported. No model requests were made during fixture verification. Configured real CLI tasks run only after the host isolation and profile subscription/login checks pass.
 
 ```sh
 sh scripts/check-core.sh  # fmt, clippy, tests, deny, build, process/HTTP smoke
@@ -30,8 +30,12 @@ Setup/admin credentials are supplied via stdin, never command arguments. Setup a
 
 ## Boundaries
 
-Real Claude/Codex execution, sandbox integration, other channel integrations, runtime profile fallback, collaboration and automation remain incomplete. Telegram is disabled until an administrator configures and explicitly activates it; only fake/local transport tests have run. See [channel activation and uncertainty resolution](docs/channels.md). The [pure routing policy](docs/router.md) is tested groundwork; the daemon still uses the captured profile and real CLI drivers fail closed. Only the initialized primary organization's queue is processed. A recovered running task can execute again; execution is at-least-once. No business-specific bots are included.
+Claude/Codex invocation, Linux sandbox and owner-bound browser onboarding are implemented; actual account/model behavior and unsupported-host execution remain unverified. Other channel integrations, runtime profile fallback, collaboration and automation remain incomplete. Telegram is disabled until an administrator configures and explicitly activates it; only fake/local transport tests have run. See [channel activation and uncertainty resolution](docs/channels.md). The [pure routing policy](docs/router.md) is tested groundwork; the daemon still uses the captured profile and real CLI drivers fail closed when host/login requirements are missing. Only the initialized primary organization's queue is processed. A recovered running task can execute again; execution is at-least-once. No business-specific bots are included.
 
 The supplied guide is saved verbatim in [docs/implementation-guide.md](docs/implementation-guide.md). Its separately referenced Slovenian `docs/nacrt.md` has not been supplied. No project license has been selected.
 
 Application encryption key `DATA_DIR/vault.key` is required to restore encrypted TOTP secrets; SQLite-only backups do not contain it. See the identity/MFA API and backup limits in docs/api.md.
+
+## Attach your UI
+
+The image includes a gateway on port 8090 and serves your compiled public files from DATA_DIR/ui. Compose publishes only 127.0.0.1:8090. Follow [UI/login/provider connection contract](docs/ui-integration.md) and [one organization per machine](docs/organization-deployment.md). Each paid profile belongs to one human; credentials are never copied between machines/profiles. Real execution fails closed on kernels lacking Landlock ABI6; the tested Docker Desktop LinuxKit build lacks it.

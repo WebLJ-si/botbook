@@ -9,7 +9,17 @@ for value in "${PUID:-1000}" "${PGID:-1000}"; do
         exit 1
     fi
 done
+export HOME="$DATA_DIR/home"
+export XDG_DATA_HOME="$DATA_DIR/caddy/data"
+export XDG_CONFIG_HOME="$DATA_DIR/caddy/config"
+export XDG_CACHE_HOME="$DATA_DIR/cache"
+export TMPDIR="$DATA_DIR/tmp"
 mkdir -p "$DATA_DIR"
+mkdir -p "$DATA_DIR/home" "$DATA_DIR/tmp" "$DATA_DIR/cache" "$DATA_DIR/caddy"
+if [ "${1:-}" = serve ]; then
+    shift
+    set -- /usr/local/bin/run-stack "$@"
+fi
 if [ "$(id -u)" = 0 ]; then
     chown -R "$PUID:$PGID" "$DATA_DIR"
     exec setpriv --reuid="$PUID" --regid="$PGID" --clear-groups --no-new-privs "$@"

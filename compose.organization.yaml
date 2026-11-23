@@ -1,0 +1,26 @@
+# Standalone per-machine deployment. Do not merge this with compose.yaml.
+name: ${BOTBOOK_PROJECT:?Set a unique project name for this organization}
+services:
+  botbook:
+    image: ${BOTBOOK_IMAGE:-botbook:dev}
+    build: .
+    hostname: ${BOTBOOK_NODE_ID:?Set a unique deployment node ID}
+    labels:
+      org.botbook.node-id: ${BOTBOOK_NODE_ID:?Set a unique deployment node ID}
+    ports:
+      - "127.0.0.1:${BOTBOOK_UI_PORT:-8090}:8090"
+    environment:
+      DATA_DIR: /data
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      BIND_ADDR: 127.0.0.1:8080
+    volumes:
+      - organization-data:/data
+    read_only: true
+    stop_grace_period: 90s
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+volumes:
+  organization-data:
+    name: ${BOTBOOK_DATA_VOLUME:?Set a unique data volume for this organization}

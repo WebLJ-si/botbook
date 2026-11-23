@@ -27,7 +27,20 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Err(Error::Forbidden.into());
     }
     let listener = tokio::net::TcpListener::bind(address).await?;
-    let app = botbook_api::router(store.clone());
+    let runtime = std::sync::Arc::new(botbook_drivers::runtime::CliRuntime::from_env()?);
+    let connections = std::sync::Arc::new(botbook_drivers::cli_connections::CliConnections::new());
+    let origins = match std::env::var("UI_ORIGINS") {
+        Ok(value) if value.trim().is_empty() => Vec::new(),
+        Ok(value) => value
+            .split(',')
+            .map(|origin| origin.trim().to_owned())
+            .collect(),
+        Err(std::env::VarError::NotPresent) => Vec::new(),
+        Err(_) => return Err(Error::InvalidInput.into()),
+    };
+    let app =
+        botbook_api::router_with_services(store.clone(), runtime.clone(), connections.clone())
+            .layer(botbook_api::cors_layer(&origins)?);
     let interval = std::env::var("MOCK_WORKER_INTERVAL_MS")
         .ok()
         .map(|v| v.parse::<u64>())
@@ -41,6 +54,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let channel_store = store.clone();
     let channel_stop = receiver.clone();
     let lifecycle = store.clone();
+    let runtime_control = runtime.clone();
     let server = axum::serve(listener, app)
         .with_graceful_shutdown(async move {
             let _ = server_stop.changed().await;
@@ -52,27 +66,39 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                 return Ok::<(), Error>(());
             }
             let store = store.clone();
+            let runtime = runtime.clone();
             tokio::task::spawn_blocking(move || -> botbook_core::Result<()> {
                 let mut org = store.open(org)?;
                 if let Some(task) = org.claim()? {
                     let context = org.context_for_worker(task.id)?;
                     let result = match &task.execution {
-                        Execution::Mock | Execution::Agent => {
-                            match org.profile_for_worker(task.profile_id)?.kind {
+                        Execution::Mock | Execution::Agent => (|| {
+                            let profile = org.profile_for_task(task.id)?;
+                            match profile.kind {
                                 DriverKind::Mock => {
                                     MockDriver.answer_with_context(&task.input, context.as_ref())
                                 }
                                 DriverKind::ClaudeCli | DriverKind::CodexCli => {
-                                    Err(Error::DriverUnavailable)
+                                    let paths = org.task_profile_paths(task.id)?;
+                                    runtime
+                                        .runner(
+                                            store.root(),
+                                            &profile,
+                                            paths.home,
+                                            paths.config,
+                                            paths.workspace,
+                                        )?
+                                        .answer_with_context(&task.input, context.as_ref())
                                 }
                             }
-                        }
+                        })(),
                         Execution::Mechanical { operation } => {
                             botbook_drivers::mechanical::run(operation, &task.input)
                         }
                     };
                     match result {
                         Ok(answer) => org.complete(task.id, &answer)?,
+                        Err(Error::ProfileBusy) => org.defer_busy_profile(task.id)?,
                         Err(error) => org.fail(task.id, &error)?,
                     };
                 }
@@ -105,6 +131,12 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         outcome = Err(error);
     }
     let _ = stop.send(true);
+    runtime_control.shutdown();
+    // Authentication owns subprocesses too; close its start gate and join before releasing DATA_DIR.
+    let authentication = tokio::task::spawn_blocking(move || connections.shutdown()).await;
+    if !matches!(authentication, Ok(Ok(()))) && outcome.is_ok() {
+        outcome = Err(Error::Storage);
+    }
     if finished != 2
         && let Err(error) = join_worker(worker.await)
         && outcome.is_ok()

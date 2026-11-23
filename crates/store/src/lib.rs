@@ -20,6 +20,8 @@ mod sessions;
 mod telegram;
 mod telegram_delivery;
 
+const SCHEMA_VERSION: i64 = 9;
+
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
 }
@@ -128,8 +130,8 @@ impl Store {
         .map_err(storage)?;
         let profile = Uuid::new_v4();
         tx.execute(
-            "INSERT INTO profiles(id,kind,subscription_opt_in,name) VALUES (?1,'mock',0,'default-mock')",
-            [profile.to_string()],
+            "INSERT INTO profiles(id,kind,subscription_opt_in,name,owner_user_id) VALUES (?1,'mock',0,'default-mock',?2)",
+            params![profile.to_string(), user.to_string()],
         )
         .map_err(storage)?;
         tx.execute(
@@ -164,6 +166,16 @@ pub struct OrgStore {
     key: std::sync::Arc<botbook_auth::crypto::VaultKey>,
 }
 impl OrgStore {
+    pub fn organization(&self, actor: &Principal) -> Result<(Uuid, String)> {
+        actor.read(true)?;
+        let (id, name): (String, String) = self
+            .conn
+            .query_row("SELECT id,name FROM organization LIMIT 1", [], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .map_err(storage)?;
+        Ok((uuid(id)?, name))
+    }
     fn open(path: PathBuf, key: std::sync::Arc<botbook_auth::crypto::VaultKey>) -> Result<Self> {
         let mut conn = Connection::open(&path).map_err(storage)?;
         #[cfg(unix)]
@@ -179,10 +191,10 @@ impl OrgStore {
         let version: i64 = conn
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .map_err(storage)?;
-        if version > 8 {
+        if version > SCHEMA_VERSION {
             return Err(Error::Storage);
         }
-        if version < 8 {
+        if version < SCHEMA_VERSION {
             let tx = conn
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(storage)?;
@@ -219,6 +231,10 @@ impl OrgStore {
             }
             if current < 8 {
                 tx.execute_batch(include_str!("../migrations/008-telegram-delivery.sql"))
+                    .map_err(storage)?;
+            }
+            if current < 9 {
+                tx.execute_batch(include_str!("../migrations/009-profile-owners.sql"))
                     .map_err(storage)?;
             }
             tx.commit().map_err(storage)?;
@@ -376,6 +392,9 @@ impl OrgStore {
             drop(tx);
             return self.task(actor, id);
         }
+        if !matches!(request.execution, Execution::Mechanical { .. }) {
+            profiles::authorize_profile_use(&tx, actor.user_id, profile_id)?;
+        }
         let id = Uuid::new_v4();
         let state = if approval {
             "awaiting_approval"
@@ -489,7 +508,7 @@ impl OrgStore {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage)?;
-        let row=tx.query_row("SELECT t.id,t.input,t.shared,t.execution,t.agent_id,t.profile_id,t.session_id FROM tasks t WHERE t.state='queued' AND (t.session_id IS NULL OR NOT EXISTS(SELECT 1 FROM tasks earlier WHERE earlier.session_id=t.session_id AND earlier.enqueue_seq<t.enqueue_seq AND earlier.state IN ('awaiting_approval','queued','running'))) ORDER BY t.enqueue_seq LIMIT 1",[],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,bool>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?,r.get::<_,Option<String>>(6)?))).optional().map_err(storage)?;
+        let row=tx.query_row("SELECT t.id,t.input,t.shared,t.execution,t.agent_id,t.profile_id,t.session_id FROM tasks t WHERE t.state='queued' AND t.not_before<=?1 AND (t.session_id IS NULL OR NOT EXISTS(SELECT 1 FROM tasks earlier WHERE earlier.session_id=t.session_id AND earlier.enqueue_seq<t.enqueue_seq AND earlier.state IN ('awaiting_approval','queued','running'))) ORDER BY t.enqueue_seq LIMIT 1",[now()?],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,bool>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?,r.get::<_,Option<String>>(6)?))).optional().map_err(storage)?;
         let Some((id, input, shared, execution, agent, profile, session)) = row else {
             return Ok(None);
         };
@@ -537,6 +556,26 @@ impl OrgStore {
         tx.execute("UPDATE sessions SET revision=revision+1 WHERE id=(SELECT session_id FROM tasks WHERE id=?1)",[task.to_string()]).map_err(storage)?;
         event(&tx, task, "answer", output)?;
         event(&tx, task, "completed", "")?;
+        tx.commit().map_err(storage)
+    }
+    /// A profile undergoing login cannot execute a queued model task concurrently.
+    pub fn defer_busy_profile(&mut self, task: Uuid) -> Result<()> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        if tx
+            .execute(
+                "UPDATE tasks SET state='queued',not_before=?1 WHERE id=?2 AND state='running'",
+                params![now()? + 5, task.to_string()],
+            )
+            .map_err(storage)?
+            != 1
+        {
+            return Err(Error::Conflict);
+        }
+        audit(&tx, "daemon", "task.profile_busy", &task.to_string())?;
+        event(&tx, task, "waiting", "profile_busy")?;
         tx.commit().map_err(storage)
     }
     pub fn fail(&mut self, task: Uuid, error: &Error) -> Result<()> {
@@ -654,6 +693,41 @@ fn event(tx: &Transaction<'_>, task: Uuid, kind: &str, data: &str) -> Result<()>
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn busy_profile_deferral_survives_restart_and_allows_other_work() {
+        let (_dir, store, id, token) = fixture();
+        let mut db = store.open(id).unwrap();
+        let actor = db.authenticate(&token).unwrap();
+        let delayed = db
+            .enqueue(&actor, "waiting for login", false, false, "delayed")
+            .unwrap();
+        assert_eq!(db.claim().unwrap().unwrap().id, delayed.id);
+        db.defer_busy_profile(delayed.id).unwrap();
+        let next = db
+            .enqueue(&actor, "independent", false, false, "next")
+            .unwrap();
+        assert_eq!(db.claim().unwrap().unwrap().id, next.id);
+        db.complete(next.id, "done").unwrap();
+        drop(db);
+        let mut db = store.open(id).unwrap();
+        assert!(db.claim().unwrap().is_none());
+        assert_eq!(db.task(&actor, delayed.id).unwrap().state, "queued");
+        assert!(
+            db.events(&actor, delayed.id, 0)
+                .unwrap()
+                .iter()
+                .any(|event| event.kind == "waiting" && event.data == "profile_busy")
+        );
+        // Simulate the retry deadline without sleeping or changing the public clock.
+        db.conn
+            .execute(
+                "UPDATE tasks SET not_before=0 WHERE id=?1",
+                [delayed.id.to_string()],
+            )
+            .unwrap();
+        assert_eq!(db.claim().unwrap().unwrap().id, delayed.id);
+        db.verify_audit().unwrap();
+    }
     use super::*;
     pub(crate) fn fixture() -> (tempfile::TempDir, Store, Uuid, Secret) {
         let dir = tempfile::tempdir().unwrap();

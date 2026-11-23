@@ -12,18 +12,18 @@ use utoipa::ToSchema;
 #[derive(Serialize, ToSchema)]
 pub struct ProfileView {
     profile: Profile,
-    execution_available: bool,
+    execution_available: Option<bool>,
     unavailable_reason: Option<String>,
 }
 fn view(profile: Profile) -> ProfileView {
     let available = profile.kind == DriverKind::Mock;
     ProfileView {
         profile,
-        execution_available: available,
+        execution_available: available.then_some(true),
         unavailable_reason: if available {
             None
         } else {
-            Some("driver_unavailable".into())
+            Some("runtime_check_required".into())
         },
     }
 }
@@ -45,6 +45,25 @@ pub struct CreateAgent {
 #[serde(deny_unknown_fields)]
 pub struct Rebind {
     profile_id: Uuid,
+}
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Consent {
+    subscription_opt_in: bool,
+}
+#[utoipa::path(post,path="/v1/orgs/{org}/profiles/{profile}/consent",params(("org"=Uuid,Path),("profile"=Uuid,Path)),request_body=Consent,responses((status=204),(status=401),(status=403),(status=404)),security(("bearer"=[])))]
+pub(super) async fn consent(
+    State(state): State<ApiState>,
+    Path((org, profile)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+    body: Result<Json<Consent>, JsonRejection>,
+) -> Result<StatusCode, ApiError> {
+    let Json(body) = body.map_err(|_| Error::InvalidInput)?;
+    db(state.store, org, bearer(&headers)?, move |db, actor| {
+        db.set_profile_consent(&actor, profile, body.subscription_opt_in)
+    })
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[utoipa::path(get,path="/v1/orgs/{org}/profiles",params(("org"=Uuid,Path)),responses((status=200,body=Vec<ProfileView>),(status=401),(status=403)),security(("bearer"=[])))]
@@ -125,5 +144,6 @@ pub(super) fn router() -> Router<ApiState> {
             get(profiles).post(create_profile),
         )
         .route("/v1/orgs/{org}/agents", get(agents).post(create_agent))
+        .route("/v1/orgs/{org}/profiles/{profile}/consent", post(consent))
         .route("/v1/orgs/{org}/agents/{agent}/profile", post(rebind))
 }

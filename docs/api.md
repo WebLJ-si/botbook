@@ -90,3 +90,7 @@ Context content is bounded to 32 KiB (metadata excluded), at most 20 recent mess
 `POST /v1/orgs/{org}/tasks/{task}/reject` requires admin role/scope and an awaiting_approval task. It atomically records failed state, approval_rejected error, an event and audit entry; later session work can proceed. Repeated rejection or rejection after execution starts returns 409.
 
 Telegram activation/delivery resolution endpoints are documented in [channels.md](channels.md), including the explicit uncertainty decision. New API blocking work returns 503/service_stopping once graceful shutdown starts; already issued writes are drained while the daemon retains its lock.
+
+## Browser clients and provider connections
+
+See [ui-integration.md](ui-integration.md) for orgless login, auth/me, explicit CORS, observed runtime capabilities, immutable human-owned profiles/consent and short-lived provider onboarding sessions. Connection URLs/codes are intentional owner-only authorization challenges with no-store responses; raw CLI output is never returned. Actual provider account verification requires a user login on a supported sandbox host. Profile list execution_available is null for an unobserved CLI profile; query its runtime endpoint.

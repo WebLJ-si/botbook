@@ -16,16 +16,23 @@ use serde_json::{Value, json};
 use std::{convert::Infallible, time::Duration};
 use utoipa::{OpenApi, ToSchema};
 mod approvals;
+mod browser;
+pub use browser::cors_layer;
 mod channels;
+mod connections;
 mod identity;
 mod mfa;
+mod profile_runtime;
 mod profiles;
 mod sessions;
 
 #[derive(Clone)]
 pub struct ApiState {
     pub store: Store,
+    pub runtime: std::sync::Arc<botbook_drivers::runtime::CliRuntime>,
+    connections: std::sync::Arc<botbook_drivers::cli_connections::CliConnections>,
     login_slots: std::sync::Arc<tokio::sync::Semaphore>,
+    cli_slots: std::sync::Arc<tokio::sync::Semaphore>,
 }
 pub struct ApiError(Error);
 impl From<Error> for ApiError {
@@ -40,11 +47,13 @@ impl IntoResponse for ApiError {
             Error::RateLimited => StatusCode::TOO_MANY_REQUESTS,
             Error::Forbidden => StatusCode::FORBIDDEN,
             Error::NotFound => StatusCode::NOT_FOUND,
-            Error::Conflict => StatusCode::CONFLICT,
+            Error::Conflict | Error::ProfileBusy => StatusCode::CONFLICT,
             Error::InvalidInput => StatusCode::BAD_REQUEST,
-            Error::DriverUnavailable | Error::ChannelUnavailable | Error::ServiceStopping => {
-                StatusCode::SERVICE_UNAVAILABLE
-            }
+            Error::SubscriptionRequired | Error::ProviderLoginRequired => StatusCode::CONFLICT,
+            Error::DriverUnavailable
+            | Error::ChannelUnavailable
+            | Error::ServiceStopping
+            | Error::SandboxUnavailable => StatusCode::SERVICE_UNAVAILABLE,
             _ => StatusCode::INTERNAL_SERVER_ERROR,
         };
         (
@@ -289,7 +298,7 @@ async fn spec(
     Ok(Json(openapi()))
 }
 #[derive(OpenApi)]
-#[openapi(paths(create_task,get_task,approve_task,task_events,health,spec,identity::login,identity::list_tokens,identity::create_token,identity::rotate,identity::revoke,identity::logout,mfa::begin,mfa::confirm,mfa::disable,profiles::profiles,profiles::create_profile,profiles::agents,profiles::create_agent,profiles::rebind,sessions::list,sessions::create,sessions::session,sessions::messages,sessions::send,sessions::summary,sessions::context,sessions::task_context,channels::list,channels::create,channels::channel,channels::rotate,channels::enable,channels::deliveries,channels::resolve,approvals::reject),components(schemas(CreateTask,Task)),modifiers(&Security))]
+#[openapi(paths(create_task,get_task,approve_task,task_events,health,spec,identity::login,identity::list_tokens,identity::create_token,identity::rotate,identity::revoke,identity::logout,mfa::begin,mfa::confirm,mfa::disable,profiles::profiles,profiles::create_profile,profiles::agents,profiles::create_agent,profiles::rebind,profiles::consent,sessions::list,sessions::create,sessions::session,sessions::messages,sessions::send,sessions::summary,sessions::context,sessions::task_context,channels::list,channels::create,channels::channel,channels::rotate,channels::enable,channels::deliveries,channels::resolve,approvals::reject,browser::me,browser::login,profile_runtime::capabilities,profile_runtime::status,connections::start,connections::view,connections::code,connections::cancel),components(schemas(CreateTask,Task,browser::BrowserIdentity,browser::BrowserActor,browser::BrowserOrganization,profile_runtime::RuntimeCapabilities,profile_runtime::ProfileRuntime,connections::Connection,connections::SubmitCode)),modifiers(&Security))]
 struct ApiDoc;
 struct Security;
 impl utoipa::Modify for Security {
@@ -307,6 +316,26 @@ pub fn openapi() -> Value {
     serde_json::to_value(ApiDoc::openapi()).unwrap_or(Value::Null)
 }
 pub fn router(store: Store) -> Router {
+    router_with_runtime(
+        store,
+        std::sync::Arc::new(botbook_drivers::runtime::CliRuntime::disabled()),
+    )
+}
+pub fn router_with_runtime(
+    store: Store,
+    runtime: std::sync::Arc<botbook_drivers::runtime::CliRuntime>,
+) -> Router {
+    router_with_services(
+        store,
+        runtime,
+        std::sync::Arc::new(botbook_drivers::cli_connections::CliConnections::new()),
+    )
+}
+pub fn router_with_services(
+    store: Store,
+    runtime: std::sync::Arc<botbook_drivers::runtime::CliRuntime>,
+    connections: std::sync::Arc<botbook_drivers::cli_connections::CliConnections>,
+) -> Router {
     Router::new()
         .merge(identity::router())
         .merge(mfa::router())
@@ -314,6 +343,9 @@ pub fn router(store: Store) -> Router {
         .merge(sessions::router())
         .merge(channels::router())
         .merge(approvals::router())
+        .merge(browser::router())
+        .merge(profile_runtime::router())
+        .merge(connections::router())
         .route("/health", get(health))
         .route("/v1/orgs/{org}/openapi.json", get(spec))
         .route("/v1/orgs/{org}/tasks", post(create_task))
@@ -323,7 +355,10 @@ pub fn router(store: Store) -> Router {
         .layer(DefaultBodyLimit::max(40 * 1024))
         .with_state(ApiState {
             store,
+            runtime,
+            connections,
             login_slots: std::sync::Arc::new(tokio::sync::Semaphore::new(2)),
+            cli_slots: std::sync::Arc::new(tokio::sync::Semaphore::new(2)),
         })
 }
 

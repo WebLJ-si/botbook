@@ -186,6 +186,9 @@ fn localized_error(key: &str, language: Language) -> Result<String> {
         "rate_limited",
         "channel_unavailable",
         "approval_rejected",
+        "sandbox_unavailable",
+        "subscription_required",
+        "provider_login_required",
     ];
     let key = if ERROR_KEYS.contains(&key) {
         key

@@ -1,5 +1,5 @@
 //! Profiles have identity-derived private directories; no credentials are imported.
-use super::{OrgStore, audit, private_dir, storage, uuid};
+use super::{OrgStore, audit, private_dir, storage, uuid, validate_actor};
 use botbook_core::{Agent, DriverKind, Error, Principal, Profile, Result, Uuid};
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 use std::path::PathBuf;
@@ -39,12 +39,127 @@ fn label(value: &str) -> Result<()> {
         Ok(())
     }
 }
+pub(super) fn authorize_profile_use(tx: &Transaction<'_>, user: Uuid, profile: Uuid) -> Result<()> {
+    let allowed: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM profiles p JOIN users u ON u.id=?1 WHERE p.id=?2 AND u.role IN ('owner','admin','member') AND (p.kind='mock' OR p.owner_user_id=u.id))", params![user.to_string(), profile.to_string()], |row| row.get(0)).map_err(storage)?;
+    if allowed {
+        Ok(())
+    } else {
+        Err(Error::Forbidden)
+    }
+}
 impl OrgStore {
+    pub fn record_profile_connection(
+        &mut self,
+        actor: &Principal,
+        id: Uuid,
+        action: &str,
+    ) -> Result<()> {
+        if !matches!(
+            action,
+            "profile.connection_requested"
+                | "profile.connection_code_submitted"
+                | "profile.connection_cancel_requested"
+        ) {
+            return Err(Error::InvalidInput);
+        }
+        actor.write()?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        validate_actor(&tx, actor)?;
+        let owner: String = tx
+            .query_row(
+                "SELECT owner_user_id FROM profiles WHERE id=?1",
+                [id.to_string()],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(storage)?
+            .ok_or(Error::NotFound)?;
+        if owner != actor.user_id.to_string() {
+            return Err(Error::Forbidden);
+        }
+        audit(&tx, &actor.user_id.to_string(), action, &id.to_string())?;
+        tx.commit().map_err(storage)
+    }
+    /// Subscription profiles belong to one human identity, even when another caller is an admin.
+    pub fn owned_profile(&self, actor: &Principal, id: Uuid) -> Result<Profile> {
+        actor.write()?;
+        let profile = self.profile_for_worker(id)?;
+        if profile.owner_user_id != actor.user_id {
+            return Err(Error::Forbidden);
+        }
+        Ok(profile)
+    }
+    pub fn set_profile_consent(
+        &mut self,
+        actor: &Principal,
+        id: Uuid,
+        consent: bool,
+    ) -> Result<()> {
+        actor.write()?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        validate_actor(&tx, actor)?;
+        let (owner, kind): (String, String) = tx
+            .query_row(
+                "SELECT owner_user_id,kind FROM profiles WHERE id=?1",
+                [id.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(storage)?
+            .ok_or(Error::NotFound)?;
+        if owner != actor.user_id.to_string() {
+            return Err(Error::Forbidden);
+        }
+        if consent && kind != "claude_cli" {
+            return Err(Error::InvalidInput);
+        }
+        tx.execute(
+            "UPDATE profiles SET subscription_opt_in=?1 WHERE id=?2",
+            params![consent, id.to_string()],
+        )
+        .map_err(storage)?;
+        audit(
+            &tx,
+            &actor.user_id.to_string(),
+            if consent {
+                "profile.subscription_enabled"
+            } else {
+                "profile.subscription_disabled"
+            },
+            &id.to_string(),
+        )?;
+        tx.commit().map_err(storage)
+    }
+    /// Recheck the creator against the captured profile immediately before executing queued work.
+    pub fn profile_for_task(&mut self, task: Uuid) -> Result<Profile> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        let (user, profile): (String, String) = tx
+            .query_row(
+                "SELECT created_by,profile_id FROM tasks WHERE id=?1 AND state='running'",
+                [task.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(storage)?
+            .ok_or(Error::NotFound)?;
+        authorize_profile_use(&tx, uuid(user)?, uuid(profile.clone())?)?;
+        tx.commit().map_err(storage)?;
+        self.profile_for_worker(uuid(profile)?)
+    }
     pub fn profiles(&self, actor: &Principal) -> Result<Vec<Profile>> {
         actor.read(false)?;
         let mut stmt = self
             .conn
-            .prepare("SELECT id,name,kind,subscription_opt_in FROM profiles ORDER BY id LIMIT 100")
+            .prepare("SELECT id,name,kind,subscription_opt_in,owner_user_id FROM profiles ORDER BY id LIMIT 100")
             .map_err(storage)?;
         let rows = stmt
             .query_map([], |r| {
@@ -53,13 +168,15 @@ impl OrgStore {
                     r.get::<_, String>(1)?,
                     r.get::<_, String>(2)?,
                     r.get::<_, bool>(3)?,
+                    r.get::<_, String>(4)?,
                 ))
             })
             .map_err(storage)?;
         rows.map(|row| {
-            let (id, name, kind, subscription_opt_in) = row.map_err(storage)?;
+            let (id, name, kind, subscription_opt_in, owner) = row.map_err(storage)?;
             Ok(Profile {
                 id: uuid(id)?,
+                owner_user_id: uuid(owner)?,
                 name,
                 kind: kind.parse()?,
                 subscription_opt_in,
@@ -68,16 +185,17 @@ impl OrgStore {
         .collect()
     }
     pub fn profile_for_worker(&self, id: Uuid) -> Result<Profile> {
-        let (name, kind, subscription_opt_in) = self
+        let (name, kind, subscription_opt_in, owner) = self
             .conn
             .query_row(
-                "SELECT name,kind,subscription_opt_in FROM profiles WHERE id=?1",
+                "SELECT name,kind,subscription_opt_in,owner_user_id FROM profiles WHERE id=?1",
                 [id.to_string()],
                 |r| {
                     Ok((
                         r.get::<_, String>(0)?,
                         r.get::<_, String>(1)?,
                         r.get::<_, bool>(2)?,
+                        r.get::<_, String>(3)?,
                     ))
                 },
             )
@@ -86,6 +204,7 @@ impl OrgStore {
             .ok_or(Error::NotFound)?;
         Ok(Profile {
             id,
+            owner_user_id: uuid(owner)?,
             name,
             kind: kind.parse()?,
             subscription_opt_in,
@@ -108,6 +227,7 @@ impl OrgStore {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage)?;
+        validate_actor(&tx, actor)?;
         let exists: bool = tx
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM profiles WHERE name=?1)",
@@ -119,8 +239,8 @@ impl OrgStore {
             return Err(Error::Conflict);
         }
         tx.execute(
-            "INSERT INTO profiles(id,name,kind,subscription_opt_in) VALUES (?1,?2,?3,?4)",
-            params![id.to_string(), name, kind.key(), subscription_opt_in],
+            "INSERT INTO profiles(id,name,kind,subscription_opt_in,owner_user_id) VALUES (?1,?2,?3,?4,?5)",
+            params![id.to_string(), name, kind.key(), subscription_opt_in, actor.user_id.to_string()],
         )
         .map_err(storage)?;
         audit(
@@ -143,6 +263,7 @@ impl OrgStore {
         tx.commit().map_err(storage)?;
         Ok(Profile {
             id,
+            owner_user_id: actor.user_id,
             name: name.into(),
             kind,
             subscription_opt_in,
@@ -151,6 +272,17 @@ impl OrgStore {
     /// Trusted local runner path construction; never accepts a path or a credential from the API.
     pub fn profile_paths(&self, actor: &Principal, id: Uuid) -> Result<ProfilePaths> {
         actor.admin()?;
+        self.materialize_profile_paths(id)
+    }
+    pub fn owned_profile_paths(&self, actor: &Principal, id: Uuid) -> Result<ProfilePaths> {
+        self.owned_profile(actor, id)?;
+        self.materialize_profile_paths(id)
+    }
+    pub fn task_profile_paths(&mut self, task: Uuid) -> Result<ProfilePaths> {
+        let profile = self.profile_for_task(task)?;
+        self.materialize_profile_paths(profile.id)
+    }
+    fn materialize_profile_paths(&self, id: Uuid) -> Result<ProfilePaths> {
         self.profile_for_worker(id)?;
         let root = self.folder.join("profiles");
         private_dir(&root)?;
@@ -266,6 +398,117 @@ mod tests {
     use super::*;
     use crate::tests::fixture;
     use botbook_core::{EnqueueRequest, Execution};
+    #[test]
+    fn paid_profiles_are_owned_and_cannot_be_borrowed_even_by_another_admin() {
+        let (_dir, store, org, owner_token) = fixture();
+        let mut db = store.open(org).unwrap();
+        let owner = db.authenticate(&owner_token).unwrap();
+        let admin_token = db
+            .create_user(
+                &owner,
+                "colleague",
+                &botbook_core::Secret::new("colleague password fixture".into()),
+                botbook_core::Role::Admin,
+                botbook_core::Scope::Admin,
+            )
+            .unwrap();
+        let admin = db.authenticate(&admin_token).unwrap();
+        let personal = db
+            .create_profile(&admin, "personal-claude", DriverKind::ClaudeCli, false)
+            .unwrap();
+        assert_eq!(personal.owner_user_id, admin.user_id);
+        assert!(matches!(
+            db.owned_profile(&owner, personal.id),
+            Err(Error::Forbidden)
+        ));
+        assert!(matches!(
+            db.set_profile_consent(&owner, personal.id, true),
+            Err(Error::Forbidden)
+        ));
+        db.set_profile_consent(&admin, personal.id, true).unwrap();
+        assert!(
+            db.owned_profile(&admin, personal.id)
+                .unwrap()
+                .subscription_opt_in
+        );
+        let agent = db
+            .create_agent(&owner, "personal-agent", personal.id)
+            .unwrap();
+        let request = EnqueueRequest {
+            input: "hello",
+            shared: false,
+            approval: false,
+            key: "owned",
+            execution: &Execution::Agent,
+            agent_id: Some(agent.id),
+            session_id: None,
+            channel_id: None,
+        };
+        assert!(matches!(
+            db.enqueue_request(&owner, &request),
+            Err(Error::Forbidden)
+        ));
+        let task = db.enqueue_request(&admin, &request).unwrap();
+        assert_eq!(db.claim().unwrap().unwrap().id, task.id);
+        assert_eq!(
+            db.profile_for_task(task.id).unwrap().owner_user_id,
+            admin.user_id
+        );
+        // A role downgrade between enqueue and execution is rechecked, not frozen as authority.
+        db.conn
+            .execute(
+                "UPDATE users SET role='reader' WHERE id=?1",
+                [admin.user_id.to_string()],
+            )
+            .unwrap();
+        assert!(matches!(
+            db.profile_for_task(task.id),
+            Err(Error::Forbidden)
+        ));
+        assert!(
+            db.conn
+                .execute(
+                    "UPDATE profiles SET owner_user_id=?1 WHERE id=?2",
+                    params![owner.user_id.to_string(), personal.id.to_string()]
+                )
+                .is_err()
+        );
+        db.verify_audit().unwrap();
+    }
+    #[test]
+    fn version_eight_migration_recovers_profile_creator_and_default_owner() {
+        let (_dir, store, org, owner_token) = fixture();
+        let mut db = store.open(org).unwrap();
+        let owner = db.authenticate(&owner_token).unwrap();
+        let admin_token = db
+            .create_user(
+                &owner,
+                "colleague",
+                &botbook_core::Secret::new("colleague password fixture".into()),
+                botbook_core::Role::Admin,
+                botbook_core::Scope::Admin,
+            )
+            .unwrap();
+        let admin = db.authenticate(&admin_token).unwrap();
+        let profile = db
+            .create_profile(&admin, "personal", DriverKind::CodexCli, false)
+            .unwrap();
+        db.conn.execute_batch("DROP TRIGGER profile_owner_required; DROP TRIGGER profile_owner_immutable; ALTER TABLE profiles DROP COLUMN owner_user_id; ALTER TABLE tasks DROP COLUMN not_before; PRAGMA user_version=8;").unwrap();
+        drop(db);
+        let db = store.open(org).unwrap();
+        assert_eq!(
+            db.profile_for_worker(profile.id).unwrap().owner_user_id,
+            admin.user_id
+        );
+        let default = db
+            .profiles(&owner)
+            .unwrap()
+            .into_iter()
+            .find(|p| p.kind == DriverKind::Mock)
+            .unwrap();
+        assert_eq!(default.owner_user_id, owner.user_id);
+        db.verify_audit().unwrap();
+    }
     #[test]
     fn profiles_are_separate_and_queued_tasks_keep_their_binding() {
         let (_dir, store, id, token) = fixture();

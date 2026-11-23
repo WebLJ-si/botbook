@@ -7,4 +7,12 @@ publish.workspace = true
 [dependencies]
 botbook-core.workspace = true
 serde_json.workspace = true
+serde.workspace = true
+url.workspace = true
 sha2.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+nix.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
