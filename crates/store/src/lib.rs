@@ -1,0 +1,604 @@
+//! One SQLite WAL database per organization; mutations and their audit records commit together.
+use botbook_auth::{digest, hash_password, new_token};
+use botbook_core::{Error, Event, Principal, Result, Role, Scope, Secret, Task, Uuid};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+fn storage(_: impl std::fmt::Debug) -> Error {
+    Error::Storage
+}
+fn now() -> Result<i64> {
+    let value = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(storage)?
+        .as_secs();
+    i64::try_from(value).map_err(storage)
+}
+fn uuid(value: String) -> Result<Uuid> {
+    Uuid::parse_str(&value).map_err(storage)
+}
+fn private_dir(path: &Path) -> Result<()> {
+    fs::create_dir_all(path).map_err(storage)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).map_err(storage)?;
+    }
+    Ok(())
+}
+
+#[derive(Clone, Debug)]
+pub struct Store {
+    root: PathBuf,
+}
+impl Store {
+    pub fn new(root: impl AsRef<Path>) -> Result<Self> {
+        let root = root.as_ref();
+        if !root.is_absolute() {
+            return Err(Error::InvalidInput);
+        }
+        private_dir(root)?;
+        private_dir(&root.join("organizations"))?;
+        Ok(Self {
+            root: root.to_path_buf(),
+        })
+    }
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+    pub fn open(&self, id: Uuid) -> Result<OrgStore> {
+        let path = self
+            .root
+            .join("organizations")
+            .join(id.to_string())
+            .join("store.sqlite");
+        if !path.is_file() {
+            return Err(Error::NotFound);
+        }
+        OrgStore::open(path)
+    }
+    /// Trusted local bootstrap, never exposed as a remotely callable setup endpoint.
+    pub fn bootstrap(
+        &self,
+        name: &str,
+        username: &str,
+        password: &Secret,
+    ) -> Result<(Uuid, Secret)> {
+        if name.trim().is_empty()
+            || username.trim().is_empty()
+            || name.len() > 200
+            || username.len() > 200
+        {
+            return Err(Error::InvalidInput);
+        }
+        let hash = hash_password(password)?;
+        let id = Uuid::new_v4();
+        let path = self.root.join("organizations").join(id.to_string());
+        private_dir(&path)?;
+        let mut org = OrgStore::open(path.join("store.sqlite"))?;
+        let tx = org
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        tx.execute(
+            "INSERT INTO organization VALUES (?1,?2)",
+            params![id.to_string(), name],
+        )
+        .map_err(storage)?;
+        let user = Uuid::new_v4();
+        tx.execute(
+            "INSERT INTO users VALUES (?1,?2,?3,'owner')",
+            params![user.to_string(), username, hash.expose()],
+        )
+        .map_err(storage)?;
+        let profile = Uuid::new_v4();
+        tx.execute(
+            "INSERT INTO profiles VALUES (?1,'mock',0)",
+            [profile.to_string()],
+        )
+        .map_err(storage)?;
+        tx.execute(
+            "INSERT INTO agents VALUES (?1,?2,'lead')",
+            params![Uuid::new_v4().to_string(), profile.to_string()],
+        )
+        .map_err(storage)?;
+        let token = issue(&tx, user, Scope::Admin)?;
+        audit(
+            &tx,
+            &user.to_string(),
+            "organization.created",
+            &id.to_string(),
+        )?;
+        tx.commit().map_err(storage)?;
+        Ok((id, token))
+    }
+}
+
+pub struct OrgStore {
+    conn: Connection,
+}
+impl OrgStore {
+    fn open(path: PathBuf) -> Result<Self> {
+        let conn = Connection::open(&path).map_err(storage)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).map_err(storage)?;
+        }
+        conn.busy_timeout(Duration::from_secs(5)).map_err(storage)?;
+        conn.pragma_update(None, "journal_mode", "WAL")
+            .map_err(storage)?;
+        conn.pragma_update(None, "foreign_keys", true)
+            .map_err(storage)?;
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .map_err(storage)?;
+        if version == 0 {
+            conn.execute_batch(include_str!("../migrations/001.sql"))
+                .map_err(storage)?;
+        } else if version != 1 {
+            return Err(Error::Storage);
+        }
+        Ok(Self { conn })
+    }
+    pub fn authenticate(&self, token: &Secret) -> Result<Principal> {
+        let row = self.conn.query_row("SELECT u.id,u.role,t.scope FROM tokens t JOIN users u ON u.id=t.user_id WHERE t.hash=?1 AND t.revoked=0 AND t.expires_at>?2", params![digest(token.expose().as_bytes()),now()?], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?))).optional().map_err(storage)?.ok_or(Error::Unauthorized)?;
+        let scope = match row.2.as_str() {
+            "read" => Scope::Read,
+            "write" => Scope::Write,
+            "admin" => Scope::Admin,
+            _ => return Err(Error::Unauthorized),
+        };
+        Ok(Principal {
+            user_id: uuid(row.0)?,
+            role: row.1.parse()?,
+            scope,
+        })
+    }
+    pub fn create_user(
+        &mut self,
+        actor: &Principal,
+        username: &str,
+        password: &Secret,
+        role: Role,
+        scope: Scope,
+    ) -> Result<Secret> {
+        actor.admin()?;
+        if username.trim().is_empty() || username.len() > 200 {
+            return Err(Error::InvalidInput);
+        }
+        if role == Role::Owner {
+            return Err(Error::Forbidden);
+        }
+        let hash = hash_password(password)?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        let user = Uuid::new_v4();
+        tx.execute(
+            "INSERT INTO users VALUES (?1,?2,?3,?4)",
+            params![user.to_string(), username, hash.expose(), role.key()],
+        )
+        .map_err(storage)?;
+        let token = issue(&tx, user, scope)?;
+        audit(
+            &tx,
+            &actor.user_id.to_string(),
+            "user.created",
+            &user.to_string(),
+        )?;
+        tx.commit().map_err(storage)?;
+        Ok(token)
+    }
+    pub fn enqueue(
+        &mut self,
+        actor: &Principal,
+        input: &str,
+        shared: bool,
+        approval: bool,
+        key: &str,
+    ) -> Result<Task> {
+        actor.write()?;
+        if input.is_empty() || input.len() > 32768 || key.is_empty() || key.len() > 200 {
+            return Err(Error::InvalidInput);
+        }
+        // Visibility changes are administrative; guests must never gain data through a member's toggle.
+        if shared {
+            actor.admin()?;
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        let existing: Option<(String,String,bool,bool)> = tx.query_row("SELECT id,input,shared,requires_approval FROM tasks WHERE created_by=?1 AND idempotency_key=?2", params![actor.user_id.to_string(),key], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).optional().map_err(storage)?;
+        if let Some((id, old_input, old_shared, state)) = existing {
+            if old_input != input || old_shared != shared || state != approval {
+                return Err(Error::Conflict);
+            }
+            let id = uuid(id)?;
+            drop(tx);
+            return self.task(actor, id);
+        }
+        let id = Uuid::new_v4();
+        let state = if approval {
+            "awaiting_approval"
+        } else {
+            "queued"
+        };
+        tx.execute("INSERT INTO tasks(id,input,state,shared,created_by,idempotency_key,created_at,requires_approval) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)", params![id.to_string(),input,state,shared,actor.user_id.to_string(),key,now()?,approval]).map_err(storage)?;
+        audit(
+            &tx,
+            &actor.user_id.to_string(),
+            "task.created",
+            &id.to_string(),
+        )?;
+        event(&tx, id, state, "")?;
+        tx.commit().map_err(storage)?;
+        self.task(actor, id)
+    }
+    pub fn task(&self, actor: &Principal, id: Uuid) -> Result<Task> {
+        let task = self
+            .conn
+            .query_row(
+                "SELECT input,state,output,shared FROM tasks WHERE id=?1",
+                [id.to_string()],
+                |r| {
+                    Ok(Task {
+                        id,
+                        input: r.get(0)?,
+                        state: r.get(1)?,
+                        output: r.get(2)?,
+                        shared: r.get(3)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(storage)?
+            .ok_or(Error::NotFound)?;
+        actor.read(task.shared)?;
+        Ok(task)
+    }
+    pub fn events(&self, actor: &Principal, task: Uuid, after: i64) -> Result<Vec<Event>> {
+        self.task(actor, task)?;
+        let mut statement = self
+            .conn
+            .prepare(
+                "SELECT id,kind,data FROM events WHERE task_id=?1 AND id>?2 ORDER BY id LIMIT 100",
+            )
+            .map_err(storage)?;
+        let rows = statement
+            .query_map(params![task.to_string(), after], |r| {
+                Ok(Event {
+                    id: r.get(0)?,
+                    task_id: task,
+                    kind: r.get(1)?,
+                    data: r.get(2)?,
+                })
+            })
+            .map_err(storage)?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(storage)
+    }
+    pub fn approve(&mut self, actor: &Principal, id: Uuid) -> Result<()> {
+        actor.admin()?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        let changed = tx
+            .execute(
+                "UPDATE tasks SET state='queued' WHERE id=?1 AND state='awaiting_approval'",
+                [id.to_string()],
+            )
+            .map_err(storage)?;
+        if changed != 1 {
+            return Err(Error::Conflict);
+        }
+        audit(
+            &tx,
+            &actor.user_id.to_string(),
+            "task.approved",
+            &id.to_string(),
+        )?;
+        event(&tx, id, "queued", "")?;
+        tx.commit().map_err(storage)
+    }
+    /// Called once by the single daemon after acquiring its exclusive process lock.
+    pub fn recover(&mut self) -> Result<usize> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        let n = tx
+            .execute("UPDATE tasks SET state='queued' WHERE state='running'", [])
+            .map_err(storage)?;
+        if n > 0 {
+            audit(&tx, "daemon", "queue.recovered", &n.to_string())?;
+        }
+        tx.commit().map_err(storage)?;
+        Ok(n)
+    }
+    pub fn claim(&mut self) -> Result<Option<Task>> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        let row = tx.query_row("SELECT id,input,shared FROM tasks WHERE state='queued' ORDER BY created_at,id LIMIT 1", [], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,bool>(2)?))).optional().map_err(storage)?;
+        let Some((id, input, shared)) = row else {
+            return Ok(None);
+        };
+        let id = uuid(id)?;
+        tx.execute(
+            "UPDATE tasks SET state='running' WHERE id=?1",
+            [id.to_string()],
+        )
+        .map_err(storage)?;
+        audit(&tx, "daemon", "task.started", &id.to_string())?;
+        event(&tx, id, "running", "")?;
+        tx.commit().map_err(storage)?;
+        Ok(Some(Task {
+            id,
+            input,
+            shared,
+            state: "running".into(),
+            output: None,
+        }))
+    }
+    pub fn complete(&mut self, task: Uuid, output: &str) -> Result<()> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        if tx
+            .execute(
+                "UPDATE tasks SET state='completed',output=?1 WHERE id=?2 AND state='running'",
+                params![output, task.to_string()],
+            )
+            .map_err(storage)?
+            != 1
+        {
+            return Err(Error::Conflict);
+        }
+        audit(&tx, "daemon", "task.completed", &task.to_string())?;
+        event(&tx, task, "answer", output)?;
+        event(&tx, task, "completed", "")?;
+        tx.commit().map_err(storage)
+    }
+    /// Destination must be selected under DATA_DIR by the trusted caller.
+    pub fn backup(&self, destination: &Path) -> Result<()> {
+        if destination.exists() {
+            return Err(Error::Conflict);
+        }
+        let mut dest = Connection::open(destination).map_err(storage)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(destination, fs::Permissions::from_mode(0o600)).map_err(storage)?;
+        }
+        rusqlite::backup::Backup::new(&self.conn, &mut dest)
+            .map_err(storage)?
+            .run_to_completion(32, Duration::from_millis(1), None)
+            .map_err(storage)?;
+        let check: String = dest
+            .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+            .map_err(storage)?;
+        if check != "ok" {
+            return Err(Error::Storage);
+        }
+        Ok(())
+    }
+    pub fn verify_audit(&self) -> Result<usize> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT seq,actor,action,target,previous_hash,hash FROM audit ORDER BY seq")
+            .map_err(storage)?;
+        let mut rows = stmt.query([]).map_err(storage)?;
+        let mut previous = String::new();
+        let mut count = 0;
+        while let Some(row) = rows.next().map_err(storage)? {
+            let seq: i64 = row.get(0).map_err(storage)?;
+            let actor: String = row.get(1).map_err(storage)?;
+            let action: String = row.get(2).map_err(storage)?;
+            let target: String = row.get(3).map_err(storage)?;
+            let prev: String = row.get(4).map_err(storage)?;
+            let hash: String = row.get(5).map_err(storage)?;
+            count += 1;
+            if seq != count
+                || prev != previous
+                || hash != chain_hash(seq, &actor, &action, &target, &prev)?
+            {
+                return Err(Error::AuditInvalid);
+            }
+            previous = hash;
+        }
+        usize::try_from(count).map_err(storage)
+    }
+}
+fn issue(tx: &Transaction<'_>, user: Uuid, scope: Scope) -> Result<Secret> {
+    let token = new_token();
+    tx.execute(
+        "INSERT INTO tokens(hash,user_id,scope,expires_at) VALUES (?1,?2,?3,?4)",
+        params![
+            digest(token.expose().as_bytes()),
+            user.to_string(),
+            scope.key(),
+            now()? + 86400 * 30
+        ],
+    )
+    .map_err(storage)?;
+    Ok(token)
+}
+fn chain_hash(seq: i64, actor: &str, action: &str, target: &str, prev: &str) -> Result<String> {
+    let record = serde_json::to_vec(&(seq, actor, action, target, prev)).map_err(storage)?;
+    Ok(digest(&record))
+}
+fn audit(tx: &Transaction<'_>, actor: &str, action: &str, target: &str) -> Result<()> {
+    let last: Option<(i64, String)> = tx
+        .query_row(
+            "SELECT seq,hash FROM audit ORDER BY seq DESC LIMIT 1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .map_err(storage)?;
+    let (seq, prev) = last
+        .map(|(seq, hash)| (seq + 1, hash))
+        .unwrap_or((1, String::new()));
+    let hash = chain_hash(seq, actor, action, target, &prev)?;
+    tx.execute(
+        "INSERT INTO audit VALUES (?1,?2,?3,?4,?5,?6)",
+        params![seq, actor, action, target, prev, hash],
+    )
+    .map_err(storage)?;
+    Ok(())
+}
+fn event(tx: &Transaction<'_>, task: Uuid, kind: &str, data: &str) -> Result<()> {
+    tx.execute(
+        "INSERT INTO events(task_id,kind,data) VALUES (?1,?2,?3)",
+        params![task.to_string(), kind, data],
+    )
+    .map_err(storage)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn fixture() -> (tempfile::TempDir, Store, Uuid, Secret) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path()).unwrap();
+        let (id, token) = store
+            .bootstrap("Test", "owner", &Secret::new("password for tests".into()))
+            .unwrap();
+        (dir, store, id, token)
+    }
+    #[test]
+    fn restart_recovery_idempotency_and_audit_tamper() {
+        let (_dir, store, id, token) = fixture();
+        let mut org = store.open(id).unwrap();
+        let p = org.authenticate(&token).unwrap();
+        let task = org.enqueue(&p, "Hello", false, false, "key").unwrap();
+        assert_eq!(
+            org.enqueue(&p, "Hello", false, false, "key").unwrap().id,
+            task.id
+        );
+        assert!(org.enqueue(&p, "Different", false, false, "key").is_err());
+        assert_eq!(org.claim().unwrap().unwrap().id, task.id);
+        drop(org);
+        let mut org = store.open(id).unwrap();
+        assert_eq!(org.recover().unwrap(), 1);
+        assert_eq!(org.claim().unwrap().unwrap().id, task.id);
+        org.complete(task.id, "mock answer").unwrap();
+        assert_eq!(org.task(&p, task.id).unwrap().state, "completed");
+        assert_eq!(
+            org.events(&p, task.id, 0).unwrap().last().unwrap().kind,
+            "completed"
+        );
+        assert!(org.verify_audit().unwrap() >= 5);
+        org.conn
+            .execute("UPDATE audit SET action='tampered' WHERE seq=2", [])
+            .unwrap();
+        assert!(matches!(org.verify_audit(), Err(Error::AuditInvalid)));
+    }
+    #[test]
+    fn tenant_roles_scopes_and_approvals() {
+        let (_dir, store, id, token) = fixture();
+        let mut org = store.open(id).unwrap();
+        let owner = org.authenticate(&token).unwrap();
+        let reader = org
+            .create_user(
+                &owner,
+                "reader",
+                &Secret::new("reader password 123".into()),
+                Role::Reader,
+                Scope::Admin,
+            )
+            .unwrap();
+        let guest = org
+            .create_user(
+                &owner,
+                "guest",
+                &Secret::new("guest password 123".into()),
+                Role::Guest,
+                Scope::Read,
+            )
+            .unwrap();
+        let reader = org.authenticate(&reader).unwrap();
+        let guest = org.authenticate(&guest).unwrap();
+        assert!(org.enqueue(&reader, "no", false, false, "key").is_err());
+        let task = org
+            .enqueue(&owner, "needs approval", false, true, "approval")
+            .unwrap();
+        assert!(org.task(&guest, task.id).is_err());
+        assert!(org.events(&guest, task.id, 0).is_err());
+        assert!(org.claim().unwrap().is_none());
+        assert!(org.approve(&reader, task.id).is_err());
+        org.approve(&owner, task.id).unwrap();
+        assert!(org.claim().unwrap().is_some());
+        let public = org
+            .enqueue(&owner, "shared", true, false, "public")
+            .unwrap();
+        assert!(org.task(&guest, public.id).is_ok());
+        let (other, _) = store
+            .bootstrap("Other", "owner", &Secret::new("another password".into()))
+            .unwrap();
+        assert!(store.open(other).unwrap().authenticate(&token).is_err());
+        assert!(store.open(Uuid::new_v4()).is_err());
+        let hash: String = org
+            .conn
+            .query_row("SELECT hash FROM tokens LIMIT 1", [], |r| r.get(0))
+            .unwrap();
+        assert_ne!(hash, token.expose());
+        assert_eq!(hash.len(), 64);
+    }
+    #[test]
+    fn online_backup_while_writing_is_consistent() {
+        let (dir, store, id, token) = fixture();
+        let org = store.open(id).unwrap();
+        let writer = store.clone();
+        let start = std::sync::Arc::new(std::sync::Barrier::new(2));
+        let ready = start.clone();
+        let handle = std::thread::spawn(move || {
+            let mut db = writer.open(id).unwrap();
+            let p = db.authenticate(&token).unwrap();
+            ready.wait();
+            for i in 0..50 {
+                db.enqueue(&p, "input", false, false, &i.to_string())
+                    .unwrap();
+            }
+        });
+        start.wait();
+        let destination = dir.path().join("backup.sqlite");
+        org.backup(&destination).unwrap();
+        handle.join().unwrap();
+        let backup = OrgStore::open(destination).unwrap();
+        assert!(backup.verify_audit().is_ok());
+        assert_eq!(
+            org.conn
+                .query_row("SELECT count(*) FROM tasks", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            50
+        );
+        let mode: String = org
+            .conn
+            .pragma_query_value(None, "journal_mode", |r| r.get(0))
+            .unwrap();
+        assert_eq!(mode, "wal");
+    }
+    #[test]
+    fn expired_and_revoked_tokens_cannot_authenticate() {
+        let (_dir, store, id, token) = fixture();
+        let org = store.open(id).unwrap();
+        org.conn.execute("UPDATE tokens SET revoked=1", []).unwrap();
+        assert!(org.authenticate(&token).is_err());
+        org.conn
+            .execute("UPDATE tokens SET revoked=0,expires_at=0", [])
+            .unwrap();
+        assert!(org.authenticate(&token).is_err());
+    }
+}

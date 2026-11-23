@@ -5,7 +5,7 @@ Status vocabulary: DONE only with evidence; PARTIAL; NOT DONE; COULD NOT TEST (e
 ## Step 0
 - [x] Save supplied guide and project rules.
 - [x] Inspect tools, authentication status only, GitHub and crates.io reachability.
-- [ ] Complete preflight report.
+- [x] Complete preflight report (`docs/preflight.md`).
 
 ## Step 1 — spikes
 - [ ] S1 Claude headless, resume, approvals, MCP, profile isolation, statusLine/rate limits.
@@ -18,8 +18,8 @@ Status vocabulary: DONE only with evidence; PARTIAL; NOT DONE; COULD NOT TEST (e
 - [ ] GPU documentation/prerequisites and spike summary.
 
 ## F1 — core
-- [ ] Types, typed errors and role policy.
-- [ ] SQLite migrations, per-organization stores, online backup.
+- [x] Types, typed errors and role policy (core/auth tests).
+- [x] SQLite migrations, per-organization stores, online backup (four store tests).
 - [ ] Password auth, hashed scoped tokens and audit chain verification.
 - [ ] REST, SSE and generated OpenAPI.
 - [ ] AgentDriver, Claude/Codex profiles, mock driver.
@@ -49,3 +49,6 @@ Status vocabulary: DONE only with evidence; PARTIAL; NOT DONE; COULD NOT TEST (e
 - [ ] scripts/gate-f5.sh.
 
 No web UI, voice, 3D or business-specific bots are in scope.
+
+## Latest verification
+Core milestone: `cargo test --workspace`: 8 tests passed. API, daemon and remaining F1 features are not yet complete. Spike verdict details are in docs/spikes/SUMMARY.md.

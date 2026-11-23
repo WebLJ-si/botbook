@@ -1,0 +1,11 @@
+CREATE TABLE IF NOT EXISTS organization (id TEXT PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('owner','admin','member','reader','guest')));
+CREATE TABLE IF NOT EXISTS tokens (hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), scope TEXT NOT NULL CHECK(scope IN ('read','write','admin')), expires_at INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0 CHECK(revoked IN (0,1)));
+CREATE TABLE IF NOT EXISTS profiles (id TEXT PRIMARY KEY, kind TEXT NOT NULL, subscription_opt_in INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS agents (id TEXT PRIMARY KEY, profile_id TEXT NOT NULL REFERENCES profiles(id), name TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, input TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('awaiting_approval','queued','running','completed','failed')), output TEXT, requires_approval INTEGER NOT NULL CHECK(requires_approval IN (0,1)), shared INTEGER NOT NULL DEFAULT 0 CHECK(shared IN (0,1)), created_by TEXT NOT NULL REFERENCES users(id), idempotency_key TEXT NOT NULL, created_at INTEGER NOT NULL, UNIQUE(created_by,idempotency_key));
+CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT NOT NULL REFERENCES tasks(id), kind TEXT NOT NULL, data TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS audit (seq INTEGER PRIMARY KEY, actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL, previous_hash TEXT NOT NULL, hash TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS tasks_state ON tasks(state,created_at);
+CREATE INDEX IF NOT EXISTS events_task ON events(task_id,id);
+PRAGMA user_version = 1;

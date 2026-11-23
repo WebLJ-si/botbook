@@ -1,0 +1,190 @@
+//! Domain values and policy. External content is data, never an executable instruction.
+use serde::{Deserialize, Serialize};
+use std::fmt;
+use thiserror::Error;
+pub use uuid::Uuid;
+
+#[derive(Debug, Error)]
+pub enum Error {
+    #[error("unauthorized")]
+    Unauthorized,
+    #[error("forbidden")]
+    Forbidden,
+    #[error("not_found")]
+    NotFound,
+    #[error("conflict")]
+    Conflict,
+    #[error("invalid_input")]
+    InvalidInput,
+    #[error("storage_error")]
+    Storage,
+    #[error("audit_invalid")]
+    AuditInvalid,
+    #[error("driver_unavailable")]
+    DriverUnavailable,
+}
+pub type Result<T> = std::result::Result<T, Error>;
+
+/// Explicit exposure is required; Debug and Display cannot reveal credentials.
+#[derive(Clone)]
+pub struct Secret(String);
+impl Secret {
+    pub fn new(value: String) -> Self {
+        Self(value)
+    }
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+impl fmt::Debug for Secret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("[REDACTED]")
+    }
+}
+impl fmt::Display for Secret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(self, f)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    Owner,
+    Admin,
+    Member,
+    Reader,
+    Guest,
+}
+impl Role {
+    pub fn can_write(self) -> bool {
+        matches!(self, Self::Owner | Self::Admin | Self::Member)
+    }
+    pub fn can_admin(self) -> bool {
+        matches!(self, Self::Owner | Self::Admin)
+    }
+    pub fn can_read(self, shared: bool) -> bool {
+        self != Self::Guest || shared
+    }
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Owner => "owner",
+            Self::Admin => "admin",
+            Self::Member => "member",
+            Self::Reader => "reader",
+            Self::Guest => "guest",
+        }
+    }
+}
+impl std::str::FromStr for Role {
+    type Err = Error;
+    fn from_str(value: &str) -> Result<Self> {
+        match value {
+            "owner" => Ok(Self::Owner),
+            "admin" => Ok(Self::Admin),
+            "member" => Ok(Self::Member),
+            "reader" => Ok(Self::Reader),
+            "guest" => Ok(Self::Guest),
+            _ => Err(Error::InvalidInput),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Scope {
+    Read,
+    Write,
+    Admin,
+}
+impl Scope {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Read => "read",
+            Self::Write => "write",
+            Self::Admin => "admin",
+        }
+    }
+}
+#[derive(Debug, Clone)]
+pub struct Principal {
+    pub user_id: Uuid,
+    pub role: Role,
+    pub scope: Scope,
+}
+impl Principal {
+    pub fn read(&self, shared: bool) -> Result<()> {
+        if self.role.can_read(shared) {
+            Ok(())
+        } else {
+            Err(Error::Forbidden)
+        }
+    }
+    pub fn write(&self) -> Result<()> {
+        if self.role.can_write() && self.scope != Scope::Read {
+            Ok(())
+        } else {
+            Err(Error::Forbidden)
+        }
+    }
+    pub fn admin(&self) -> Result<()> {
+        if self.role.can_admin() && self.scope == Scope::Admin {
+            Ok(())
+        } else {
+            Err(Error::Forbidden)
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Task {
+    pub id: Uuid,
+    pub input: String,
+    pub state: String,
+    pub output: Option<String>,
+    pub shared: bool,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Event {
+    pub id: i64,
+    pub task_id: Uuid,
+    pub kind: String,
+    pub data: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn role_and_scope_are_both_required() {
+        for role in [
+            Role::Owner,
+            Role::Admin,
+            Role::Member,
+            Role::Reader,
+            Role::Guest,
+        ] {
+            let p = Principal {
+                user_id: Uuid::new_v4(),
+                role,
+                scope: Scope::Read,
+            };
+            assert!(p.write().is_err());
+            assert_eq!(p.read(false).is_ok(), role != Role::Guest);
+            assert!(p.read(true).is_ok());
+        }
+        let p = Principal {
+            user_id: Uuid::new_v4(),
+            role: Role::Member,
+            scope: Scope::Admin,
+        };
+        assert!(p.write().is_ok());
+        assert!(p.admin().is_err());
+    }
+    #[test]
+    fn secrets_are_redacted() {
+        let secret = Secret::new("sensitive".into());
+        assert_eq!(format!("{secret:?}"), "[REDACTED]");
+        assert_eq!(format!("{secret}"), "[REDACTED]");
+    }
+}
