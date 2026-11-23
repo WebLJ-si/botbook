@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/core", "crates/auth", "crates/store"]
+members = ["crates/core", "crates/auth", "crates/store", "crates/api", "crates/drivers", "crates/daemon"]
 resolver = "3"
 
 [workspace.package]
@@ -20,3 +20,12 @@ sha2 = "0.11.1"
 argon2 = { version = "0.5.3", features = ["std"] }
 rusqlite = { version = "0.43.0", default-features = false, features = ["libsqlite3-sys", "bundled", "backup"] }
 tempfile = "3"
+axum = "0.8.9"
+utoipa = { version = "6.0.0", features = ["uuid", "axum_extras"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "time", "sync"] }
+async-stream = "0.3"
+futures-core = "0.3"
+fs2 = "0.4.3"
+botbook-api = { path = "crates/api" }
+botbook-drivers = { path = "crates/drivers" }
+tower = { version = "0.5", features = ["util"] }

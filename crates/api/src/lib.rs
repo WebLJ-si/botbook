@@ -1,0 +1,425 @@
+//! Authenticated organization REST/SSE API. All SQLite operations run off the async executor.
+use axum::{
+    Json, Router,
+    extract::{DefaultBodyLimit, Path, State},
+    http::{HeaderMap, StatusCode},
+    response::{
+        IntoResponse, Response, Sse,
+        sse::{Event, KeepAlive},
+    },
+    routing::{get, post},
+};
+use botbook_core::{Error, Principal, Secret, Task, Uuid};
+use botbook_store::{OrgStore, Store};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{convert::Infallible, time::Duration};
+use utoipa::{OpenApi, ToSchema};
+
+#[derive(Clone)]
+pub struct ApiState {
+    pub store: Store,
+}
+pub struct ApiError(Error);
+impl From<Error> for ApiError {
+    fn from(value: Error) -> Self {
+        Self(value)
+    }
+}
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let status = match self.0 {
+            Error::Unauthorized => StatusCode::UNAUTHORIZED,
+            Error::Forbidden => StatusCode::FORBIDDEN,
+            Error::NotFound => StatusCode::NOT_FOUND,
+            Error::Conflict => StatusCode::CONFLICT,
+            Error::InvalidInput => StatusCode::BAD_REQUEST,
+            Error::DriverUnavailable => StatusCode::SERVICE_UNAVAILABLE,
+            _ => StatusCode::INTERNAL_SERVER_ERROR,
+        };
+        (status, Json(json!({"error":self.0.to_string()}))).into_response()
+    }
+}
+fn bearer(headers: &HeaderMap) -> Result<Secret, ApiError> {
+    let token = headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .filter(|v| !v.is_empty() && v.len() <= 256)
+        .ok_or(Error::Unauthorized)?;
+    Ok(Secret::new(token.to_owned()))
+}
+async fn db<T: Send + 'static>(
+    store: Store,
+    org: Uuid,
+    token: Secret,
+    operation: impl FnOnce(&mut OrgStore, Principal) -> botbook_core::Result<T> + Send + 'static,
+) -> Result<T, ApiError> {
+    tokio::task::spawn_blocking(move || {
+        let mut db = store.open(org)?;
+        let actor = db.authenticate(&token)?;
+        operation(&mut db, actor)
+    })
+    .await
+    .map_err(|_| ApiError(Error::Storage))?
+    .map_err(Into::into)
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CreateTask {
+    /// Untrusted task data, never evaluated by the server as commands.
+    input: String,
+    /// Sharing requires an administrative token and role.
+    #[serde(default)]
+    shared: bool,
+    #[serde(default = "approval_default")]
+    approval: bool,
+}
+fn approval_default() -> bool {
+    true
+}
+
+#[utoipa::path(post,path="/v1/orgs/{org}/tasks",params(("org"=Uuid,Path),("Idempotency-Key"=String,Header)),request_body=CreateTask,responses((status=201,body=Task),(status=401),(status=403),(status=409)),security(("bearer"=[])))]
+async fn create_task(
+    State(state): State<ApiState>,
+    Path(org): Path<Uuid>,
+    headers: HeaderMap,
+    Json(body): Json<CreateTask>,
+) -> Result<(StatusCode, Json<Task>), ApiError> {
+    let token = bearer(&headers)?;
+    let key = headers
+        .get("idempotency-key")
+        .and_then(|v| v.to_str().ok())
+        .ok_or(Error::InvalidInput)?
+        .to_owned();
+    let task = db(state.store, org, token, move |db, actor| {
+        db.enqueue(&actor, &body.input, body.shared, body.approval, &key)
+    })
+    .await?;
+    Ok((StatusCode::CREATED, Json(task)))
+}
+#[utoipa::path(get,path="/v1/orgs/{org}/tasks/{task}",params(("org"=Uuid,Path),("task"=Uuid,Path)),responses((status=200,body=Task),(status=401),(status=403),(status=404)),security(("bearer"=[])))]
+async fn get_task(
+    State(state): State<ApiState>,
+    Path((org, task)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+) -> Result<Json<Task>, ApiError> {
+    Ok(Json(
+        db(state.store, org, bearer(&headers)?, move |db, actor| {
+            db.task(&actor, task)
+        })
+        .await?,
+    ))
+}
+#[utoipa::path(post,path="/v1/orgs/{org}/tasks/{task}/approve",params(("org"=Uuid,Path),("task"=Uuid,Path)),responses((status=204),(status=401),(status=403),(status=409)),security(("bearer"=[])))]
+async fn approve_task(
+    State(state): State<ApiState>,
+    Path((org, task)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+) -> Result<StatusCode, ApiError> {
+    db(state.store, org, bearer(&headers)?, move |db, actor| {
+        db.approve(&actor, task)
+    })
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+#[utoipa::path(get,path="/v1/orgs/{org}/tasks/{task}/events",params(("org"=Uuid,Path),("task"=Uuid,Path),("Last-Event-ID"=Option<i64>,Header)),responses((status=200,description="Durable SSE event stream",content_type="text/event-stream"),(status=401),(status=403)),security(("bearer"=[])))]
+async fn task_events(
+    State(state): State<ApiState>,
+    Path((org, task)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+) -> Result<Sse<impl futures_core::Stream<Item = Result<Event, Infallible>>>, ApiError> {
+    let token = bearer(&headers)?;
+    let mut cursor = headers
+        .get("last-event-id")
+        .map(|v| {
+            v.to_str()
+                .ok()
+                .and_then(|v| v.parse::<i64>().ok())
+                .filter(|v| *v >= 0)
+                .ok_or(Error::InvalidInput)
+        })
+        .transpose()?
+        .unwrap_or(0);
+    db(state.store.clone(), org, token.clone(), move |db, actor| {
+        db.task(&actor, task)
+    })
+    .await?;
+    let stream = async_stream::stream! {
+        let mut terminal_seen = false;
+        loop {
+            // Recheck authorization for each poll; an expired or revoked token closes the stream.
+            let batch = db(state.store.clone(),org,token.clone(),move |db,actor|db.events(&actor,task,cursor)).await;
+            match batch {
+                Ok(events) => {
+                    let empty=events.is_empty();
+                    if empty && terminal_seen { return; }
+                    for event in events {
+                        cursor=event.id;
+                        let terminal=event.kind=="completed" || event.kind=="failed";
+                        yield Ok(Event::default().id(event.id.to_string()).event(&event.kind).data(event.data));
+                        if terminal { return; }
+                    }
+                    if empty {
+                        let task_state = db(state.store.clone(),org,token.clone(),move |db,actor|db.task(&actor,task)).await;
+                        match task_state {
+                            Ok(task) if task.state=="completed" || task.state=="failed" => {
+                                // Completion may race the empty event read: fetch once more before closing.
+                                terminal_seen = true;
+                                continue;
+                            }
+                            Ok(_) => {},
+                            Err(_) => return,
+                        }
+                        tokio::time::sleep(Duration::from_millis(200)).await;
+                    }
+                }
+                Err(_) => return,
+            }
+        }
+    };
+    Ok(Sse::new(stream).keep_alive(KeepAlive::default()))
+}
+#[utoipa::path(get,path="/health",params(("X-Organization-ID"=Uuid,Header)),responses((status=200),(status=401),(status=403)),security(("bearer"=[])))]
+async fn health(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    let token = bearer(&headers)?;
+    let org = headers
+        .get("x-organization-id")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| Uuid::parse_str(v).ok())
+        .ok_or(Error::InvalidInput)?;
+    db(state.store, org, token, |_, actor| actor.read(false)).await?;
+    Ok(Json(
+        json!({"status":"ok","driver":"mock","production_ready":false}),
+    ))
+}
+#[utoipa::path(get,path="/v1/orgs/{org}/openapi.json",params(("org"=Uuid,Path)),responses((status=200),(status=401),(status=403)),security(("bearer"=[])))]
+async fn spec(
+    State(state): State<ApiState>,
+    Path(org): Path<Uuid>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    db(state.store, org, bearer(&headers)?, |_, actor| {
+        actor.read(false)
+    })
+    .await?;
+    Ok(Json(openapi()))
+}
+#[derive(OpenApi)]
+#[openapi(paths(create_task,get_task,approve_task,task_events,health,spec),components(schemas(CreateTask,Task)),modifiers(&Security))]
+struct ApiDoc;
+struct Security;
+impl utoipa::Modify for Security {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        use utoipa::openapi::security::{Http, HttpAuthScheme, SecurityScheme};
+        if let Some(components) = openapi.components.as_mut() {
+            components.add_security_scheme(
+                "bearer",
+                SecurityScheme::Http(Http::new(HttpAuthScheme::Bearer)),
+            );
+        }
+    }
+}
+pub fn openapi() -> Value {
+    serde_json::to_value(ApiDoc::openapi()).unwrap_or(Value::Null)
+}
+pub fn router(store: Store) -> Router {
+    Router::new()
+        .route("/health", get(health))
+        .route("/v1/orgs/{org}/openapi.json", get(spec))
+        .route("/v1/orgs/{org}/tasks", post(create_task))
+        .route("/v1/orgs/{org}/tasks/{task}", get(get_task))
+        .route("/v1/orgs/{org}/tasks/{task}/approve", post(approve_task))
+        .route("/v1/orgs/{org}/tasks/{task}/events", get(task_events))
+        .layer(DefaultBodyLimit::max(40 * 1024))
+        .with_state(ApiState { store })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{
+        body::{Body, to_bytes},
+        http::Request,
+    };
+    use botbook_core::{Role, Scope};
+    use tower::ServiceExt;
+    #[tokio::test]
+    async fn api_enforces_auth_roles_idempotency_and_sse_replay() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::new(directory.path()).unwrap();
+        let (org, owner) = store
+            .bootstrap("Test", "owner", &Secret::new("test owner password".into()))
+            .unwrap();
+        let mut database = store.open(org).unwrap();
+        let principal = database.authenticate(&owner).unwrap();
+        let reader = database
+            .create_user(
+                &principal,
+                "reader",
+                &Secret::new("reader test password".into()),
+                Role::Reader,
+                Scope::Write,
+            )
+            .unwrap();
+        let guest = database
+            .create_user(
+                &principal,
+                "guest",
+                &Secret::new("guest test password".into()),
+                Role::Guest,
+                Scope::Read,
+            )
+            .unwrap();
+        let router = router(store);
+        let unauthorized_health = Request::builder()
+            .uri("/health")
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(
+            router
+                .clone()
+                .oneshot(unauthorized_health)
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+        let health = Request::builder()
+            .uri("/health")
+            .header("authorization", format!("Bearer {}", owner.expose()))
+            .header("x-organization-id", org.to_string())
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(
+            router.clone().oneshot(health).await.unwrap().status(),
+            StatusCode::OK
+        );
+        let path = format!("/v1/orgs/{org}/tasks");
+        let request = |token: &str, input: &str| {
+            Request::builder()
+                .method("POST")
+                .uri(&path)
+                .header("authorization", format!("Bearer {token}"))
+                .header("content-type", "application/json")
+                .header("idempotency-key", "one")
+                .body(Body::from(input.to_owned()))
+                .unwrap()
+        };
+        let payload = r#"{"input":"hello","approval":false}"#;
+        assert_eq!(
+            router
+                .clone()
+                .oneshot(request("invalid", payload))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            router
+                .clone()
+                .oneshot(request(reader.expose(), payload))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+        let response = router
+            .clone()
+            .oneshot(request(owner.expose(), payload))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let task: Task =
+            serde_json::from_slice(&to_bytes(response.into_body(), 65536).await.unwrap()).unwrap();
+        let duplicate = router
+            .clone()
+            .oneshot(request(owner.expose(), payload))
+            .await
+            .unwrap();
+        let repeated: Task =
+            serde_json::from_slice(&to_bytes(duplicate.into_body(), 65536).await.unwrap()).unwrap();
+        assert_eq!(repeated.id, task.id);
+        assert_eq!(
+            router
+                .clone()
+                .oneshot(request(
+                    owner.expose(),
+                    r#"{"input":"changed","approval":false}"#
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::CONFLICT
+        );
+        let claimed = database.claim().unwrap().unwrap();
+        database.complete(claimed.id, "mock: hello").unwrap();
+        let event_path = format!("{path}/{}/events", task.id);
+        let event_request = |token: &str| {
+            Request::builder()
+                .uri(&event_path)
+                .header("authorization", format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap()
+        };
+        assert_eq!(
+            router
+                .clone()
+                .oneshot(event_request(guest.expose()))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+        let response = router
+            .clone()
+            .oneshot(event_request(owner.expose()))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let data = String::from_utf8(
+            to_bytes(response.into_body(), 65536)
+                .await
+                .unwrap()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(data.contains("event: answer"));
+        assert!(data.contains("data: mock: hello"));
+        let cursor = database.events(&principal, task.id, 0).unwrap()[0].id;
+        let replay = Request::builder()
+            .uri(&event_path)
+            .header("authorization", format!("Bearer {}", owner.expose()))
+            .header("last-event-id", cursor.to_string())
+            .body(Body::empty())
+            .unwrap();
+        let response = router.clone().oneshot(replay).await.unwrap();
+        let replay = String::from_utf8(
+            to_bytes(response.into_body(), 65536)
+                .await
+                .unwrap()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(!replay.contains("event: queued"));
+        assert!(replay.contains("data: mock: hello"));
+        let invalid = Request::builder()
+            .uri(&event_path)
+            .header("authorization", format!("Bearer {}", owner.expose()))
+            .header("last-event-id", "-1")
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(
+            router.clone().oneshot(invalid).await.unwrap().status(),
+            StatusCode::BAD_REQUEST
+        );
+
+        assert!(database.verify_audit().is_ok());
+        assert!(openapi()["paths"]["/v1/orgs/{org}/tasks"]["post"]["security"].is_array());
+    }
+}

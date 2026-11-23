@@ -1,0 +1,6 @@
+{
+  "owner": "Owner", "admin": "Administrator", "member": "Member", "reader": "Reader", "guest": "Guest",
+  "unauthorized": "Authentication required", "forbidden": "Access denied", "not_found": "Not found",
+  "conflict": "Conflicting request", "invalid_input": "Invalid input", "storage_error": "Storage error",
+  "audit_invalid": "Audit verification failed", "driver_unavailable": "Agent driver unavailable"
+}

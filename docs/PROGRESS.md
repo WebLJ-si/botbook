@@ -20,14 +20,14 @@ Status vocabulary: DONE only with evidence; PARTIAL; NOT DONE; COULD NOT TEST (e
 ## F1 — core
 - [x] Types, typed errors and role policy (core/auth tests).
 - [x] SQLite migrations, per-organization stores, online backup (four store tests).
-- [ ] Password auth, hashed scoped tokens and audit chain verification.
-- [ ] REST, SSE and generated OpenAPI.
-- [ ] AgentDriver, Claude/Codex profiles, mock driver.
+- [ ] Argon2id storage, scoped expiring hashed tokens and audit verification complete; password login/MFA/token lifecycle API NOT DONE.
+- [x] REST, SSE and generated OpenAPI (API integration + actual-process smoke).
+- [ ] AgentDriver and mock complete; real Claude/Codex profiles/drivers NOT DONE (fail-closed unavailable driver).
 - [ ] Fail-closed sandbox abstraction.
 - [ ] Channel abstraction; optional Telegram reference.
-- [ ] Daemon, configuration, initial owner/org/profile setup and serverctl.
-- [ ] Durable task queue, approvals, events, sessions, lead agent and mechanical operations.
-- [ ] Docker/Compose, PUID/PGID, healthcheck, TrueNAS notes, CI and API docs.
+- [ ] Mock daemon, initial owner/org/profile setup and serverctl complete; full profile/configuration surface NOT DONE.
+- [ ] Queue, approvals, persistent events and lead/mock profile complete; full sessions/memory and mechanical operations NOT DONE.
+- [ ] Docker/Compose/PUID/PGID/healthcheck examples, CI workflow and docs added; Compose static validation passed; image/TrueNAS execution COULD NOT TEST (no daemon).
 - [ ] scripts/gate-f1.sh passed with explicit mock/real distinction.
 
 ## F2 — accounts, memory, local agents
@@ -52,3 +52,9 @@ No web UI, voice, 3D or business-specific bots are in scope.
 
 ## Latest verification
 Core milestone: `cargo test --workspace`: 8 tests passed. API, daemon and remaining F1 features are not yet complete. Spike verdict details are in docs/spikes/SUMMARY.md.
+
+## Actual-process evidence
+`sh scripts/check-core.sh` passes fmt, clippy -D warnings, 10 Rust tests, dependency checks, binary build and scripts/smoke-core.py.
+The smoke script uses a temporary DATA_DIR, no model calls and no printed credentials; tests setup, duplicate setup rejection, reader/guest denial, queued-task restart, SSE answer, approvals, generated OpenAPI, online backup, audit tampering and exclusive daemon locking.
+`docker compose config --quiet` passes; image/runtime not executed. The daemon binds loopback only. No production-readiness claim.
+`scripts/gate-f1.sh` deliberately fails after core checks because mandatory F1 features remain NOT DONE, rather than presenting a mock-only foundation as a completed phase.

@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""Exercise actual binaries and HTTP/SSE, without model calls or printed credentials."""
+import json
+import os
+from pathlib import Path
+import signal
+import socket
+import sqlite3
+import subprocess
+import tempfile
+import time
+import urllib.error
+import urllib.request
+
+ROOT = Path(__file__).resolve().parents[1]
+BIN = ROOT / "target" / "debug"
+PASSWORD = "smoke-test-password-only"
+
+
+def run(args, env, secret="", expected=0):
+    result = subprocess.run(args, env=env, input=secret, text=True,
+                            capture_output=True, timeout=20)
+    assert result.returncode == expected, "command failed (output withheld to protect credentials)"
+    return result.stdout
+
+
+with tempfile.TemporaryDirectory(prefix="botbook-smoke-") as directory:
+    env = dict(os.environ, DATA_DIR=directory, MOCK_WORKER_INTERVAL_MS="5000")
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    env["BIND_ADDR"] = f"127.0.0.1:{port}"
+    setup = json.loads(run([str(BIN / "serverctl"), "init", "Smoke", "owner"], env, PASSWORD + "\n"))
+    org, token = setup["organization_id"], setup["token"]
+    run([str(BIN / "serverctl"), "init", "Duplicate", "owner"], env, PASSWORD + "\n", expected=1)
+    reader = json.loads(run([str(BIN / "serverctl"), "add-user", "reader", "reader", "read"], env, token + "\n" + PASSWORD + "\n"))["token"]
+    guest = json.loads(run([str(BIN / "serverctl"), "add-user", "guest", "guest", "read"], env, token + "\n" + PASSWORD + "\n"))["token"]
+    base = f"http://127.0.0.1:{port}"
+    daemon = None
+
+    def request(path, method="GET", body=None, auth=token, extra=None, expected=200, raw=False):
+        headers = {"Authorization": "Bearer " + auth}
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+        if extra:
+            headers.update(extra)
+        req = urllib.request.Request(base + path, method=method, headers=headers,
+                                     data=None if body is None else json.dumps(body).encode())
+        try:
+            with urllib.request.urlopen(req, timeout=15) as response:
+                assert response.status == expected
+                value = response.read()
+                return value.decode() if raw else (json.loads(value) if value else None)
+        except urllib.error.HTTPError as error:
+            assert error.code == expected, f"unexpected status {error.code}"
+            return None
+
+    def start():
+        global daemon
+        daemon = subprocess.Popen([str(BIN / "botbookd")], env=env,
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ in range(100):
+            assert daemon.poll() is None, "daemon exited"
+            try:
+                request("/health", extra={"X-Organization-ID": org})
+                return
+            except (urllib.error.URLError, ConnectionError):
+                time.sleep(0.03)
+        raise AssertionError("health deadline exceeded")
+
+    def stop():
+        global daemon
+        if daemon is not None and daemon.poll() is None:
+            daemon.send_signal(signal.SIGINT)
+            try:
+                daemon.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                daemon.kill()
+                daemon.wait(timeout=5)
+        daemon = None
+
+    try:
+        start()
+        # A second daemon must not recover or steal work from the live process.
+        run([str(BIN / "botbookd")], env, expected=1)
+        path = f"/v1/orgs/{org}/tasks"
+        request(path, "POST", {"input": "forbidden"}, auth=reader,
+                extra={"Idempotency-Key": "reader"}, expected=403)
+        request(path, "POST", {"input": "forbidden"}, auth="invalid",
+                extra={"Idempotency-Key": "invalid"}, expected=401)
+        queued = request(path, "POST", {"input": "hello", "approval": False},
+                         extra={"Idempotency-Key": "restart"}, expected=201)
+        assert queued["state"] == "queued"
+        stop()
+        env["MOCK_WORKER_INTERVAL_MS"] = "100"
+        start()
+        task_path = path + "/" + queued["id"]
+        stream = request(task_path + "/events", raw=True)
+        assert "event: answer" in stream and "data: mock: hello" in stream
+        assert request(task_path)["state"] == "completed"
+        request(task_path, auth=guest, expected=403)
+        approved = request(path, "POST", {"input": "approved task"},
+                           extra={"Idempotency-Key": "approval"}, expected=201)
+        approved_path = path + "/" + approved["id"]
+        assert request(approved_path)["state"] == "awaiting_approval"
+        request(approved_path + "/approve", "POST", auth=reader, expected=403)
+        request(approved_path + "/approve", "POST", expected=204)
+        assert "event: completed" in request(approved_path + "/events", raw=True)
+        specification = request(f"/v1/orgs/{org}/openapi.json")
+        assert specification["components"]["securitySchemes"]["bearer"]["scheme"] == "bearer"
+        backup = Path(run([str(BIN / "serverctl"), "backup"], env).strip())
+        assert backup.is_relative_to(Path(directory))
+        with sqlite3.connect(backup) as database:
+            assert database.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        assert "audit_ok" in run([str(BIN / "serverctl"), "verify-audit"], env)
+        stop()
+        # Tampering must be detected by both verification and daemon startup.
+        db_path = Path(directory) / "organizations" / org / "store.sqlite"
+        with sqlite3.connect(db_path) as database:
+            database.execute("UPDATE audit SET action='tampered' WHERE seq=2")
+        run([str(BIN / "serverctl"), "verify-audit"], env, expected=1)
+        run([str(BIN / "botbookd")], env, expected=1)
+        print("PASS: mock HTTP/SSE, restart queue, approvals, roles, tenant store, backup, audit tampering and exclusive daemon lock")
+    finally:
+        stop()

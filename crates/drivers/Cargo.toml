@@ -1,0 +1,8 @@
+[package]
+name = "botbook-drivers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+[dependencies]
+botbook-core.workspace = true

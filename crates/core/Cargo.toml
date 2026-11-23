@@ -8,3 +8,4 @@ publish.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 uuid.workspace = true
+utoipa.workspace = true
