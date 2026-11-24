@@ -24,6 +24,7 @@ jobs:
       - run: python3 scripts/smoke-docker.py
       - run: python3 scripts/smoke-compose.py
       - run: python3 scripts/smoke-ui.py
+      - run: python3 scripts/smoke-collaboration-docker.py
   sandbox:
     runs-on: ubuntu-latest
     steps:
@@ -39,5 +40,7 @@ jobs:
           sudo install -m 0755 "$(command -v node)" /usr/local/bin/node
           sudo env PATH="$PATH" npm install --global --prefix /usr/local --cache "$RUNNER_TEMP/botbook-npm-cache" --no-audit --no-fund @anthropic-ai/claude-code@2.1.220 @openai/codex@0.146.0
       - run: cargo build --locked -p botbook-sandbox
+      - name: Install bounded startup diagnostic tool
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends strace
       - name: Verify kernel isolation and logged-out CLI startup
-        run: python3 scripts/smoke-isolated-clis.py --require-enforcement
+        run: python3 scripts/smoke-isolated-clis.py --require-enforcement --startup-diagnostics

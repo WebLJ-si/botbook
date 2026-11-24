@@ -20,6 +20,8 @@ PGID=1000
 
 Use lowercase letters, numbers and hyphens in project/node identifiers. Keep passwords, access tokens and provider credentials out of this file. The example file path below is `/srv/botbook/acme.env`; substitute the local operations path on that machine.
 
+`BOTBOOK_NODE_ID` labels the Docker deployment. The API's immutable `/node` binding uses a separate UUID, configured after initialization and exchanged with the other administrator when setting up a bridge. Docker labels do not authenticate bridge requests.
+
 From the repository root, build and initialize the instance:
 
 ```sh

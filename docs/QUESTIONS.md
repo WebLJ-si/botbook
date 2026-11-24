@@ -8,3 +8,4 @@
 
 - Q2 follow-up (2026-11-24): reading the test VM's /proc/config.gz confirms CONFIG_SECURITY_LANDLOCK is not set. New helper/runner are implemented but this kernel cannot enforce them; do not bypass. Supported Linux requires ABI6+ compiled/enabled. API runtime capability reports this explicitly.
 - Q4 follow-up (2026-11-24): image bundles pinned Claude2.1.220/Codex0.146.0; personal profile ownership, consent and browser-driven isolated auth sessions are implemented. Actual account login/model response remains user-dependent and unverified. No global credentials imported.
+- Q2 native-host evidence (2026-11-24): Linux CI verifies the enforced kernel probe and Claude version/logged-out startup. Codex still fails version startup with a permission error, including after the narrowly tested anonymous stream-pair fix. Empty-profile diagnostics are being added; no broader permission change or successful real provider execution is claimed.

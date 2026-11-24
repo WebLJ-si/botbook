@@ -8,6 +8,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import selectors
 import signal
 import stat
@@ -22,6 +23,7 @@ CLAUDE_VERSION = "2.1.220"
 CODEX_VERSION = "0.146.0"
 COMMAND_TIMEOUT = 30
 MAX_CAPTURE = 64 * 1024
+MAX_TRACE = 1024 * 1024
 
 
 class SmokeFailure(Exception):
@@ -79,6 +81,94 @@ def startup_evidence(code, output, errors):
     classification = ",".join(categories) or ("unexpected_output" if code == 0 else "unclassified")
     return (f"exit={code}; stdout_bytes={len(output)}; stderr_bytes={len(errors)}; "
             f"categories={classification}; output withheld")
+
+
+def sanitized_denials(trace, profile):
+    """Render fixed vocabulary only, never paths, arguments or subprocess text."""
+    allowed_calls = {
+        "open", "openat", "openat2", "access", "faccessat", "faccessat2", "stat", "lstat",
+        "newfstatat", "statx", "readlink", "readlinkat", "execve", "execveat", "socket",
+        "socketpair", "connect", "bind", "listen", "accept", "accept4", "clone", "clone3",
+        "fork", "vfork", "prctl", "io_uring_setup", "mkdir", "mkdirat", "rename", "renameat",
+        "renameat2", "unlink", "unlinkat", "chmod", "fchmodat", "setpgid", "setsid", "ptrace",
+    }
+    call_pattern = re.compile(r"^\s*(?:\d+\s+)?(?:([a-z][a-z0-9_]*)\(|<\.\.\. ([a-z][a-z0-9_]*) resumed>)")
+    error_pattern = re.compile(r"= -1 (EACCES|EPERM)\b")
+    pending = {}
+    counts = {}
+    for line in trace.decode("utf-8", errors="replace").splitlines():
+        pid_match = re.match(r"^\s*(\d+)\s+", line)
+        pid = pid_match.group(1) if pid_match else "single"
+        if "<unfinished ...>" in line:
+            pending[pid] = line[:4096]
+            continue
+        call = call_pattern.search(line)
+        error = error_pattern.search(line)
+        context = pending.pop(pid, "") + line if " resumed>" in line else line
+        if not call or not error:
+            continue
+        name = call.group(1) or call.group(2)
+        name = name if name in allowed_calls else "other_syscall"
+        if str(profile) in context:
+            category = "selected_profile"
+        elif re.search(r"/proc/(?:self|thread-self|\d+)/maps\b", context):
+            category = "proc_maps"
+        elif "/proc/" in context:
+            category = "proc_metadata"
+        elif "/sys/" in context:
+            category = "sys_metadata"
+        elif "/etc/passwd" in context or "/etc/group" in context:
+            category = "identity_database"
+        elif "/etc/" in context:
+            category = "system_configuration"
+        elif "/dev/tty" in context:
+            category = "terminal"
+        elif "/dev/" in context:
+            category = "device"
+        elif any(prefix in context for prefix in ["/usr/", "/bin/", "/lib/", "/lib64/"]):
+            category = "runtime_toolchain"
+        elif "/opt/hostedtoolcache/" in context:
+            category = "hosted_toolchain"
+        elif "/tmp/" in context:
+            category = "shared_temporary"
+        else:
+            category = "other"
+        key = (name, error.group(1), category)
+        counts[key] = counts.get(key, 0) + 1
+    return [{"syscall": name, "errno": error, "path_category": category, "count": count}
+            for (name, error, category), count in sorted(counts.items())]
+
+
+def diagnose_codex_startup(helper, data, organization):
+    """One traced --version in another empty profile; never trace a logged-in/model command."""
+    profile = data / "organizations" / organization / "profiles" / str(uuid.uuid4())
+    home = private_directory(profile / "home")
+    config = private_directory(profile / "config")
+    workspace = private_directory(profile / "workspace")
+    temporary = private_directory(workspace / "tmp")
+    environment = clean_environment(data, home, temporary)
+    environment["XDG_CONFIG_HOME"] = str(config)
+    environment["CODEX_HOME"] = str(config)
+    trace = data / "codex-startup.trace"
+    # The helper takes min(inherited soft, inherited hard, configured cap), so it preserves this
+    # stricter diagnostic file limit. The original untraced result remains the readiness result.
+    command = ["/usr/bin/prlimit", f"--fsize={MAX_TRACE}:{MAX_TRACE}", "--", "/usr/bin/strace",
+               "-f", "-qq", "-s", "128", "-e", "trace=%file,%process,%network,io_uring_setup,prctl",
+               "-o", str(trace), "--", str(helper), "--home", str(home), "--config", str(config),
+               "--workspace", str(workspace), "--", "codex", "--version"]
+    try:
+        code, output, errors = run_bounded(command, environment, workspace, "codex startup trace")
+        with trace.open("rb") as stream:
+            raw = stream.read(MAX_TRACE + 1)
+        require(len(raw) <= MAX_TRACE, "codex startup trace: file limit")
+        truncated = len(raw) == MAX_TRACE or code in (-signal.SIGXFSZ, 128 + signal.SIGXFSZ)
+        print("DIAGNOSTIC: codex traced empty-profile --version ("
+              + f"trace_bytes={len(raw)}; trace_truncated={str(truncated).lower()}; "
+              + startup_evidence(code, output, errors) + ")")
+        print("DIAGNOSTIC: sanitized denied syscalls "
+              + json.dumps(sanitized_denials(raw, profile), separators=(",", ":")))
+    except (SmokeFailure, OSError):
+        print("DIAGNOSTIC: codex startup trace unavailable; output withheld")
 
 
 def run_bounded(arguments, environment, directory, label):
@@ -163,6 +253,8 @@ def main():
                         help="built sandbox helper path (provider executables stay fixed under /usr/local/bin)")
     parser.add_argument("--require-enforcement", action="store_true",
                         help="fail instead of skipping when Linux enforcement is unavailable")
+    parser.add_argument("--startup-diagnostics", action="store_true",
+                        help="trace only a failed Codex --version in another empty profile; sanitize all output")
     args = parser.parse_args()
     def interrupted(_signal, _frame):
         raise SmokeFailure("interrupted; subprocess output withheld")
@@ -207,6 +299,9 @@ def main():
                           "--workspace", str(workspace), "--", driver]
                 code, output, errors = run_bounded([*launch, "--version"], environment,
                                                   workspace, driver + " --version")
+                if (args.startup_diagnostics and driver == "codex"
+                        and not (code == 0 and output.strip() == expected_version.encode())):
+                    diagnose_codex_startup(helper, data, organization)
                 require(code == 0 and output.strip() == expected_version.encode(),
                         driver + ": pinned version failed (" + startup_evidence(code, output, errors) + ")")
                 status_args = (["--safe-mode", "--setting-sources", "", "auth", "status", "--json"]
