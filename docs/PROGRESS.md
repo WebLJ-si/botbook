@@ -31,6 +31,7 @@ Status vocabulary: DONE only with evidence; PARTIAL; NOT DONE; COULD NOT TEST (e
 - [x] scripts/gate-f1.sh passes the guide's mock-allowed core/container acceptance; real account/model verification remains COULD NOT TEST.
 
 ## F2 — accounts, memory, local agents
+- [x] Default-off, owner-configured OpenAI-compatible text endpoint driver, verified with fixed loopback HTTP fixtures. Actual local model installation/GPU and live provider responses remain COULD NOT TEST.
 - [x] Durable per-attempt token observations and administrator per-profile/per-agent usage API; unknown quota/EUR values remain null. This is recorded execution data, not budget enforcement or runtime fallback.
 - [ ] Multiple isolated profiles, router/fallbacks, context/handoff, endpoint and ACP drivers.
 - [ ] Local installation/GPU limits, usage/budgets, login expiry, versions, preferences, observe-only protection, optional containers.
@@ -52,7 +53,7 @@ Status vocabulary: DONE only with evidence; PARTIAL; NOT DONE; COULD NOT TEST (e
 No web UI, voice, 3D or business-specific bots are in scope.
 
 ## Latest verification
-Latest usage integration check: 175 Rust tests pass, fmt/clippy -D warnings, cargo-deny, binary build and all five actual-process smokes pass. Fresh Docker, Compose, UI gateway, collaboration and two-organization deployment smokes also pass. No real provider calls.
+Latest endpoint integration check: 198 Rust tests pass, fmt/clippy -D warnings, cargo-deny, binary build and all six actual-process smokes pass. Fresh Docker endpoint and all five existing Docker/Compose/UI/collaboration/organization smokes also pass. No real provider calls.
 
 ## Actual-process evidence
 `sh scripts/check-core.sh` uses temporary DATA_DIR values and synthetic credentials. It checks mock HTTP/SSE, durable restart, approvals/rejection, roles, scoped identity/MFA, sessions/context, mechanical tasks, unavailable CLI behavior, backups, audit tampering, exclusive lock and localized first-run setup.
@@ -179,3 +180,10 @@ Final startup/gate verification: `sh scripts/gate-f1.sh` exited0 after168 Rust t
 - Schema013 journals each queue claim independently, preserving interrupted/retried/deferred attempts. Observed CLI tokens commit before publication and survive later publication failure. Terminal records and measurements are immutable; unknown measurements are never converted into quotas or EUR estimates.
 - Administrator APIs page recorded attempts by agent or captured profile, without prompts, answers or provider diagnostics. Mock/mechanical work is explicitly not_applicable; successful Codex fixture usage crosses the real subprocess result interface. See [usage](usage.md).
 - Full check-core passes175 Rust tests, fmt/clippy/deny/build and all five process smokes. The core process smoke verifies usage API authorization, frozen profile handoff and durable restart. A genuine version-nine schema fixture now verifies migrations without retaining future tables. Fresh Docker verification passes all five container/Compose smokes, including observed usage APIs and persistence for actual queued mock collaboration. Current ARM64 image: `sha256:0989d22f4822eaa0a05d01a696709bd9a664841c863bcbce4388db99c9b6683a`.
+
+### OpenAI-compatible endpoints — 2026-11-24
+- Schema014 adds owner-only encrypted endpoint settings and extends the execution ledger while preserving its rows, constraints, triggers, indexes and sequence high-water. Local origins require canonical literal loopback IPs; API-key sources require HTTPS, a key and explicit opt-in when enabled. Configuration defaults off; secrets have no read API.
+- Manual tasks/session turns use the bounded text-only HTTP client and frozen untrusted organization/session context. CLI OAuth rejects this driver; the endpoint runtime view reports configuration eligibility, not remote health. Automatic collaboration dispatch remains excluded for this initial driver integration.
+- `sh scripts/check-core.sh` passes198 Rust tests, required checks/build and six process smokes. The new real-daemon endpoint smoke verifies default-off/disable silence, owner checks, HTTP→SSE, actual fixture token counts, encrypted credential/session restart and no CLI sandbox dependency for this data-only driver.
+- Docker image `sha256:0fbb615240019bd6166ed72bb357e8ec9956123bd5a4e5b4c2dff02c433cd6e3` passes the new offline Node HTTP endpoint fixture plus all five existing container smokes. Test resources were removed; the existing BuildKit container was preserved. No live provider account or AI model was used.
+- See [endpoint configuration and limits](endpoints.md). Runtime fallback, budgets, actual local models/GPU, ACP and later tutorial phases remain incomplete. Previous usage milestone235e926 passed all three CI jobs, run45447927412.

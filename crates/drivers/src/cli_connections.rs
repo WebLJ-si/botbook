@@ -169,7 +169,9 @@ impl CliConnections {
                         "--claudeai",
                     ]);
                 }
-                DriverKind::Mock => return Err(Error::DriverUnavailable),
+                DriverKind::Mock | DriverKind::OpenAiEndpoint => {
+                    return Err(Error::DriverUnavailable);
+                }
             }
             let now = Instant::now();
             let view = ConnectionView {
@@ -471,7 +473,7 @@ impl Prompt {
                     }
                 }
             }
-            DriverKind::Mock => return Err(Error::DriverUnavailable),
+            DriverKind::Mock | DriverKind::OpenAiEndpoint => return Err(Error::DriverUnavailable),
         }
         Ok(())
     }

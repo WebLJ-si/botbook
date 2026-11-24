@@ -9,7 +9,7 @@ States are `running`, `completed`, `failed`, `deferred` and `interrupted`. Start
 ## Observed values and unknowns
 
 - Mock and mechanical work use `measurement: not_applicable`, with null token values.
-- CLI work starts with `measurement: unavailable`. A successful Codex result can supply explicitly reported input, cached-input and output counts through the bounded driver decoder. Those become `provider_reported` observations. Claude currently supplies no parsed token observation.
+- CLI and endpoint work start with `measurement: unavailable`. A successful Codex or compatible HTTP result can supply explicitly reported input, cached-input and output counts through the bounded driver decoder. Those become `provider_reported` observations. Claude currently supplies no parsed token observation.
 - Observed counts are committed before answer publication. A later publication failure or process interruption does not erase an already recorded observation. Repeating an identical observation is idempotent; changing it conflicts. Terminal attempts cannot be rewritten.
 - `quota_percent` and `cost_eur` remain null. Token counts do not establish remaining subscription quota, a price schedule or a currency conversion. Missing observations never become zero consumption, available quota or a billing estimate.
 

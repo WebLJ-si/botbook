@@ -231,7 +231,7 @@ fn blocked(
     hour: u8,
 ) -> Option<SkipReason> {
     match profile.source {
-        ProfileSource::SubscriptionCli(DriverKind::Mock) => {
+        ProfileSource::SubscriptionCli(DriverKind::Mock | DriverKind::OpenAiEndpoint) => {
             return Some(SkipReason::InvalidSubscriptionDriver);
         }
         ProfileSource::SubscriptionCli(DriverKind::ClaudeCli)

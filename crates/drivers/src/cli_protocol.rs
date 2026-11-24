@@ -54,7 +54,7 @@ fn answer(value: &str) -> Result<String> {
 
 impl Decoder {
     pub fn new(kind: DriverKind) -> Result<Self> {
-        if kind == DriverKind::Mock {
+        if matches!(kind, DriverKind::Mock | DriverKind::OpenAiEndpoint) {
             return Err(Error::InvalidInput);
         }
         Ok(Self {
@@ -92,7 +92,7 @@ impl Decoder {
         match self.kind {
             DriverKind::ClaudeCli => self.claude(&event, event_type),
             DriverKind::CodexCli => self.codex(&event, event_type),
-            DriverKind::Mock => Err(Error::DriverUnavailable),
+            DriverKind::Mock | DriverKind::OpenAiEndpoint => Err(Error::DriverUnavailable),
         }
     }
     fn set_session(&mut self, raw: &str) -> Result<()> {

@@ -2,7 +2,7 @@
 
 Rust backend for a self-hosted multi-agent server. **Development build; real CLI execution requires a supported Linux sandbox and an isolated user login.** No web UI is included. Progress, external prerequisites and unimplemented features are tracked in [docs/PROGRESS.md](docs/PROGRESS.md) and [docs/QUESTIONS.md](docs/QUESTIONS.md).
 
-Current capabilities: per-organization SQLite WAL, password/token login and TOTP MFA, role checks, durable tasks/approvals/rejection, SSE replay, audit verification, online backups, personal provider profiles/onboarding, sessions/context, execution usage observations, mechanical operations, localized setup, shared agent instructions, organization/group chats, bounded proactive collaboration and manual HTTPS organization messages. Optional Telegram ingest/replies includes durable delivery recovery.
+Current capabilities: per-organization SQLite WAL, password/token login and TOTP MFA, role checks, durable tasks/approvals/rejection, SSE replay, audit verification, online backups, personal provider profiles/onboarding, sessions/context, execution usage observations, optional text endpoints, mechanical operations, localized setup, shared agent instructions, organization/group chats, bounded proactive collaboration and manual HTTPS organization messages. Optional Telegram ingest/replies includes durable delivery recovery.
 
 ## Run locally
 
@@ -43,3 +43,7 @@ The image includes a gateway on port 8090 and serves your compiled public files 
 ## Agent collaboration
 
 [Organization and group chat](docs/collaboration.md), shared instructions and bounded proactive queue dispatch are implemented. Automatic work requires explicit policy and personal-profile consent. [Separate organization deployments](docs/organization-deployment.md) keep data and credentials independent. [Manual HTTPS bridges](docs/organization-bridges.md) provide explicit sending and local review with dedicated receiver credentials; their latest verification is recorded in [progress](docs/PROGRESS.md).
+
+## Text endpoint profiles
+
+[OpenAI-compatible endpoint profiles](docs/endpoints.md) support explicit local loopback servers or HTTPS API-key services. They default off and belong to one human; paid API use requires explicit consent. The HTTP client handles text data without launching local code. Runtime status describes configuration eligibility, while actual model availability and budgets remain unverified.

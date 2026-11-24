@@ -26,6 +26,7 @@ jobs:
       - run: python3 scripts/smoke-ui.py
       - run: python3 scripts/smoke-collaboration-docker.py
       - run: python3 scripts/smoke-organization-compose.py
+      - run: python3 scripts/smoke-endpoints-docker.py
   sandbox:
     runs-on: ubuntu-latest
     steps:

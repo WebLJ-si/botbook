@@ -60,7 +60,7 @@ fn response(status: StatusCode, view: ConnectionView) -> Response {
     )
         .into_response()
 }
-#[utoipa::path(post,path="/v1/orgs/{org}/profiles/{profile}/connections",params(("org"=Uuid,Path),("profile"=Uuid,Path)),responses((status=201,body=Connection),(status=401),(status=403),(status=409),(status=503)),security(("bearer"=[])))]
+#[utoipa::path(post,path="/v1/orgs/{org}/profiles/{profile}/connections",params(("org"=Uuid,Path),("profile"=Uuid,Path)),responses((status=201,body=Connection),(status=400),(status=401),(status=403),(status=409),(status=503)),security(("bearer"=[])))]
 pub(super) async fn start(
     State(state): State<ApiState>,
     Path((org, profile)): Path<(Uuid, Uuid)>,
@@ -76,6 +76,9 @@ pub(super) async fn start(
     let view = db(state.store, org, bearer(&headers)?, move |db, actor| {
         let _permit = permit;
         let metadata = db.owned_profile(&actor, profile)?;
+        if !matches!(metadata.kind, DriverKind::ClaudeCli | DriverKind::CodexCli) {
+            return Err(Error::InvalidInput);
+        }
         let paths = db.owned_profile_paths(&actor, profile)?;
         let runner = runtime.runner(&root, &metadata, paths.home, paths.config, paths.workspace)?;
         db.record_profile_connection(&actor, profile, "profile.connection_requested")?;

@@ -26,6 +26,8 @@ pub struct ProfileRuntime {
     kind: DriverKind,
     sandbox_available: bool,
     execution_available: bool,
+    requires_sandbox: bool,
+    status_source: &'static str,
     logged_in: Option<bool>,
     subscription: Option<bool>,
     unavailable_reason: Option<&'static str>,
@@ -72,11 +74,32 @@ pub(super) async fn status(
                 kind: profile.kind,
                 sandbox_available: runtime.sandbox_available(),
                 execution_available: profile.kind == DriverKind::Mock,
+                requires_sandbox: matches!(
+                    profile.kind,
+                    DriverKind::ClaudeCli | DriverKind::CodexCli
+                ),
+                status_source: if profile.kind == DriverKind::Mock {
+                    "mock"
+                } else {
+                    "unavailable"
+                },
                 logged_in: None,
                 subscription: None,
                 unavailable_reason: None,
             };
             if profile.kind == DriverKind::Mock {
+                return Ok(view);
+            }
+            if profile.kind == DriverKind::OpenAiEndpoint {
+                view.status_source = "endpoint_configuration";
+                if let Some(endpoint) = db.endpoint(&actor, id)? {
+                    view.execution_available = endpoint.enabled;
+                    if !endpoint.enabled {
+                        view.unavailable_reason = Some("endpoint_disabled");
+                    }
+                } else {
+                    view.unavailable_reason = Some("endpoint_not_configured");
+                }
                 return Ok(view);
             }
             if !runtime.sandbox_available() {
@@ -93,6 +116,7 @@ pub(super) async fn status(
                 .check_status()
             {
                 Ok(status) => {
+                    view.status_source = "isolated_cli_status";
                     view.logged_in = Some(status.logged_in);
                     view.subscription = Some(status.subscription);
                     view.execution_available = status.logged_in && status.subscription;

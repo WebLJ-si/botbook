@@ -49,7 +49,10 @@ impl OrgStore {
             .map_err(storage)?;
         let old:Option<ObservationRow>=tx.query_row("SELECT id,driver_kind,input_tokens,cached_input_tokens,output_tokens FROM execution_attempts WHERE task_id=?1 AND state='running'",[task.to_string()],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).optional().map_err(storage)?;
         let (id, kind, old_input, old_cached, old_output) = old.ok_or(Error::Conflict)?;
-        if !matches!(kind.as_str(), "codex_cli" | "claude_cli") {
+        if !matches!(
+            kind.as_str(),
+            "codex_cli" | "claude_cli" | "openai_endpoint"
+        ) {
             return Err(Error::InvalidInput);
         }
         if old_input.is_some() {

@@ -86,6 +86,23 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     context.as_ref(),
                                     Some(&organization),
                                 ),
+                                DriverKind::OpenAiEndpoint => {
+                                    let configuration = org.endpoint_for_task(task.id)?;
+                                    botbook_drivers::openai_endpoint::OpenAiEndpoint::new(
+                                        botbook_drivers::openai_endpoint::Config {
+                                            origin: configuration.origin,
+                                            model: configuration.model,
+                                            source: configuration.source,
+                                            api_key: configuration.api_key,
+                                            api_key_opt_in: configuration.api_key_opt_in,
+                                        },
+                                    )?
+                                    .answer_with_usage(
+                                        &task.input,
+                                        context.as_ref(),
+                                        Some(&organization),
+                                    )
+                                }
                                 DriverKind::ClaudeCli | DriverKind::CodexCli => {
                                     let paths = org.task_profile_paths(task.id)?;
                                     runtime

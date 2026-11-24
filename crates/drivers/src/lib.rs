@@ -94,3 +94,5 @@ pub mod cli_runner;
 pub mod mechanical;
 pub mod router;
 pub mod runtime;
+
+pub mod openai_endpoint;

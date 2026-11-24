@@ -104,3 +104,7 @@ See [ui-integration.md](ui-integration.md) for orgless login, auth/me, explicit 
 ## Per-profile and per-agent usage
 
 Administrators can read `/profiles/{profile}/usage` and `/agents/{agent}/usage` under the organization path, with an optional `before` sequence cursor. Pages contain at most100 execution attempts, their lifecycle states and optional provider-reported token counts. They contain no prompts or answers. Unknown token data, quota percent and EUR cost remain null. See [execution observations](usage.md) for lifecycle, authorization, pagination and accounting limits.
+
+## OpenAI-compatible endpoints
+
+The `openai_endpoint` profile kind uses owner-only GET/PUT `/profiles/{profile}/endpoint` configuration. It defaults off. Local sources require literal loopback origins; API-key sources require HTTPS, a key and explicit billing opt-in when enabled. Keys are write-only/encrypted and a full PUT without a key clears it. The runtime route reports configuration eligibility without claiming remote health or quota. CLI OAuth connection routes reject endpoint profiles. See [endpoint configuration and limits](endpoints.md).

@@ -13,6 +13,7 @@ use std::{
 mod approvals;
 pub mod bridges;
 mod collaboration;
+pub mod endpoints;
 mod identity;
 mod keystore;
 mod lifecycle;
@@ -23,7 +24,7 @@ mod telegram;
 mod telegram_delivery;
 mod usage;
 
-const SCHEMA_VERSION: i64 = 13;
+const SCHEMA_VERSION: i64 = 14;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -255,6 +256,10 @@ impl OrgStore {
             }
             if current < 13 {
                 tx.execute_batch(include_str!("../migrations/013-task-usage.sql"))
+                    .map_err(storage)?;
+            }
+            if current < 14 {
+                tx.execute_batch(include_str!("../migrations/014-openai-endpoints.sql"))
                     .map_err(storage)?;
             }
             tx.commit().map_err(storage)?;

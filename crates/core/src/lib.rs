@@ -4,6 +4,7 @@ use std::fmt;
 use thiserror::Error;
 pub use uuid::Uuid;
 pub mod collaboration;
+pub mod endpoint;
 pub mod usage;
 pub use collaboration::{CollaborationTaskContext, OrganizationContext};
 /// Keep every configured agent's basic description in the bounded shared context.
@@ -290,6 +291,8 @@ pub enum DriverKind {
     Mock,
     ClaudeCli,
     CodexCli,
+    #[serde(rename = "openai_endpoint")]
+    OpenAiEndpoint,
 }
 impl DriverKind {
     pub fn key(self) -> &'static str {
@@ -297,6 +300,7 @@ impl DriverKind {
             Self::Mock => "mock",
             Self::ClaudeCli => "claude_cli",
             Self::CodexCli => "codex_cli",
+            Self::OpenAiEndpoint => "openai_endpoint",
         }
     }
 }
@@ -307,6 +311,7 @@ impl std::str::FromStr for DriverKind {
             "mock" => Ok(Self::Mock),
             "claude_cli" => Ok(Self::ClaudeCli),
             "codex_cli" => Ok(Self::CodexCli),
+            "openai_endpoint" => Ok(Self::OpenAiEndpoint),
             _ => Err(Error::InvalidInput),
         }
     }
