@@ -11,6 +11,7 @@ use std::{
 };
 
 mod approvals;
+pub mod bridges;
 mod collaboration;
 mod identity;
 mod keystore;
@@ -21,7 +22,7 @@ mod sessions;
 mod telegram;
 mod telegram_delivery;
 
-const SCHEMA_VERSION: i64 = 11;
+const SCHEMA_VERSION: i64 = 12;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -247,6 +248,10 @@ impl OrgStore {
                 tx.execute_batch(include_str!("../migrations/011-collaboration-dispatch.sql"))
                     .map_err(storage)?;
             }
+            if current < 12 {
+                tx.execute_batch(include_str!("../migrations/012-manual-bridges.sql"))
+                    .map_err(storage)?;
+            }
             tx.commit().map_err(storage)?;
         }
         Ok(Self {
@@ -256,7 +261,7 @@ impl OrgStore {
         })
     }
     pub fn authenticate(&self, token: &Secret) -> Result<Principal> {
-        let row = self.conn.query_row("SELECT u.id,u.role,t.scope,t.id FROM tokens t JOIN users u ON u.id=t.user_id WHERE t.hash=?1 AND t.revoked=0 AND t.expires_at>?2", params![digest(token.expose().as_bytes()),now()?], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?))).optional().map_err(storage)?.ok_or(Error::Unauthorized)?;
+        let row = self.conn.query_row("SELECT u.id,u.role,t.scope,t.id FROM tokens t JOIN users u ON u.id=t.user_id WHERE t.purpose='general' AND t.hash=?1 AND t.revoked=0 AND t.expires_at>?2", params![digest(token.expose().as_bytes()),now()?], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?))).optional().map_err(storage)?.ok_or(Error::Unauthorized)?;
         let scope = match row.2.as_str() {
             "read" => Scope::Read,
             "write" => Scope::Write,
@@ -661,7 +666,7 @@ impl OrgStore {
     }
 }
 pub(crate) fn validate_actor(tx: &Transaction<'_>, actor: &Principal) -> Result<()> {
-    let valid:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM tokens t JOIN users u ON u.id=t.user_id WHERE t.id=?1 AND u.id=?2 AND u.role=?3 AND t.scope=?4 AND t.revoked=0 AND t.expires_at>?5)",params![actor.token_id.to_string(),actor.user_id.to_string(),actor.role.key(),actor.scope.key(),now()?],|r|r.get(0)).map_err(storage)?;
+    let valid:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM tokens t JOIN users u ON u.id=t.user_id WHERE t.purpose='general' AND t.id=?1 AND u.id=?2 AND u.role=?3 AND t.scope=?4 AND t.revoked=0 AND t.expires_at>?5)",params![actor.token_id.to_string(),actor.user_id.to_string(),actor.role.key(),actor.scope.key(),now()?],|r|r.get(0)).map_err(storage)?;
     if valid {
         Ok(())
     } else {

@@ -18,6 +18,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     database.verify_audit()?;
     database.recover()?;
     database.recover_telegram_deliveries()?;
+    database.recover_bridge_messages()?;
     drop(database);
     let address: SocketAddr = std::env::var("BIND_ADDR")
         .unwrap_or_else(|_| "127.0.0.1:8080".into())

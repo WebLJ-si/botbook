@@ -51,12 +51,12 @@ Status vocabulary: DONE only with evidence; PARTIAL; NOT DONE; COULD NOT TEST (e
 No web UI, voice, 3D or business-specific bots are in scope.
 
 ## Latest verification
-Latest runtime integration check: 118 Rust tests pass, fmt/clippy -D warnings, cargo-deny, binary build, core/MFA/wizard actual-process smokes pass. This includes the pure router foundation, first-run wizard and Telegram gateway; separate commits/snapshot checks preserve independently buildable milestones. No real provider calls.
+Latest manual bridge integration check: 168 Rust tests pass, fmt/clippy -D warnings, cargo-deny, binary build and core/MFA/wizard/collaboration actual-process smokes pass. The separate two-daemon HTTPS bridge smoke also passes and is now included in check-core.sh. No real provider calls.
 
 ## Actual-process evidence
 `sh scripts/check-core.sh` uses temporary DATA_DIR values and synthetic credentials. It checks mock HTTP/SSE, durable restart, approvals/rejection, roles, scoped identity/MFA, sessions/context, mechanical tasks, unavailable CLI behavior, backups, audit tampering, exclusive lock and localized first-run setup.
 `docker compose config --quiet` passed; the earlier base image passed ARM64 runtime smoke. The latest wizard/gateway image also passed a fresh ARM64 Docker smoke (read-only root, PUID/PGID, wizard, default-off channels, graceful restart, SSE, backup/audit). Isolated Compose boot passed with a private volume and no network; Linux host networking/TrueNAS remain unverified. The daemon binds loopback only; no production-readiness claim.
-`scripts/gate-f1.sh` deliberately fails after core checks because real CLI transport and a proven per-agent sandbox remain unavailable. Pure router policy is tested groundwork, not completed F2 fallback execution.
+`scripts/gate-f1.sh` deliberately fails after core checks because actual isolated provider responses and full protocol acceptance remain unverified. Native Linux CI has verified kernel enforcement and Claude version/logged-out startup; Codex startup compatibility remains under investigation. Pure router policy is tested groundwork, not completed F2 fallback execution.
 
 ### Identity milestone — 2026-11-23
 - Login, self-service token listing/issuance/rotation/revocation/logout implemented with audit and no-store responses.
@@ -157,3 +157,9 @@ Final base verification: check-core passes 118 Rust tests plus core/MFA/wizard a
 - Native CI with8dd62de now passes isolation and actualClaude version/logged-out status. Codex version remains blocked by permissions; exact nativeARM seccomp diagnostics found required anonymous STREAM socketpair, investigation ongoing without broadening policy.
 
 Collaboration verification completed: fmt/clippy, dependency checks, build and four actual-process smokes pass. Full working-tree test run passed155 Rust tests, including6 future manual-bridge channel tests; the collaboration-only commit excludes that module and contains149 tests. Private-room task/event permissions, bounded dispatch, rotation and shared-context cap are verified. Cross-organization HTTP/store/API integration remains a separate pending step.
+
+### Manual organization messages — 2026-11-24
+- Schema012 adds dedicated immutable-purpose receiver credentials, encrypted HTTPS target credentials, reviewed inbox messages and a durable outgoing journal. General API authentication rejects bridge credentials. Explicit approval, audience/node binding, current issuer authority and expiry are checked before receipt or send.
+- Sending is explicit, bounded and tracked through caller cancellation/shutdown. Failed or interrupted delivery becomes uncertain; retries and reconciliation require administrator actions. Incoming messages require local review before publication to an organization/group room.
+- Full workspace checks pass168 Rust tests and four process smokes. `python3 scripts/smoke-organization-bridges.py` additionally passes actual two-daemon HTTPS with a temporary verified local CA: approval/node prerequisites, credential audience/encryption, org/group review, idempotency, revocation, uncertainty, restart and explicit retry. Both audit chains verify. Fresh Docker validation is in progress.
+- See [bridge operations and limits](organization-bridges.md). These tests use synthetic local identities, not a real remote organization or provider account.

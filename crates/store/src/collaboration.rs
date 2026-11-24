@@ -2034,14 +2034,14 @@ mod tests {
         let task = org
             .enqueue(&owner, "legacy", false, false, "legacy")
             .unwrap();
-        org.conn.execute_batch("DROP TRIGGER task_organization_context_immutable; ALTER TABLE tasks DROP COLUMN organization_context; DROP TABLE collaboration_dispatch; DROP TABLE agent_collaboration_grants; DROP TABLE collaboration_messages; DROP TABLE collaboration_room_members; DROP TABLE collaboration_rooms; DROP TABLE agent_descriptions; DROP TABLE organization_charter; DROP TABLE proactive_collaboration_policy; DROP TABLE organization_node_binding; DROP TABLE cross_organization_bridges; PRAGMA user_version=9;").unwrap();
+        org.conn.execute_batch("DROP TABLE bridge_inbox; DROP TABLE bridge_outbox; DROP TABLE bridge_targets; DROP TABLE bridge_receiver_grants; DROP TRIGGER token_purpose_immutable; ALTER TABLE tokens DROP COLUMN purpose; DROP TRIGGER task_organization_context_immutable; ALTER TABLE tasks DROP COLUMN organization_context; DROP TABLE collaboration_dispatch; DROP TABLE agent_collaboration_grants; DROP TABLE collaboration_messages; DROP TABLE collaboration_room_members; DROP TABLE collaboration_rooms; DROP TABLE agent_descriptions; DROP TABLE organization_charter; DROP TABLE proactive_collaboration_policy; DROP TABLE organization_node_binding; DROP TABLE cross_organization_bridges; PRAGMA user_version=9;").unwrap();
         drop(org);
         let mut org = store.open(id).unwrap();
         assert_eq!(
             org.conn
                 .pragma_query_value::<i64, _>(None, "user_version", |row| row.get(0))
                 .unwrap(),
-            11
+            12
         );
         let snapshot = org.organization_context_for_task(task.id).unwrap();
         assert_eq!(snapshot.charter.revision, 0);

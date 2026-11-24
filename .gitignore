@@ -5,3 +5,4 @@
 *.sqlite*
 .DS_Store
 /spikes/**/target/
+__pycache__/

@@ -61,13 +61,13 @@ Execution configuration participates in the idempotency contract. Reusing the sa
 
 ## Profiles and agent bindings
 
-`GET/POST /v1/orgs/{org}/profiles` lists metadata or creates a profile. Creation requires admin role/scope and JSON `{name,kind,subscription_opt_in?}`; kinds are mock, claude_cli, codex_cli. Claude subscription opt-in defaults false and is explicit per profile. It never makes an unavailable runner available. Responses wrap profile metadata with execution_available and unavailable_reason; CLI profiles currently report false/driver_unavailable. Readers may list; guests cannot enumerate profiles.
+`GET/POST /v1/orgs/{org}/profiles` lists metadata or creates a profile. Creation requires admin role/scope and JSON `{name,kind,subscription_opt_in?}`; kinds are mock, claude_cli, codex_cli. Claude subscription opt-in defaults false and is explicit per profile. It never makes an unavailable runner available. Responses wrap profile metadata with execution_available and unavailable_reason. Runtime availability depends on the host sandbox, pinned CLI and isolated login; use the owner-only runtime endpoints described in [UI integration](ui-integration.md). Readers may list; guests cannot enumerate profiles.
 
 `GET/POST /v1/orgs/{org}/agents` lists/creates agents; creation takes name/profile_id and requires admin. `POST /v1/orgs/{org}/agents/{agent}/profile` rebinds with profile_id. Names are labels, never paths. Cross-organization/missing profile IDs fail lookup.
 
-POST tasks accepts optional agent_id (defaults to lead), and optional `execution:{kind:"agent"}` to use its bound profile. Migration 005 attaches old tasks to the existing lead/mock profile. Each newly queued task captures both agent ID and profile ID: rebindings affect future tasks only. Both agent/default mock execution reject a non-mock profile with a durable driver_unavailable failure; there is no implicit mock substitution for a CLI profile. Mechanical execution remains a non-LLM data operation.
+POST tasks accepts optional agent_id (defaults to lead), and optional `execution:{kind:"agent"}` to use its bound profile. Migration 005 attaches old tasks to the existing lead/mock profile. Each newly queued task captures both agent ID and profile ID: rebindings affect future tasks only. Agent execution uses the captured profile kind; unavailable CLI execution records a durable failure. There is no implicit mock substitution for a CLI profile. Mechanical execution remains a non-LLM data operation.
 
-Profile directories are generated solely from UUIDs under the organization's profiles directory: separate home/config/workspace directories, mode 0700. No credentials are imported. Existing symlinks at these private directory paths are rejected. `serverctl profile-paths <uuid>` reads an administrator token on stdin and returns local operator paths, not credential values. This provisions storage; it is not a completed Claude/Codex login or sandbox implementation. Real headless execution, approval/MCP transport and profile login remain pending.
+Profile directories are generated solely from UUIDs under the organization's profiles directory: separate home/config/workspace directories, mode 0700. No credentials are imported. Existing symlinks at these private directory paths are rejected. `serverctl profile-paths <uuid>` reads an administrator token on stdin and returns local operator paths, not credential values. This provisions storage. Browser provider onboarding and constrained CLI execution are described in [UI integration](ui-integration.md); an actual isolated provider-account response and approval/MCP round trips remain unverified.
 
 ## Server-owned sessions and memory
 
@@ -81,7 +81,7 @@ Profile directories are generated solely from UUIDs under the organization's pro
 
 Tasks persist an explicit enqueue sequence; a session's earlier unfinished task blocks later turns, including awaiting approval. Other sessions can proceed. Queue ordering no longer depends on random UUID sorting within the same second. Each task snapshots profile, summary and enqueue revision. First claim captures logical user/assistant turns through the task's own user message, including earlier replies published later, but excludes future user turns and its own answer. Completion appends one assistant message in the same transaction as task/event/audit; duplicate completion cannot duplicate a reply.
 
-Context content is bounded to 32 KiB (metadata excluded), at most 20 recent messages and at most 8 KiB summary, with UTF-8-safe truncation reported explicitly. Session previews use a consistent SQLite read transaction. Context is passed through the driver interface as structured data; the mock driver still returns a deterministic echo. Mock handoff tests demonstrate server-side history preservation, not real-model memory or prompt-injection immunity. CLI integration and actual provider resume remain unverified.
+Context content is bounded to 32 KiB (metadata excluded), at most 20 recent messages and at most 8 KiB summary, with UTF-8-safe truncation reported explicitly. Session previews use a consistent SQLite read transaction. Context is passed through the driver interface as structured data; the mock driver still returns a deterministic echo. Mock handoff tests demonstrate server-side history preservation, not real-model memory or prompt-injection immunity. The CLI runner receives the bounded server context; actual provider responses and provider-native resume remain unverified.
 
 ## First-run setup and task rejection
 
@@ -94,3 +94,9 @@ Telegram activation/delivery resolution endpoints are documented in [channels.md
 ## Browser clients and provider connections
 
 See [ui-integration.md](ui-integration.md) for orgless login, auth/me, explicit CORS, observed runtime capabilities, immutable human-owned profiles/consent and short-lived provider onboarding sessions. Connection URLs/codes are intentional owner-only authorization challenges with no-store responses; raw CLI output is never returned. Actual provider account verification requires a user login on a supported sandbox host. Profile list execution_available is null for an unobserved CLI profile; query its runtime endpoint.
+
+## Organization collaboration and manual bridges
+
+[Organization collaboration](collaboration.md) documents shared purpose/instructions, the bounded agent directory, organization/group rooms, immutable node binding and explicitly enabled proactive queue dispatch. Private-room task details and SSE follow current room membership.
+
+[Manual organization bridges](organization-bridges.md) document bilateral approval, dedicated receiver credentials, HTTPS target configuration, explicit outbox sends, manual inbox review and uncertainty resolution. A bridge credential authenticates only the receiver inbox path; ordinary API access still requires a general user token. No cross-organization forwarding or sending is automatic.

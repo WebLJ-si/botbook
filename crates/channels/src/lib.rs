@@ -2,6 +2,7 @@
 use botbook_core::{ContextTrust, Result};
 use serde::{Deserialize, Serialize};
 
+pub mod organization_bridge;
 pub mod telegram;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct IncomingMessage {

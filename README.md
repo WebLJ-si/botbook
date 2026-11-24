@@ -42,4 +42,4 @@ The image includes a gateway on port 8090 and serves your compiled public files 
 
 ## Agent collaboration
 
-[Organization and group chat](docs/collaboration.md), shared instructions and bounded proactive queue dispatch are implemented. Automatic work requires explicit policy and personal-profile consent. [Separate organization deployments](docs/organization-deployment.md) keep data and credentials independent. Manual bridge integration remains under verification; bridge metadata is not automatic cross-organization access.
+[Organization and group chat](docs/collaboration.md), shared instructions and bounded proactive queue dispatch are implemented. Automatic work requires explicit policy and personal-profile consent. [Separate organization deployments](docs/organization-deployment.md) keep data and credentials independent. [Manual HTTPS bridges](docs/organization-bridges.md) provide explicit sending and local review with dedicated receiver credentials; their latest verification is recorded in [progress](docs/PROGRESS.md).

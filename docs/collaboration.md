@@ -38,7 +38,7 @@ A policy administrator cannot authorize another human's paid profile. Each owner
 
 Use the separate organization deployment manifest and private DATA_DIR volume described in organization-deployment.md. Organization and node IDs are metadata, not authentication. Profiles and credentials are independent per deployment.
 
-Bridge configuration starts disabled and requires explicit approval. It does not automatically forward chats, shared instructions or agent jobs. Manual HTTPS transport and audience-restricted receiver credentials are a separate integration step; bridge metadata alone does not establish working federation. Remote execution and mutual-TLS node management are not implemented by this room API.
+Bridge configuration starts disabled and requires explicit approval. It does not automatically forward chats, shared instructions or agent jobs. The [manual HTTPS bridge API](organization-bridges.md) adds audience-restricted receiver credentials, a durable outgoing journal and a local review inbox. Both organizations must configure and approve their side. Remote execution and mutual-TLS node management are not implemented by this room API.
 
 ## Evidence
 
