@@ -117,6 +117,8 @@ def sanitized_denials(trace, profile):
             category = "proc_metadata"
         elif "/sys/" in context:
             category = "sys_metadata"
+        elif ('"/etc/ssl/openssl.cnf"' in context or '"/usr/lib/ssl/openssl.cnf"' in context):
+            category = "openssl_configuration"
         elif "/etc/passwd" in context or "/etc/group" in context:
             category = "identity_database"
         elif "/etc/" in context:

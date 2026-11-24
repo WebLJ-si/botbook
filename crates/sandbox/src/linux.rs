@@ -218,6 +218,8 @@ fn landlock(paths: &ProfilePaths) -> Result<()> {
         "/etc/ld.so.cache",
         "/etc/ssl/certs",
         "/etc/ssl/cert.pem",
+        // Pinned Node/OpenSSL startup fails with exit 13 when this exact file is denied.
+        "/etc/ssl/openssl.cnf",
         "/etc/pki/tls/certs",
         "/etc/resolv.conf",
         "/etc/hosts",
@@ -233,6 +235,10 @@ fn landlock(paths: &ProfilePaths) -> Result<()> {
             Err(error) if error.kind() == ErrorKind::NotFound => continue,
             Err(_) => return Err(SandboxError::Unavailable),
         };
+        // This compatibility exception must never turn into a directory/subtree grant.
+        if name == "/etc/ssl/openssl.cnf" && !metadata.is_file() {
+            return Err(SandboxError::Unavailable);
+        }
         // HardRequirement does not silently trim directory-only rights on file rules.
         let rights = if metadata.is_dir() {
             AccessFs::from_read(abi)
@@ -599,6 +605,17 @@ pub fn probe_child(root: &Path) -> Result<()> {
     denied(fs::read(other))?;
     denied(fs::read(paths.workspace.join("escape-link")))?;
     denied(fs::read("/etc/passwd"))?;
+    denied(fs::read("/etc/group"))?;
+    denied(fs::read_dir("/etc/ssl"))?;
+    if fs::metadata("/etc/ssl/openssl.cnf").is_ok() {
+        // Open only: prove readability without copying host configuration into probe output.
+        drop(fs::File::open("/etc/ssl/openssl.cnf").map_err(|_| SandboxError::Probe)?);
+        denied(
+            fs::OpenOptions::new()
+                .write(true)
+                .open("/etc/ssl/openssl.cnf"),
+        )?;
+    }
     if fs::read("/proc/self/maps")
         .map_err(|_| SandboxError::Probe)?
         .is_empty()

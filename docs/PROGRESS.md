@@ -23,9 +23,9 @@ Status vocabulary: DONE only with evidence; PARTIAL; NOT DONE; COULD NOT TEST (e
 - [x] Argon2id login, persistent throttling, scoped token lifecycle, TOTP MFA/recovery, audit verification (19 tests + core/MFA process smoke).
 - [x] REST, SSE and generated OpenAPI (API integration + actual-process smoke).
 - [ ] Mock and real constrained Claude/Codex invocation implemented with personal profiles/login checks; actual provider-account response/resume/approval/MCP verification COULD NOT TEST.
-- [ ] Linux Landlock ABI6/seccomp helper implemented with fixed self-test; actual enforcement unavailable on local LinuxKit (kernel feature not compiled). Strict supported-Linux CI gate added.
+- [x] Linux Landlock ABI6/seccomp helper with fixed self-test: native Linux CI verifies enforcement. Local LinuxKit lacks the kernel feature and correctly fails closed; vendor startup compatibility is tracked separately below.
 - [x] Default-off Telegram channel: encrypted configuration, explicit activation, scoped service identity, durable ingest/outbox, supervised polling/delivery and uncertainty resolution (fake/local transport tests; real account COULD NOT TEST).
-- [ ] Mock daemon, localized first-run wizard, profile/agent metadata API, separate private directories and serverctl paths complete; real runner configuration/login/transport NOT DONE.
+- [ ] Mock daemon, localized setup, profile/agent metadata, separate private directories and real runner configuration/provider onboarding are implemented. Actual isolated provider-account login and response remain COULD NOT TEST.
 - [x] Durable queue, task approvals/events, lead binding, mechanical SHA-256/JSON operations, persistent sessions/history and summary/context (basic memory layers 1/2) verified.
 - [ ] Docker/Compose/PUID/PGID/healthcheck and CI verified on Desktop ARM64, including isolated Compose boot; Linux host-network/TrueNAS variant remains unverified.
 - [ ] scripts/gate-f1.sh passed with explicit mock/real distinction.
@@ -167,3 +167,7 @@ Collaboration verification completed: fmt/clippy, dependency checks, build and f
 Final ARM64 Docker image `sha256:652bc2cd043283244180e11c1939fdab00c9c4b9c8c3d27a41d2736cc5096ef7` passes direct Docker, Compose and UI gateway smokes. The new `scripts/smoke-collaboration-docker.py` also passes shared charter/node/directory snapshots, policy-off silence, bounded org/group mock dispatch, private task/SSE permissions, provenance, audit and graceful restart. All use disposable data and no provider requests. The image's helper correctly reports sandbox_unavailable on the tested LinuxKit kernel. These container results do not establish real CLI execution on this host.
 
 `python3 scripts/smoke-organization-compose.py` passes two concurrent instances of the standalone organization manifest with separate projects, environment files, named volumes, networks and ephemeral loopback ports. Both independently initialize/login, keep node/charter state, reject the other instance's token and execute mock tasks/SSE. Restarting or removing one instance leaves the other healthy. All owned resources are removed; the existing BuildKit container is preserved. This verifies local deployment isolation, not actual remote-machine networking.
+
+### Node startup configuration compatibility — 2026-11-24
+- A controlled native ARM test reproduced the exact Codex startup failure (exit13, zero stdout, 204 stderr bytes) by denying only `/etc/ssl/openssl.cnf`. The helper now allows read access to that exact file and refuses a directory at that path. Other configuration files, SSL directory enumeration and writes remain denied by the fixed probe.
+- Full local check-core passes168 Rust tests, required checks and all five process smokes. Linux ARM helper tests/clippy pass. Native supported-kernel CI must verify the final combined rule and both logged-out vendor startups; no real account or model response is claimed. See decision015.

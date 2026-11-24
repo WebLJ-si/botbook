@@ -2,7 +2,7 @@
 
 Rust backend for a self-hosted multi-agent server. **Development build; real CLI execution requires a supported Linux sandbox and an isolated user login.** No web UI is included. Progress, external prerequisites and unimplemented features are tracked in [docs/PROGRESS.md](docs/PROGRESS.md) and [docs/QUESTIONS.md](docs/QUESTIONS.md).
 
-Current capabilities: per-organization SQLite WAL, password/token login and TOTP MFA, role checks, durable tasks/approvals/rejection, SSE replay, audit verification, online backups, isolated profile metadata, sessions/context, mechanical operations, localized first-run wizard and optional Telegram ingest/replies with durable delivery recovery.
+Current capabilities: per-organization SQLite WAL, password/token login and TOTP MFA, role checks, durable tasks/approvals/rejection, SSE replay, audit verification, online backups, personal provider profiles/onboarding, sessions/context, mechanical operations, localized setup, shared agent instructions, organization/group chats, bounded proactive collaboration and manual HTTPS organization messages. Optional Telegram ingest/replies includes durable delivery recovery.
 
 ## Run locally
 
@@ -30,7 +30,7 @@ Setup/admin credentials are supplied via stdin, never command arguments. Setup a
 
 ## Boundaries
 
-Claude/Codex invocation, Linux sandbox and owner-bound browser onboarding are implemented; actual account/model behavior and unsupported-host execution remain unverified. Other channel integrations, runtime profile fallback, collaboration and automation remain incomplete. Telegram is disabled until an administrator configures and explicitly activates it; only fake/local transport tests have run. See [channel activation and uncertainty resolution](docs/channels.md). The [pure routing policy](docs/router.md) is tested groundwork; the daemon still uses the captured profile and real CLI drivers fail closed when host/login requirements are missing. Only the initialized primary organization's queue is processed. A recovered running task can execute again; execution is at-least-once. No business-specific bots are included.
+Claude/Codex invocation, Linux sandbox and owner-bound browser onboarding are implemented; actual account/model behavior and unsupported-host execution remain unverified. Other channel integrations, runtime profile fallback, advanced delegation and automation remain incomplete. Telegram is disabled until an administrator configures and explicitly activates it; only fake/local transport tests have run. See [channel activation and uncertainty resolution](docs/channels.md). The [pure routing policy](docs/router.md) is tested groundwork; the daemon still uses the captured profile and real CLI drivers fail closed when host/login requirements are missing. Only the initialized primary organization's queue is processed. A recovered running task can execute again; execution is at-least-once. No business-specific bots are included.
 
 The supplied guide is saved verbatim in [docs/implementation-guide.md](docs/implementation-guide.md). Its separately referenced Slovenian `docs/nacrt.md` has not been supplied. No project license has been selected.
 
