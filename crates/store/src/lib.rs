@@ -25,7 +25,7 @@ mod telegram;
 mod telegram_delivery;
 mod usage;
 
-const SCHEMA_VERSION: i64 = 15;
+const SCHEMA_VERSION: i64 = 16;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -266,6 +266,12 @@ impl OrgStore {
             if current < 15 {
                 tx.execute_batch(include_str!("../migrations/015-task-list.sql"))
                     .map_err(storage)?;
+            }
+            if current < 16 {
+                tx.execute_batch(include_str!(
+                    "../migrations/016-local-endpoint-collaboration.sql"
+                ))
+                .map_err(storage)?;
             }
             tx.commit().map_err(storage)?;
         }

@@ -90,7 +90,7 @@ fn default_hourly_tasks() -> u16 {
 pub struct AgentConsent {
     enabled: bool,
 }
-#[utoipa::path(put,path="/v1/orgs/{org}/agents/{agent}/collaboration-consent",params(("org"=Uuid,Path),("agent"=Uuid,Path)),request_body=AgentConsent,responses((status=204),(status=401),(status=403),(status=404)),security(("bearer"=[])))]
+#[utoipa::path(put,path="/v1/orgs/{org}/agents/{agent}/collaboration-consent",params(("org"=Uuid,Path),("agent"=Uuid,Path)),request_body=AgentConsent,responses((status=204),(status=400),(status=401),(status=403),(status=404)),security(("bearer"=[])))]
 pub(super) async fn consent(
     State(state): State<ApiState>,
     Path((org, agent)): Path<(Uuid, Uuid)>,

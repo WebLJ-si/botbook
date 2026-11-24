@@ -18,10 +18,10 @@ COUNTS = {"input": 29, "cached_input": 7, "output": 5}
 # private container loopback; it records counters rather than conversation content or credentials.
 NODE_FIXTURE = r"""
 import http from 'node:http';
-let count=0, valid=true, history=[];
+let count=0, valid=true, history=[], rooms=[];
 const server=http.createServer((req,res)=>{
   const send=(status,value)=>{const body=JSON.stringify(value);res.writeHead(status,{'Content-Type':'application/json','Content-Length':Buffer.byteLength(body)});res.end(body);};
-  if(req.method==='GET'&&req.url==='/metrics'){send(200,{count,valid,history});return;}
+  if(req.method==='GET'&&req.url==='/metrics'){send(200,{count,valid,history,rooms});return;}
   if(req.method!=='POST'||req.url!=='/v1/chat/completions'){send(404,{});return;}
   req.setTimeout(5000,()=>req.destroy());
   let size=0;const chunks=[];
@@ -37,6 +37,7 @@ const server=http.createServer((req,res)=>{
         &&turn.trust==='untrusted_data'&&turn.organization.charter.purpose==='Docker endpoint purpose'
         &&Array.isArray(turn.organization.agent_directory)&&turn.organization.agent_directory.length===2;
       count++;valid=valid&&ok;history.push(turn.session?.messages?.length??0);
+      rooms.push(turn.organization.collaboration?.room_id??null);
       if(!ok){send(400,{});return;}
       send(200,{choices:[{index:0,finish_reason:'stop',message:{role:'assistant',content:'Docker endpoint fixture answer'}}],
         usage:{prompt_tokens:29,completion_tokens:5,prompt_tokens_details:{cached_tokens:7}}});
@@ -212,11 +213,47 @@ def main():
                        body={"input": "disabled again", "agent_id": agent, "execution": {"kind": "agent"}, "approval": False})
             wait_task(task["id"], "failed")
             require(metrics()["count"] == 1, "Disabled endpoint issued another request")
+            config.update(api_key=FIXTURE_KEY, enabled=True, expected_revision=3)
+            api(path, method="PUT", body=config)
+            group = api("/collaboration/rooms", method="POST", expected=201,
+                        body={"name": "Docker local model group", "members": [agent]})
+            messages_path = "/collaboration/rooms/" + group["id"] + "/messages"
+            api(messages_path, method="POST", expected=201, key="docker-local-model-root",
+                body={"content": "Discuss local Docker work"})
+            policy_path = "/collaboration/proactive-policy"
+            policy = api(policy_path)
+            policy_body = {"enabled": True, "interval_seconds": 86400, "min_budget_percent": 25,
+                           "max_turns": 1, "cooldown_seconds": 30, "max_tasks_per_hour": 4,
+                           "allow_unknown_subscription_quota": False, "expected_revision": policy["revision"]}
+            active_policy = api(policy_path, method="PUT", body=policy_body)
+            time.sleep(2.2)
+            require(metrics()["count"] == 1 and len(api(messages_path)["messages"]) == 1,
+                    "Docker local model ran without explicit personal consent")
+            consent_path = "/agents/" + agent + "/collaboration-consent"
+            api(consent_path, method="PUT", body={"enabled": True}, expected=204)
+            deadline = time.monotonic() + 15
+            replies = []
+            while time.monotonic() < deadline:
+                replies = [message for message in api(messages_path)["messages"] if message["author"]["kind"] == "agent"]
+                if replies:
+                    break
+                time.sleep(0.1)
+            require(len(replies) == 1 and replies[0]["content"] == ANSWER and metrics()["valid"]
+                    and metrics()["count"] == 2 and metrics()["rooms"][-1] == group["id"],
+                    "Docker local model collaboration lost its bounded reply or untrusted room context")
+            usage = api("/agents/" + agent + "/usage")["attempts"]
+            entry = next(attempt for attempt in usage if attempt["task_id"] == replies[0]["author"]["task_id"])
+            require(entry["tokens"] == COUNTS and entry["measurement"] == "provider_reported"
+                    and entry["quota_percent"] is None and entry["cost_eur"] is None,
+                    "Docker local collaboration lost observed usage or invented quota/cost")
+            api(consent_path, method="PUT", body={"enabled": False}, expected=204)
+            api(policy_path, method="PUT", body={**policy_body, "enabled": False,
+                "expected_revision": active_policy["revision"]})
             require("audit_ok" in docker([*execute, name, "serverctl", "verify-audit"]).stdout,
                     "Docker endpoint audit chain failed")
             stop()
             print("PASS: offline Docker endpoint, default-off/disable silence, structured HTTP/SSE, observed usage, "
-                  "encrypted-key/session restart and explicit credential clearing")
+                  "encrypted-key/session restart, explicit credential clearing and owner-granted local group collaboration")
         finally:
             if created:
                 docker(["rm", "--force", name], check=False)

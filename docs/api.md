@@ -61,7 +61,7 @@ Execution configuration participates in the idempotency contract. Reusing the sa
 
 ## Profiles and agent bindings
 
-`GET/POST /v1/orgs/{org}/profiles` lists metadata or creates a profile. Creation requires admin role/scope and JSON `{name,kind,subscription_opt_in?}`; kinds are mock, claude_cli, codex_cli. Claude subscription opt-in defaults false and is explicit per profile. It never makes an unavailable runner available. Responses wrap profile metadata with execution_available and unavailable_reason. Runtime availability depends on the host sandbox, pinned CLI and isolated login; use the owner-only runtime endpoints described in [UI integration](ui-integration.md). Readers may list; guests cannot enumerate profiles.
+`GET/POST /v1/orgs/{org}/profiles` lists metadata or creates a profile. Creation requires admin role/scope and JSON `{name,kind,subscription_opt_in?}`; kinds are mock, claude_cli, codex_cli and openai_endpoint. Claude subscription opt-in defaults false and is explicit per profile. It never makes an unavailable runner available. Responses wrap profile metadata with execution_available and unavailable_reason. CLI runtime availability depends on the host sandbox, pinned CLI and isolated login; use the owner-only runtime endpoints described in [UI integration](ui-integration.md). Readers may list; guests cannot enumerate profiles.
 
 `GET/POST /v1/orgs/{org}/agents` lists/creates agents; creation takes name/profile_id and requires admin. `POST /v1/orgs/{org}/agents/{agent}/profile` rebinds with profile_id. Names are labels, never paths. Cross-organization/missing profile IDs fail lookup.
 
@@ -112,3 +112,5 @@ Administrators can read `/profiles/{profile}/usage` and `/agents/{agent}/usage` 
 ## OpenAI-compatible endpoints
 
 The `openai_endpoint` profile kind uses owner-only GET/PUT `/profiles/{profile}/endpoint` configuration. It defaults off. Local sources require literal loopback origins; API-key sources require HTTPS, a key and explicit billing opt-in when enabled. Keys are write-only/encrypted and a full PUT without a key clears it. The runtime route reports configuration eligibility without claiming remote health or quota. CLI OAuth connection routes reject endpoint profiles. See [endpoint configuration and limits](endpoints.md).
+
+For automatic collaboration, only enabled local endpoints are eligible. The profile owner must PUT `{enabled:true}` to `/agents/{agent}/collaboration-consent`, independently of organization proactive policy. Unconfigured/disabled/API-key endpoints reject enabling consent with400. Every endpoint PUT revokes existing grants; previously dispatched tasks also require the captured configuration revision before execution/publication. API-key endpoints remain manual-only.

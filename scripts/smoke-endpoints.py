@@ -244,6 +244,7 @@ def main():
             profile = api("/profiles", "POST", {"name": "loopback endpoint", "kind": "openai_endpoint"}, expected=201)
             profile_id = profile["profile"]["id"]
             agent_id = api("/agents", "POST", {"name": "endpoint agent", "profile_id": profile_id}, expected=201)["id"]
+            api(f"/agents/{agent_id}/collaboration-consent", "PUT", {"enabled": True}, expected=400)
             runtime_path = f"/profiles/{profile_id}/runtime"
             endpoint_path = f"/profiles/{profile_id}/endpoint"
             runtime = api(runtime_path)
@@ -322,10 +323,43 @@ def main():
             require(len(observed()) == 3 and not fixture_errors and daemon.poll() is None,
                     "disabled endpoint retried HTTP or left fixture/daemon failures")
             verify_usage(successful, failed)
+            # Local model collaboration has its own explicit personal consent. Policy alone is insufficient.
+            api(endpoint_path, "PUT", {**settings, "enabled": True, "expected_revision": 3})
+            room = api("/collaboration/rooms", "POST", {"name": "endpoint group", "members": [agent_id]}, expected=201)
+            room_path = "/collaboration/rooms/" + room["id"] + "/messages"
+            api(room_path, "POST", {"content": "Discuss local endpoint work"}, key="endpoint-group-root", expected=201)
+            policy_path = "/collaboration/proactive-policy"
+            policy = api(policy_path)
+            policy_body = {"enabled": True, "interval_seconds": 86400, "min_budget_percent": 25,
+                           "max_turns": 1, "cooldown_seconds": 30, "max_tasks_per_hour": 4,
+                           "allow_unknown_subscription_quota": False, "expected_revision": policy["revision"]}
+            active_policy = api(policy_path, "PUT", policy_body)
+            time.sleep(2.2)
+            require(len(observed()) == 3 and len(api(room_path)["messages"]) == 1,
+                    "local endpoint collaboration ran without personal consent")
+            consent_path = f"/agents/{agent_id}/collaboration-consent"
+            api(consent_path, "PUT", {"enabled": True}, auth=credentials["other-admin"], expected=403)
+            api(consent_path, "PUT", {"enabled": True}, expected=204)
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                replies = [message for message in api(room_path)["messages"] if message["author"]["kind"] == "agent"]
+                if replies:
+                    break
+                time.sleep(0.05)
+            require(len(replies) == 1 and replies[0]["content"] == ANSWER and len(observed()) == 4,
+                    "explicitly granted local endpoint did not publish one bounded group reply")
+            turn = json.loads(observed()[-1]["body"]["messages"][0]["content"])
+            require(turn["trust"] == "untrusted_data" and turn["organization"]["collaboration"]["room_id"] == room["id"],
+                    "local endpoint collaboration lost untrusted room context")
+            successful.add(replies[0]["author"]["task_id"])
+            verify_usage(successful, failed)
+            api(consent_path, "PUT", {"enabled": False}, expected=204)
+            api(policy_path, "PUT", {**policy_body, "enabled": False, "expected_revision": active_policy["revision"]})
             require("audit_ok" in command(["verify-audit"]), "endpoint audit chain failed verification")
             stop()
             print("PASS: real daemon loopback endpoint, owner-only default-off config, no CLI sandbox dependency, "
-                  "untrusted task/session HTTP, observed usage/SSE, disable silence, encrypted-key/history restart")
+                  "untrusted task/session HTTP, observed usage/SSE, disable silence, encrypted-key/history restart, "
+                  "explicitly consented local-model group collaboration")
         finally:
             if daemon is not None and daemon.poll() is None:
                 daemon.send_signal(signal.SIGINT)

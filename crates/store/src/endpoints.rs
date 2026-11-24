@@ -135,6 +135,21 @@ impl OrgStore {
             })
             .transpose()?;
         tx.execute("INSERT INTO profile_endpoints(profile_id,owner_user_id,origin,model,source,api_key_encrypted,api_key_opt_in,enabled,revision) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9) ON CONFLICT(profile_id) DO UPDATE SET owner_user_id=excluded.owner_user_id,origin=excluded.origin,model=excluded.model,source=excluded.source,api_key_encrypted=excluded.api_key_encrypted,api_key_opt_in=excluded.api_key_opt_in,enabled=excluded.enabled,revision=excluded.revision",params![profile.to_string(),actor.user_id.to_string(),origin,update.model,source_key(update.source),credential,update.api_key_opt_in,update.enabled,next]).map_err(storage)?;
+        // Consent applies to this exact configuration, never a later model/origin/credential.
+        let revoked = tx
+            .execute(
+                "UPDATE agent_collaboration_grants SET enabled=0 WHERE profile_id=?1 AND enabled=1",
+                [profile.to_string()],
+            )
+            .map_err(storage)?;
+        if revoked > 0 {
+            audit(
+                &tx,
+                &actor.user_id.to_string(),
+                "collaboration.endpoint_grants_revoked",
+                &profile.to_string(),
+            )?;
+        }
         audit(
             &tx,
             &actor.user_id.to_string(),
@@ -528,6 +543,168 @@ mod tests {
         );
         db.verify_audit().unwrap();
     }
+    fn collaboration_fixture(db: &mut OrgStore, actor: &Principal) -> (Uuid, Uuid, Uuid) {
+        let profile = profile(db, actor, "collaboration-endpoint");
+        let agent = db.agents(actor).unwrap()[0].id;
+        db.rebind_agent(actor, agent, profile).unwrap();
+        let room = db
+            .create_group_room(actor, "local-model-room", &[agent])
+            .unwrap();
+        db.post_human_message(actor, room.id, "local-root", "Discuss local work", None)
+            .unwrap();
+        let mut policy = db.proactive_collaboration_policy(actor).unwrap();
+        policy.enabled = true;
+        policy.max_turns = 1;
+        db.set_proactive_collaboration_policy(actor, &policy)
+            .unwrap();
+        db.conn
+            .execute(
+                "UPDATE proactive_collaboration_policy SET last_proactive_at=?1",
+                [super::super::now().unwrap()],
+            )
+            .unwrap();
+        (profile, agent, room.id)
+    }
+
+    #[test]
+    fn local_collaboration_needs_enabled_settings_and_explicit_owner_consent_not_paid_quota() {
+        let (_dir, store, id, token) = crate::tests::fixture();
+        let mut db = store.open(id).unwrap();
+        let owner = db.authenticate(&token).unwrap();
+        let (profile, agent, room) = collaboration_fixture(&mut db, &owner);
+        assert!(matches!(
+            db.set_agent_collaboration_consent(&owner, agent, true),
+            Err(Error::InvalidInput)
+        ));
+        assert_eq!(db.dispatch_collaboration(None).unwrap(), 0);
+        db.set_endpoint(&owner, profile, &update(EndpointSource::Local, true))
+            .unwrap();
+        assert_eq!(db.dispatch_collaboration(None).unwrap(), 0);
+        let other = admin(&mut db, &owner, "other-collaboration-admin");
+        assert!(matches!(
+            db.set_agent_collaboration_consent(&other, agent, true),
+            Err(Error::Forbidden)
+        ));
+        db.set_agent_collaboration_consent(&owner, agent, true)
+            .unwrap();
+        assert_eq!(db.dispatch_collaboration(None).unwrap(), 1);
+        let task = db.claim().unwrap().unwrap();
+        assert_eq!(task.profile_id, profile);
+        assert!(db.endpoint_for_task(task.id).is_ok());
+        assert!(
+            db.complete_collaboration_task(task.id, "local fixture answer")
+                .unwrap()
+        );
+        assert!(
+            db.room_messages(&owner, room, None, 20)
+                .unwrap()
+                .messages
+                .iter()
+                .any(|message| message.content == "local fixture answer")
+        );
+        db.verify_audit().unwrap();
+    }
+
+    #[test]
+    fn endpoint_changes_revoke_consent_and_cannot_resurrect_old_collaboration_after_regrant_or_restart()
+     {
+        let (_dir, store, id, token) = crate::tests::fixture();
+        let mut db = store.open(id).unwrap();
+        let owner = db.authenticate(&token).unwrap();
+        let (profile, agent, room) = collaboration_fixture(&mut db, &owner);
+        let mut settings = update(EndpointSource::Local, true);
+        db.set_endpoint(&owner, profile, &settings).unwrap();
+        db.set_agent_collaboration_consent(&owner, agent, true)
+            .unwrap();
+        assert_eq!(db.dispatch_collaboration(None).unwrap(), 1);
+        let task = db.claim().unwrap().unwrap();
+        assert!(db.endpoint_for_task(task.id).is_ok());
+        settings.expected_revision = 1;
+        settings.model = "replacement model".into();
+        db.set_endpoint(&owner, profile, &settings).unwrap();
+        let enabled: bool = db
+            .conn
+            .query_row(
+                "SELECT enabled FROM agent_collaboration_grants WHERE agent_id=?1",
+                [agent.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(!enabled);
+        assert!(matches!(
+            db.endpoint_for_task(task.id),
+            Err(Error::Forbidden)
+        ));
+        db.set_agent_collaboration_consent(&owner, agent, true)
+            .unwrap();
+        drop(db);
+        let mut db = store.open(id).unwrap();
+        assert!(matches!(
+            db.endpoint_for_task(task.id),
+            Err(Error::Forbidden)
+        ));
+        assert!(matches!(
+            db.complete_collaboration_task(task.id, "must not publish"),
+            Err(Error::Forbidden)
+        ));
+        assert_eq!(
+            db.room_messages(&owner, room, None, 20)
+                .unwrap()
+                .messages
+                .len(),
+            1
+        );
+        db.verify_audit().unwrap();
+    }
+
+    #[test]
+    fn paid_endpoints_remain_excluded_and_failed_update_preserves_local_consent() {
+        let (_dir, store, id, token) = crate::tests::fixture();
+        let mut db = store.open(id).unwrap();
+        let owner = db.authenticate(&token).unwrap();
+        let (profile, agent, _) = collaboration_fixture(&mut db, &owner);
+        db.set_endpoint(&owner, profile, &update(EndpointSource::Local, true))
+            .unwrap();
+        db.set_agent_collaboration_consent(&owner, agent, true)
+            .unwrap();
+        let mut paid = update(EndpointSource::ApiKey, true);
+        paid.api_key = Some(Secret::new("fixture-paid-key".into()));
+        paid.api_key_opt_in = true;
+        paid.expected_revision = 1;
+        db.conn.execute_batch("CREATE TRIGGER reject_local_grant_audit BEFORE INSERT ON audit WHEN NEW.action='collaboration.endpoint_grants_revoked' BEGIN SELECT RAISE(ABORT,'fixture'); END;").unwrap();
+        assert!(matches!(
+            db.set_endpoint(&owner, profile, &paid),
+            Err(Error::Storage)
+        ));
+        assert_eq!(db.endpoint(&owner, profile).unwrap().unwrap().revision, 1);
+        let enabled: bool = db
+            .conn
+            .query_row(
+                "SELECT enabled FROM agent_collaboration_grants WHERE agent_id=?1",
+                [agent.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(enabled);
+        db.conn
+            .execute_batch("DROP TRIGGER reject_local_grant_audit")
+            .unwrap();
+        db.set_endpoint(&owner, profile, &paid).unwrap();
+        assert!(matches!(
+            db.set_agent_collaboration_consent(&owner, agent, true),
+            Err(Error::InvalidInput)
+        ));
+        // Even corrupted legacy consent cannot turn the subscription policy into API spending consent.
+        db.conn
+            .execute(
+                "UPDATE agent_collaboration_grants SET enabled=1 WHERE agent_id=?1",
+                [agent.to_string()],
+            )
+            .unwrap();
+        assert_eq!(db.dispatch_collaboration(Some(100)).unwrap(), 0);
+        db.verify_audit().unwrap();
+    }
+
     fn version_thirteen_database() -> rusqlite::Connection {
         let conn = rusqlite::Connection::open_in_memory().unwrap();
         conn.pragma_update(None, "foreign_keys", true).unwrap();
@@ -550,6 +727,34 @@ mod tests {
         }
         conn.execute_batch("INSERT INTO organization VALUES('fixture-org','Fixture'); INSERT INTO users VALUES('fixture-user','owner','fixture-hash','owner'); INSERT INTO profiles(id,kind,name,owner_user_id) VALUES('fixture-profile','mock','fixture','fixture-user'); INSERT INTO agents VALUES('fixture-agent','fixture-profile','lead'); INSERT INTO tasks(id,input,state,requires_approval,created_by,idempotency_key,created_at,agent_id,profile_id,enqueue_seq) VALUES('fixture-task','fixture','completed',0,'fixture-user','fixture-key',1,'fixture-agent','fixture-profile',1);").unwrap();
         conn
+    }
+    #[test]
+    fn version_fifteen_upgrade_revokes_legacy_endpoint_grants_and_preserves_other_grants() {
+        let conn = version_thirteen_database();
+        conn.execute_batch(include_str!("../migrations/014-openai-endpoints.sql"))
+            .unwrap();
+        conn.execute_batch(include_str!("../migrations/015-task-list.sql"))
+            .unwrap();
+        conn.execute_batch("INSERT INTO tokens(id,user_id,hash,scope,expires_at) VALUES('fixture-token','fixture-user','fixture-token-hash','admin',9999999999); INSERT INTO profiles(id,kind,name,owner_user_id) VALUES('endpoint-profile','openai_endpoint','endpoint','fixture-user'); INSERT INTO agents VALUES('endpoint-agent','endpoint-profile','endpoint'); INSERT INTO agent_collaboration_grants VALUES('fixture-agent','fixture-profile','fixture-user','fixture-token',1); INSERT INTO agent_collaboration_grants VALUES('endpoint-agent','endpoint-profile','fixture-user','fixture-token',1);").unwrap();
+        conn.execute_batch(include_str!(
+            "../migrations/016-local-endpoint-collaboration.sql"
+        ))
+        .unwrap();
+        for (agent, expected) in [("fixture-agent", true), ("endpoint-agent", false)] {
+            let enabled: bool = conn
+                .query_row(
+                    "SELECT enabled FROM agent_collaboration_grants WHERE agent_id=?1",
+                    [agent],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(enabled, expected);
+        }
+        assert_eq!(
+            conn.pragma_query_value::<i64, _>(None, "user_version", |row| row.get(0))
+                .unwrap(),
+            16
+        );
     }
     #[test]
     fn version_thirteen_upgrade_preserves_ledger_rows_constraints_and_high_water() {

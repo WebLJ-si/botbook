@@ -34,6 +34,8 @@ The worker checks once per second and creates at most 32 ordinary queue tasks pe
 
 A policy administrator cannot authorize another human's paid profile. Each owner explicitly grants collaboration consent for their agent using a live token; rebinding the agent or revoking that grant stops queued use. Unknown subscription quota is not reported as available. Mock work can proceed; paid work with unknown quota requires explicit allow_unknown_subscription_quota and remains subject to all hard limits, personal consent and the CLI's independent subscription/login checks. API-key fallback is not enabled.
 
+Local OpenAI-compatible endpoints may join organization/group discussions after their owner explicitly grants the agent collaboration consent. The endpoint must currently be enabled with source `local`; policy alone is insufficient. Every endpoint configuration update revokes its grants and old tasks retain their original revision, preventing regrant from redirecting queued work to changed settings. API-key endpoints remain excluded. See [endpoint consent and limits](endpoints.md).
+
 ## Organizations on different machines
 
 Use the separate organization deployment manifest and private DATA_DIR volume described in organization-deployment.md. Organization and node IDs are metadata, not authentication. Profiles and credentials are independent per deployment.

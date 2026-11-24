@@ -53,7 +53,7 @@ Status vocabulary: DONE only with evidence; PARTIAL; NOT DONE; COULD NOT TEST (e
 No web UI, voice, 3D or business-specific bots are in scope.
 
 ## Latest verification
-Latest task-list integration check: 201 Rust tests pass, fmt/clippy -D warnings, cargo-deny, binary build and all six actual-process smokes pass. Fresh Docker/Compose/UI/collaboration/organization/endpoint smokes also pass. No real provider calls.
+Latest local-endpoint collaboration check: 205 Rust tests pass, fmt/clippy -D warnings, cargo-deny, binary build and all six actual-process smokes pass. All six fresh Docker/Compose/UI/collaboration/organization/endpoint smokes also pass. No real provider calls.
 
 ## Actual-process evidence
 `sh scripts/check-core.sh` uses temporary DATA_DIR values and synthetic credentials. It checks mock HTTP/SSE, durable restart, approvals/rejection, roles, scoped identity/MFA, sessions/context, mechanical tasks, unavailable CLI behavior, backups, audit tampering, exclusive lock and localized first-run setup.
@@ -192,3 +192,8 @@ Final startup/gate verification: `sh scripts/gate-f1.sh` exited0 after168 Rust t
 - Added GETtasks metadata pages with state filters, stable enqueue cursors, strict query validation and a 100-row maximum. Summaries omit prompts/answers. SQL applies current group membership and guest/shared visibility before pagination. Schema015 adds composite indexes.
 - Full check-core passes 201 Rust tests plus all six process smokes. Store/API tests cover ordering/state/privacy/revocation/foreign tokens; actual core and collaboration processes verify pagination and hidden private-group IDs. The current Docker collaboration smoke verifies the same discovery/ACL behavior. All six Docker smokes pass on fresh ARM64 image `sha256:36ccc28c72cb0203feec614ac16f6c9a58c18014b3c4b101f48946ee5ef27416`.
 - Previous endpoint milestone c6485ac now has all three CI jobs green (45454474376). Live provider accounts/models and full F2–F5 completion remain unverified/incomplete; this is UI discovery, not new execution authority. See [tasks](tasks.md).
+
+### Local endpoint collaboration — 2026-11-24
+- Enabled local endpoint profiles can join bounded organization/group discussions after explicit consent from the profile owner. Organization policy alone is insufficient. Local dispatch needs no fabricated subscription quota; API-key sources remain excluded even with billing/unknown-quota opt-ins.
+- Every endpoint PUT atomically revokes personal collaboration grants and audits the revocation. Migration016 captures endpoint revision on dispatch and disables legacy endpoint grants. Changed settings reject execution/publication even after regrant or restart; a request already in flight can finish but cannot publish after consent/settings changes.
+- `sh scripts/check-core.sh` passes205 Rust tests, all required checks/build and six process smokes. Four store tests cover explicit local consent, stale revisions, audit rollback, API exclusion and migration15→16. Actual daemon HTTP fixture verifies consent-off silence, owner isolation, private-group reply/context and measured usage. Fresh ARM64 Docker image `sha256:b053043e86a144937f62a88f6718e44305ea573df6b361ecd92f6967cadc2a70` passes all six Docker/Compose/UI/collaboration/organization/endpoint smokes, including consent-off silence and a local HTTP group reply with untrusted room context and reported usage. Owned resources were removed. Actual models/GPU/provider accounts remain COULD NOT TEST.

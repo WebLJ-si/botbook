@@ -954,7 +954,16 @@ fn execution_authority(
     if kind == "mock" {
         return Ok(Some((policy_actor.clone(), profile, false)));
     }
-    if !matches!(kind.as_str(), "claude_cli" | "codex_cli") {
+    let local_endpoint = kind == "openai_endpoint";
+    if local_endpoint {
+        let eligible: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM profile_endpoints WHERE profile_id=?1 AND owner_user_id=?2 AND source='local' AND enabled=1)",
+            params![profile.to_string(), owner], |row| row.get(0),
+        ).map_err(storage)?;
+        if !eligible {
+            return Ok(None);
+        }
+    } else if !matches!(kind.as_str(), "claude_cli" | "codex_cli") {
         return Ok(None);
     }
     let grant: Option<(String,String,String,bool)> = tx.query_row(
@@ -972,13 +981,13 @@ fn execution_authority(
             return Ok(None);
         }
         actor
-    } else if policy_actor.user_id.to_string() == owner {
+    } else if !local_endpoint && policy_actor.user_id.to_string() == owner {
         policy_actor.clone()
     } else {
         return Ok(None);
     };
     super::profiles::authorize_profile_use(tx, actor.user_id, profile)?;
-    Ok(Some((actor, profile, true)))
+    Ok(Some((actor, profile, !local_endpoint)))
 }
 fn member_agent(tx: &Transaction<'_>, room_id: Uuid, agent: Uuid) -> Result<bool> {
     tx.query_row("SELECT EXISTS(SELECT 1 FROM collaboration_rooms r WHERE r.id=?1 AND (r.kind='organization' OR EXISTS(SELECT 1 FROM collaboration_room_members m WHERE m.room_id=r.id AND m.agent_id=?2)))",params![room_id.to_string(),agent.to_string()],|r|r.get(0)).map_err(storage)
@@ -1012,6 +1021,13 @@ pub(super) fn authorize_collaboration_task(tx: &Transaction<'_>, task: Uuid) -> 
     let Some((room_id, root, token, agent, profile)) = row else {
         return Ok(());
     };
+    let endpoint_unchanged: bool = tx.query_row(
+        "SELECT p.kind!='openai_endpoint' OR EXISTS(SELECT 1 FROM profile_endpoints e WHERE e.profile_id=p.id AND e.revision=d.endpoint_revision) FROM tasks t JOIN profiles p ON p.id=t.profile_id JOIN collaboration_dispatch d ON d.task_id=t.id WHERE t.id=?1",
+        [task.to_string()], |row| row.get(0),
+    ).map_err(storage)?;
+    if !endpoint_unchanged {
+        return Err(Error::Forbidden);
+    }
     let Some(policy_actor) = policy_actor(tx)? else {
         return Err(Error::Forbidden);
     };
@@ -1086,6 +1102,15 @@ impl OrgStore {
         let (profile,owner): (String,String) = tx.query_row("SELECT p.id,p.owner_user_id FROM agents a JOIN profiles p ON p.id=a.profile_id WHERE a.id=?1",[agent.to_string()],|r|Ok((r.get(0)?,r.get(1)?))).optional().map_err(storage)?.ok_or(Error::NotFound)?;
         if owner != actor.user_id.to_string() {
             return Err(Error::Forbidden);
+        }
+        if enabled {
+            let eligible: bool = tx.query_row(
+                "SELECT kind!='openai_endpoint' OR EXISTS(SELECT 1 FROM profile_endpoints e WHERE e.profile_id=p.id AND e.owner_user_id=p.owner_user_id AND e.source='local' AND e.enabled=1) FROM profiles p WHERE p.id=?1",
+                [&profile], |row| row.get(0),
+            ).map_err(storage)?;
+            if !eligible {
+                return Err(Error::InvalidInput);
+            }
         }
         tx.execute("INSERT INTO agent_collaboration_grants(agent_id,profile_id,owner_user_id,authorization_token_id,enabled) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(agent_id) DO UPDATE SET profile_id=excluded.profile_id,owner_user_id=excluded.owner_user_id,authorization_token_id=excluded.authorization_token_id,enabled=excluded.enabled",params![agent.to_string(),profile,owner,actor.token_id.to_string(),enabled]).map_err(storage)?;
         audit(
@@ -1276,7 +1301,7 @@ impl OrgStore {
                     params![snapshot, task.to_string()],
                 )
                 .map_err(storage)?;
-                tx.execute("INSERT INTO collaboration_dispatch(message_id,agent_id,task_id,root_message_id,room_id,authorization_token_id,context,created_at,quota_remaining_percent) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",params![trigger.id.to_string(),agent.to_string(),task.to_string(),trigger.root_message_id.to_string(),trigger.room_id.to_string(),actor.token_id.to_string(),encoded_context,clock,remaining_budget_percent]).map_err(storage)?;
+                tx.execute("INSERT INTO collaboration_dispatch(message_id,agent_id,task_id,root_message_id,room_id,authorization_token_id,context,created_at,quota_remaining_percent,endpoint_revision) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,(SELECT revision FROM profile_endpoints WHERE profile_id=?10))",params![trigger.id.to_string(),agent.to_string(),task.to_string(),trigger.root_message_id.to_string(),trigger.room_id.to_string(),actor.token_id.to_string(),encoded_context,clock,remaining_budget_percent,profile.to_string()]).map_err(storage)?;
                 audit(
                     &tx,
                     &actor.user_id.to_string(),
