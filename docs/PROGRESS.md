@@ -53,7 +53,7 @@ Status vocabulary: DONE only with evidence; PARTIAL; NOT DONE; COULD NOT TEST (e
 No web UI, voice, 3D or business-specific bots are in scope.
 
 ## Latest verification
-Latest endpoint integration check: 198 Rust tests pass, fmt/clippy -D warnings, cargo-deny, binary build and all six actual-process smokes pass. Fresh Docker endpoint and all five existing Docker/Compose/UI/collaboration/organization smokes also pass. No real provider calls.
+Latest task-list integration check: 201 Rust tests pass, fmt/clippy -D warnings, cargo-deny, binary build and all six actual-process smokes pass. Fresh Docker/Compose/UI/collaboration/organization/endpoint smokes also pass. No real provider calls.
 
 ## Actual-process evidence
 `sh scripts/check-core.sh` uses temporary DATA_DIR values and synthetic credentials. It checks mock HTTP/SSE, durable restart, approvals/rejection, roles, scoped identity/MFA, sessions/context, mechanical tasks, unavailable CLI behavior, backups, audit tampering, exclusive lock and localized first-run setup.
@@ -187,3 +187,8 @@ Final startup/gate verification: `sh scripts/gate-f1.sh` exited0 after168 Rust t
 - `sh scripts/check-core.sh` passes198 Rust tests, required checks/build and six process smokes. The new real-daemon endpoint smoke verifies default-off/disable silence, owner checks, HTTP→SSE, actual fixture token counts, encrypted credential/session restart and no CLI sandbox dependency for this data-only driver.
 - Docker image `sha256:0fbb615240019bd6166ed72bb357e8ec9956123bd5a4e5b4c2dff02c433cd6e3` passes the new offline Node HTTP endpoint fixture plus all five existing container smokes. Test resources were removed; the existing BuildKit container was preserved. No live provider account or AI model was used.
 - See [endpoint configuration and limits](endpoints.md). Runtime fallback, budgets, actual local models/GPU, ACP and later tutorial phases remain incomplete. Previous usage milestone235e926 passed all three CI jobs, run45447927412.
+
+### UI task queue and history — 2026-11-24
+- Added GETtasks metadata pages with state filters, stable enqueue cursors, strict query validation and a 100-row maximum. Summaries omit prompts/answers. SQL applies current group membership and guest/shared visibility before pagination. Schema015 adds composite indexes.
+- Full check-core passes 201 Rust tests plus all six process smokes. Store/API tests cover ordering/state/privacy/revocation/foreign tokens; actual core and collaboration processes verify pagination and hidden private-group IDs. The current Docker collaboration smoke verifies the same discovery/ACL behavior. All six Docker smokes pass on fresh ARM64 image `sha256:36ccc28c72cb0203feec614ac16f6c9a58c18014b3c4b101f48946ee5ef27416`.
+- Previous endpoint milestone c6485ac now has all three CI jobs green (45454474376). Live provider accounts/models and full F2–F5 completion remain unverified/incomplete; this is UI discovery, not new execution authority. See [tasks](tasks.md).

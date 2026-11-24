@@ -20,11 +20,12 @@ mod lifecycle;
 mod mfa;
 mod profiles;
 mod sessions;
+mod task_list;
 mod telegram;
 mod telegram_delivery;
 mod usage;
 
-const SCHEMA_VERSION: i64 = 14;
+const SCHEMA_VERSION: i64 = 15;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -260,6 +261,10 @@ impl OrgStore {
             }
             if current < 14 {
                 tx.execute_batch(include_str!("../migrations/014-openai-endpoints.sql"))
+                    .map_err(storage)?;
+            }
+            if current < 15 {
+                tx.execute_batch(include_str!("../migrations/015-task-list.sql"))
                     .map_err(storage)?;
             }
             tx.commit().map_err(storage)?;

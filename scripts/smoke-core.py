@@ -218,6 +218,13 @@ with tempfile.TemporaryDirectory(prefix="botbook-smoke-") as directory:
         stop()
         start()
         assert request(usage_path) == usage
+        page = request(path + "?state=completed&limit=2")
+        assert len(page["tasks"]) == 2 and page["next_before"] is not None
+        assert all(item["state"] == "completed" and "input" not in item and "output" not in item
+                   for item in page["tasks"])
+        older = request(path + "?state=completed&limit=2&before=" + str(page["next_before"]))
+        assert not ({item["id"] for item in page["tasks"]} & {item["id"] for item in older["tasks"]})
+        assert all(item["shared"] for item in request(path, auth=guest)["tasks"])
         backup = Path(run([str(BIN / "serverctl"), "backup"], env).strip())
         assert backup.is_relative_to(Path(directory))
         with sqlite3.connect(backup) as database:

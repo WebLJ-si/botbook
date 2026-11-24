@@ -5,6 +5,7 @@ use thiserror::Error;
 pub use uuid::Uuid;
 pub mod collaboration;
 pub mod endpoint;
+pub mod task_list;
 pub mod usage;
 pub use collaboration::{CollaborationTaskContext, OrganizationContext};
 /// Keep every configured agent's basic description in the bounded shared context.

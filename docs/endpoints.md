@@ -40,14 +40,14 @@ Automatic collaboration dispatch currently excludes this new driver kind. This i
 
 ## Request and observation bounds
 
-The client disables redirects, system proxies, automatic retries and decompression. Connection establishment is bounded to five seconds; the request and response consumption share a sixty-second deadline. Serialized requests are at most256 KiB, response bodies1 MiB and final answers32 KiB. No provider diagnostics, raw error response or credentials are returned in API errors.
+The client disables redirects, system proxies, automatic retries and decompression. Connection establishment is bounded to five seconds; the request and response consumption share a sixty-second deadline. Serialized requests are at most 256 KiB, response bodies 1 MiB and final answers 32 KiB. No provider diagnostics, raw error response or credentials are returned in API errors.
 
 The client requests a single non-streaming assistant completion and publishes the final answer through the server's task SSE. Complete, valid provider-reported prompt/cached/completion counts enter the [usage ledger](usage.md). Missing, partial or invalid optional measurements stay unknown; no token, quota or EUR value is invented. Billing consent is separate from Claude subscription consent and does not enable global fallback.
 
 ## Verification scope
 
-HTTP fixtures test structured untrusted input, complete usage, optional/malformed usage, errors, tool/partial-response rejection, redirects, proxy isolation and size bounds. Store/API tests cover personal ownership, scope/revocation, encryption, key clearing, revision checks and preservation of the existing usage ledger during migration014.
+HTTP fixtures test structured untrusted input, complete usage, optional/malformed usage, errors, tool/partial-response rejection, redirects, proxy isolation and size bounds. Store/API tests cover personal ownership, scope/revocation, encryption, key clearing, revision checks and preservation of the existing usage ledger during migration 014.
 
 `scripts/smoke-endpoints.py` passes an actual daemon→loopback fixture→task/session SSE→usage API flow, including default-off/disabled silence and encrypted-key/session restart. The fixed fixture is not an AI model. Docker verification and its latest executed result are recorded in [progress](PROGRESS.md). Actual model installation, provider account behavior and live model responses remain unverified.
 
-The wire contract follows the official [chat completions API reference](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create); implementation uses the locked reqwest0.13.5 API.
+The wire contract follows the official [chat completions API reference](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create); implementation uses the locked reqwest 0.13.5 API.

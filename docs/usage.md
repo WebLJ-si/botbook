@@ -13,7 +13,7 @@ States are `running`, `completed`, `failed`, `deferred` and `interrupted`. Start
 - Observed counts are committed before answer publication. A later publication failure or process interruption does not erase an already recorded observation. Repeating an identical observation is idempotent; changing it conflicts. Terminal attempts cannot be rewritten.
 - `quota_percent` and `cost_eur` remain null. Token counts do not establish remaining subscription quota, a price schedule or a currency conversion. Missing observations never become zero consumption, available quota or a billing estimate.
 
-The ledger starts at schema013. Older completed tasks are not backfilled with invented measurements. A retry can incur additional provider work; this ledger does not change the queue's at-least-once execution semantics or guarantee complete accounting after a crash before a measurement is received.
+The ledger starts at schema 013. Older completed tasks are not backfilled with invented measurements. A retry can incur additional provider work; this ledger does not change the queue's at-least-once execution semantics or guarantee complete accounting after a crash before a measurement is received.
 
 ## API
 
@@ -24,7 +24,7 @@ Both routes require a current general administrator token with admin scope:
 | `GET /v1/orgs/{org}/profiles/{profile}/usage` | Attempts for the captured profile |
 | `GET /v1/orgs/{org}/agents/{agent}/usage` | Attempts for the agent, across profile handoffs |
 
-Responses contain `attempts` in descending sequence order and `next_before`. Supply `?before=<next_before>` for older records. A page contains at most100 entries; null next_before means there are no older entries in that snapshot. Unsupported query fields and nonpositive cursors are rejected. These are recorded attempts, not lifetime totals, budget enforcement or a completed runtime fallback feature.
+Responses contain `attempts` in descending sequence order and `next_before`. Supply `?before=<next_before>` for older records. A page contains at most 100 entries; null next_before means there are no older entries in that snapshot. Unsupported query fields and nonpositive cursors are rejected. These are recorded attempts, not lifetime totals, budget enforcement or a completed runtime fallback feature.
 
 ## Verification scope
 

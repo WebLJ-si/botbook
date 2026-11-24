@@ -234,6 +234,10 @@ def main():
                             and "output" not in attempts[0],
                             "Docker execution usage is missing or fabricates model measurements")
                 if room_id == group["id"]:
+                    require(task_id in {item["id"] for item in api("/tasks?limit=100")["tasks"]},
+                            "Docker task listing omitted an authorized private task")
+                    require(task_id not in {item["id"] for item in api("/tasks?limit=100", auth=reader)["tasks"]},
+                            "Docker task listing exposed a private group task")
                     for suffix in ("", "/events", "/context"):
                         api("/tasks/" + task_id + suffix, auth=reader, expected=403)
                 else:

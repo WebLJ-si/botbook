@@ -251,6 +251,10 @@ def main():
                 require("event: completed" in stream and "data: mock: " in stream,
                         "completed collaboration task SSE was missing")
                 if room_id == group["id"]:
+                    require(task_id in {item["id"] for item in api("/tasks?limit=100")["tasks"]},
+                            "authorized private task is missing from task listing")
+                    require(task_id not in {item["id"] for item in api("/tasks?limit=100", auth=reader)["tasks"]},
+                            "private group task leaked into reader task listing")
                     for suffix in ("", "/events", "/context"):
                         api("/tasks/" + task_id + suffix, auth=reader, expected=403)
                 else:
