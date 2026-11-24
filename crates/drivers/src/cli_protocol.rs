@@ -16,12 +16,7 @@ enum State {
 }
 
 /// Counts explicitly reported by Codex, not quota availability or a billing estimate.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TokenUsage {
-    pub input: u64,
-    pub cached_input: u64,
-    pub output: u64,
-}
+pub use botbook_core::usage::TokenUsage;
 
 /// Intentionally does not implement Debug: never accidentally log CLI answer content.
 pub struct CliResult {
@@ -177,7 +172,10 @@ impl Decoder {
                     cached_input: count("cached_input_tokens")?,
                     output: count("output_tokens")?,
                 };
-                if usage.cached_input > usage.input {
+                if usage.cached_input > usage.input
+                    || usage.input > i64::MAX as u64
+                    || usage.output > i64::MAX as u64
+                {
                     return Err(Error::DriverUnavailable);
                 }
                 self.usage = Some(usage);
@@ -249,6 +247,15 @@ mod tests {
                 output: 5
             })
         );
+    }
+    #[test]
+    fn unrepresentable_usage_counts_fail_without_a_partial_success() {
+        for (input, output) in [(u64::MAX, 1), (1, u64::MAX)] {
+            let mut decoder = started();
+            message(&mut decoder, "answer");
+            assert!(decoder.push_line(&json!({"type":"turn.completed","usage":{"input_tokens":input,"cached_input_tokens":0,"output_tokens":output}}).to_string()).is_err());
+            assert!(decoder.finish(0).is_err());
+        }
     }
     #[test]
     fn claude_accepts_single_json_result_or_stream_final_and_ignores_partial_text() {

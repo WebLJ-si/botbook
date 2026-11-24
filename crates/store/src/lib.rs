@@ -21,8 +21,9 @@ mod profiles;
 mod sessions;
 mod telegram;
 mod telegram_delivery;
+mod usage;
 
-const SCHEMA_VERSION: i64 = 12;
+const SCHEMA_VERSION: i64 = 13;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -250,6 +251,10 @@ impl OrgStore {
             }
             if current < 12 {
                 tx.execute_batch(include_str!("../migrations/012-manual-bridges.sql"))
+                    .map_err(storage)?;
+            }
+            if current < 13 {
+                tx.execute_batch(include_str!("../migrations/013-task-usage.sql"))
                     .map_err(storage)?;
             }
             tx.commit().map_err(storage)?;
@@ -514,6 +519,7 @@ impl OrgStore {
         let n = tx
             .execute("UPDATE tasks SET state='queued' WHERE state='running'", [])
             .map_err(storage)?;
+        usage::recover(&tx)?;
         if n > 0 {
             audit(&tx, "daemon", "queue.recovered", &n.to_string())?;
         }
@@ -551,6 +557,7 @@ impl OrgStore {
         event(&tx, id, "running", "")?;
         sessions::capture(&tx, id)?;
         collaboration::freeze_organization_context(&tx, id)?;
+        usage::start(&tx, id)?;
         tx.commit().map_err(storage)?;
         Ok(Some(task))
     }
@@ -570,6 +577,7 @@ impl OrgStore {
             return Err(Error::Conflict);
         }
         audit(&tx, "daemon", "task.completed", &task.to_string())?;
+        usage::finish(&tx, task, "completed")?;
         tx.execute("INSERT INTO session_messages(session_id,task_id,role,content) SELECT session_id,id,'assistant',?1 FROM tasks WHERE id=?2 AND session_id IS NOT NULL",params![output,task.to_string()]).map_err(storage)?;
         tx.execute("UPDATE sessions SET revision=revision+1 WHERE id=(SELECT session_id FROM tasks WHERE id=?1)",[task.to_string()]).map_err(storage)?;
         event(&tx, task, "answer", output)?;
@@ -593,6 +601,7 @@ impl OrgStore {
             return Err(Error::Conflict);
         }
         audit(&tx, "daemon", "task.profile_busy", &task.to_string())?;
+        usage::finish(&tx, task, "deferred")?;
         event(&tx, task, "waiting", "profile_busy")?;
         tx.commit().map_err(storage)
     }
@@ -612,6 +621,7 @@ impl OrgStore {
             return Err(Error::Conflict);
         }
         audit(&tx, "daemon", "task.failed", &task.to_string())?;
+        usage::finish(&tx, task, "failed")?;
         event(&tx, task, "failed", &error.to_string())?;
         tx.commit().map_err(storage)
     }

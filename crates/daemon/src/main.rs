@@ -81,7 +81,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                             organization.collaboration =
                                 org.collaboration_context_for_task(task.id)?;
                             match profile.kind {
-                                DriverKind::Mock => MockDriver.answer_with_environment(
+                                DriverKind::Mock => MockDriver.answer_with_usage(
                                     &task.input,
                                     context.as_ref(),
                                     Some(&organization),
@@ -96,7 +96,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                             paths.config,
                                             paths.workspace,
                                         )?
-                                        .answer_with_environment(
+                                        .answer_with_usage(
                                             &task.input,
                                             context.as_ref(),
                                             Some(&organization),
@@ -106,21 +106,27 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                         })(),
                         Execution::Mechanical { operation } => {
                             botbook_drivers::mechanical::run(operation, &task.input)
+                                .map(botbook_drivers::DriverResponse::unmeasured)
                         }
                     };
                     match result {
-                        Ok(answer) => match org.complete_collaboration_task(task.id, &answer) {
-                            Ok(true) => {}
-                            Ok(false) => org.complete(task.id, &answer)?,
-                            Err(
-                                error @ (Error::Forbidden
-                                | Error::Unauthorized
-                                | Error::Conflict
-                                | Error::InvalidInput
-                                | Error::NotFound),
-                            ) => org.fail(task.id, &error)?,
-                            Err(error) => return Err(error),
-                        },
+                        Ok(response) => {
+                            if let Some(tokens) = response.usage {
+                                org.record_task_tokens(task.id, tokens)?;
+                            }
+                            match org.complete_collaboration_task(task.id, &response.answer) {
+                                Ok(true) => {}
+                                Ok(false) => org.complete(task.id, &response.answer)?,
+                                Err(
+                                    error @ (Error::Forbidden
+                                    | Error::Unauthorized
+                                    | Error::Conflict
+                                    | Error::InvalidInput
+                                    | Error::NotFound),
+                                ) => org.fail(task.id, &error)?,
+                                Err(error) => return Err(error),
+                            }
+                        }
                         Err(Error::ProfileBusy) => org.defer_busy_profile(task.id)?,
                         Err(error) => org.fail(task.id, &error)?,
                     };

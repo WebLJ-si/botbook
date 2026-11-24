@@ -31,6 +31,7 @@ Status vocabulary: DONE only with evidence; PARTIAL; NOT DONE; COULD NOT TEST (e
 - [x] scripts/gate-f1.sh passes the guide's mock-allowed core/container acceptance; real account/model verification remains COULD NOT TEST.
 
 ## F2 — accounts, memory, local agents
+- [x] Durable per-attempt token observations and administrator per-profile/per-agent usage API; unknown quota/EUR values remain null. This is recorded execution data, not budget enforcement or runtime fallback.
 - [ ] Multiple isolated profiles, router/fallbacks, context/handoff, endpoint and ACP drivers.
 - [ ] Local installation/GPU limits, usage/budgets, login expiry, versions, preferences, observe-only protection, optional containers.
 - [ ] scripts/gate-f2.sh.
@@ -51,7 +52,7 @@ Status vocabulary: DONE only with evidence; PARTIAL; NOT DONE; COULD NOT TEST (e
 No web UI, voice, 3D or business-specific bots are in scope.
 
 ## Latest verification
-Latest manual bridge integration check: 168 Rust tests pass, fmt/clippy -D warnings, cargo-deny, binary build and core/MFA/wizard/collaboration actual-process smokes pass. The separate two-daemon HTTPS bridge smoke also passes and is now included in check-core.sh. No real provider calls.
+Latest usage integration check: 175 Rust tests pass, fmt/clippy -D warnings, cargo-deny, binary build and all five actual-process smokes pass. Fresh Docker, Compose, UI gateway, collaboration and two-organization deployment smokes also pass. No real provider calls.
 
 ## Actual-process evidence
 `sh scripts/check-core.sh` uses temporary DATA_DIR values and synthetic credentials. It checks mock HTTP/SSE, durable restart, approvals/rejection, roles, scoped identity/MFA, sessions/context, mechanical tasks, unavailable CLI behavior, backups, audit tampering, exclusive lock and localized first-run setup.
@@ -173,3 +174,8 @@ Bridge milestone ARM64 Docker image `sha256:652bc2cd043283244180e11c1939fdab00c9
 - Full local check-core passes168 Rust tests, required checks and all five process smokes. Linux ARM helper tests/clippy pass. Native Linux CI45443705905 now passes the mandatory kernel enforcement probe, Claude2.1.220 version/logged-out status and Codex0.146.0 version/logged-out status. No real account or model response is claimed. See decision015.
 
 Final startup/gate verification: `sh scripts/gate-f1.sh` exited0 after168 Rust tests, required checks, five actual-process smokes, a fresh Docker build and all five Docker/Compose/UI/collaboration/organization smokes. The gate explicitly reports MOCK and separately reports actual isolated account/model tests as COULD NOT TEST, as the supplied guide permits mock acceptance when not logged in. Current ARM64 image: `sha256:f47d39cdc3e5b7cce0ee3e620c8c44f6401dc65b3d10e2230ac6a51f2da835fd`. Native Linux run45443705905 verifies enforcement and both logged-out vendor startups; container CI is tracked separately. F2 runtime fallback, usage/budgets and later phases remain incomplete.
+
+### Execution usage observations — 2026-11-24
+- Schema013 journals each queue claim independently, preserving interrupted/retried/deferred attempts. Observed CLI tokens commit before publication and survive later publication failure. Terminal records and measurements are immutable; unknown measurements are never converted into quotas or EUR estimates.
+- Administrator APIs page recorded attempts by agent or captured profile, without prompts, answers or provider diagnostics. Mock/mechanical work is explicitly not_applicable; successful Codex fixture usage crosses the real subprocess result interface. See [usage](usage.md).
+- Full check-core passes175 Rust tests, fmt/clippy/deny/build and all five process smokes. The core process smoke verifies usage API authorization, frozen profile handoff and durable restart. A genuine version-nine schema fixture now verifies migrations without retaining future tables. Fresh Docker verification passes all five container/Compose smokes, including observed usage APIs and persistence for actual queued mock collaboration. Current ARM64 image: `sha256:0989d22f4822eaa0a05d01a696709bd9a664841c863bcbce4388db99c9b6683a`.

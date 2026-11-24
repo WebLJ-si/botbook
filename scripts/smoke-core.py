@@ -205,6 +205,19 @@ with tempfile.TemporaryDirectory(prefix="botbook-smoke-") as directory:
         assert len(request(conversation_path + "/messages")) == 6
         request(conversation_path + "/context", auth=guest, expected=403)
         assert request(conversation_path + "/context")["trust"] == "untrusted_data"
+        # Execution observations are available per frozen profile and agent after restart/handoff.
+        usage_path = profiles_path + "/" + third["profile_id"] + "/usage"
+        usage = request(usage_path)
+        observed = next(item for item in usage["attempts"] if item["task_id"] == third["id"])
+        assert observed["state"] == "completed" and observed["measurement"] == "not_applicable"
+        assert observed["tokens"] is None and observed["quota_percent"] is None and observed["cost_eur"] is None
+        assert "input" not in observed and "output" not in observed
+        request(usage_path, auth=reader, expected=403)
+        agent_usage = request(agents_path + "/" + agent["id"] + "/usage")
+        assert any(item["task_id"] == second["id"] for item in agent_usage["attempts"])
+        stop()
+        start()
+        assert request(usage_path) == usage
         backup = Path(run([str(BIN / "serverctl"), "backup"], env).strip())
         assert backup.is_relative_to(Path(directory))
         with sqlite3.connect(backup) as database:

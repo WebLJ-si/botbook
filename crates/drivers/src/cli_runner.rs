@@ -3,7 +3,10 @@
 //! No credentials are accepted here. The helper must enforce Landlock, deny process-group escape
 //! and preserve this process group. Codex retains built-in patch/image tools; its own read-only
 //! sandbox is mandatory in addition to the outer sandbox. This is not an arbitrary-tool driver.
-use crate::{AgentDriver, cli_protocol::Decoder};
+use crate::{
+    AgentDriver, DriverResponse,
+    cli_protocol::{CliResult, Decoder},
+};
 use botbook_core::{DriverKind, Error, OrganizationContext, Result, SessionContext};
 use std::{
     path::PathBuf,
@@ -271,7 +274,7 @@ impl CliRunner {
     }
 
     #[cfg(unix)]
-    fn execute(&self, input: Vec<u8>) -> Result<String> {
+    fn execute(&self, input: Vec<u8>) -> Result<CliResult> {
         self.check_paths()?;
         let deadline = std::time::Instant::now() + self.config.timeout;
         self.check_version(deadline)?;
@@ -287,13 +290,11 @@ impl CliRunner {
             false,
             |line| decoder.push_line(std::str::from_utf8(line).map_err(unavailable)?),
         )?;
-        decoder
-            .finish(status.code().unwrap_or(-1))
-            .map(|result| result.answer)
+        decoder.finish(status.code().unwrap_or(-1))
     }
 
     #[cfg(not(unix))]
-    fn execute(&self, _: Vec<u8>) -> Result<String> {
+    fn execute(&self, _: Vec<u8>) -> Result<CliResult> {
         Err(Error::DriverUnavailable)
     }
 }
@@ -370,6 +371,16 @@ impl AgentDriver for CliRunner {
         context: Option<&SessionContext>,
         organization: Option<&OrganizationContext>,
     ) -> Result<String> {
+        self.answer_with_usage(input, context, organization)
+            .map(|result| result.answer)
+    }
+
+    fn answer_with_usage(
+        &self,
+        input: &str,
+        context: Option<&SessionContext>,
+        organization: Option<&OrganizationContext>,
+    ) -> Result<DriverResponse> {
         let mut bytes = input.len();
         if let Some(context) = context {
             if context.messages.len() > 256 {
@@ -394,7 +405,10 @@ impl AgentDriver for CliRunner {
             },
         )
         .map_err(unavailable)?;
-        self.execute(payload.0)
+        self.execute(payload.0).map(|result| DriverResponse {
+            answer: result.answer,
+            usage: result.usage,
+        })
     }
 }
 
@@ -985,7 +999,16 @@ cat > "$workspace/input"
             r#"printf '%s\n' '{"type":"thread.started","thread_id":"00000000-0000-4000-8000-000000000001"}' '{"type":"turn.started"}' '{"type":"item.completed","item":{"type":"agent_message","text":"codex fixture"}}' '{"type":"turn.completed","usage":{"input_tokens":1,"cached_input_tokens":0,"output_tokens":1}}'"#,
         );
         let runner = CliRunner::with_test_helper(fixture.config(DriverKind::CodexCli)).unwrap();
-        assert_eq!(runner.answer("hi").unwrap(), "codex fixture");
+        let response = runner.answer_with_usage("hi", None, None).unwrap();
+        assert_eq!(response.answer, "codex fixture");
+        assert_eq!(
+            response.usage,
+            Some(botbook_core::usage::TokenUsage {
+                input: 1,
+                cached_input: 0,
+                output: 1
+            })
+        );
         let args = fixture.read("args");
         for expected in [
             "--sandbox\nread-only\n",

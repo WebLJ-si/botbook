@@ -1342,6 +1342,7 @@ impl OrgStore {
             return Err(Error::Conflict);
         }
         audit(&tx, "daemon", "task.completed", &running_task.to_string())?;
+        super::usage::finish(&tx, running_task, "completed")?;
         super::event(&tx, running_task, "answer", output)?;
         super::event(&tx, running_task, "completed", "")?;
         tx.commit().map_err(storage)?;
@@ -2028,30 +2029,91 @@ mod tests {
 
     #[test]
     fn version_nine_migration_preserves_and_freezes_existing_jobs() {
-        let (_temp, store, id, token) = crate::tests::fixture();
+        let temp = tempfile::tempdir().unwrap();
+        let store = crate::Store::new(temp.path()).unwrap();
+        let id = Uuid::new_v4();
+        let user = Uuid::new_v4();
+        let profile = Uuid::new_v4();
+        let agent = Uuid::new_v4();
+        let task = Uuid::new_v4();
+        let token_id = Uuid::new_v4();
+        let token = botbook_auth::new_token();
+        let folder = temp.path().join("organizations").join(id.to_string());
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut connection = rusqlite::Connection::open(folder.join("store.sqlite")).unwrap();
+        // A genuine old schema avoids retaining future tables/triggers in a downgraded fixture.
+        for migration in [
+            include_str!("../migrations/001.sql"),
+            include_str!("../migrations/002-identity.sql"),
+            include_str!("../migrations/003-mfa.sql"),
+            include_str!("../migrations/004-mechanical.sql"),
+            include_str!("../migrations/005-profiles.sql"),
+            include_str!("../migrations/006-sessions.sql"),
+            include_str!("../migrations/007-telegram.sql"),
+            include_str!("../migrations/008-telegram-delivery.sql"),
+            include_str!("../migrations/009-profile-owners.sql"),
+        ] {
+            connection.execute_batch(migration).unwrap();
+        }
+        let tx = connection.transaction().unwrap();
+        tx.execute(
+            "INSERT INTO organization VALUES(?1,'Legacy')",
+            [id.to_string()],
+        )
+        .unwrap();
+        tx.execute(
+            "INSERT INTO users VALUES(?1,'owner','fixture-hash','owner')",
+            [user.to_string()],
+        )
+        .unwrap();
+        tx.execute(
+            "INSERT INTO tokens(id,hash,user_id,scope,expires_at) VALUES(?1,?2,?3,'admin',?4)",
+            params![
+                token_id.to_string(),
+                botbook_auth::digest(token.expose().as_bytes()),
+                user.to_string(),
+                now().unwrap() + 3600
+            ],
+        )
+        .unwrap();
+        tx.execute(
+            "INSERT INTO profiles(id,kind,name,owner_user_id) VALUES(?1,'mock','default-mock',?2)",
+            params![profile.to_string(), user.to_string()],
+        )
+        .unwrap();
+        tx.execute(
+            "INSERT INTO agents(id,profile_id,name) VALUES(?1,?2,'lead')",
+            params![agent.to_string(), profile.to_string()],
+        )
+        .unwrap();
+        tx.execute("INSERT INTO tasks(id,input,state,requires_approval,created_by,idempotency_key,created_at,agent_id,profile_id,enqueue_seq) VALUES(?1,'legacy','queued',0,?2,'legacy',?3,?4,?5,1)",params![task.to_string(),user.to_string(),now().unwrap(),agent.to_string(),profile.to_string()]).unwrap();
+        audit(&tx, &user.to_string(), "task.enqueued", &task.to_string()).unwrap();
+        tx.commit().unwrap();
+        drop(connection);
         let mut org = store.open(id).unwrap();
         let owner = org.authenticate(&token).unwrap();
-        let task = org
-            .enqueue(&owner, "legacy", false, false, "legacy")
-            .unwrap();
-        org.conn.execute_batch("DROP TABLE bridge_inbox; DROP TABLE bridge_outbox; DROP TABLE bridge_targets; DROP TABLE bridge_receiver_grants; DROP TRIGGER token_purpose_immutable; ALTER TABLE tokens DROP COLUMN purpose; DROP TRIGGER task_organization_context_immutable; ALTER TABLE tasks DROP COLUMN organization_context; DROP TABLE collaboration_dispatch; DROP TABLE agent_collaboration_grants; DROP TABLE collaboration_messages; DROP TABLE collaboration_room_members; DROP TABLE collaboration_rooms; DROP TABLE agent_descriptions; DROP TABLE organization_charter; DROP TABLE proactive_collaboration_policy; DROP TABLE organization_node_binding; DROP TABLE cross_organization_bridges; PRAGMA user_version=9;").unwrap();
-        drop(org);
-        let mut org = store.open(id).unwrap();
         assert_eq!(
             org.conn
                 .pragma_query_value::<i64, _>(None, "user_version", |row| row.get(0))
                 .unwrap(),
-            12
+            crate::SCHEMA_VERSION
         );
-        let snapshot = org.organization_context_for_task(task.id).unwrap();
+        let snapshot = org.organization_context_for_task(task).unwrap();
         assert_eq!(snapshot.charter.revision, 0);
         org.set_org_charter(&owner, "future only", "new", 0)
             .unwrap();
-        assert_eq!(
-            org.organization_context_for_task(task.id).unwrap(),
-            snapshot
+        assert_eq!(org.organization_context_for_task(task).unwrap(), snapshot);
+        assert!(
+            org.agent_usage(&owner, agent, None)
+                .unwrap()
+                .attempts
+                .is_empty()
         );
-        assert_eq!(org.claim().unwrap().unwrap().id, task.id);
+        assert_eq!(org.claim().unwrap().unwrap().id, task);
+        assert_eq!(
+            org.agent_usage(&owner, agent, None).unwrap().attempts.len(),
+            1
+        );
         org.verify_audit().unwrap();
     }
 

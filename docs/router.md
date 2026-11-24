@@ -9,3 +9,5 @@ Unavailable, unlogged-in, exhausted or unknown-quota profiles are skipped with t
 OnlyAvailable defers if no eligible profile exists. AlwaysWorks returns an unavailable decision in that case; the name does not grant API spending or fabricate a working provider. Both modes may use an explicitly permitted API link after non-API links are exhausted.
 
 Eleven deterministic tests cover ordering, quota fallback, consent combinations, ask/never, hour boundaries, missing observations and invalid inputs. Storage, API configuration, live quota observation, cost/task filters, deferred scheduling and execution-time revalidation remain pending. The existing daemon still uses the profile captured at enqueue and fails closed for real CLI profiles.
+
+[Execution observations](usage.md) now preserve provider-reported token counts and per-agent/profile attempt history. These counts do not provide live subscription quota or make the runtime routing policy active.

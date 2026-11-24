@@ -1,6 +1,20 @@
 //! Drivers must not silently bypass isolation when an external runner is unavailable.
 use botbook_core::{Error, Result};
 
+/// Deliberately no Debug: an answer may contain private conversation content.
+pub struct DriverResponse {
+    pub answer: String,
+    pub usage: Option<botbook_core::usage::TokenUsage>,
+}
+impl DriverResponse {
+    pub fn unmeasured(answer: String) -> Self {
+        Self {
+            answer,
+            usage: None,
+        }
+    }
+}
+
 pub trait AgentDriver: Send + Sync {
     fn name(&self) -> &'static str;
     fn answer(&self, untrusted_input: &str) -> Result<String> {
@@ -20,6 +34,15 @@ pub trait AgentDriver: Send + Sync {
         _organization: Option<&botbook_core::OrganizationContext>,
     ) -> Result<String> {
         self.answer_with_context(untrusted_input, session)
+    }
+    fn answer_with_usage(
+        &self,
+        input: &str,
+        session: Option<&botbook_core::SessionContext>,
+        organization: Option<&botbook_core::OrganizationContext>,
+    ) -> Result<DriverResponse> {
+        self.answer_with_environment(input, session, organization)
+            .map(DriverResponse::unmeasured)
     }
 }
 /// Deterministic test double. It has no tools, subprocesses or network access.

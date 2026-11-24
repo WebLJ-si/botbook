@@ -2,7 +2,7 @@
 
 Rust backend for a self-hosted multi-agent server. **Development build; real CLI execution requires a supported Linux sandbox and an isolated user login.** No web UI is included. Progress, external prerequisites and unimplemented features are tracked in [docs/PROGRESS.md](docs/PROGRESS.md) and [docs/QUESTIONS.md](docs/QUESTIONS.md).
 
-Current capabilities: per-organization SQLite WAL, password/token login and TOTP MFA, role checks, durable tasks/approvals/rejection, SSE replay, audit verification, online backups, personal provider profiles/onboarding, sessions/context, mechanical operations, localized setup, shared agent instructions, organization/group chats, bounded proactive collaboration and manual HTTPS organization messages. Optional Telegram ingest/replies includes durable delivery recovery.
+Current capabilities: per-organization SQLite WAL, password/token login and TOTP MFA, role checks, durable tasks/approvals/rejection, SSE replay, audit verification, online backups, personal provider profiles/onboarding, sessions/context, execution usage observations, mechanical operations, localized setup, shared agent instructions, organization/group chats, bounded proactive collaboration and manual HTTPS organization messages. Optional Telegram ingest/replies includes durable delivery recovery.
 
 ## Run locally
 

@@ -224,12 +224,23 @@ def main():
                         "Mock task/reply content or server-derived provenance differs")
                 require("event: completed" in api("/tasks/" + task_id + "/events", raw=True),
                         "Completed task SSE is missing")
+                for resource in ("/agents/" + agent_id, "/profiles/" + row[8]):
+                    attempts = [entry for entry in api(resource + "/usage")["attempts"]
+                                if entry["task_id"] == task_id]
+                    require(len(attempts) == 1 and attempts[0]["state"] == "completed"
+                            and attempts[0]["measurement"] == "not_applicable"
+                            and attempts[0]["tokens"] is None and attempts[0]["quota_percent"] is None
+                            and attempts[0]["cost_eur"] is None and "input" not in attempts[0]
+                            and "output" not in attempts[0],
+                            "Docker execution usage is missing or fabricates model measurements")
                 if room_id == group["id"]:
                     for suffix in ("", "/events", "/context"):
                         api("/tasks/" + task_id + suffix, auth=reader, expected=403)
                 else:
                     api("/tasks/" + task_id, auth=reader)
             stable = [(row[0], row[5], row[7]) for row in completed]
+            api("/agents/" + agent_ids[0] + "/usage", auth=reader, expected=403)
+            usage_pages = {agent: api("/agents/" + agent + "/usage") for agent in agent_ids}
             histories = [api(path)["messages"] for path in (org_messages, group_messages)]
             stop()
             docker(["start", name])
@@ -239,6 +250,8 @@ def main():
                     "Node, charter, directory or bounded policy did not survive restart")
             require([api(path)["messages"] for path in (org_messages, group_messages)] == histories,
                     "Room history changed after graceful restart")
+            require({agent: api("/agents/" + agent + "/usage") for agent in agent_ids} == usage_pages,
+                    "Execution observations changed after graceful restart")
             time.sleep(2.2)
             restarted = rows()
             require([(row[0], row[5], row[7]) for row in restarted] == stable

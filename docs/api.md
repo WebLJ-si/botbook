@@ -100,3 +100,7 @@ See [ui-integration.md](ui-integration.md) for orgless login, auth/me, explicit 
 [Organization collaboration](collaboration.md) documents shared purpose/instructions, the bounded agent directory, organization/group rooms, immutable node binding and explicitly enabled proactive queue dispatch. Private-room task details and SSE follow current room membership.
 
 [Manual organization bridges](organization-bridges.md) document bilateral approval, dedicated receiver credentials, HTTPS target configuration, explicit outbox sends, manual inbox review and uncertainty resolution. A bridge credential authenticates only the receiver inbox path; ordinary API access still requires a general user token. No cross-organization forwarding or sending is automatic.
+
+## Per-profile and per-agent usage
+
+Administrators can read `/profiles/{profile}/usage` and `/agents/{agent}/usage` under the organization path, with an optional `before` sequence cursor. Pages contain at most100 execution attempts, their lifecycle states and optional provider-reported token counts. They contain no prompts or answers. Unknown token data, quota percent and EUR cost remain null. See [execution observations](usage.md) for lifecycle, authorization, pagination and accounting limits.
