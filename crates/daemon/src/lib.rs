@@ -82,4 +82,5 @@ pub fn initialize(
 }
 
 pub mod channel_supervisor;
+pub mod collaboration_worker;
 pub mod wizard;

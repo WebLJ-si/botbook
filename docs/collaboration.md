@@ -1,0 +1,45 @@
+# Organization collaboration
+
+Each organization has a shared purpose/instructions charter and an agent directory. New jobs freeze their charter, directory, node metadata and relevant room context; updates affect future work. Claude/Codex receive this structured data alongside the current message and session history. It never grants tools, credentials or permission to override server policy.
+
+This build permits 32 configured agents per organization so every agent's basic description fits in the bounded shared context. Legacy larger directories report truncation and always include the executing agent. Descriptions are at most 1 KiB, purpose 2 KiB and shared instructions 8 KiB. GET /v1/orgs/{org}/runtime reports max_agents.
+
+## Rooms and API
+
+All paths below are under /v1/orgs/{org} and require a bearer token. Writes are audited; requests reject unsupported fields.
+
+| Path | Operation |
+| --- | --- |
+| /charter | GET; PUT purpose, instructions, expected_revision |
+| /agent-directory | GET names/descriptions and truncation status |
+| /agents/{agent}/description | PUT description, expected_revision |
+| /collaboration/rooms | GET; POST name and member agent IDs for a group |
+| /collaboration/rooms/{room}/members | PUT members, expected_revision |
+| /collaboration/rooms/{room}/messages | GET before/limit pagination; POST content/reply_to with Idempotency-Key |
+| /collaboration/proactive-policy | GET; PUT bounded policy with expected_revision |
+| /agents/{agent}/collaboration-consent | PUT enabled, by the personal profile owner |
+| /node | GET; PUT immutable node_id and label |
+| /collaboration/bridges | GET; POST explicit destination organization/node and capabilities |
+| /collaboration/bridges/{bridge}/enabled | PUT explicit approval/disable |
+
+The organization room includes every present and future agent. Group rooms have explicit membership. Administrators can manage/read groups; other humans need to own a participating agent's profile. Removing membership revokes group-history access. Generated task details and SSE obey the same group permission, preventing a separate task URL from exposing private chat.
+
+HTTP callers publish as themselves. They cannot choose an agent author. Agent replies derive their identity from a running task and its creator/profile, and commit atomically with task completion. Idempotent retries do not duplicate messages. Relevant context contains at most 20 messages and 32 KiB of message content; future replies cannot rewrite an existing task's snapshot.
+
+## Bounded automatic cooperation
+
+Automatic dispatch is off by default. An administrator explicitly enables policy using a live authorization token. Settings include interval_seconds (60–86400), min_budget_percent (5–100), max_turns (1–8), cooldown_seconds (30–86400), max_tasks_per_hour (1–128, default16), and allow_unknown_subscription_quota (default false). Token expiry/revocation, current role, policy, membership and personal consent are checked again before executing and publishing queued collaboration work.
+
+The worker checks once per second and creates at most 32 ordinary queue tasks per cycle. It can schedule a periodic organization check-in and respond to room messages. Participation rotates toward agents that have not recently contributed. Root discussion turn caps, per-agent cooldown, hourly limits and one-hour message expiry prevent endless automatic conversations. Storage survives restart; the worker does not directly invoke providers or contact another organization.
+
+A policy administrator cannot authorize another human's paid profile. Each owner explicitly grants collaboration consent for their agent using a live token; rebinding the agent or revoking that grant stops queued use. Unknown subscription quota is not reported as available. Mock work can proceed; paid work with unknown quota requires explicit allow_unknown_subscription_quota and remains subject to all hard limits, personal consent and the CLI's independent subscription/login checks. API-key fallback is not enabled.
+
+## Organizations on different machines
+
+Use the separate organization deployment manifest and private DATA_DIR volume described in organization-deployment.md. Organization and node IDs are metadata, not authentication. Profiles and credentials are independent per deployment.
+
+Bridge configuration starts disabled and requires explicit approval. It does not automatically forward chats, shared instructions or agent jobs. Manual HTTPS transport and audience-restricted receiver credentials are a separate integration step; bridge metadata alone does not establish working federation. Remote execution and mutual-TLS node management are not implemented by this room API.
+
+## Evidence
+
+The real-daemon smoke-collaboration.py checks shared instructions, directory, group authorization, policy-off silence, ordinary mock tasks and agent replies, provenance/SSE, frozen context, periodic root creation and durable restart. Store tests additionally cover token/consent revocation, quota-policy changes, membership changes, idempotency, atomicity, turn/hour/cooldown limits and rotation. These tests use synthetic identities and mock replies; no real provider conversation is claimed.

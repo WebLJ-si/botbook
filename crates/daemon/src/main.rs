@@ -53,6 +53,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut server_stop = receiver.clone();
     let channel_store = store.clone();
     let channel_stop = receiver.clone();
+    let collaboration_store = store.clone();
+    let collaboration_stop = receiver.clone();
     let lifecycle = store.clone();
     let runtime_control = runtime.clone();
     let server = axum::serve(listener, app)
@@ -74,10 +76,15 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                     let result = match &task.execution {
                         Execution::Mock | Execution::Agent => (|| {
                             let profile = org.profile_for_task(task.id)?;
+                            let mut organization = org.organization_context_for_task(task.id)?;
+                            organization.collaboration =
+                                org.collaboration_context_for_task(task.id)?;
                             match profile.kind {
-                                DriverKind::Mock => {
-                                    MockDriver.answer_with_context(&task.input, context.as_ref())
-                                }
+                                DriverKind::Mock => MockDriver.answer_with_environment(
+                                    &task.input,
+                                    context.as_ref(),
+                                    Some(&organization),
+                                ),
                                 DriverKind::ClaudeCli | DriverKind::CodexCli => {
                                     let paths = org.task_profile_paths(task.id)?;
                                     runtime
@@ -88,7 +95,11 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                             paths.config,
                                             paths.workspace,
                                         )?
-                                        .answer_with_context(&task.input, context.as_ref())
+                                        .answer_with_environment(
+                                            &task.input,
+                                            context.as_ref(),
+                                            Some(&organization),
+                                        )
                                 }
                             }
                         })(),
@@ -97,7 +108,18 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                         }
                     };
                     match result {
-                        Ok(answer) => org.complete(task.id, &answer)?,
+                        Ok(answer) => match org.complete_collaboration_task(task.id, &answer) {
+                            Ok(true) => {}
+                            Ok(false) => org.complete(task.id, &answer)?,
+                            Err(
+                                error @ (Error::Forbidden
+                                | Error::Unauthorized
+                                | Error::Conflict
+                                | Error::InvalidInput
+                                | Error::NotFound),
+                            ) => org.fail(task.id, &error)?,
+                            Err(error) => return Err(error),
+                        },
                         Err(Error::ProfileBusy) => org.defer_busy_profile(task.id)?,
                         Err(error) => org.fail(task.id, &error)?,
                     };
@@ -117,6 +139,11 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         org,
         channel_stop,
     ));
+    let mut collaboration = tokio::spawn(botbook_daemon::collaboration_worker::run(
+        collaboration_store,
+        org,
+        collaboration_stop,
+    ));
     tokio::pin!(server);
     // Never detach a worker with an outstanding SQLite/HTTP cycle. The daemon lock must
     // outlive all cooperative joins and channel recovery, on failures as well as signals.
@@ -124,6 +151,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         _=&mut server => {(1,Err(Error::Storage))},
         result=&mut worker => {(2,unexpected_worker(result))},
         result=&mut channels => {(3,unexpected_worker(result))},
+        result=&mut collaboration => {(4,unexpected_worker(result))},
         result=shutdown_signal() => {(0,result.map_err(|_|Error::Storage))},
     };
     // This closes the submission gate, including handlers whose request body is still arriving.
@@ -145,6 +173,12 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     if finished != 3
         && let Err(error) = join_worker(channels.await)
+        && outcome.is_ok()
+    {
+        outcome = Err(error);
+    }
+    if finished != 4
+        && let Err(error) = join_worker(collaboration.await)
         && outcome.is_ok()
     {
         outcome = Err(error);

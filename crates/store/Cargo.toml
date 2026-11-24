@@ -9,6 +9,8 @@ botbook-core.workspace = true
 botbook-auth.workspace = true
 rusqlite.workspace = true
 serde_json.workspace = true
+serde.workspace = true
+url.workspace = true
 zeroize.workspace = true
 [dev-dependencies]
 tempfile.workspace = true

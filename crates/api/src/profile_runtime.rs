@@ -18,6 +18,7 @@ pub struct RuntimeCapabilities {
     required_claude_version: &'static str,
     required_codex_version: &'static str,
     provider_tools_mode: &'static str,
+    max_agents: usize,
 }
 #[derive(Serialize, ToSchema)]
 pub struct ProfileRuntime {
@@ -47,6 +48,7 @@ pub(super) async fn capabilities(
         required_claude_version: botbook_drivers::cli_runner::CLAUDE_VERSION,
         required_codex_version: botbook_drivers::cli_runner::CODEX_VERSION,
         provider_tools_mode: "claude_chat_codex_read_only",
+        max_agents: botbook_core::MAX_ORGANIZATION_AGENTS,
     }))
 }
 #[utoipa::path(get,path="/v1/orgs/{org}/profiles/{profile}/runtime",params(("org"=Uuid,Path),("profile"=Uuid,Path)),responses((status=200,body=ProfileRuntime),(status=401),(status=403),(status=404),(status=429)),security(("bearer"=[])))]

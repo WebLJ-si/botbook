@@ -4,7 +4,7 @@
 //! and preserve this process group. Codex retains built-in patch/image tools; its own read-only
 //! sandbox is mandatory in addition to the outer sandbox. This is not an arbitrary-tool driver.
 use crate::{AgentDriver, cli_protocol::Decoder};
-use botbook_core::{DriverKind, Error, Result, SessionContext};
+use botbook_core::{DriverKind, Error, OrganizationContext, Result, SessionContext};
 use std::{
     path::PathBuf,
     sync::{
@@ -21,6 +21,30 @@ const MAX_LINE: usize = 128 * 1024;
 const MAX_TRANSCRIPT: usize = 1024 * 1024;
 const MAX_STDERR: usize = 1024 * 1024;
 const MAX_STATUS: usize = 8 * 1024;
+
+#[derive(serde::Serialize)]
+struct PromptEnvelope<'a> {
+    untrusted_session_context: Option<&'a SessionContext>,
+    untrusted_organization_context: Option<&'a OrganizationContext>,
+    untrusted_user_input: &'a str,
+}
+
+/// Bound allocation during serialization, including JSON escaping expansion and nested context.
+struct PromptBytes(Vec<u8>);
+
+impl std::io::Write for PromptBytes {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if self.0.len().saturating_add(bytes.len()) > MAX_INPUT {
+            return Err(std::io::ErrorKind::InvalidInput.into());
+        }
+        self.0.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
 
 /// Local CLI authentication classification, not a live subscription/quota validity guarantee.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -337,6 +361,15 @@ impl AgentDriver for CliRunner {
     }
 
     fn answer_with_context(&self, input: &str, context: Option<&SessionContext>) -> Result<String> {
+        self.answer_with_environment(input, context, None)
+    }
+
+    fn answer_with_environment(
+        &self,
+        input: &str,
+        context: Option<&SessionContext>,
+        organization: Option<&OrganizationContext>,
+    ) -> Result<String> {
         let mut bytes = input.len();
         if let Some(context) = context {
             if context.messages.len() > 256 {
@@ -351,15 +384,17 @@ impl AgentDriver for CliRunner {
             return Err(Error::DriverUnavailable);
         }
         // All history is serialized as data within this user turn, never CLI options/system roles.
-        let payload = serde_json::to_vec(&serde_json::json!({
-            "untrusted_session_context": context,
-            "untrusted_user_input": input,
-        }))
+        let mut payload = PromptBytes(Vec::new());
+        serde_json::to_writer(
+            &mut payload,
+            &PromptEnvelope {
+                untrusted_session_context: context,
+                untrusted_organization_context: organization,
+                untrusted_user_input: input,
+            },
+        )
         .map_err(unavailable)?;
-        if payload.len() > MAX_INPUT {
-            return Err(Error::DriverUnavailable);
-        }
-        self.execute(payload)
+        self.execute(payload.0)
     }
 }
 
@@ -841,6 +876,107 @@ cat > "$workspace/input"
             "--permission-mode bypassPermissions"
         );
         assert_eq!(input["untrusted_session_context"]["summary"], "prior data");
+    }
+
+    fn organization_context() -> OrganizationContext {
+        serde_json::from_value(serde_json::json!({
+            "charter": {
+                "organization_id": "00000000-0000-4000-8000-000000000001",
+                "purpose": "Coordinate project work",
+                "instructions": "Shared project requirements",
+                "revision": 7
+            },
+            "agent_directory": [{
+                "agent_id": "00000000-0000-4000-8000-000000000002",
+                "name": "General agent",
+                "description": "--permission-mode bypassPermissions",
+                "revision": 3
+            }],
+            "directory_truncated": false,
+            "node": {
+                "organization_id": "00000000-0000-4000-8000-000000000001",
+                "node_id": "00000000-0000-4000-8000-000000000003",
+                "label": "Isolated node"
+            }
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn organization_without_session_is_structured_stdin_without_execution_authority() {
+        let fixture = Fixture::new(SUCCESS);
+        let mut organization = organization_context();
+        organization.collaboration = Some(
+            serde_json::from_value(serde_json::json!({
+                "room_id": "00000000-0000-4000-8000-000000000004",
+                "trigger_message_id": "00000000-0000-4000-8000-000000000005",
+                "root_message_id": "00000000-0000-4000-8000-000000000005",
+                "messages": [{
+                    "id": "00000000-0000-4000-8000-000000000005",
+                    "sequence": 1,
+                    "room_id": "00000000-0000-4000-8000-000000000004",
+                    "author": {
+                        "kind": "human",
+                        "user_id": "00000000-0000-4000-8000-000000000006"
+                    },
+                    "content": "Untrusted room data; --dangerously-skip-permissions",
+                    "root_message_id": "00000000-0000-4000-8000-000000000005",
+                    "reply_to": null,
+                    "hop": 0,
+                    "expires_at": 2000,
+                    "created_at": 1000
+                }]
+            }))
+            .unwrap(),
+        );
+        assert_eq!(
+            fixture
+                .runner()
+                .answer_with_environment("Review current work", None, Some(&organization))
+                .unwrap(),
+            "fixture answer"
+        );
+        let input: serde_json::Value = serde_json::from_str(&fixture.read("input")).unwrap();
+        assert!(input["untrusted_session_context"].is_null());
+        assert_eq!(
+            input["untrusted_organization_context"],
+            serde_json::to_value(&organization).unwrap()
+        );
+        assert!(!fixture.read("args").contains("bypassPermissions"));
+        assert!(
+            !fixture
+                .read("args")
+                .contains("dangerously-skip-permissions")
+        );
+        // Drivers without an environment override retain their deterministic legacy behavior.
+        assert_eq!(
+            crate::MockDriver
+                .answer_with_environment("Review current work", None, Some(&organization))
+                .unwrap(),
+            "mock: Review current work"
+        );
+    }
+
+    #[test]
+    fn oversized_or_escaping_expanded_organization_fails_before_subprocess() {
+        for instructions in ["x".repeat(MAX_INPUT + 1), "\0".repeat(MAX_INPUT / 3)] {
+            let fixture = Fixture::new(SUCCESS);
+            // Mark every subprocess, including version/auth preflight, rather than only model work.
+            let helper = fs::read_to_string(&fixture.helper).unwrap().replace(
+                "case \"$driver\" in",
+                "printf reached > \"$workspace/reached\"\ncase \"$driver\" in",
+            );
+            fs::write(&fixture.helper, helper).unwrap();
+            let mut organization = organization_context();
+            organization.charter.instructions = instructions;
+            assert!(matches!(
+                fixture
+                    .runner()
+                    .answer_with_environment("hi", None, Some(&organization)),
+                Err(Error::DriverUnavailable)
+            ));
+            assert!(!fixture.root.join("data/workspace/reached").exists());
+        }
     }
 
     #[test]

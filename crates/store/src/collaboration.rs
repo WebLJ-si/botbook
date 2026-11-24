@@ -1,0 +1,2576 @@
+//! Organization-local collaboration storage and bounded durable dispatch. No model or network calls.
+use super::{OrgStore, audit, now, storage, uuid, validate_actor};
+use botbook_core::{Error, Principal, Result, Uuid, collaboration::*};
+use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
+
+const DIRECTORY_LIMIT: usize = botbook_core::MAX_ORGANIZATION_AGENTS;
+const GROUP_LIMIT: i64 = 32;
+const MEMBER_LIMIT: usize = 32;
+const MESSAGE_TTL: i64 = 3600;
+
+fn bounded(value: &str, max: usize, empty: bool) -> Result<()> {
+    if value.len() > max
+        || (!empty && value.trim().is_empty())
+        || value
+            .chars()
+            .any(|ch| ch.is_control() && !matches!(ch, '\n' | '\r' | '\t'))
+    {
+        Err(Error::InvalidInput)
+    } else {
+        Ok(())
+    }
+}
+fn label(value: &str) -> Result<()> {
+    bounded(value, 200, false)?;
+    if value.chars().any(char::is_control) {
+        Err(Error::InvalidInput)
+    } else {
+        Ok(())
+    }
+}
+fn organization_id(tx: &Transaction<'_>) -> Result<Uuid> {
+    uuid(
+        tx.query_row("SELECT id FROM organization LIMIT 1", [], |r| r.get(0))
+            .map_err(storage)?,
+    )
+}
+fn charter(tx: &Transaction<'_>) -> Result<OrganizationCharter> {
+    let (purpose, instructions, revision) = tx
+        .query_row(
+            "SELECT purpose,instructions,revision FROM organization_charter WHERE singleton=1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .map_err(storage)?;
+    Ok(OrganizationCharter {
+        organization_id: organization_id(tx)?,
+        purpose,
+        instructions,
+        revision,
+    })
+}
+fn directory(
+    tx: &Transaction<'_>,
+    preferred: Option<Uuid>,
+) -> Result<(Vec<AgentDirectoryEntry>, bool)> {
+    let mut statement = tx.prepare("SELECT a.id,a.name,COALESCE(d.description,''),COALESCE(d.revision,0) FROM agents a LEFT JOIN agent_descriptions d ON d.agent_id=a.id ORDER BY CASE WHEN a.id=?1 THEN 0 ELSE 1 END,a.id LIMIT 33").map_err(storage)?;
+    let rows = statement
+        .query_map([preferred.map(|id| id.to_string())], |r| {
+            Ok((r.get::<_, String>(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        })
+        .map_err(storage)?;
+    let mut entries = rows
+        .map(|row| {
+            let (id, name, description, revision) = row.map_err(storage)?;
+            Ok(AgentDirectoryEntry {
+                agent_id: uuid(id)?,
+                name,
+                description,
+                revision,
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let truncated = entries.len() > DIRECTORY_LIMIT;
+    entries.truncate(DIRECTORY_LIMIT);
+    Ok((entries, truncated))
+}
+fn node(tx: &Transaction<'_>) -> Result<Option<OrganizationNodeBinding>> {
+    let row = tx
+        .query_row(
+            "SELECT organization_id,node_id,label FROM organization_node_binding WHERE singleton=1",
+            [],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(storage)?;
+    row.map(|(org, id, label)| {
+        Ok(OrganizationNodeBinding {
+            organization_id: uuid(org)?,
+            node_id: uuid(id)?,
+            label,
+        })
+    })
+    .transpose()
+}
+fn context(tx: &Transaction<'_>, preferred: Option<Uuid>) -> Result<OrganizationContext> {
+    let (agent_directory, directory_truncated) = directory(tx, preferred)?;
+    Ok(OrganizationContext {
+        charter: charter(tx)?,
+        agent_directory,
+        directory_truncated,
+        node: node(tx)?,
+        collaboration: None,
+    })
+}
+
+/// Parent calls this inside enqueue/claim transactions, before publishing the queued/running task.
+pub(super) fn freeze_organization_context(tx: &Transaction<'_>, task: Uuid) -> Result<()> {
+    let (stored, agent): (Option<String>, Option<String>) = tx
+        .query_row(
+            "SELECT organization_context,agent_id FROM tasks WHERE id=?1",
+            [task.to_string()],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .map_err(storage)?
+        .ok_or(Error::NotFound)?;
+    if stored.is_none() {
+        let snapshot =
+            serde_json::to_string(&context(tx, agent.map(uuid).transpose()?)?).map_err(storage)?;
+        tx.execute(
+            "UPDATE tasks SET organization_context=?1 WHERE id=?2 AND organization_context IS NULL",
+            params![snapshot, task.to_string()],
+        )
+        .map_err(storage)?;
+    }
+    Ok(())
+}
+/// Freeze preexisting version-nine jobs before migration commits, so later edits affect new jobs.
+pub(super) fn initialize_collaboration_snapshots(tx: &Transaction<'_>) -> Result<()> {
+    loop {
+        let mut stmt = tx
+            .prepare(
+                "SELECT id FROM tasks WHERE organization_context IS NULL ORDER BY id LIMIT 100",
+            )
+            .map_err(storage)?;
+        let tasks = stmt
+            .query_map([], |r| r.get::<_, String>(0))
+            .map_err(storage)?
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(storage)?;
+        if tasks.is_empty() {
+            return Ok(());
+        }
+        drop(stmt);
+        for task in tasks {
+            freeze_organization_context(tx, uuid(task)?)?;
+        }
+    }
+}
+
+fn room(tx: &Transaction<'_>, id: Uuid) -> Result<CollaborationRoom> {
+    let (name, kind, revision): (String, String, i64) = tx
+        .query_row(
+            "SELECT name,kind,revision FROM collaboration_rooms WHERE id=?1",
+            [id.to_string()],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()
+        .map_err(storage)?
+        .ok_or(Error::NotFound)?;
+    let kind = match kind.as_str() {
+        "organization" => CollaborationRoomKind::Organization,
+        "group" => CollaborationRoomKind::Group,
+        _ => return Err(Error::Storage),
+    };
+    let mut stmt = tx
+        .prepare(
+            "SELECT agent_id FROM collaboration_room_members WHERE room_id=?1 ORDER BY agent_id",
+        )
+        .map_err(storage)?;
+    let members = stmt
+        .query_map([id.to_string()], |r| r.get::<_, String>(0))
+        .map_err(storage)?
+        .map(|id| uuid(id.map_err(storage)?))
+        .collect::<Result<Vec<_>>>()?;
+    Ok(CollaborationRoom {
+        id,
+        name,
+        kind,
+        members,
+        revision,
+    })
+}
+pub(super) fn human_room(
+    tx: &Transaction<'_>,
+    actor: &Principal,
+    id: Uuid,
+) -> Result<CollaborationRoom> {
+    let value = room(tx, id)?;
+    if value.kind == CollaborationRoomKind::Organization || actor.role.can_admin() {
+        return Ok(value);
+    }
+    let member:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM collaboration_room_members m JOIN agents a ON a.id=m.agent_id JOIN profiles p ON p.id=a.profile_id WHERE m.room_id=?1 AND p.owner_user_id=?2)",params![id.to_string(),actor.user_id.to_string()],|r|r.get(0)).map_err(storage)?;
+    if member {
+        Ok(value)
+    } else {
+        Err(Error::Forbidden)
+    }
+}
+fn validate_members(tx: &Transaction<'_>, members: &[Uuid]) -> Result<()> {
+    if members.is_empty() || members.len() > MEMBER_LIMIT {
+        return Err(Error::InvalidInput);
+    }
+    let unique = members.iter().collect::<std::collections::HashSet<_>>();
+    if unique.len() != members.len() {
+        return Err(Error::InvalidInput);
+    }
+    for member in members {
+        let exists: bool = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM agents WHERE id=?1)",
+                [member.to_string()],
+                |r| r.get(0),
+            )
+            .map_err(storage)?;
+        if !exists {
+            return Err(Error::NotFound);
+        }
+    }
+    Ok(())
+}
+fn replace_members(tx: &Transaction<'_>, id: Uuid, members: &[Uuid]) -> Result<()> {
+    tx.execute(
+        "DELETE FROM collaboration_room_members WHERE room_id=?1",
+        [id.to_string()],
+    )
+    .map_err(storage)?;
+    for member in members {
+        tx.execute(
+            "INSERT INTO collaboration_room_members(room_id,agent_id) VALUES(?1,?2)",
+            params![id.to_string(), member.to_string()],
+        )
+        .map_err(storage)?;
+    }
+    Ok(())
+}
+
+impl OrgStore {
+    /// Chat privacy follows the generated task and its event stream, not only the room endpoint.
+    pub(super) fn authorize_collaboration_task_read(
+        &self,
+        actor: &Principal,
+        task: Uuid,
+    ) -> Result<()> {
+        let room: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT room_id FROM collaboration_dispatch WHERE task_id=?1",
+                [task.to_string()],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(storage)?;
+        if let Some(room) = room {
+            let tx = self.collaboration_read(actor)?;
+            human_room(&tx, actor, uuid(room)?)?;
+        }
+        Ok(())
+    }
+    fn collaboration_read(&self, actor: &Principal) -> Result<Transaction<'_>> {
+        actor.read(false)?;
+        let tx = self.conn.unchecked_transaction().map_err(storage)?;
+        validate_actor(&tx, actor)?;
+        Ok(tx)
+    }
+    fn collaboration_write(&mut self, actor: &Principal, admin: bool) -> Result<Transaction<'_>> {
+        if admin {
+            actor.admin()?;
+        } else {
+            actor.write()?;
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        validate_actor(&tx, actor)?;
+        Ok(tx)
+    }
+    pub fn org_charter(&self, actor: &Principal) -> Result<OrganizationCharter> {
+        let tx = self.collaboration_read(actor)?;
+        let result = charter(&tx)?;
+        tx.commit().map_err(storage)?;
+        Ok(result)
+    }
+    pub fn set_org_charter(
+        &mut self,
+        actor: &Principal,
+        purpose: &str,
+        instructions: &str,
+        revision: i64,
+    ) -> Result<OrganizationCharter> {
+        bounded(purpose, 2048, true)?;
+        bounded(instructions, 8192, true)?;
+        if revision < 0 {
+            return Err(Error::InvalidInput);
+        }
+        let tx = self.collaboration_write(actor, true)?;
+        if tx.execute("UPDATE organization_charter SET purpose=?1,instructions=?2,revision=revision+1 WHERE singleton=1 AND revision=?3",params![purpose,instructions,revision]).map_err(storage)?!=1 {return Err(Error::Conflict);}
+        let result = charter(&tx)?;
+        audit(
+            &tx,
+            &actor.user_id.to_string(),
+            "organization.charter_updated",
+            &result.organization_id.to_string(),
+        )?;
+        tx.commit().map_err(storage)?;
+        Ok(result)
+    }
+    /// Bounded first page for prompt discovery; entries beyond this cap are explicitly indicated.
+    pub fn agent_directory(&self, actor: &Principal) -> Result<(Vec<AgentDirectoryEntry>, bool)> {
+        let tx = self.collaboration_read(actor)?;
+        let result = directory(&tx, None)?;
+        tx.commit().map_err(storage)?;
+        Ok(result)
+    }
+    pub fn set_agent_description(
+        &mut self,
+        actor: &Principal,
+        agent: Uuid,
+        description: &str,
+        revision: i64,
+    ) -> Result<AgentDirectoryEntry> {
+        bounded(description, 1024, true)?;
+        if revision < 0 || revision == i64::MAX {
+            return Err(Error::InvalidInput);
+        }
+        let tx = self.collaboration_write(actor, true)?;
+        let name: String = tx
+            .query_row(
+                "SELECT name FROM agents WHERE id=?1",
+                [agent.to_string()],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(storage)?
+            .ok_or(Error::NotFound)?;
+        let current: i64 = tx
+            .query_row(
+                "SELECT revision FROM agent_descriptions WHERE agent_id=?1",
+                [agent.to_string()],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(storage)?
+            .unwrap_or(0);
+        if current != revision {
+            return Err(Error::Conflict);
+        }
+        tx.execute("INSERT INTO agent_descriptions(agent_id,description,revision) VALUES(?1,?2,?3) ON CONFLICT(agent_id) DO UPDATE SET description=excluded.description,revision=excluded.revision",params![agent.to_string(),description,revision+1]).map_err(storage)?;
+        audit(
+            &tx,
+            &actor.user_id.to_string(),
+            "agent.description_updated",
+            &agent.to_string(),
+        )?;
+        tx.commit().map_err(storage)?;
+        Ok(AgentDirectoryEntry {
+            agent_id: agent,
+            name,
+            description: description.into(),
+            revision: revision + 1,
+        })
+    }
+    /// Trusted worker lookup: access was authorized by the task enqueue/claim path.
+    pub fn organization_context_for_task(&self, task: Uuid) -> Result<OrganizationContext> {
+        let stored: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT organization_context FROM tasks WHERE id=?1",
+                [task.to_string()],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(storage)?
+            .ok_or(Error::NotFound)?;
+        serde_json::from_str(&stored.ok_or(Error::Storage)?).map_err(storage)
+    }
+    pub fn collaboration_rooms(&self, actor: &Principal) -> Result<Vec<CollaborationRoom>> {
+        let tx = self.collaboration_read(actor)?;
+        let mut stmt = tx
+            .prepare("SELECT id FROM collaboration_rooms ORDER BY kind,name,id")
+            .map_err(storage)?;
+        let ids = stmt
+            .query_map([], |r| r.get::<_, String>(0))
+            .map_err(storage)?
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(storage)?;
+        drop(stmt);
+        let mut result = Vec::new();
+        for id in ids {
+            match human_room(&tx, actor, uuid(id)?) {
+                Ok(room) => result.push(room),
+                Err(Error::Forbidden) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        tx.commit().map_err(storage)?;
+        Ok(result)
+    }
+    pub fn create_group_room(
+        &mut self,
+        actor: &Principal,
+        name: &str,
+        members: &[Uuid],
+    ) -> Result<CollaborationRoom> {
+        label(name)?;
+        let tx = self.collaboration_write(actor, true)?;
+        validate_members(&tx, members)?;
+        let count: i64 = tx
+            .query_row(
+                "SELECT COUNT(*) FROM collaboration_rooms WHERE kind='group'",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(storage)?;
+        if count >= GROUP_LIMIT {
+            return Err(Error::InvalidInput);
+        }
+        let id = Uuid::new_v4();
+        tx.execute(
+            "INSERT INTO collaboration_rooms(id,name,kind) VALUES(?1,?2,'group')",
+            params![id.to_string(), name],
+        )
+        .map_err(storage)?;
+        replace_members(&tx, id, members)?;
+        audit(
+            &tx,
+            &actor.user_id.to_string(),
+            "collaboration.group_created",
+            &id.to_string(),
+        )?;
+        let result = room(&tx, id)?;
+        tx.commit().map_err(storage)?;
+        Ok(result)
+    }
+    /// Current membership grants existing group history; removing membership revokes that access.
+    pub fn set_group_members(
+        &mut self,
+        actor: &Principal,
+        id: Uuid,
+        members: &[Uuid],
+        revision: i64,
+    ) -> Result<CollaborationRoom> {
+        if revision < 0 {
+            return Err(Error::InvalidInput);
+        }
+        let tx = self.collaboration_write(actor, true)?;
+        validate_members(&tx, members)?;
+        let current = room(&tx, id)?;
+        if current.kind != CollaborationRoomKind::Group {
+            return Err(Error::InvalidInput);
+        }
+        if current.revision != revision {
+            return Err(Error::Conflict);
+        }
+        replace_members(&tx, id, members)?;
+        tx.execute(
+            "UPDATE collaboration_rooms SET revision=revision+1 WHERE id=?1",
+            [id.to_string()],
+        )
+        .map_err(storage)?;
+        audit(
+            &tx,
+            &actor.user_id.to_string(),
+            "collaboration.members_updated",
+            &id.to_string(),
+        )?;
+        let result = room(&tx, id)?;
+        tx.commit().map_err(storage)?;
+        Ok(result)
+    }
+}
+
+struct StoredMessage {
+    id: String,
+    sequence: i64,
+    room: String,
+    kind: String,
+    user: String,
+    agent: Option<String>,
+    task: Option<String>,
+    content: String,
+    root: String,
+    reply: Option<String>,
+    hop: u8,
+    expires: i64,
+    created: i64,
+}
+impl StoredMessage {
+    fn read(row: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            id: row.get(0)?,
+            sequence: row.get(1)?,
+            room: row.get(2)?,
+            kind: row.get(3)?,
+            user: row.get(4)?,
+            agent: row.get(5)?,
+            task: row.get(6)?,
+            content: row.get(7)?,
+            root: row.get(8)?,
+            reply: row.get(9)?,
+            hop: row.get(10)?,
+            expires: row.get(11)?,
+            created: row.get(12)?,
+        })
+    }
+    fn decode(self) -> Result<CollaborationMessage> {
+        let user = uuid(self.user)?;
+        let author = match (self.kind.as_str(), self.agent, self.task) {
+            ("human", None, None) => CollaborationAuthor::Human { user_id: user },
+            ("agent", Some(agent), Some(task)) => CollaborationAuthor::Agent {
+                agent_id: uuid(agent)?,
+                task_id: uuid(task)?,
+                created_by: user,
+            },
+            _ => return Err(Error::Storage),
+        };
+        Ok(CollaborationMessage {
+            id: uuid(self.id)?,
+            sequence: self.sequence,
+            room_id: uuid(self.room)?,
+            author,
+            content: self.content,
+            root_message_id: uuid(self.root)?,
+            reply_to: self.reply.map(uuid).transpose()?,
+            hop: self.hop,
+            expires_at: self.expires,
+            created_at: self.created,
+        })
+    }
+}
+const MESSAGE_COLUMNS: &str = "id,sequence,room_id,author_kind,user_id,agent_id,task_id,content,root_message_id,reply_to,hop,expires_at,created_at";
+fn message(tx: &Transaction<'_>, id: Uuid) -> Result<CollaborationMessage> {
+    tx.query_row(
+        &format!("SELECT {MESSAGE_COLUMNS} FROM collaboration_messages WHERE id=?1"),
+        [id.to_string()],
+        StoredMessage::read,
+    )
+    .optional()
+    .map_err(storage)?
+    .ok_or(Error::NotFound)?
+    .decode()
+}
+pub(super) fn post(
+    tx: &Transaction<'_>,
+    room: Uuid,
+    author: CollaborationAuthor,
+    key: &str,
+    content: &str,
+    reply_to: Option<Uuid>,
+    authorization_token: Option<Uuid>,
+) -> Result<CollaborationMessage> {
+    bounded(key, 128, false)?;
+    if key.chars().any(char::is_control) {
+        return Err(Error::InvalidInput);
+    }
+    bounded(content, 32768, false)?;
+    let (kind, author_key, user, agent, task) = match &author {
+        CollaborationAuthor::Human { user_id } => {
+            ("human", user_id.to_string(), *user_id, None, None)
+        }
+        CollaborationAuthor::Agent {
+            agent_id,
+            task_id,
+            created_by,
+        } => (
+            "agent",
+            task_id.to_string(),
+            *created_by,
+            Some(agent_id.to_string()),
+            Some(task_id.to_string()),
+        ),
+    };
+    let existing:Option<String>=tx.query_row("SELECT id FROM collaboration_messages WHERE room_id=?1 AND author_kind=?2 AND author_key=?3 AND idempotency_key=?4",params![room.to_string(),kind,author_key,key],|r|r.get(0)).optional().map_err(storage)?;
+    if let Some(existing) = existing {
+        let existing = message(tx, uuid(existing)?)?;
+        return if existing.content == content
+            && existing.reply_to == reply_to
+            && existing.author == author
+        {
+            Ok(existing)
+        } else {
+            Err(Error::Conflict)
+        };
+    }
+    let id = Uuid::new_v4();
+    let created = now()?;
+    let (root, hop, expires) = if let Some(reply) = reply_to {
+        let parent = message(tx, reply)?;
+        if parent.room_id != room || parent.hop >= 8 || parent.expires_at <= created {
+            return Err(Error::InvalidInput);
+        }
+        (parent.root_message_id, parent.hop + 1, parent.expires_at)
+    } else {
+        (id, 0, created + MESSAGE_TTL)
+    };
+    tx.execute("INSERT INTO collaboration_messages(id,room_id,author_kind,author_key,user_id,agent_id,task_id,idempotency_key,content,root_message_id,reply_to,hop,expires_at,created_at,authorization_token_id) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",params![id.to_string(),room.to_string(),kind,author_key,user.to_string(),agent,task,key,content,root.to_string(),reply_to.map(|id|id.to_string()),hop,expires,created,authorization_token.map(|id|id.to_string())]).map_err(storage)?;
+    audit(
+        tx,
+        &user.to_string(),
+        if kind == "human" {
+            "collaboration.human_message"
+        } else {
+            "collaboration.agent_message"
+        },
+        &id.to_string(),
+    )?;
+    message(tx, id)
+}
+
+impl OrgStore {
+    pub fn room_messages(
+        &self,
+        actor: &Principal,
+        room: Uuid,
+        before: Option<i64>,
+        limit: u16,
+    ) -> Result<CollaborationMessagePage> {
+        if limit == 0 || limit > 100 || before.is_some_and(|before| before <= 0) {
+            return Err(Error::InvalidInput);
+        }
+        let tx = self.collaboration_read(actor)?;
+        human_room(&tx, actor, room)?;
+        let mut stmt=tx.prepare(&format!("SELECT {MESSAGE_COLUMNS} FROM collaboration_messages WHERE room_id=?1 AND sequence<?2 ORDER BY sequence DESC LIMIT ?3")).map_err(storage)?;
+        let rows = stmt
+            .query_map(
+                params![
+                    room.to_string(),
+                    before.unwrap_or(i64::MAX),
+                    i64::from(limit) + 1
+                ],
+                StoredMessage::read,
+            )
+            .map_err(storage)?;
+        let mut messages = rows
+            .map(|row| row.map_err(storage)?.decode())
+            .collect::<Result<Vec<_>>>()?;
+        let more = messages.len() > usize::from(limit);
+        messages.truncate(usize::from(limit));
+        let next_before = if more {
+            messages.last().map(|message| message.sequence)
+        } else {
+            None
+        };
+        messages.reverse();
+        drop(stmt);
+        tx.commit().map_err(storage)?;
+        Ok(CollaborationMessagePage {
+            messages,
+            next_before,
+        })
+    }
+    pub fn post_human_message(
+        &mut self,
+        actor: &Principal,
+        room: Uuid,
+        key: &str,
+        content: &str,
+        reply_to: Option<Uuid>,
+    ) -> Result<CollaborationMessage> {
+        let tx = self.collaboration_write(actor, false)?;
+        human_room(&tx, actor, room)?;
+        let result = post(
+            &tx,
+            room,
+            CollaborationAuthor::Human {
+                user_id: actor.user_id,
+            },
+            key,
+            content,
+            reply_to,
+            Some(actor.token_id),
+        )?;
+        tx.commit().map_err(storage)?;
+        Ok(result)
+    }
+    /// Trusted worker entry point only. Agent and responsible human come from a running task;
+    /// neither caller-controlled identities nor message content can impersonate another agent.
+    pub fn post_agent_message(
+        &mut self,
+        running_task: Uuid,
+        room_id: Uuid,
+        key: &str,
+        content: &str,
+        reply_to: Option<Uuid>,
+    ) -> Result<CollaborationMessage> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        let row:Option<(String,String,String)>=tx.query_row("SELECT t.agent_id,t.created_by,t.profile_id FROM tasks t JOIN users u ON u.id=t.created_by WHERE t.id=?1 AND t.state='running' AND u.role IN ('owner','admin','member')",[running_task.to_string()],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional().map_err(storage)?;
+        let (agent, user, profile) = row.ok_or(Error::Forbidden)?;
+        let agent = uuid(agent)?;
+        let user = uuid(user)?;
+        super::profiles::authorize_profile_use(&tx, user, uuid(profile)?)?;
+        let target = room(&tx, room_id)?;
+        if target.kind == CollaborationRoomKind::Group && !target.members.contains(&agent) {
+            return Err(Error::Forbidden);
+        }
+        let result = post(
+            &tx,
+            room_id,
+            CollaborationAuthor::Agent {
+                agent_id: agent,
+                task_id: running_task,
+                created_by: user,
+            },
+            key,
+            content,
+            reply_to,
+            None,
+        )?;
+        tx.commit().map_err(storage)?;
+        Ok(result)
+    }
+}
+
+fn policy(tx: &Transaction<'_>) -> Result<ProactiveCollaborationPolicy> {
+    tx.query_row("SELECT enabled,interval_seconds,min_budget_percent,max_turns,cooldown_seconds,revision,max_tasks_per_hour,allow_unknown_subscription_quota FROM proactive_collaboration_policy WHERE singleton=1",[],|r|Ok(ProactiveCollaborationPolicy {enabled:r.get(0)?,interval_seconds:r.get(1)?,min_budget_percent:r.get(2)?,max_turns:r.get(3)?,cooldown_seconds:r.get(4)?,revision:r.get(5)?,max_tasks_per_hour:r.get(6)?,allow_unknown_subscription_quota:r.get(7)?})).map_err(storage)
+}
+fn bridge(tx: &Transaction<'_>, id: Uuid) -> Result<CrossOrganizationBridge> {
+    let row:(String,String,String,bool,Option<String>,Option<i64>,i64)=tx.query_row("SELECT destination_organization_id,destination_node_id,capabilities,enabled,approved_by,approved_at,revision FROM cross_organization_bridges WHERE id=?1",[id.to_string()],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?,r.get(6)?))).optional().map_err(storage)?.ok_or(Error::NotFound)?;
+    Ok(CrossOrganizationBridge {
+        id,
+        destination_organization_id: uuid(row.0)?,
+        destination_node_id: uuid(row.1)?,
+        capabilities: serde_json::from_str(&row.2).map_err(storage)?,
+        enabled: row.3,
+        approved_by: row.4.map(uuid).transpose()?,
+        approved_at: row.5,
+        revision: row.6,
+    })
+}
+impl OrgStore {
+    pub fn proactive_collaboration_policy(
+        &self,
+        actor: &Principal,
+    ) -> Result<ProactiveCollaborationPolicy> {
+        let tx = self.collaboration_read(actor)?;
+        let value = policy(&tx)?;
+        tx.commit().map_err(storage)?;
+        Ok(value)
+    }
+    /// Enabling stores the current administrator token reference as revocable dispatch authority.
+    pub fn set_proactive_collaboration_policy(
+        &mut self,
+        actor: &Principal,
+        value: &ProactiveCollaborationPolicy,
+    ) -> Result<ProactiveCollaborationPolicy> {
+        if value.revision < 0
+            || !(60..=86400).contains(&value.interval_seconds)
+            || !(5..=100).contains(&value.min_budget_percent)
+            || !(1..=8).contains(&value.max_turns)
+            || !(30..=86400).contains(&value.cooldown_seconds)
+            || !(1..=128).contains(&value.max_tasks_per_hour)
+        {
+            return Err(Error::InvalidInput);
+        }
+        let tx = self.collaboration_write(actor, true)?;
+        if tx.execute("UPDATE proactive_collaboration_policy SET enabled=?1,interval_seconds=?2,min_budget_percent=?3,max_turns=?4,cooldown_seconds=?5,revision=revision+1,authorization_token_id=?7,max_tasks_per_hour=?8,allow_unknown_subscription_quota=?9 WHERE singleton=1 AND revision=?6",params![value.enabled,value.interval_seconds,value.min_budget_percent,value.max_turns,value.cooldown_seconds,value.revision,actor.token_id.to_string(),value.max_tasks_per_hour,value.allow_unknown_subscription_quota]).map_err(storage)?!=1 {return Err(Error::Conflict);}
+        audit(
+            &tx,
+            &actor.user_id.to_string(),
+            "collaboration.policy_updated",
+            &organization_id(&tx)?.to_string(),
+        )?;
+        let value = policy(&tx)?;
+        tx.commit().map_err(storage)?;
+        Ok(value)
+    }
+    pub fn organization_node(&self, actor: &Principal) -> Result<Option<OrganizationNodeBinding>> {
+        let tx = self.collaboration_read(actor)?;
+        let value = node(&tx)?;
+        tx.commit().map_err(storage)?;
+        Ok(value)
+    }
+    /// Organization identity is derived from this database; a binding cannot be moved or renamed.
+    /// This stores no credential and establishes no authenticated remote transport.
+    pub fn bind_organization_node(
+        &mut self,
+        actor: &Principal,
+        node_id: Uuid,
+        label_value: &str,
+    ) -> Result<OrganizationNodeBinding> {
+        label(label_value)?;
+        if node_id.is_nil() {
+            return Err(Error::InvalidInput);
+        }
+        let tx = self.collaboration_write(actor, true)?;
+        let desired = OrganizationNodeBinding {
+            organization_id: organization_id(&tx)?,
+            node_id,
+            label: label_value.into(),
+        };
+        if let Some(existing) = node(&tx)? {
+            if existing != desired {
+                return Err(Error::Conflict);
+            }
+            tx.commit().map_err(storage)?;
+            return Ok(existing);
+        }
+        tx.execute("INSERT INTO organization_node_binding(singleton,organization_id,node_id,label) VALUES(1,?1,?2,?3)",params![desired.organization_id.to_string(),node_id.to_string(),label_value]).map_err(storage)?;
+        audit(
+            &tx,
+            &actor.user_id.to_string(),
+            "organization.node_bound",
+            &node_id.to_string(),
+        )?;
+        tx.commit().map_err(storage)?;
+        Ok(desired)
+    }
+    pub fn cross_organization_bridges(
+        &self,
+        actor: &Principal,
+    ) -> Result<Vec<CrossOrganizationBridge>> {
+        actor.admin()?;
+        let tx = self.collaboration_read(actor)?;
+        let mut stmt = tx
+            .prepare("SELECT id FROM cross_organization_bridges ORDER BY id")
+            .map_err(storage)?;
+        let ids = stmt
+            .query_map([], |r| r.get::<_, String>(0))
+            .map_err(storage)?
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(storage)?;
+        drop(stmt);
+        let values = ids
+            .into_iter()
+            .map(|id| bridge(&tx, uuid(id)?))
+            .collect::<Result<Vec<_>>>()?;
+        tx.commit().map_err(storage)?;
+        Ok(values)
+    }
+    pub fn create_cross_organization_bridge(
+        &mut self,
+        actor: &Principal,
+        destination_organization_id: Uuid,
+        destination_node_id: Uuid,
+        capabilities: &[BridgeCapability],
+    ) -> Result<CrossOrganizationBridge> {
+        if destination_organization_id.is_nil()
+            || destination_node_id.is_nil()
+            || capabilities.is_empty()
+            || capabilities.len() > 2
+            || (capabilities.len() == 2 && capabilities[0] == capabilities[1])
+        {
+            return Err(Error::InvalidInput);
+        }
+        let tx = self.collaboration_write(actor, true)?;
+        if destination_organization_id == organization_id(&tx)? {
+            return Err(Error::InvalidInput);
+        }
+        let count: i64 = tx
+            .query_row("SELECT COUNT(*) FROM cross_organization_bridges", [], |r| {
+                r.get(0)
+            })
+            .map_err(storage)?;
+        if count >= 8 {
+            return Err(Error::InvalidInput);
+        }
+        let exists:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM cross_organization_bridges WHERE destination_organization_id=?1 AND destination_node_id=?2)",params![destination_organization_id.to_string(),destination_node_id.to_string()],|r|r.get(0)).map_err(storage)?;
+        if exists {
+            return Err(Error::Conflict);
+        }
+        let id = Uuid::new_v4();
+        let capabilities = serde_json::to_string(capabilities).map_err(storage)?;
+        tx.execute("INSERT INTO cross_organization_bridges(id,destination_organization_id,destination_node_id,capabilities) VALUES(?1,?2,?3,?4)",params![id.to_string(),destination_organization_id.to_string(),destination_node_id.to_string(),capabilities]).map_err(storage)?;
+        audit(
+            &tx,
+            &actor.user_id.to_string(),
+            "collaboration.bridge_created",
+            &id.to_string(),
+        )?;
+        let value = bridge(&tx, id)?;
+        tx.commit().map_err(storage)?;
+        Ok(value)
+    }
+    /// Explicit local approval only. No private messages are selected or forwarded by this method.
+    pub fn set_cross_organization_bridge_enabled(
+        &mut self,
+        actor: &Principal,
+        id: Uuid,
+        enabled: bool,
+        revision: i64,
+    ) -> Result<CrossOrganizationBridge> {
+        if revision < 0 {
+            return Err(Error::InvalidInput);
+        }
+        let tx = self.collaboration_write(actor, true)?;
+        bridge(&tx, id)?;
+        if tx.execute("UPDATE cross_organization_bridges SET enabled=?1,approved_by=CASE WHEN ?1 THEN ?2 ELSE approved_by END,approved_at=CASE WHEN ?1 THEN ?3 ELSE approved_at END,revision=revision+1 WHERE id=?4 AND revision=?5",params![enabled,actor.user_id.to_string(),now()?,id.to_string(),revision]).map_err(storage)?!=1 {return Err(Error::Conflict);}
+        audit(
+            &tx,
+            &actor.user_id.to_string(),
+            "collaboration.bridge_approval_updated",
+            &id.to_string(),
+        )?;
+        let value = bridge(&tx, id)?;
+        tx.commit().map_err(storage)?;
+        Ok(value)
+    }
+}
+
+// A token reference is durable authority, never a raw credential or a caller-supplied identity.
+fn token_actor(tx: &Transaction<'_>, token: Uuid) -> Result<Option<Principal>> {
+    let row: Option<(String, String, String)> = tx.query_row(
+        "SELECT u.id,u.role,t.scope FROM tokens t JOIN users u ON u.id=t.user_id WHERE t.id=?1 AND t.revoked=0 AND t.expires_at>?2",
+        params![token.to_string(), now()?], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?)),
+    ).optional().map_err(storage)?;
+    row.map(|(user, role, scope)| {
+        Ok(Principal {
+            user_id: uuid(user)?,
+            role: role.parse()?,
+            token_id: token,
+            scope: match scope.as_str() {
+                "read" => botbook_core::Scope::Read,
+                "write" => botbook_core::Scope::Write,
+                "admin" => botbook_core::Scope::Admin,
+                _ => return Err(Error::Storage),
+            },
+        })
+    })
+    .transpose()
+}
+fn policy_actor(tx: &Transaction<'_>) -> Result<Option<Principal>> {
+    let (enabled, token): (bool, Option<String>) = tx.query_row(
+        "SELECT enabled,authorization_token_id FROM proactive_collaboration_policy WHERE singleton=1", [],
+        |r| Ok((r.get(0)?,r.get(1)?)),
+    ).map_err(storage)?;
+    if !enabled {
+        return Ok(None);
+    }
+    let Some(token) = token else {
+        return Ok(None);
+    };
+    Ok(token_actor(tx, uuid(token)?)?.filter(|actor| actor.admin().is_ok()))
+}
+fn execution_authority(
+    tx: &Transaction<'_>,
+    agent: Uuid,
+    policy_actor: &Principal,
+) -> Result<Option<(Principal, Uuid, bool)>> {
+    let (profile, owner, kind): (String,String,String) = tx.query_row(
+        "SELECT p.id,p.owner_user_id,p.kind FROM agents a JOIN profiles p ON p.id=a.profile_id WHERE a.id=?1",
+        [agent.to_string()], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?)),
+    ).map_err(storage)?;
+    let profile = uuid(profile)?;
+    if kind == "mock" {
+        return Ok(Some((policy_actor.clone(), profile, false)));
+    }
+    if !matches!(kind.as_str(), "claude_cli" | "codex_cli") {
+        return Ok(None);
+    }
+    let grant: Option<(String,String,String,bool)> = tx.query_row(
+        "SELECT profile_id,owner_user_id,authorization_token_id,enabled FROM agent_collaboration_grants WHERE agent_id=?1",
+        [agent.to_string()], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)),
+    ).optional().map_err(storage)?;
+    let actor = if let Some((granted_profile, granted_owner, token, enabled)) = grant {
+        if !enabled || granted_profile != profile.to_string() || granted_owner != owner {
+            return Ok(None);
+        }
+        let Some(actor) = token_actor(tx, uuid(token)?)? else {
+            return Ok(None);
+        };
+        if actor.user_id.to_string() != owner || actor.write().is_err() {
+            return Ok(None);
+        }
+        actor
+    } else if policy_actor.user_id.to_string() == owner {
+        policy_actor.clone()
+    } else {
+        return Ok(None);
+    };
+    super::profiles::authorize_profile_use(tx, actor.user_id, profile)?;
+    Ok(Some((actor, profile, true)))
+}
+fn member_agent(tx: &Transaction<'_>, room_id: Uuid, agent: Uuid) -> Result<bool> {
+    tx.query_row("SELECT EXISTS(SELECT 1 FROM collaboration_rooms r WHERE r.id=?1 AND (r.kind='organization' OR EXISTS(SELECT 1 FROM collaboration_room_members m WHERE m.room_id=r.id AND m.agent_id=?2)))",params![room_id.to_string(),agent.to_string()],|r|r.get(0)).map_err(storage)
+}
+fn origin_authorized(tx: &Transaction<'_>, root: Uuid) -> Result<bool> {
+    let row: Option<(Option<String>,String)> = tx.query_row(
+        "SELECT authorization_token_id,room_id FROM collaboration_messages WHERE id=?1 AND expires_at>?2",
+        params![root.to_string(),now()?], |r|Ok((r.get(0)?,r.get(1)?)),
+    ).optional().map_err(storage)?;
+    let Some((Some(token), room_id)) = row else {
+        return Ok(false);
+    };
+    let Some(actor) = token_actor(tx, uuid(token)?)? else {
+        return Ok(false);
+    };
+    if actor.write().is_err() {
+        return Ok(false);
+    }
+    match human_room(tx, &actor, uuid(room_id)?) {
+        Ok(_) => Ok(true),
+        Err(Error::Forbidden | Error::NotFound) => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+/// Rechecked before executing and before publishing a reply, including after queue recovery.
+pub(super) fn authorize_collaboration_task(tx: &Transaction<'_>, task: Uuid) -> Result<()> {
+    let row: Option<(String,String,String,String,String)> = tx.query_row(
+        "SELECT d.room_id,d.root_message_id,d.authorization_token_id,t.agent_id,t.profile_id FROM collaboration_dispatch d JOIN tasks t ON t.id=d.task_id WHERE d.task_id=?1",
+        [task.to_string()], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?)),
+    ).optional().map_err(storage)?;
+    let Some((room_id, root, token, agent, profile)) = row else {
+        return Ok(());
+    };
+    let Some(policy_actor) = policy_actor(tx)? else {
+        return Err(Error::Forbidden);
+    };
+    let Some((actor, current_profile, paid)) =
+        execution_authority(tx, uuid(agent.clone())?, &policy_actor)?
+    else {
+        return Err(Error::Forbidden);
+    };
+    if paid {
+        let quota: Option<u8> = tx
+            .query_row(
+                "SELECT quota_remaining_percent FROM collaboration_dispatch WHERE task_id=?1",
+                [task.to_string()],
+                |r| r.get(0),
+            )
+            .map_err(storage)?;
+        let settings = policy(tx)?;
+        if !match quota {
+            Some(value) => value >= settings.min_budget_percent,
+            None => settings.allow_unknown_subscription_quota,
+        } {
+            return Err(Error::Forbidden);
+        }
+    }
+    if actor.token_id.to_string() != token
+        || current_profile.to_string() != profile
+        || !member_agent(tx, uuid(room_id)?, uuid(agent)?)?
+        || !origin_authorized(tx, uuid(root)?)?
+    {
+        return Err(Error::Forbidden);
+    }
+    Ok(())
+}
+fn dispatch_context(
+    tx: &Transaction<'_>,
+    trigger: &CollaborationMessage,
+) -> Result<CollaborationTaskContext> {
+    let mut stmt = tx.prepare(&format!("SELECT {MESSAGE_COLUMNS} FROM collaboration_messages WHERE room_id=?1 AND sequence<=?2 ORDER BY sequence DESC LIMIT 20")).map_err(storage)?;
+    let rows = stmt
+        .query_map(
+            params![trigger.room_id.to_string(), trigger.sequence],
+            StoredMessage::read,
+        )
+        .map_err(storage)?;
+    let mut messages = Vec::new();
+    let mut bytes = 0;
+    for row in rows {
+        let item = row.map_err(storage)?.decode()?;
+        if bytes + item.content.len() > 32768 {
+            break;
+        }
+        bytes += item.content.len();
+        messages.push(item);
+    }
+    messages.reverse();
+    Ok(CollaborationTaskContext {
+        room_id: trigger.room_id,
+        trigger_message_id: trigger.id,
+        root_message_id: trigger.root_message_id,
+        messages,
+    })
+}
+impl OrgStore {
+    /// A human may grant only the agent's current personal profile; administrators cannot borrow it.
+    pub fn set_agent_collaboration_consent(
+        &mut self,
+        actor: &Principal,
+        agent: Uuid,
+        enabled: bool,
+    ) -> Result<()> {
+        let tx = self.collaboration_write(actor, false)?;
+        let (profile,owner): (String,String) = tx.query_row("SELECT p.id,p.owner_user_id FROM agents a JOIN profiles p ON p.id=a.profile_id WHERE a.id=?1",[agent.to_string()],|r|Ok((r.get(0)?,r.get(1)?))).optional().map_err(storage)?.ok_or(Error::NotFound)?;
+        if owner != actor.user_id.to_string() {
+            return Err(Error::Forbidden);
+        }
+        tx.execute("INSERT INTO agent_collaboration_grants(agent_id,profile_id,owner_user_id,authorization_token_id,enabled) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(agent_id) DO UPDATE SET profile_id=excluded.profile_id,owner_user_id=excluded.owner_user_id,authorization_token_id=excluded.authorization_token_id,enabled=excluded.enabled",params![agent.to_string(),profile,owner,actor.token_id.to_string(),enabled]).map_err(storage)?;
+        audit(
+            &tx,
+            &actor.user_id.to_string(),
+            if enabled {
+                "collaboration.agent_execution_enabled"
+            } else {
+                "collaboration.agent_execution_disabled"
+            },
+            &agent.to_string(),
+        )?;
+        tx.commit().map_err(storage)
+    }
+    pub fn collaboration_context_for_task(
+        &self,
+        task: Uuid,
+    ) -> Result<Option<CollaborationTaskContext>> {
+        let value: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT context FROM collaboration_dispatch WHERE task_id=?1",
+                [task.to_string()],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(storage)?;
+        value
+            .map(|value| serde_json::from_str(&value).map_err(storage))
+            .transpose()
+    }
+    /// One short transaction per worker tick; no provider calls or cross-organization forwarding.
+    /// Unknown paid quota is allowed only by explicit administrator policy and personal authority.
+    pub fn dispatch_collaboration(
+        &mut self,
+        remaining_budget_percent: Option<u8>,
+    ) -> Result<usize> {
+        self.dispatch_collaboration_at(remaining_budget_percent, now()?)
+    }
+    fn dispatch_collaboration_at(
+        &mut self,
+        remaining_budget_percent: Option<u8>,
+        clock: i64,
+    ) -> Result<usize> {
+        if remaining_budget_percent.is_some_and(|value| value > 100) {
+            return Err(Error::InvalidInput);
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        let Some(policy_actor) = policy_actor(&tx)? else {
+            return Ok(0);
+        };
+        let settings = policy(&tx)?;
+        let hourly: u16 = tx
+            .query_row(
+                "SELECT COUNT(*) FROM collaboration_dispatch WHERE created_at>?1",
+                [clock - 3600],
+                |r| r.get(0),
+            )
+            .map_err(storage)?;
+        let active: u16 = tx.query_row("SELECT COUNT(*) FROM collaboration_dispatch d JOIN tasks t ON t.id=d.task_id WHERE t.state IN ('queued','running')",[],|r|r.get(0)).map_err(storage)?;
+        let capacity = usize::from(settings.max_tasks_per_hour)
+            .saturating_sub(usize::from(hourly))
+            .min(32usize.saturating_sub(usize::from(active)))
+            .min(32);
+        if capacity == 0 {
+            return Ok(0);
+        }
+        let mut stmt = tx
+            .prepare("SELECT a.id FROM agents a LEFT JOIN (SELECT agent_id,MAX(created_at) last_dispatch FROM collaboration_dispatch GROUP BY agent_id) d ON d.agent_id=a.id ORDER BY COALESCE(d.last_dispatch,0),a.id LIMIT 128")
+            .map_err(storage)?;
+        let agents = stmt
+            .query_map([], |r| r.get::<_, String>(0))
+            .map_err(storage)?
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(storage)?;
+        drop(stmt);
+        let mut eligible = Vec::new();
+        for agent in agents {
+            let agent = uuid(agent)?;
+            let Some((actor, profile, paid)) = execution_authority(&tx, agent, &policy_actor)?
+            else {
+                continue;
+            };
+            if paid
+                && !match remaining_budget_percent {
+                    Some(value) => value >= settings.min_budget_percent,
+                    None => settings.allow_unknown_subscription_quota,
+                }
+            {
+                continue;
+            }
+            let cooling: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM collaboration_dispatch WHERE agent_id=?1 AND created_at>?2)",params![agent.to_string(),clock-i64::from(settings.cooldown_seconds)],|r|r.get(0)).map_err(storage)?;
+            if !cooling {
+                eligible.push((agent, profile, actor));
+            }
+        }
+        if eligible.is_empty() {
+            return Ok(0);
+        }
+        let last: i64 = tx
+            .query_row(
+                "SELECT last_proactive_at FROM proactive_collaboration_policy WHERE singleton=1",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(storage)?;
+        if clock - last >= i64::from(settings.interval_seconds) {
+            let org_room: String = tx
+                .query_row(
+                    "SELECT id FROM collaboration_rooms WHERE kind='organization'",
+                    [],
+                    |r| r.get(0),
+                )
+                .map_err(storage)?;
+            let key = format!(
+                "proactive:{}:{}",
+                settings.revision,
+                clock / i64::from(settings.interval_seconds)
+            );
+            post(
+                &tx,
+                uuid(org_room)?,
+                CollaborationAuthor::Human {
+                    user_id: policy_actor.user_id,
+                },
+                &key,
+                "{\"kind\":\"scheduled_organization_collaboration\"}",
+                None,
+                Some(policy_actor.token_id),
+            )?;
+            tx.execute(
+                "UPDATE proactive_collaboration_policy SET last_proactive_at=?1 WHERE singleton=1",
+                [clock],
+            )
+            .map_err(storage)?;
+        }
+        let mut stmt = tx.prepare(&format!("SELECT {MESSAGE_COLUMNS} FROM collaboration_messages WHERE expires_at>?1 AND hop<?2 ORDER BY sequence DESC LIMIT 128")).map_err(storage)?;
+        let mut messages = stmt
+            .query_map(params![clock, settings.max_turns], StoredMessage::read)
+            .map_err(storage)?
+            .map(|row| row.map_err(storage)?.decode())
+            .collect::<Result<Vec<_>>>()?;
+        drop(stmt);
+        messages.reverse();
+        let mut dispatched = 0;
+        let mut used_agents = std::collections::HashSet::new();
+        for trigger in messages {
+            if dispatched >= capacity {
+                break;
+            }
+            if !origin_authorized(&tx, trigger.root_message_id)? {
+                continue;
+            }
+            let mut turns: u8 = tx
+                .query_row(
+                    "SELECT COUNT(*) FROM collaboration_dispatch WHERE root_message_id=?1",
+                    [trigger.root_message_id.to_string()],
+                    |r| r.get(0),
+                )
+                .map_err(storage)?;
+            for (agent, profile, actor) in &eligible {
+                if dispatched >= capacity || turns >= settings.max_turns {
+                    break;
+                }
+                if used_agents.contains(agent)
+                    || matches!(trigger.author,CollaborationAuthor::Agent{agent_id,..} if agent_id==*agent)
+                    || !member_agent(&tx, trigger.room_id, *agent)?
+                {
+                    continue;
+                }
+                let exists: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM collaboration_dispatch WHERE message_id=?1 AND agent_id=?2)",params![trigger.id.to_string(),agent.to_string()],|r|r.get(0)).map_err(storage)?;
+                if exists {
+                    continue;
+                }
+                let task = Uuid::new_v4();
+                let room_context = dispatch_context(&tx, &trigger)?;
+                let encoded_context = serde_json::to_string(&room_context).map_err(storage)?;
+                let key = format!("collaboration:{}:{}", trigger.id, agent);
+                tx.execute("INSERT INTO tasks(id,input,state,shared,created_by,idempotency_key,created_at,requires_approval,execution,agent_id,profile_id,context_summary,enqueue_seq) VALUES(?1,?2,'queued',0,?3,?4,?5,0,'{\"kind\":\"agent\"}',?6,?7,'',(SELECT COALESCE(MAX(enqueue_seq),0)+1 FROM tasks))",params![task.to_string(),trigger.content,actor.user_id.to_string(),key,clock,agent.to_string(),profile.to_string()]).map_err(storage)?;
+                let mut organization_context = context(&tx, Some(*agent))?;
+                organization_context.collaboration = Some(room_context);
+                let snapshot = serde_json::to_string(&organization_context).map_err(storage)?;
+                tx.execute(
+                    "UPDATE tasks SET organization_context=?1 WHERE id=?2",
+                    params![snapshot, task.to_string()],
+                )
+                .map_err(storage)?;
+                tx.execute("INSERT INTO collaboration_dispatch(message_id,agent_id,task_id,root_message_id,room_id,authorization_token_id,context,created_at,quota_remaining_percent) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",params![trigger.id.to_string(),agent.to_string(),task.to_string(),trigger.root_message_id.to_string(),trigger.room_id.to_string(),actor.token_id.to_string(),encoded_context,clock,remaining_budget_percent]).map_err(storage)?;
+                audit(
+                    &tx,
+                    &actor.user_id.to_string(),
+                    "collaboration.task_dispatched",
+                    &task.to_string(),
+                )?;
+                super::event(&tx, task, "queued", "")?;
+                used_agents.insert(*agent);
+                dispatched += 1;
+                turns += 1;
+            }
+        }
+        tx.commit().map_err(storage)?;
+        Ok(dispatched)
+    }
+    /// Returns false for ordinary tasks. Reply and completion commit together, so restart cannot duplicate them.
+    pub fn complete_collaboration_task(
+        &mut self,
+        running_task: Uuid,
+        output: &str,
+    ) -> Result<bool> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        let row: Option<(String,String,String,String,String)> = tx.query_row("SELECT d.room_id,d.message_id,d.authorization_token_id,t.agent_id,t.created_by FROM collaboration_dispatch d JOIN tasks t ON t.id=d.task_id WHERE d.task_id=?1 AND t.state='running'",[running_task.to_string()],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).optional().map_err(storage)?;
+        let Some((room_id, trigger, token, agent, user)) = row else {
+            let exists: bool = tx
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM collaboration_dispatch WHERE task_id=?1)",
+                    [running_task.to_string()],
+                    |r| r.get(0),
+                )
+                .map_err(storage)?;
+            return if exists {
+                Err(Error::Conflict)
+            } else {
+                Ok(false)
+            };
+        };
+        authorize_collaboration_task(&tx, running_task)?;
+        post(
+            &tx,
+            uuid(room_id)?,
+            CollaborationAuthor::Agent {
+                agent_id: uuid(agent)?,
+                task_id: running_task,
+                created_by: uuid(user.clone())?,
+            },
+            "task-completion",
+            output,
+            Some(uuid(trigger)?),
+            Some(uuid(token)?),
+        )?;
+        if tx
+            .execute(
+                "UPDATE tasks SET state='completed',output=?1 WHERE id=?2 AND state='running'",
+                params![output, running_task.to_string()],
+            )
+            .map_err(storage)?
+            != 1
+        {
+            return Err(Error::Conflict);
+        }
+        audit(&tx, "daemon", "task.completed", &running_task.to_string())?;
+        super::event(&tx, running_task, "answer", output)?;
+        super::event(&tx, running_task, "completed", "")?;
+        tx.commit().map_err(storage)?;
+        Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use botbook_core::{EnqueueRequest, Execution, Role, Scope, Secret};
+    #[test]
+    fn proactive_dispatch_rotates_to_agents_that_have_not_participated() {
+        let (_dir, store, id, token) = crate::tests::fixture();
+        let mut org = store.open(id).unwrap();
+        let owner = org.authenticate(&token).unwrap();
+        let profile = org.agents(&owner).unwrap()[0].profile_id;
+        org.create_agent(&owner, "colleague", profile).unwrap();
+        let mut settings = enable_dispatch(&mut org, &owner);
+        settings.max_turns = 1;
+        org.set_proactive_collaboration_policy(&owner, &settings)
+            .unwrap();
+        let room = organization_room(&org, &owner);
+        org.post_human_message(&owner, room, "rotation-one", "First discussion", None)
+            .unwrap();
+        let clock = now().unwrap();
+        assert_eq!(org.dispatch_collaboration_at(None, clock).unwrap(), 1);
+        let first = org.claim().unwrap().unwrap();
+        assert!(
+            org.complete_collaboration_task(first.id, "First reply")
+                .unwrap()
+        );
+        org.post_human_message(&owner, room, "rotation-two", "Second discussion", None)
+            .unwrap();
+        // Both agents are outside cooldown; least-recent participation still rotates selection.
+        assert_eq!(org.dispatch_collaboration_at(None, clock + 31).unwrap(), 1);
+        let second = org.claim().unwrap().unwrap();
+        assert_ne!(first.agent_id, second.agent_id);
+        org.verify_audit().unwrap();
+    }
+    #[test]
+    fn private_group_task_and_events_require_the_same_membership_as_chat() {
+        let (_dir, store, id, token) = crate::tests::fixture();
+        let mut org = store.open(id).unwrap();
+        let owner = org.authenticate(&token).unwrap();
+        let outsider = user(&mut org, &owner, "outsider", Role::Reader, Scope::Read);
+        let lead = org.agents(&owner).unwrap()[0].id;
+        let room = org
+            .create_group_room(&owner, "Private group", &[lead])
+            .unwrap();
+        org.post_human_message(
+            &owner,
+            room.id,
+            "private-root",
+            "Private group discussion",
+            None,
+        )
+        .unwrap();
+        enable_dispatch(&mut org, &owner);
+        assert!(org.dispatch_collaboration(None).unwrap() > 0);
+        let task: String = org
+            .conn
+            .query_row(
+                "SELECT task_id FROM collaboration_dispatch WHERE room_id=?1 LIMIT 1",
+                [room.id.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let task = uuid(task).unwrap();
+        assert!(org.task(&owner, task).is_ok());
+        assert!(matches!(org.task(&outsider, task), Err(Error::Forbidden)));
+        assert!(matches!(
+            org.events(&outsider, task, 0),
+            Err(Error::Forbidden)
+        ));
+    }
+
+    fn user(
+        org: &mut OrgStore,
+        owner: &Principal,
+        name: &str,
+        role: Role,
+        scope: Scope,
+    ) -> Principal {
+        let token = org
+            .create_user(
+                owner,
+                name,
+                &Secret::new("synthetic fixture password".into()),
+                role,
+                scope,
+            )
+            .unwrap();
+        org.authenticate(&token).unwrap()
+    }
+    fn organization_room(org: &OrgStore, actor: &Principal) -> Uuid {
+        org.collaboration_rooms(actor)
+            .unwrap()
+            .into_iter()
+            .find(|room| room.kind == CollaborationRoomKind::Organization)
+            .unwrap()
+            .id
+    }
+    fn extra_agent(org: &mut OrgStore, owner: Uuid, name: &str) -> Uuid {
+        let profile = Uuid::new_v4();
+        let agent = Uuid::new_v4();
+        org.conn.execute("INSERT INTO profiles(id,kind,subscription_opt_in,name,owner_user_id) VALUES(?1,'mock',0,?2,?3)",params![profile.to_string(),format!("profile-{name}"),owner.to_string()]).unwrap();
+        org.conn
+            .execute(
+                "INSERT INTO agents(id,profile_id,name) VALUES(?1,?2,?3)",
+                params![agent.to_string(), profile.to_string(), name],
+            )
+            .unwrap();
+        agent
+    }
+    fn task_for_agent(org: &mut OrgStore, actor: &Principal, agent: Uuid, key: &str) -> Uuid {
+        org.enqueue_request(
+            actor,
+            &EnqueueRequest {
+                input: "synthetic task",
+                shared: false,
+                approval: false,
+                key,
+                execution: &Execution::Mock,
+                agent_id: Some(agent),
+                session_id: None,
+                channel_id: None,
+            },
+        )
+        .unwrap()
+        .id
+    }
+
+    #[test]
+    fn defaults_restart_and_frozen_context_affect_only_future_tasks() {
+        let (_temp, store, id, token) = crate::tests::fixture();
+        let mut org = store.open(id).unwrap();
+        let owner = org.authenticate(&token).unwrap();
+        let agent = org.agents(&owner).unwrap()[0].id;
+        assert!(!org.proactive_collaboration_policy(&owner).unwrap().enabled);
+        assert!(org.cross_organization_bridges(&owner).unwrap().is_empty());
+        assert!(org.organization_node(&owner).unwrap().is_none());
+        let charter = org
+            .set_org_charter(
+                &owner,
+                "Build local tools",
+                "Respect organization boundaries",
+                0,
+            )
+            .unwrap();
+        let description = org
+            .set_agent_description(&owner, agent, "Coordinates local work", 0)
+            .unwrap();
+        let node = org
+            .bind_organization_node(&owner, Uuid::new_v4(), "fixture-node")
+            .unwrap();
+        let first = org
+            .enqueue(&owner, "first", false, false, "context-first")
+            .unwrap();
+        let captured = org.organization_context_for_task(first.id).unwrap();
+        assert_eq!(captured.charter, charter);
+        assert_eq!(captured.agent_directory[0], description);
+        assert_eq!(captured.node, Some(node.clone()));
+        assert!(!captured.directory_truncated);
+        org.set_org_charter(&owner, "New purpose", "New instructions", 1)
+            .unwrap();
+        org.set_agent_description(&owner, agent, "New role", 1)
+            .unwrap();
+        assert!(matches!(
+            org.set_org_charter(&owner, "stale", "stale", 0),
+            Err(Error::Conflict)
+        ));
+        assert!(matches!(
+            org.set_agent_description(&owner, agent, "stale", 0),
+            Err(Error::Conflict)
+        ));
+        assert_eq!(org.claim().unwrap().unwrap().id, first.id);
+        assert_eq!(
+            org.organization_context_for_task(first.id).unwrap(),
+            captured
+        );
+        let second = org
+            .enqueue(&owner, "second", false, false, "context-second")
+            .unwrap();
+        assert_eq!(
+            org.organization_context_for_task(second.id)
+                .unwrap()
+                .charter
+                .revision,
+            2
+        );
+        assert!(
+            org.conn
+                .execute(
+                    "UPDATE tasks SET organization_context='{}' WHERE id=?1",
+                    [first.id.to_string()]
+                )
+                .is_err()
+        );
+        drop(org);
+        let mut org = store.open(id).unwrap();
+        assert_eq!(org.recover().unwrap(), 1);
+        org.claim().unwrap().unwrap();
+        assert_eq!(
+            org.organization_context_for_task(first.id).unwrap(),
+            captured
+        );
+        assert_eq!(
+            org.bind_organization_node(&owner, node.node_id, "fixture-node")
+                .unwrap(),
+            node
+        );
+        assert!(matches!(
+            org.bind_organization_node(&owner, Uuid::new_v4(), "other"),
+            Err(Error::Conflict)
+        ));
+        org.verify_audit().unwrap();
+    }
+
+    #[test]
+    fn history_idempotency_pagination_and_restart_preserve_provenance() {
+        let (_temp, store, id, token) = crate::tests::fixture();
+        let mut org = store.open(id).unwrap();
+        let owner = org.authenticate(&token).unwrap();
+        let room = organization_room(&org, &owner);
+        let first = org
+            .post_human_message(&owner, room, "first", "hello", None)
+            .unwrap();
+        let before = org.verify_audit().unwrap();
+        assert_eq!(
+            org.post_human_message(&owner, room, "first", "hello", None)
+                .unwrap(),
+            first
+        );
+        assert_eq!(org.verify_audit().unwrap(), before);
+        assert!(matches!(
+            org.post_human_message(&owner, room, "first", "changed", None),
+            Err(Error::Conflict)
+        ));
+        assert_eq!(
+            first.author,
+            CollaborationAuthor::Human {
+                user_id: owner.user_id
+            }
+        );
+        assert_eq!(first.root_message_id, first.id);
+        let reply = org
+            .post_human_message(&owner, room, "reply", "response", Some(first.id))
+            .unwrap();
+        assert_eq!(reply.hop, 1);
+        assert_eq!(reply.root_message_id, first.id);
+        assert_eq!(reply.expires_at, first.expires_at);
+        for index in 0..3 {
+            org.post_human_message(
+                &owner,
+                room,
+                &format!("next-{index}"),
+                &format!("message {index}"),
+                None,
+            )
+            .unwrap();
+        }
+        let latest = org.room_messages(&owner, room, None, 2).unwrap();
+        assert_eq!(
+            latest
+                .messages
+                .iter()
+                .map(|message| message.content.as_str())
+                .collect::<Vec<_>>(),
+            ["message 1", "message 2"]
+        );
+        let older = org
+            .room_messages(&owner, room, latest.next_before, 2)
+            .unwrap();
+        assert_eq!(
+            older
+                .messages
+                .iter()
+                .map(|message| message.content.as_str())
+                .collect::<Vec<_>>(),
+            ["response", "message 0"]
+        );
+        let oldest = org
+            .room_messages(&owner, room, older.next_before, 2)
+            .unwrap();
+        assert_eq!(oldest.messages, std::slice::from_ref(&first));
+        assert_eq!(oldest.next_before, None);
+        assert!(org.room_messages(&owner, room, None, 101).is_err());
+        drop(org);
+        let mut org = store.open(id).unwrap();
+        assert_eq!(
+            org.post_human_message(&owner, room, "first", "hello", None)
+                .unwrap(),
+            first
+        );
+        assert_eq!(
+            org.room_messages(&owner, room, None, 100)
+                .unwrap()
+                .messages
+                .len(),
+            5
+        );
+        org.verify_audit().unwrap();
+    }
+
+    #[test]
+    fn current_group_membership_grants_history_and_removal_revokes_it() {
+        let (_temp, store, id, token) = crate::tests::fixture();
+        let mut org = store.open(id).unwrap();
+        let owner = org.authenticate(&token).unwrap();
+        let member = user(&mut org, &owner, "member", Role::Member, Scope::Write);
+        let reader = user(&mut org, &owner, "reader", Role::Reader, Scope::Read);
+        let lead = org.agents(&owner).unwrap()[0].id;
+        let member_agent = extra_agent(&mut org, member.user_id, "member-agent");
+        let reader_agent = extra_agent(&mut org, reader.user_id, "reader-agent");
+        let group = org.create_group_room(&owner, "group", &[lead]).unwrap();
+        let old = org
+            .post_human_message(&owner, group.id, "old", "existing group history", None)
+            .unwrap();
+        assert!(matches!(
+            org.room_messages(&member, group.id, None, 20),
+            Err(Error::Forbidden)
+        ));
+        assert_eq!(org.collaboration_rooms(&member).unwrap().len(), 1);
+        org.set_group_members(&owner, group.id, &[lead, member_agent, reader_agent], 0)
+            .unwrap();
+        assert_eq!(
+            org.room_messages(&member, group.id, None, 20)
+                .unwrap()
+                .messages,
+            std::slice::from_ref(&old)
+        );
+        assert_eq!(
+            org.room_messages(&reader, group.id, None, 20)
+                .unwrap()
+                .messages,
+            [old]
+        );
+        org.post_human_message(&member, group.id, "member", "member message", None)
+            .unwrap();
+        assert!(matches!(
+            org.post_human_message(&reader, group.id, "reader", "denied", None),
+            Err(Error::Forbidden)
+        ));
+        org.set_group_members(&owner, group.id, &[lead], 1).unwrap();
+        assert!(matches!(
+            org.room_messages(&member, group.id, None, 20),
+            Err(Error::Forbidden)
+        ));
+        assert!(matches!(
+            org.post_human_message(&member, group.id, "member", "member message", None),
+            Err(Error::Forbidden)
+        ));
+        assert!(matches!(
+            org.set_group_members(&owner, group.id, &[lead], 0),
+            Err(Error::Conflict)
+        ));
+        org.verify_audit().unwrap();
+    }
+
+    #[test]
+    fn running_tasks_derive_agent_authority_and_future_agents_join_org_room() {
+        let (_temp, store, id, token) = crate::tests::fixture();
+        let mut org = store.open(id).unwrap();
+        let owner = org.authenticate(&token).unwrap();
+        let room = organization_room(&org, &owner);
+        let lead = org.agents(&owner).unwrap()[0].id;
+        let group = org.create_group_room(&owner, "lead only", &[lead]).unwrap();
+        let future = extra_agent(&mut org, owner.user_id, "future-agent");
+        let task = task_for_agent(&mut org, &owner, future, "future-task");
+        assert!(matches!(
+            org.post_agent_message(task, room, "agent", "before running", None),
+            Err(Error::Forbidden)
+        ));
+        assert_eq!(org.claim().unwrap().unwrap().id, task);
+        let msg = org
+            .post_agent_message(task, room, "agent", "agent data", None)
+            .unwrap();
+        assert_eq!(
+            msg.author,
+            CollaborationAuthor::Agent {
+                agent_id: future,
+                task_id: task,
+                created_by: owner.user_id
+            }
+        );
+        let count = org.verify_audit().unwrap();
+        assert_eq!(
+            org.post_agent_message(task, room, "agent", "agent data", None)
+                .unwrap(),
+            msg
+        );
+        assert_eq!(org.verify_audit().unwrap(), count);
+        assert!(matches!(
+            org.post_agent_message(task, room, "agent", "changed", None),
+            Err(Error::Conflict)
+        ));
+        assert!(matches!(
+            org.post_agent_message(task, group.id, "group", "denied", None),
+            Err(Error::Forbidden)
+        ));
+        org.set_group_members(&owner, group.id, &[lead, future], 0)
+            .unwrap();
+        org.post_agent_message(task, group.id, "group", "allowed", None)
+            .unwrap();
+        org.complete(task, "finished").unwrap();
+        assert!(matches!(
+            org.post_agent_message(task, room, "late", "late", None),
+            Err(Error::Forbidden)
+        ));
+        org.verify_audit().unwrap();
+    }
+
+    #[test]
+    fn roles_revocation_and_cross_organization_ids_cannot_escape_database() {
+        let (_temp, store, id, token) = crate::tests::fixture();
+        let mut org = store.open(id).unwrap();
+        let owner = org.authenticate(&token).unwrap();
+        let member = user(&mut org, &owner, "member", Role::Member, Scope::Write);
+        let guest = user(&mut org, &owner, "guest", Role::Guest, Scope::Read);
+        let room = organization_room(&org, &owner);
+        assert!(matches!(org.org_charter(&guest), Err(Error::Forbidden)));
+        assert!(matches!(
+            org.collaboration_rooms(&guest),
+            Err(Error::Forbidden)
+        ));
+        assert!(matches!(
+            org.set_org_charter(&member, "purpose", "instructions", 0),
+            Err(Error::Forbidden)
+        ));
+        assert!(matches!(
+            org.create_group_room(&member, "denied", &[org.agents(&owner).unwrap()[0].id]),
+            Err(Error::Forbidden)
+        ));
+        let (other_id, other_token) = store
+            .bootstrap(
+                "Other",
+                "owner",
+                &Secret::new("other synthetic password".into()),
+            )
+            .unwrap();
+        let mut other = store.open(other_id).unwrap();
+        let other_owner = other.authenticate(&other_token).unwrap();
+        assert!(matches!(
+            other.org_charter(&owner),
+            Err(Error::Unauthorized)
+        ));
+        assert!(matches!(
+            other.post_human_message(&owner, room, "cross", "cross", None),
+            Err(Error::Unauthorized)
+        ));
+        assert!(matches!(
+            other.room_messages(&other_owner, room, None, 20),
+            Err(Error::NotFound)
+        ));
+        org.conn
+            .execute(
+                "UPDATE tokens SET revoked=1 WHERE id=?1",
+                [member.token_id.to_string()],
+            )
+            .unwrap();
+        assert!(matches!(
+            org.post_human_message(&member, room, "revoked", "denied", None),
+            Err(Error::Unauthorized)
+        ));
+        assert!(matches!(org.org_charter(&member), Err(Error::Unauthorized)));
+        org.conn
+            .execute(
+                "UPDATE tokens SET revoked=1 WHERE id=?1",
+                [owner.token_id.to_string()],
+            )
+            .unwrap();
+        assert!(matches!(
+            org.set_org_charter(&owner, "revoked", "denied", 0),
+            Err(Error::Unauthorized)
+        ));
+    }
+
+    #[test]
+    fn policy_bridges_and_node_binding_require_explicit_administrator_consent() {
+        let (_temp, store, id, token) = crate::tests::fixture();
+        let mut org = store.open(id).unwrap();
+        let owner = org.authenticate(&token).unwrap();
+        let member = user(&mut org, &owner, "member", Role::Member, Scope::Write);
+        let mut settings = org.proactive_collaboration_policy(&owner).unwrap();
+        assert!(!settings.enabled);
+        settings.enabled = true;
+        assert!(matches!(
+            org.set_proactive_collaboration_policy(&member, &settings),
+            Err(Error::Forbidden)
+        ));
+        let enabled = org
+            .set_proactive_collaboration_policy(&owner, &settings)
+            .unwrap();
+        assert!(enabled.enabled);
+        assert_eq!(enabled.revision, 1);
+        assert!(matches!(
+            org.set_proactive_collaboration_policy(&owner, &settings),
+            Err(Error::Conflict)
+        ));
+        settings.revision = 1;
+        settings.max_turns = 9;
+        assert!(matches!(
+            org.set_proactive_collaboration_policy(&owner, &settings),
+            Err(Error::InvalidInput)
+        ));
+        let remote_org = Uuid::new_v4();
+        let remote_node = Uuid::new_v4();
+        assert!(matches!(
+            org.create_cross_organization_bridge(
+                &member,
+                remote_org,
+                remote_node,
+                &[BridgeCapability::ManualMessages]
+            ),
+            Err(Error::Forbidden)
+        ));
+        let bridge = org
+            .create_cross_organization_bridge(
+                &owner,
+                remote_org,
+                remote_node,
+                &[BridgeCapability::ManualMessages],
+            )
+            .unwrap();
+        assert!(!bridge.enabled);
+        assert_eq!(bridge.approved_by, None);
+        assert!(matches!(
+            org.create_cross_organization_bridge(
+                &owner,
+                id,
+                remote_node,
+                &[BridgeCapability::ManualMessages]
+            ),
+            Err(Error::InvalidInput)
+        ));
+        assert!(matches!(
+            org.set_cross_organization_bridge_enabled(&member, bridge.id, true, 0),
+            Err(Error::Forbidden)
+        ));
+        let approved = org
+            .set_cross_organization_bridge_enabled(&owner, bridge.id, true, 0)
+            .unwrap();
+        assert_eq!(approved.approved_by, Some(owner.user_id));
+        assert!(approved.approved_at.is_some());
+        assert!(matches!(
+            org.set_cross_organization_bridge_enabled(&owner, bridge.id, true, 0),
+            Err(Error::Conflict)
+        ));
+        assert!(matches!(
+            org.bind_organization_node(&member, remote_node, "denied"),
+            Err(Error::Forbidden)
+        ));
+        let binding = org
+            .bind_organization_node(&owner, Uuid::new_v4(), "local node")
+            .unwrap();
+        assert_eq!(binding.organization_id, id);
+        assert!(
+            org.conn
+                .execute(
+                    "UPDATE organization_node_binding SET organization_id=?1",
+                    [remote_org.to_string()]
+                )
+                .is_err()
+        );
+        assert!(
+            org.conn
+                .execute("DELETE FROM organization_node_binding", [])
+                .is_err()
+        );
+        let queued: i64 = org
+            .conn
+            .query_row("SELECT COUNT(*) FROM tasks", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(queued, 0, "configuration must not create autonomous tasks");
+        drop(org);
+        let org = store.open(id).unwrap();
+        assert!(org.proactive_collaboration_policy(&owner).unwrap().enabled);
+        assert_eq!(org.cross_organization_bridges(&owner).unwrap(), [approved]);
+        org.verify_audit().unwrap();
+    }
+
+    #[test]
+    fn text_membership_hop_and_expiry_bounds_are_enforced() {
+        let (_temp, store, id, token) = crate::tests::fixture();
+        let mut org = store.open(id).unwrap();
+        let owner = org.authenticate(&token).unwrap();
+        let room = organization_room(&org, &owner);
+        let agent = org.agents(&owner).unwrap()[0].id;
+        assert!(
+            org.set_org_charter(&owner, &"x".repeat(2049), "", 0)
+                .is_err()
+        );
+        assert!(
+            org.set_agent_description(&owner, agent, &"x".repeat(1025), 0)
+                .is_err()
+        );
+        assert!(
+            org.set_agent_description(&owner, agent, "x", i64::MAX)
+                .is_err()
+        );
+        assert!(
+            org.create_group_room(&owner, "duplicate", &[agent, agent])
+                .is_err()
+        );
+        assert!(
+            org.create_group_room(&owner, "large", &vec![agent; 33])
+                .is_err()
+        );
+        assert!(org.set_group_members(&owner, room, &[agent], 0).is_err());
+        assert!(
+            org.post_human_message(&owner, room, "oversize", &"€".repeat(10923), None)
+                .is_err()
+        );
+        assert!(
+            org.post_human_message(&owner, room, "empty", "  ", None)
+                .is_err()
+        );
+        let mut current = org
+            .post_human_message(&owner, room, "root", "root", None)
+            .unwrap();
+        for index in 1..=8 {
+            current = org
+                .post_human_message(
+                    &owner,
+                    room,
+                    &format!("hop-{index}"),
+                    "reply",
+                    Some(current.id),
+                )
+                .unwrap();
+        }
+        assert_eq!(current.hop, 8);
+        assert!(
+            org.post_human_message(&owner, room, "hop-9", "reply", Some(current.id))
+                .is_err()
+        );
+        let expiring = org
+            .post_human_message(&owner, room, "expire", "expire", None)
+            .unwrap();
+        org.conn
+            .execute(
+                "UPDATE collaboration_messages SET expires_at=?1 WHERE id=?2",
+                params![now().unwrap() - 1, expiring.id.to_string()],
+            )
+            .unwrap();
+        assert!(
+            org.post_human_message(&owner, room, "expired-reply", "reply", Some(expiring.id))
+                .is_err()
+        );
+        assert!(
+            org.room_messages(&owner, room, None, 100)
+                .unwrap()
+                .messages
+                .iter()
+                .any(|message| message.id == expiring.id),
+            "expiry does not delete durable history"
+        );
+        let group = org.create_group_room(&owner, "other", &[agent]).unwrap();
+        assert!(
+            org.post_human_message(&owner, group.id, "cross-room", "reply", Some(current.id))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn directory_snapshots_are_bounded_and_keep_the_selected_agent() {
+        let (_temp, store, id, token) = crate::tests::fixture();
+        let mut org = store.open(id).unwrap();
+        let owner = org.authenticate(&token).unwrap();
+        let mut selected = Uuid::nil();
+        for index in 0..34 {
+            selected = extra_agent(&mut org, owner.user_id, &format!("extra-{index}"));
+        }
+        let (entries, truncated) = org.agent_directory(&owner).unwrap();
+        assert_eq!(entries.len(), 32);
+        assert!(truncated);
+        let task = task_for_agent(&mut org, &owner, selected, "directory-cap");
+        let snapshot = org.organization_context_for_task(task).unwrap();
+        assert_eq!(snapshot.agent_directory.len(), 32);
+        assert!(snapshot.directory_truncated);
+        assert_eq!(snapshot.agent_directory[0].agent_id, selected);
+    }
+
+    #[test]
+    fn version_nine_migration_preserves_and_freezes_existing_jobs() {
+        let (_temp, store, id, token) = crate::tests::fixture();
+        let mut org = store.open(id).unwrap();
+        let owner = org.authenticate(&token).unwrap();
+        let task = org
+            .enqueue(&owner, "legacy", false, false, "legacy")
+            .unwrap();
+        org.conn.execute_batch("DROP TRIGGER task_organization_context_immutable; ALTER TABLE tasks DROP COLUMN organization_context; DROP TABLE collaboration_dispatch; DROP TABLE agent_collaboration_grants; DROP TABLE collaboration_messages; DROP TABLE collaboration_room_members; DROP TABLE collaboration_rooms; DROP TABLE agent_descriptions; DROP TABLE organization_charter; DROP TABLE proactive_collaboration_policy; DROP TABLE organization_node_binding; DROP TABLE cross_organization_bridges; PRAGMA user_version=9;").unwrap();
+        drop(org);
+        let mut org = store.open(id).unwrap();
+        assert_eq!(
+            org.conn
+                .pragma_query_value::<i64, _>(None, "user_version", |row| row.get(0))
+                .unwrap(),
+            11
+        );
+        let snapshot = org.organization_context_for_task(task.id).unwrap();
+        assert_eq!(snapshot.charter.revision, 0);
+        org.set_org_charter(&owner, "future only", "new", 0)
+            .unwrap();
+        assert_eq!(
+            org.organization_context_for_task(task.id).unwrap(),
+            snapshot
+        );
+        assert_eq!(org.claim().unwrap().unwrap().id, task.id);
+        org.verify_audit().unwrap();
+    }
+
+    #[test]
+    fn failed_audit_rolls_back_message_and_charter_mutation() {
+        let (_temp, store, id, token) = crate::tests::fixture();
+        let mut org = store.open(id).unwrap();
+        let owner = org.authenticate(&token).unwrap();
+        let room = organization_room(&org, &owner);
+        org.conn.execute_batch("CREATE TRIGGER reject_collaboration_audit BEFORE INSERT ON audit WHEN NEW.action LIKE 'collaboration.%' OR NEW.action='organization.charter_updated' BEGIN SELECT RAISE(ABORT,'fixture_audit_failure'); END;").unwrap();
+        assert!(matches!(
+            org.post_human_message(&owner, room, "rollback", "must roll back", None),
+            Err(Error::Storage)
+        ));
+        assert!(
+            org.room_messages(&owner, room, None, 20)
+                .unwrap()
+                .messages
+                .is_empty()
+        );
+        assert!(matches!(
+            org.set_org_charter(&owner, "must roll back", "", 0),
+            Err(Error::Storage)
+        ));
+        assert_eq!(org.org_charter(&owner).unwrap().revision, 0);
+        org.verify_audit().unwrap();
+    }
+    fn enable_dispatch(org: &mut OrgStore, actor: &Principal) -> ProactiveCollaborationPolicy {
+        let mut settings = org.proactive_collaboration_policy(actor).unwrap();
+        settings.enabled = true;
+        settings.max_turns = 8;
+        let settings = org
+            .set_proactive_collaboration_policy(actor, &settings)
+            .unwrap();
+        org.conn
+            .execute(
+                "UPDATE proactive_collaboration_policy SET last_proactive_at=?1",
+                [now().unwrap()],
+            )
+            .unwrap();
+        settings
+    }
+    #[test]
+    fn durable_dispatch_freezes_room_context_and_completes_with_task_provenance() {
+        let (_temp, store, id, token) = crate::tests::fixture();
+        let mut org = store.open(id).unwrap();
+        let owner = org.authenticate(&token).unwrap();
+        let lead = org.agents(&owner).unwrap()[0].id;
+        let other = extra_agent(&mut org, owner.user_id, "collaborator");
+        let group = org
+            .create_group_room(&owner, "team", &[lead, other])
+            .unwrap();
+        let root = org
+            .post_human_message(
+                &owner,
+                group.id,
+                "dispatch-root",
+                "Discuss the next step",
+                None,
+            )
+            .unwrap();
+        assert_eq!(
+            org.dispatch_collaboration(None).unwrap(),
+            0,
+            "default policy is off"
+        );
+        let mut settings = enable_dispatch(&mut org, &owner);
+        settings.max_turns = 2;
+        org.set_proactive_collaboration_policy(&owner, &settings)
+            .unwrap();
+        assert_eq!(org.dispatch_collaboration(None).unwrap(), 2);
+        assert_eq!(org.dispatch_collaboration(None).unwrap(), 0);
+        let task = org.claim().unwrap().unwrap();
+        let context = org
+            .collaboration_context_for_task(task.id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(context.messages, std::slice::from_ref(&root));
+        assert_eq!(
+            org.organization_context_for_task(task.id)
+                .unwrap()
+                .collaboration,
+            Some(context.clone())
+        );
+        org.post_human_message(&owner, group.id, "later", "Later history", None)
+            .unwrap();
+        assert_eq!(
+            org.dispatch_collaboration(None).unwrap(),
+            0,
+            "cooldown also blocks a fresh message"
+        );
+        assert_eq!(
+            org.collaboration_context_for_task(task.id).unwrap(),
+            Some(context)
+        );
+        assert!(
+            org.complete_collaboration_task(task.id, "Agent response")
+                .unwrap()
+        );
+        let history = org.room_messages(&owner, group.id, None, 100).unwrap();
+        let reply = history.messages.last().unwrap();
+        assert_eq!(reply.reply_to, Some(root.id));
+        assert_eq!(reply.root_message_id, root.id);
+        assert_eq!(reply.expires_at, root.expires_at);
+        assert!(
+            matches!(reply.author,CollaborationAuthor::Agent{agent_id,task_id,created_by} if agent_id==task.agent_id && task_id==task.id && created_by==owner.user_id)
+        );
+        let second = org.claim().unwrap().unwrap();
+        org.complete_collaboration_task(second.id, "Second response")
+            .unwrap();
+        org.conn
+            .execute("UPDATE collaboration_dispatch SET created_at=0", [])
+            .unwrap_err();
+        drop(org);
+        let org = store.open(id).unwrap();
+        assert_eq!(
+            org.collaboration_context_for_task(task.id)
+                .unwrap()
+                .unwrap()
+                .root_message_id,
+            root.id
+        );
+        org.verify_audit().unwrap();
+    }
+    #[test]
+    fn paid_collaboration_requires_personal_consent_and_explicit_unknown_quota_policy() {
+        let (_temp, store, id, token) = crate::tests::fixture();
+        let mut org = store.open(id).unwrap();
+        let owner = org.authenticate(&token).unwrap();
+        let member = user(&mut org, &owner, "paid-owner", Role::Member, Scope::Write);
+        let paid = extra_agent(&mut org, member.user_id, "paid-agent");
+        org.conn.execute("UPDATE profiles SET kind='codex_cli' WHERE id=(SELECT profile_id FROM agents WHERE id=?1)",[paid.to_string()]).unwrap();
+        let group = org.create_group_room(&owner, "paid team", &[paid]).unwrap();
+        org.post_human_message(&owner, group.id, "paid-root", "Review this", None)
+            .unwrap();
+        let mut settings = enable_dispatch(&mut org, &owner);
+        assert!(matches!(
+            org.set_agent_collaboration_consent(&owner, paid, true),
+            Err(Error::Forbidden)
+        ));
+        assert_eq!(
+            org.dispatch_collaboration(Some(100)).unwrap(),
+            0,
+            "admin cannot borrow a personal profile"
+        );
+        org.set_agent_collaboration_consent(&member, paid, true)
+            .unwrap();
+        assert_eq!(
+            org.dispatch_collaboration(None).unwrap(),
+            0,
+            "unknown quota defaults closed"
+        );
+        settings.allow_unknown_subscription_quota = true;
+        org.set_proactive_collaboration_policy(&owner, &settings)
+            .unwrap();
+        assert_eq!(
+            org.dispatch_collaboration(Some(1)).unwrap(),
+            0,
+            "known low quota stays blocked"
+        );
+        assert_eq!(org.dispatch_collaboration(None).unwrap(), 1);
+        let task = org.claim().unwrap().unwrap();
+        assert_eq!(task.agent_id, paid);
+        let creator: String = org
+            .conn
+            .query_row(
+                "SELECT created_by FROM tasks WHERE id=?1",
+                [task.id.to_string()],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(creator, member.user_id.to_string());
+        assert_eq!(
+            org.profile_for_task(task.id).unwrap().owner_user_id,
+            member.user_id
+        );
+        let mut current = org.proactive_collaboration_policy(&owner).unwrap();
+        current.allow_unknown_subscription_quota = false;
+        org.set_proactive_collaboration_policy(&owner, &current)
+            .unwrap();
+        assert!(matches!(
+            org.profile_for_task(task.id),
+            Err(Error::Forbidden)
+        ));
+        current = org.proactive_collaboration_policy(&owner).unwrap();
+        current.allow_unknown_subscription_quota = true;
+        org.set_proactive_collaboration_policy(&owner, &current)
+            .unwrap();
+        org.set_agent_collaboration_consent(&member, paid, false)
+            .unwrap();
+        assert!(matches!(
+            org.profile_for_task(task.id),
+            Err(Error::Forbidden)
+        ));
+        org.set_agent_collaboration_consent(&member, paid, true)
+            .unwrap();
+        let other_profile: String = org
+            .conn
+            .query_row("SELECT profile_id FROM agents WHERE name='lead'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        org.conn
+            .execute(
+                "UPDATE agents SET profile_id=?1 WHERE id=?2",
+                params![other_profile, paid.to_string()],
+            )
+            .unwrap();
+        assert!(matches!(
+            org.profile_for_task(task.id),
+            Err(Error::Forbidden)
+        ));
+        org.conn
+            .execute(
+                "UPDATE agents SET profile_id=?1 WHERE id=?2",
+                params![task.profile_id.to_string(), paid.to_string()],
+            )
+            .unwrap();
+        assert!(org.profile_for_task(task.id).is_ok());
+        org.conn
+            .execute(
+                "UPDATE tokens SET revoked=1 WHERE id=?1",
+                [member.token_id.to_string()],
+            )
+            .unwrap();
+        assert!(matches!(
+            org.profile_for_task(task.id),
+            Err(Error::Forbidden)
+        ));
+        assert!(matches!(
+            org.complete_collaboration_task(task.id, "must not publish"),
+            Err(Error::Forbidden)
+        ));
+        assert_eq!(
+            org.room_messages(&owner, group.id, None, 100)
+                .unwrap()
+                .messages
+                .len(),
+            1
+        );
+    }
+    #[test]
+    fn queued_collaboration_rechecks_origin_policy_membership_and_expiry() {
+        let (_temp, store, id, token) = crate::tests::fixture();
+        let mut org = store.open(id).unwrap();
+        let owner = org.authenticate(&token).unwrap();
+        let member = user(&mut org, &owner, "origin", Role::Member, Scope::Write);
+        let lead = org.agents(&owner).unwrap()[0].id;
+        let member_agent = extra_agent(&mut org, member.user_id, "origin-agent");
+        let group = org
+            .create_group_room(&owner, "private", &[lead, member_agent])
+            .unwrap();
+        let root = org
+            .post_human_message(&member, group.id, "origin-root", "Hello", None)
+            .unwrap();
+        enable_dispatch(&mut org, &owner);
+        assert_eq!(org.dispatch_collaboration(None).unwrap(), 2);
+        let task = org.claim().unwrap().unwrap();
+        org.conn
+            .execute(
+                "UPDATE tokens SET revoked=1 WHERE id=?1",
+                [member.token_id.to_string()],
+            )
+            .unwrap();
+        assert!(matches!(
+            org.profile_for_task(task.id),
+            Err(Error::Forbidden)
+        ));
+        org.conn
+            .execute(
+                "UPDATE tokens SET revoked=0 WHERE id=?1",
+                [member.token_id.to_string()],
+            )
+            .unwrap();
+        org.set_group_members(
+            &owner,
+            group.id,
+            &[if task.agent_id == lead {
+                member_agent
+            } else {
+                lead
+            }],
+            0,
+        )
+        .unwrap();
+        assert!(matches!(
+            org.profile_for_task(task.id),
+            Err(Error::Forbidden)
+        ));
+        org.set_group_members(&owner, group.id, &[lead, member_agent], 1)
+            .unwrap();
+        org.conn
+            .execute(
+                "UPDATE collaboration_messages SET expires_at=0 WHERE id=?1",
+                [root.id.to_string()],
+            )
+            .unwrap();
+        assert!(matches!(
+            org.profile_for_task(task.id),
+            Err(Error::Forbidden)
+        ));
+        org.conn
+            .execute(
+                "UPDATE collaboration_messages SET expires_at=?1 WHERE id=?2",
+                params![now().unwrap() + 60, root.id.to_string()],
+            )
+            .unwrap();
+        let mut policy = org.proactive_collaboration_policy(&owner).unwrap();
+        policy.enabled = false;
+        org.set_proactive_collaboration_policy(&owner, &policy)
+            .unwrap();
+        assert!(matches!(
+            org.profile_for_task(task.id),
+            Err(Error::Forbidden)
+        ));
+    }
+    #[test]
+    fn periodic_dispatch_is_bounded_by_hourly_budget_and_survives_restart() {
+        let (_temp, store, id, token) = crate::tests::fixture();
+        let mut org = store.open(id).unwrap();
+        let owner = org.authenticate(&token).unwrap();
+        let mut settings = org.proactive_collaboration_policy(&owner).unwrap();
+        settings.enabled = true;
+        settings.max_tasks_per_hour = 1;
+        org.set_proactive_collaboration_policy(&owner, &settings)
+            .unwrap();
+        assert_eq!(org.dispatch_collaboration(None).unwrap(), 1);
+        let task = org.claim().unwrap().unwrap();
+        assert!(
+            org.complete_collaboration_task(task.id, "Scheduled answer")
+                .unwrap()
+        );
+        assert_eq!(org.dispatch_collaboration(None).unwrap(), 0);
+        drop(org);
+        let mut org = store.open(id).unwrap();
+        assert_eq!(org.dispatch_collaboration(None).unwrap(), 0);
+        let count: i64 = org
+            .conn
+            .query_row("SELECT count(*) FROM tasks", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(count, 1);
+        org.verify_audit().unwrap();
+    }
+    #[test]
+    fn concurrent_dispatchers_deduplicate_the_same_message_and_agent() {
+        let (_temp, store, id, token) = crate::tests::fixture();
+        let mut org = store.open(id).unwrap();
+        let owner = org.authenticate(&token).unwrap();
+        extra_agent(&mut org, owner.user_id, "parallel-agent");
+        let room = organization_room(&org, &owner);
+        org.post_human_message(&owner, room, "parallel-root", "Coordinate", None)
+            .unwrap();
+        enable_dispatch(&mut org, &owner);
+        drop(org);
+        let a = store.open(id).unwrap();
+        let b = store.open(id).unwrap();
+        let left = std::thread::spawn(move || {
+            let mut a = a;
+            a.dispatch_collaboration(None).unwrap()
+        });
+        let right = std::thread::spawn(move || {
+            let mut b = b;
+            b.dispatch_collaboration(None).unwrap()
+        });
+        assert_eq!(left.join().unwrap() + right.join().unwrap(), 2);
+        let org = store.open(id).unwrap();
+        let duplicates:i64=org.conn.query_row("SELECT COUNT(*) FROM (SELECT message_id,agent_id,COUNT(*) n FROM collaboration_dispatch GROUP BY message_id,agent_id HAVING n>1)",[],|r|r.get(0)).unwrap();
+        assert_eq!(duplicates, 0);
+        org.verify_audit().unwrap();
+    }
+    #[test]
+    fn failed_dispatch_audit_rolls_back_queue_and_deduplication_record() {
+        let (_temp, store, id, token) = crate::tests::fixture();
+        let mut org = store.open(id).unwrap();
+        let owner = org.authenticate(&token).unwrap();
+        let room = organization_room(&org, &owner);
+        org.post_human_message(&owner, room, "rollback-dispatch", "Coordinate", None)
+            .unwrap();
+        enable_dispatch(&mut org, &owner);
+        org.conn.execute_batch("CREATE TRIGGER reject_dispatch_audit BEFORE INSERT ON audit WHEN NEW.action='collaboration.task_dispatched' BEGIN SELECT RAISE(ABORT,'fixture_audit_failure'); END;").unwrap();
+        assert!(matches!(
+            org.dispatch_collaboration(None),
+            Err(Error::Storage)
+        ));
+        let count: i64 = org
+            .conn
+            .query_row("SELECT COUNT(*) FROM tasks", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(count, 0);
+        let count: i64 = org
+            .conn
+            .query_row("SELECT COUNT(*) FROM collaboration_dispatch", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(count, 0);
+        org.conn
+            .execute_batch("DROP TRIGGER reject_dispatch_audit")
+            .unwrap();
+        assert_eq!(org.dispatch_collaboration(None).unwrap(), 1);
+        org.verify_audit().unwrap();
+    }
+
+    #[test]
+    fn root_turn_budget_limits_future_agents_too() {
+        let (_temp, store, id, token) = crate::tests::fixture();
+        let mut org = store.open(id).unwrap();
+        let owner = org.authenticate(&token).unwrap();
+        extra_agent(&mut org, owner.user_id, "second-turn-agent");
+        let room = organization_room(&org, &owner);
+        let root = org
+            .post_human_message(&owner, room, "turn-root", "Coordinate", None)
+            .unwrap();
+        let mut settings = enable_dispatch(&mut org, &owner);
+        settings.max_turns = 1;
+        org.set_proactive_collaboration_policy(&owner, &settings)
+            .unwrap();
+        assert_eq!(org.dispatch_collaboration(None).unwrap(), 1);
+        let task = org.claim().unwrap().unwrap();
+        org.complete_collaboration_task(task.id, "Response")
+            .unwrap();
+        extra_agent(&mut org, owner.user_id, "future-turn-agent");
+        assert_eq!(org.dispatch_collaboration(None).unwrap(), 0);
+        let turns: i64 = org
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM collaboration_dispatch WHERE root_message_id=?1",
+                [root.id.to_string()],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(turns, 1);
+        org.verify_audit().unwrap();
+    }
+    #[test]
+    fn dispatch_context_caps_history_count_and_total_content_bytes() {
+        let (_temp, store, id, token) = crate::tests::fixture();
+        let mut org = store.open(id).unwrap();
+        let owner = org.authenticate(&token).unwrap();
+        let room = organization_room(&org, &owner);
+        for i in 0..25 {
+            org.post_human_message(
+                &owner,
+                room,
+                &format!("history-{i}"),
+                &"x".repeat(2000),
+                None,
+            )
+            .unwrap();
+        }
+        org.conn
+            .execute("UPDATE collaboration_messages SET expires_at=0", [])
+            .unwrap();
+        let root = org
+            .post_human_message(&owner, room, "new-history-root", "now", None)
+            .unwrap();
+        enable_dispatch(&mut org, &owner);
+        assert_eq!(org.dispatch_collaboration(None).unwrap(), 1);
+        let task = org.claim().unwrap().unwrap();
+        let context = org
+            .collaboration_context_for_task(task.id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(context.root_message_id, root.id);
+        assert!(context.messages.len() <= 20);
+        assert!(
+            context
+                .messages
+                .iter()
+                .map(|message| message.content.len())
+                .sum::<usize>()
+                <= 32768
+        );
+        assert_eq!(context.messages.last().unwrap().id, root.id);
+        assert!(context.messages.len() > 1);
+    }
+    #[test]
+    fn failed_completion_audit_rolls_back_reply_and_task_transition() {
+        let (_temp, store, id, token) = crate::tests::fixture();
+        let mut org = store.open(id).unwrap();
+        let owner = org.authenticate(&token).unwrap();
+        let room = organization_room(&org, &owner);
+        org.post_human_message(&owner, room, "completion-root", "Coordinate", None)
+            .unwrap();
+        enable_dispatch(&mut org, &owner);
+        assert_eq!(org.dispatch_collaboration(None).unwrap(), 1);
+        let task = org.claim().unwrap().unwrap();
+        org.conn.execute_batch("CREATE TRIGGER reject_completion_audit BEFORE INSERT ON audit WHEN NEW.action='task.completed' BEGIN SELECT RAISE(ABORT,'fixture_audit_failure'); END;").unwrap();
+        assert!(matches!(
+            org.complete_collaboration_task(task.id, "Atomic reply"),
+            Err(Error::Storage)
+        ));
+        assert_eq!(org.task(&owner, task.id).unwrap().state, "running");
+        assert_eq!(
+            org.room_messages(&owner, room, None, 100)
+                .unwrap()
+                .messages
+                .len(),
+            1
+        );
+        org.conn
+            .execute_batch("DROP TRIGGER reject_completion_audit")
+            .unwrap();
+        assert!(
+            org.complete_collaboration_task(task.id, "Atomic reply")
+                .unwrap()
+        );
+        assert_eq!(org.task(&owner, task.id).unwrap().state, "completed");
+        assert_eq!(
+            org.room_messages(&owner, room, None, 100)
+                .unwrap()
+                .messages
+                .len(),
+            2
+        );
+        assert!(matches!(
+            org.complete_collaboration_task(task.id, "Atomic reply"),
+            Err(Error::Conflict)
+        ));
+        org.verify_audit().unwrap();
+    }
+}

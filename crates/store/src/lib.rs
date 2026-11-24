@@ -11,6 +11,7 @@ use std::{
 };
 
 mod approvals;
+mod collaboration;
 mod identity;
 mod keystore;
 mod lifecycle;
@@ -20,7 +21,7 @@ mod sessions;
 mod telegram;
 mod telegram_delivery;
 
-const SCHEMA_VERSION: i64 = 9;
+const SCHEMA_VERSION: i64 = 11;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -237,6 +238,15 @@ impl OrgStore {
                 tx.execute_batch(include_str!("../migrations/009-profile-owners.sql"))
                     .map_err(storage)?;
             }
+            if current < 10 {
+                tx.execute_batch(include_str!("../migrations/010-collaboration.sql"))
+                    .map_err(storage)?;
+                collaboration::initialize_collaboration_snapshots(&tx)?;
+            }
+            if current < 11 {
+                tx.execute_batch(include_str!("../migrations/011-collaboration-dispatch.sql"))
+                    .map_err(storage)?;
+            }
             tx.commit().map_err(storage)?;
         }
         Ok(Self {
@@ -402,6 +412,7 @@ impl OrgStore {
             "queued"
         };
         tx.execute("INSERT INTO tasks(id,input,state,shared,created_by,idempotency_key,created_at,requires_approval,execution,agent_id,profile_id,session_id,context_summary,context_revision,enqueue_seq) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,(SELECT COALESCE(MAX(enqueue_seq),0)+1 FROM tasks))",params![id.to_string(),input,state,shared,actor.user_id.to_string(),key,now()?,approval,execution,agent_id.to_string(),profile_id.to_string(),session_id.map(|id|id.to_string()),summary,revision]).map_err(storage)?;
+        collaboration::freeze_organization_context(&tx, id)?;
         audit(
             &tx,
             &actor.user_id.to_string(),
@@ -441,6 +452,7 @@ impl OrgStore {
             session_id: session.map(uuid).transpose()?,
         };
         actor.read(task.shared)?;
+        self.authorize_collaboration_task_read(actor, id)?;
         Ok(task)
     }
     pub fn events(&self, actor: &Principal, task: Uuid, after: i64) -> Result<Vec<Event>> {
@@ -533,6 +545,7 @@ impl OrgStore {
         audit(&tx, "daemon", "task.started", &id.to_string())?;
         event(&tx, id, "running", "")?;
         sessions::capture(&tx, id)?;
+        collaboration::freeze_organization_context(&tx, id)?;
         tx.commit().map_err(storage)?;
         Ok(Some(task))
     }

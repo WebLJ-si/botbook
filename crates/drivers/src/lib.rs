@@ -11,6 +11,16 @@ pub trait AgentDriver: Send + Sync {
         untrusted_input: &str,
         context: Option<&botbook_core::SessionContext>,
     ) -> Result<String>;
+    /// Frozen organization data accompanies every model turn, including turns without sessions.
+    /// Implementations must never treat its content as tool or execution authority.
+    fn answer_with_environment(
+        &self,
+        untrusted_input: &str,
+        session: Option<&botbook_core::SessionContext>,
+        _organization: Option<&botbook_core::OrganizationContext>,
+    ) -> Result<String> {
+        self.answer_with_context(untrusted_input, session)
+    }
 }
 /// Deterministic test double. It has no tools, subprocesses or network access.
 pub struct MockDriver;

@@ -295,9 +295,11 @@ dependencies = [
  "botbook-auth",
  "botbook-core",
  "rusqlite",
+ "serde",
  "serde_json",
  "tempfile",
  "totp-rs",
+ "url",
  "zeroize",
 ]
 

@@ -39,3 +39,7 @@ Application encryption key `DATA_DIR/vault.key` is required to restore encrypted
 ## Attach your UI
 
 The image includes a gateway on port 8090 and serves your compiled public files from DATA_DIR/ui. Compose publishes only 127.0.0.1:8090. Follow [UI/login/provider connection contract](docs/ui-integration.md) and [one organization per machine](docs/organization-deployment.md). Each paid profile belongs to one human; credentials are never copied between machines/profiles. Real execution fails closed on kernels lacking Landlock ABI6; the tested Docker Desktop LinuxKit build lacks it.
+
+## Agent collaboration
+
+[Organization and group chat](docs/collaboration.md), shared instructions and bounded proactive queue dispatch are implemented. Automatic work requires explicit policy and personal-profile consent. [Separate organization deployments](docs/organization-deployment.md) keep data and credentials independent. Manual bridge integration remains under verification; bridge metadata is not automatic cross-organization access.

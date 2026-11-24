@@ -151,6 +151,7 @@ impl OrgStore {
             .optional()
             .map_err(storage)?
             .ok_or(Error::NotFound)?;
+        super::collaboration::authorize_collaboration_task(&tx, task)?;
         authorize_profile_use(&tx, uuid(user)?, uuid(profile.clone())?)?;
         tx.commit().map_err(storage)?;
         self.profile_for_worker(uuid(profile)?)
@@ -338,6 +339,13 @@ impl OrgStore {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage)?;
+        validate_actor(&tx, actor)?;
+        let count: i64 = tx
+            .query_row("SELECT COUNT(*) FROM agents", [], |row| row.get(0))
+            .map_err(storage)?;
+        if usize::try_from(count).map_err(storage)? >= botbook_core::MAX_ORGANIZATION_AGENTS {
+            return Err(Error::InvalidInput);
+        }
         let exists: bool = tx
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM agents WHERE name=?1)",
@@ -398,6 +406,25 @@ mod tests {
     use super::*;
     use crate::tests::fixture;
     use botbook_core::{EnqueueRequest, Execution};
+    #[test]
+    fn configured_agents_fit_the_shared_directory_limit() {
+        let (_dir, store, id, token) = fixture();
+        let mut db = store.open(id).unwrap();
+        let actor = db.authenticate(&token).unwrap();
+        let profile = db.agents(&actor).unwrap()[0].profile_id;
+        for index in 1..botbook_core::MAX_ORGANIZATION_AGENTS {
+            db.create_agent(&actor, &format!("agent-{index}"), profile)
+                .unwrap();
+        }
+        assert!(matches!(
+            db.create_agent(&actor, "one-too-many", profile),
+            Err(Error::InvalidInput)
+        ));
+        let (directory, truncated) = db.agent_directory(&actor).unwrap();
+        assert_eq!(directory.len(), botbook_core::MAX_ORGANIZATION_AGENTS);
+        assert!(!truncated);
+        db.verify_audit().unwrap();
+    }
     #[test]
     fn paid_profiles_are_owned_and_cannot_be_borrowed_even_by_another_admin() {
         let (_dir, store, org, owner_token) = fixture();
@@ -477,28 +504,62 @@ mod tests {
     }
     #[test]
     fn version_eight_migration_recovers_profile_creator_and_default_owner() {
-        let (_dir, store, org, owner_token) = fixture();
-        let mut db = store.open(org).unwrap();
-        let owner = db.authenticate(&owner_token).unwrap();
-        let admin_token = db
-            .create_user(
-                &owner,
-                "colleague",
-                &botbook_core::Secret::new("colleague password fixture".into()),
-                botbook_core::Role::Admin,
-                botbook_core::Scope::Admin,
-            )
-            .unwrap();
-        let admin = db.authenticate(&admin_token).unwrap();
-        let profile = db
-            .create_profile(&admin, "personal", DriverKind::CodexCli, false)
-            .unwrap();
-        db.conn.execute_batch("DROP TRIGGER profile_owner_required; DROP TRIGGER profile_owner_immutable; ALTER TABLE profiles DROP COLUMN owner_user_id; ALTER TABLE tasks DROP COLUMN not_before; PRAGMA user_version=8;").unwrap();
-        drop(db);
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::Store::new(dir.path()).unwrap();
+        let org = Uuid::new_v4();
+        let owner_id = Uuid::new_v4();
+        let admin_id = Uuid::new_v4();
+        let personal_id = Uuid::new_v4();
+        let mock_id = Uuid::new_v4();
+        let folder = dir.path().join("organizations").join(org.to_string());
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut conn = rusqlite::Connection::open(folder.join("store.sqlite")).unwrap();
+        // Construct an actual version-eight database, without later tables or triggers.
+        for migration in [
+            include_str!("../migrations/001.sql"),
+            include_str!("../migrations/002-identity.sql"),
+            include_str!("../migrations/003-mfa.sql"),
+            include_str!("../migrations/004-mechanical.sql"),
+            include_str!("../migrations/005-profiles.sql"),
+            include_str!("../migrations/006-sessions.sql"),
+            include_str!("../migrations/007-telegram.sql"),
+            include_str!("../migrations/008-telegram-delivery.sql"),
+        ] {
+            conn.execute_batch(migration).unwrap();
+        }
+        let tx = conn.transaction().unwrap();
+        tx.execute(
+            "INSERT INTO organization VALUES(?1,'Legacy')",
+            [org.to_string()],
+        )
+        .unwrap();
+        tx.execute(
+            "INSERT INTO users VALUES(?1,'owner','fixture-hash','owner')",
+            [owner_id.to_string()],
+        )
+        .unwrap();
+        tx.execute(
+            "INSERT INTO users VALUES(?1,'admin','fixture-hash','admin')",
+            [admin_id.to_string()],
+        )
+        .unwrap();
+        tx.execute("INSERT INTO profiles(id,kind,subscription_opt_in,name) VALUES(?1,'mock',0,'default-mock')",[mock_id.to_string()]).unwrap();
+        tx.execute("INSERT INTO profiles(id,kind,subscription_opt_in,name) VALUES(?1,'codex_cli',0,'personal')",[personal_id.to_string()]).unwrap();
+        audit(
+            &tx,
+            &admin_id.to_string(),
+            "profile.created",
+            &personal_id.to_string(),
+        )
+        .unwrap();
+        let owner_token = crate::issue(&tx, owner_id, botbook_core::Scope::Admin).unwrap();
+        tx.commit().unwrap();
+        drop(conn);
         let db = store.open(org).unwrap();
+        let owner = db.authenticate(&owner_token).unwrap();
         assert_eq!(
-            db.profile_for_worker(profile.id).unwrap().owner_user_id,
-            admin.user_id
+            db.profile_for_worker(personal_id).unwrap().owner_user_id,
+            admin_id
         );
         let default = db
             .profiles(&owner)
