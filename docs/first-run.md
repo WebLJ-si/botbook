@@ -6,7 +6,7 @@ Terminal passwords use hidden input. Piped input accepts five lines in that orde
 
 The final JSON line deliberately delivers the initial administrator token once to the local caller. Save it securely. The password is never echoed by the wizard. Owner password login can recover access if output delivery is interrupted; optional profile setup failure does not suppress initial token delivery. No setup HTTP endpoint exists.
 
-Mock configures an immediately usable local echo driver. Claude/Codex choices only create isolated metadata/directories and bind the lead agent to that profile. Subscription opt-in remains false, no login process runs and no credentials are imported. The output explicitly reports execution_available=false for those profiles. Real CLI execution remains unavailable until the runner and sandbox prerequisites are proven.
+Mock configures an immediately usable local echo driver. Claude/Codex choices only create isolated metadata/directories and bind the lead agent to that profile. Subscription opt-in remains false, no login process runs and no credentials are imported. The output explicitly reports execution_available=false for those profiles. After setup, the human profile owner uses the [provider onboarding API](ui-integration.md) to consent and log in independently. Real execution requires a supported kernel, the pinned CLI and a confirmed subscription login; the wizard does not establish those prerequisites.
 
 Initialization atomically publishes private organization.json metadata without overwriting an existing file. A process crash before publication can leave an unreferenced organization database; automatic cleanup/recovery of that local bootstrap artifact is not implemented. All files remain under DATA_DIR.
 

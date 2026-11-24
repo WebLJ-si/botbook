@@ -2,5 +2,11 @@
 set -eu
 cd "$(dirname "$0")/.."
 sh scripts/check-core.sh
-printf '%s\n' 'F1 NOT DONE: CLI execution/onboarding and sandbox helper are implemented, but supported-host enforcement and actual isolated provider response remain unverified here. See docs/PROGRESS.md and run scripts/smoke-isolated-clis.py --require-enforcement on the deployment host.'
-exit 1
+docker build -t botbook:dev .
+python3 scripts/smoke-docker.py
+python3 scripts/smoke-compose.py
+python3 scripts/smoke-ui.py
+python3 scripts/smoke-collaboration-docker.py
+python3 scripts/smoke-organization-compose.py
+printf '%s\n' 'PASS: F1 core/container acceptance with the mock driver, including setup, bound-agent SSE, restart, backup, audit and role boundaries.'
+printf '%s\n' 'COULD NOT TEST: actual isolated provider-account login/model response without an independent account and a supported destination host. Run scripts/smoke-isolated-clis.py --require-enforcement on that host; native Linux CI verifies empty-profile isolation and pinned CLI startup separately.'

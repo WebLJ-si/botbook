@@ -21,7 +21,7 @@ The API binds to `127.0.0.1:8080`. Non-loopback binding is rejected in this deve
 
 ```sh
 sh scripts/check-core.sh  # fmt, clippy, tests, deny, build, process/HTTP smoke
-sh scripts/gate-f1.sh     # deliberately nonzero while mandatory F1 features are missing
+sh scripts/gate-f1.sh     # core + Docker acceptance, explicitly using mock replies
 cargo run -p botbook-daemon --bin serverctl -- verify-audit
 cargo run -p botbook-daemon --bin serverctl -- backup
 ```
