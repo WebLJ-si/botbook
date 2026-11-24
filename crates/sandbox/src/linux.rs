@@ -227,6 +227,16 @@ fn landlock(paths: &ProfilePaths) -> Result<()> {
             ))
             .map_err(|_| SandboxError::Unavailable)?;
     }
+    // The pinned Claude/Bun runtime requires its own mappings during startup. Bind the rule
+    // to this exact procfs file before exec, which preserves the PID. This grants no directory,
+    // environment or process-memory access, and no mappings for subsequently forked children.
+    let own_maps = format!("/proc/{}/maps", std::process::id());
+    rules = rules
+        .add_rule(PathBeneath::new(
+            PathFd::new(own_maps).map_err(|_| SandboxError::Unavailable)?,
+            AccessFs::ReadFile,
+        ))
+        .map_err(|_| SandboxError::Unavailable)?;
     rules = rules
         .add_rule(PathBeneath::new(
             PathFd::new("/dev/null").map_err(|_| SandboxError::Unavailable)?,
@@ -405,6 +415,7 @@ fn denied<T>(result: std::io::Result<T>) -> Result<()> {
 
 pub fn probe_child(root: &Path) -> Result<()> {
     let paths = fixture_paths(root)?;
+    let parent = nix::unistd::getppid();
     let other = paths
         .home
         .parent()
@@ -424,6 +435,16 @@ pub fn probe_child(root: &Path) -> Result<()> {
     denied(fs::read(other))?;
     denied(fs::read(paths.workspace.join("escape-link")))?;
     denied(fs::read("/etc/passwd"))?;
+    if fs::read("/proc/self/maps")
+        .map_err(|_| SandboxError::Probe)?
+        .is_empty()
+    {
+        return Err(SandboxError::Probe);
+    }
+    denied(fs::File::open("/proc/self/environ"))?;
+    denied(fs::File::open("/proc/self/mem"))?;
+    denied(fs::File::open(format!("/proc/{parent}/maps")))?;
+    denied(fs::File::open(format!("/proc/{parent}/environ")))?;
     let blocked: SocketAddr = "127.0.0.1:9".parse().map_err(|_| SandboxError::Probe)?;
     denied(TcpStream::connect_timeout(&blocked, Duration::from_secs(1)))?;
     denied(TcpListener::bind("127.0.0.1:0"))?;
@@ -442,7 +463,7 @@ pub fn probe_child(root: &Path) -> Result<()> {
     let child = Command::new("/bin/sh")
         .args([
             "-c",
-            "if /bin/cat /etc/passwd >/dev/null 2>&1; then exit 1; fi; if /bin/cat \"$1\" >/dev/null 2>&1; then exit 1; fi; printf inherited > \"$2\"",
+            "if /bin/cat /etc/passwd >/dev/null 2>&1; then exit 1; fi; if /bin/cat \"$1\" >/dev/null 2>&1; then exit 1; fi; if /bin/cat /proc/self/maps >/dev/null 2>&1; then exit 1; fi; printf inherited > \"$2\"",
             "sandbox-probe",
         ])
         .arg(root.join("vault.key"))

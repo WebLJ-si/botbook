@@ -63,6 +63,24 @@ def verified_probe(code, output):
     return True
 
 
+def startup_evidence(code, output, errors):
+    """Expose only numeric metadata and fixed diagnostic categories, never CLI output."""
+    combined = (output + errors).lower()
+    categories = []
+    for category, markers in [
+        ("memory_reservation", [b"out of memory", b"failed to reserve", b"failed to allocate"]),
+        ("thread_creation", [b"pthread_create", b"resource temporarily unavailable"]),
+        ("permission_denied", [b"permission denied", b"operation not permitted"]),
+        ("helper_failure", [b"sandbox_unavailable", b"sandbox_setup_failed", b"driver_unavailable",
+                            b"invalid_input"]),
+    ]:
+        if any(marker in combined for marker in markers):
+            categories.append(category)
+    classification = ",".join(categories) or ("unexpected_output" if code == 0 else "unclassified")
+    return (f"exit={code}; stdout_bytes={len(output)}; stderr_bytes={len(errors)}; "
+            f"categories={classification}; output withheld")
+
+
 def run_bounded(arguments, environment, directory, label):
     """Bound both output streams and elapsed time; always kill/join the issued process group."""
     process = None
@@ -187,16 +205,17 @@ def main():
                 environment["CLAUDE_CONFIG_DIR" if driver == "claude" else "CODEX_HOME"] = str(config)
                 launch = [str(helper), "--home", str(home), "--config", str(config),
                           "--workspace", str(workspace), "--", driver]
-                code, output, _errors = run_bounded([*launch, "--version"], environment,
-                                                   workspace, driver + " --version")
+                code, output, errors = run_bounded([*launch, "--version"], environment,
+                                                  workspace, driver + " --version")
                 require(code == 0 and output.strip() == expected_version.encode(),
-                        driver + ": pinned version failed (output withheld)")
+                        driver + ": pinned version failed (" + startup_evidence(code, output, errors) + ")")
                 status_args = (["--safe-mode", "--setting-sources", "", "auth", "status", "--json"]
                                if driver == "claude" else
                                ["-c", 'cli_auth_credentials_store="file"', "login", "status"])
                 code, output, errors = run_bounded([*launch, *status_args], environment,
                                                    workspace, driver + " local auth status")
-                require(code == 1, driver + ": expected logged-out exit status (output withheld)")
+                require(code == 1, driver + ": expected logged-out exit status ("
+                        + startup_evidence(code, output, errors) + ")")
                 if driver == "claude":
                     status = strict_json(output, "claude: invalid status JSON (output withheld)")
                     require(isinstance(status, dict) and status.get("loggedIn") is False,
