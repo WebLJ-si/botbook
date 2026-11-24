@@ -21,14 +21,18 @@ on_signal() {
 trap on_signal TERM INT HUP
 # UI assets are local, trusted deployment files. Reject links which could expose other /data state.
 if [ -L "$DATA_DIR/ui" ] || { [ -d "$DATA_DIR/ui" ] && [ -n "$(find "$DATA_DIR/ui" -type l -print -quit)" ]; }; then
+    serverctl diagnostic-event gateway_failure || :
     printf '%s\n' invalid_ui_assets >&2
     exit 1
 fi
-caddy validate --config /etc/botbook/Caddyfile --adapter caddyfile >/dev/null
+if ! caddy validate --config /etc/botbook/Caddyfile --adapter caddyfile >/dev/null 2>&1; then
+    serverctl diagnostic-event gateway_failure || :
+    exit 1
+fi
 if [ "$stopping" = 1 ]; then exit 0; fi
 botbookd &
 daemon_pid=$!
-caddy run --config /etc/botbook/Caddyfile --adapter caddyfile &
+caddy run --config /etc/botbook/Caddyfile --adapter caddyfile >/dev/null 2>&1 &
 gateway_pid=$!
 if [ "$stopping" = 1 ]; then stop_children; fi
 # A signal may interrupt wait; children are never abandoned or given SIGKILL here.
@@ -47,5 +51,6 @@ if [ "$stopping" = 1 ]; then
     exit 1
 fi
 # Either service exiting without a stop request is an unhealthy stack, including an early exit 0.
+serverctl diagnostic-event gateway_failure || :
 if [ "$result" = 0 ]; then result=1; fi
 exit "$result"

@@ -47,3 +47,4 @@ The image includes a gateway on port 8090 and serves your compiled public files 
 ## Text endpoint profiles
 
 [OpenAI-compatible endpoint profiles](docs/endpoints.md) support explicit local loopback servers or HTTPS API-key services. They default off and belong to one human; paid API use requires explicit consent. The HTTP client handles text data without launching local code. Runtime status describes configuration eligibility, while actual model availability and budgets remain unverified.
+Owner-only [central diagnostics](docs/diagnostics.md) aggregates typed error metadata from explicitly configured machines over HTTPS. It includes durable local backlog, source-bound credentials, request-ID correlation and a UI contract; forwarding is off by default. The supplied frontend can use these APIs without exposing prompts, credentials or raw provider diagnostics.

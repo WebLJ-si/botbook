@@ -18,7 +18,7 @@ All paths following step 2 are under `/v1/orgs/{organization}`. Login, MFA and c
 
 ## Cross-origin clients
 
-Same-origin UI/API through the gateway needs no CORS configuration. For a separately hosted UI set UI_ORIGINS to a comma-separated list of exact canonical origins, for example `https://ui.example.com,http://localhost:5173`. The default is no cross-origin access. Wildcards, null origins, credentials, paths, query strings and fragments are rejected. Send explicit Authorization with browser credentials omitted. The response exposes X-Organization-ID. CORS does not authenticate callers.
+Same-origin UI/API through the gateway needs no CORS configuration. For a separately hosted UI set UI_ORIGINS to a comma-separated list of exact canonical origins, for example `https://ui.example.com,http://localhost:5173`. The default is no cross-origin access. Wildcards, null origins, credentials, paths, query strings and fragments are rejected. Send explicit Authorization with browser credentials omitted. The response exposes X-Organization-ID and X-Request-ID. CORS does not authenticate callers.
 
 ## Runtime requirements and actual verification
 
@@ -35,3 +35,9 @@ For an `openai_endpoint` profile, use the [owner-only endpoint configuration API
 To add a local endpoint agent to automatic organization/group discussions, enable its endpoint configuration and explicitly PUT `{enabled:true}` to `/agents/{agent}/collaboration-consent` as the profile owner. Organization proactive policy is a separate switch. Any endpoint PUT revokes these grants, so the UI must request fresh consent after editing settings. Old dispatched tasks cannot use the new endpoint revision. API-key endpoints remain excluded from automatic discussions.
 
 After login/reconnect, list visible jobs with `GET /v1/orgs/{organization}/tasks?limit=50`, optionally filtering state and paging with the returned next_before cursor. Summaries contain no prompt/answer text. Read task details/SSE when selected; current private-group membership still applies. See [queue/history discovery](tasks.md).
+
+## Owner diagnostics view
+
+The backend now supports the owner's supplied diagnostics UI: machine identities/last-seen, paginated errors filtered by node/kind/severity, request-ID correlation, forwarding status and owner-only collector grant/target setup. Read the [diagnostics UI contract](diagnostics.md#owner-ui-contract), use both i18n catalogs and keep responses/credentials out of analytics and browser storage. Poll the API for updates; a stale heartbeat indicates missing contact, not a proven hardware diagnosis. No frontend has been generated.
+
+Docker and optional host-side HTTPS configuration are described in [diagnostics](diagnostics.md#docker-ui-and-external-access). Existing Compose gateway publishing remains loopback-only; no public ports, router rules or real deployment were changed.

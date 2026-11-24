@@ -7,6 +7,15 @@ use std::{
 
 fn main() {
     if let Err(error) = run() {
+        if let Ok(store) = store() {
+            store.diagnostics().record(
+                botbook_core::diagnostics::DiagnosticKind::CommandFailure,
+                botbook_core::diagnostics::Severity::Warning,
+                error.downcast_ref::<Error>(),
+                primary_org(&store).ok(),
+                None,
+            );
+        }
         eprintln!("{error}");
         std::process::exit(1);
     }
@@ -39,12 +48,22 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     let store = store()?;
+    botbook_daemon::install_panic_diagnostics(&store);
     match args
         .iter()
         .map(String::as_str)
         .collect::<Vec<_>>()
         .as_slice()
     {
+        ["diagnostic-event", "gateway_failure"] => {
+            store.diagnostics().record(
+                botbook_core::diagnostics::DiagnosticKind::GatewayFailure,
+                botbook_core::diagnostics::Severity::Error,
+                None,
+                primary_org(&store).ok(),
+                None,
+            );
+        }
         ["init", name, owner] => {
             let password = secret_line()?;
             let (org, token) = initialize(&store, name, owner, &password)?;

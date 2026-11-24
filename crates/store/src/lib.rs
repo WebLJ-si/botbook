@@ -13,6 +13,8 @@ use std::{
 mod approvals;
 pub mod bridges;
 mod collaboration;
+pub mod diagnostic_forwarding;
+pub mod diagnostics;
 pub mod endpoints;
 mod identity;
 mod keystore;
@@ -25,7 +27,7 @@ mod telegram;
 mod telegram_delivery;
 mod usage;
 
-const SCHEMA_VERSION: i64 = 16;
+const SCHEMA_VERSION: i64 = 17;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -60,6 +62,7 @@ pub struct Store {
     root: PathBuf,
     key: std::sync::Arc<botbook_auth::crypto::VaultKey>,
     lifecycle: lifecycle::Lifecycle,
+    diagnostics: diagnostics::Diagnostics,
 }
 impl Store {
     pub fn new(root: impl AsRef<Path>) -> Result<Self> {
@@ -73,6 +76,7 @@ impl Store {
             root: root.to_path_buf(),
             key: keystore::load(root)?,
             lifecycle: lifecycle::Lifecycle::default(),
+            diagnostics: diagnostics::Diagnostics::new(root.to_path_buf()),
         })
     }
     pub fn root(&self) -> &Path {
@@ -272,6 +276,10 @@ impl OrgStore {
                     "../migrations/016-local-endpoint-collaboration.sql"
                 ))
                 .map_err(storage)?;
+            }
+            if current < 17 {
+                tx.execute_batch(include_str!("../migrations/017-diagnostic-forwarding.sql"))
+                    .map_err(storage)?;
             }
             tx.commit().map_err(storage)?;
         }

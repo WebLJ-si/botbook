@@ -108,6 +108,18 @@ async fn worker(
                 }
             }
             Err(error) => {
+                let diagnostic_error = error.clone();
+                let diagnostics = store.diagnostics();
+                let _ = tokio::task::spawn_blocking(move || {
+                    diagnostics.record(
+                        botbook_core::diagnostics::DiagnosticKind::ChannelFailure,
+                        botbook_core::diagnostics::Severity::Error,
+                        Some(&diagnostic_error),
+                        Some(org),
+                        None,
+                    )
+                })
+                .await;
                 if fatal(&error) {
                     return Err(Error::Storage);
                 }

@@ -83,4 +83,20 @@ pub fn initialize(
 
 pub mod channel_supervisor;
 pub mod collaboration_worker;
+pub mod diagnostic_worker;
+
+/// Install in executable entry points only. Never format a panic's untrusted payload.
+pub fn install_panic_diagnostics(store: &Store) {
+    let diagnostics = store.diagnostics();
+    std::panic::set_hook(Box::new(move |_| {
+        diagnostics.record(
+            botbook_core::diagnostics::DiagnosticKind::Panic,
+            botbook_core::diagnostics::Severity::Error,
+            None,
+            None,
+            None,
+        );
+        eprintln!("{{\"kind\":\"panic\",\"details\":\"redacted\"}}");
+    }));
+}
 pub mod wizard;

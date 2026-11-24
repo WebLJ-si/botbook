@@ -18,3 +18,4 @@ pub trait Channel {
     fn enabled(&self) -> bool;
     fn decode(&self, payload: &[u8]) -> Result<Option<IncomingMessage>>;
 }
+pub mod diagnostics;

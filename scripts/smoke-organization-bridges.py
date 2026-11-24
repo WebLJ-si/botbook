@@ -116,14 +116,17 @@ class Node:
             connection.close()
 
 
-def certificates(directory):
+def certificates(directory, dns_name=None):
+    require(dns_name is None or (dns_name.isascii() and len(dns_name) <= 63
+            and dns_name.replace("-", "").isalnum()), "invalid fixed TLS fixture hostname")
     executable = shutil.which("openssl")
     require(executable is not None, "COULD NOT TEST: openssl unavailable for temporary TLS fixture")
     ca_key, ca, key, csr, certificate = [directory / name for name in
                                       ("ca-key.pem", "ca.pem", "server-key.pem", "server.csr", "server.pem")]
     extensions = directory / "server-extensions.cnf"
     extensions.write_text("basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\n"
-                          "extendedKeyUsage=serverAuth\nsubjectAltName=IP:127.0.0.1,DNS:localhost\n"
+                          "extendedKeyUsage=serverAuth\nsubjectAltName=IP:127.0.0.1,DNS:localhost"
+                          + (",DNS:" + dns_name if dns_name else "") + "\n"
                           "subjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid,issuer\n")
     commands = [
         ["req", "-x509", "-newkey", "rsa:2048", "-noenc", "-keyout", str(ca_key),

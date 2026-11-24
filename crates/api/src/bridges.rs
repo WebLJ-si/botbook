@@ -282,9 +282,19 @@ where
             }
         });
         let delivered = receipt.is_ok();
+        let delivery_error = receipt.as_ref().err().cloned();
         // Use the exact authenticated claimant after the side effect. A concurrent revocation
         // stops new claims but must not prevent recording this attempt's durable result.
         tokio::task::spawn_blocking(move || {
+            if let Some(error) = delivery_error {
+                store.diagnostics().record(
+                    botbook_core::diagnostics::DiagnosticKind::BridgeFailure,
+                    botbook_core::diagnostics::Severity::Error,
+                    Some(&error),
+                    Some(org),
+                    None,
+                );
+            }
             store
                 .open(org)?
                 .finish_bridge_message(&actor, message, delivered)

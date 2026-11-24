@@ -27,6 +27,7 @@ pub use browser::cors_layer;
 mod channels;
 mod collaboration;
 mod connections;
+mod diagnostics;
 mod identity;
 mod mfa;
 mod profile_runtime;
@@ -63,12 +64,15 @@ impl IntoResponse for ApiError {
             | Error::SandboxUnavailable => StatusCode::SERVICE_UNAVAILABLE,
             _ => StatusCode::INTERNAL_SERVER_ERROR,
         };
-        (
+        let error_key = botbook_core::diagnostics::DiagnosticError::from(&self.0);
+        let mut response = (
             status,
             [("cache-control", "no-store")],
             Json(json!({"error":self.0.to_string()})),
         )
-            .into_response()
+            .into_response();
+        response.extensions_mut().insert(error_key);
+        response
     }
 }
 fn bearer(headers: &HeaderMap) -> Result<Secret, ApiError> {
@@ -305,7 +309,7 @@ async fn spec(
     Ok(Json(openapi()))
 }
 #[derive(OpenApi)]
-#[openapi(paths(create_task,get_task,approve_task,task_events,health,spec,identity::login,identity::list_tokens,identity::create_token,identity::rotate,identity::revoke,identity::logout,mfa::begin,mfa::confirm,mfa::disable,profiles::profiles,profiles::create_profile,profiles::agents,profiles::create_agent,profiles::rebind,profiles::consent,sessions::list,sessions::create,sessions::session,sessions::messages,sessions::send,sessions::summary,sessions::context,sessions::task_context,channels::list,channels::create,channels::channel,channels::rotate,channels::enable,channels::deliveries,channels::resolve,approvals::reject,browser::me,browser::login,profile_runtime::capabilities,profile_runtime::status,connections::start,connections::view,connections::code,connections::cancel,collaboration::charter,collaboration::set_charter,collaboration::directory,collaboration::description,collaboration::rooms,collaboration::create_room,collaboration::members,collaboration::messages,collaboration::post_message,collaboration::policy,collaboration::set_policy,collaboration::node,collaboration::bind_node,collaboration::bridges,collaboration::create_bridge,collaboration::enable_bridge,collaboration::consent,bridges::grant,bridges::revoke,bridges::receive,bridges::inbox,bridges::review,bridges::target,bridges::prepare,bridges::outbox,bridges::retry,bridges::reconcile,bridges::send,usage::profile,usage::agent,endpoints::endpoint,endpoints::configure,task_list::list),components(schemas(CreateTask,Task,browser::BrowserIdentity,browser::BrowserActor,browser::BrowserOrganization,profile_runtime::RuntimeCapabilities,profile_runtime::ProfileRuntime,connections::Connection,connections::SubmitCode)),modifiers(&Security))]
+#[openapi(paths(create_task,get_task,approve_task,task_events,health,spec,identity::login,identity::list_tokens,identity::create_token,identity::rotate,identity::revoke,identity::logout,mfa::begin,mfa::confirm,mfa::disable,profiles::profiles,profiles::create_profile,profiles::agents,profiles::create_agent,profiles::rebind,profiles::consent,sessions::list,sessions::create,sessions::session,sessions::messages,sessions::send,sessions::summary,sessions::context,sessions::task_context,channels::list,channels::create,channels::channel,channels::rotate,channels::enable,channels::deliveries,channels::resolve,approvals::reject,browser::me,browser::login,profile_runtime::capabilities,profile_runtime::status,connections::start,connections::view,connections::code,connections::cancel,collaboration::charter,collaboration::set_charter,collaboration::directory,collaboration::description,collaboration::rooms,collaboration::create_room,collaboration::members,collaboration::messages,collaboration::post_message,collaboration::policy,collaboration::set_policy,collaboration::node,collaboration::bind_node,collaboration::bridges,collaboration::create_bridge,collaboration::enable_bridge,collaboration::consent,bridges::grant,bridges::revoke,bridges::receive,bridges::inbox,bridges::review,bridges::target,bridges::prepare,bridges::outbox,bridges::retry,bridges::reconcile,bridges::send,usage::profile,usage::agent,endpoints::endpoint,endpoints::configure,task_list::list,diagnostics::list,diagnostics::issue,diagnostics::grants,diagnostics::revoke,diagnostics::configure,diagnostics::target,diagnostics::ingest),components(schemas(CreateTask,Task,browser::BrowserIdentity,browser::BrowserActor,browser::BrowserOrganization,profile_runtime::RuntimeCapabilities,profile_runtime::ProfileRuntime,connections::Connection,connections::SubmitCode)),modifiers(&Security))]
 struct ApiDoc;
 struct Security;
 impl utoipa::Modify for Security {
@@ -357,6 +361,7 @@ pub fn router_with_services(
         .merge(bridges::router())
         .merge(usage::router())
         .merge(endpoints::router())
+        .merge(diagnostics::router())
         .route("/health", get(health))
         .route("/v1/orgs/{org}/openapi.json", get(spec))
         .route(
@@ -367,6 +372,13 @@ pub fn router_with_services(
         .route("/v1/orgs/{org}/tasks/{task}/approve", post(approve_task))
         .route("/v1/orgs/{org}/tasks/{task}/events", get(task_events))
         .layer(DefaultBodyLimit::max(40 * 1024))
+        .layer(tower_http::catch_panic::CatchPanicLayer::custom(
+            diagnostics::panic_response,
+        ))
+        .layer(axum::middleware::from_fn_with_state(
+            store.clone(),
+            diagnostics::observe,
+        ))
         .with_state(ApiState {
             store,
             runtime,

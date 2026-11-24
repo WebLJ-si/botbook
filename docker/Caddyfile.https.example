@@ -1,0 +1,18 @@
+# Optional HOST-side reverse proxy. Set BOTBOOK_PUBLIC_HOST to your own configured DNS name.
+# This file does not open router/firewall ports or deploy a service.
+{
+    admin off
+    persist_config off
+    storage file_system {$DATA_DIR:/data}/caddy-public
+}
+{$BOTBOOK_PUBLIC_HOST:botbook.example.test} {
+    header {
+        Strict-Transport-Security "max-age=31536000"
+        X-Content-Type-Options nosniff
+        Referrer-Policy no-referrer
+        X-Frame-Options DENY
+    }
+    reverse_proxy 127.0.0.1:8090 {
+        flush_interval -1
+    }
+}

@@ -4,6 +4,7 @@ use std::fmt;
 use thiserror::Error;
 pub use uuid::Uuid;
 pub mod collaboration;
+pub mod diagnostics;
 pub mod endpoint;
 pub mod task_list;
 pub mod usage;
@@ -11,7 +12,7 @@ pub use collaboration::{CollaborationTaskContext, OrganizationContext};
 /// Keep every configured agent's basic description in the bounded shared context.
 pub const MAX_ORGANIZATION_AGENTS: usize = 32;
 
-#[derive(Debug, Error)]
+#[derive(Debug, Error, Clone)]
 pub enum Error {
     #[error("unauthorized")]
     Unauthorized,

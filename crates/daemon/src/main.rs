@@ -1,3 +1,4 @@
+use botbook_core::diagnostics::{DiagnosticKind, Severity};
 use botbook_core::{DriverKind, Error, Execution};
 use botbook_daemon::{lock, primary_org, store};
 use botbook_drivers::{AgentDriver, MockDriver};
@@ -6,13 +7,23 @@ use std::{future::IntoFuture, net::SocketAddr, time::Duration};
 #[tokio::main]
 async fn main() {
     if let Err(error) = run().await {
-        eprintln!("{error}");
+        if let Ok(store) = store() {
+            store.diagnostics().record(
+                DiagnosticKind::DaemonFailure,
+                Severity::Error,
+                error.downcast_ref::<Error>(),
+                primary_org(&store).ok(),
+                None,
+            );
+        }
+        eprintln!("{{\"kind\":\"daemon_failure\",\"details\":\"redacted\"}}");
         std::process::exit(1);
     }
 }
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let store = store()?;
     let _lock = lock(&store)?;
+    botbook_daemon::install_panic_diagnostics(&store);
     let org = primary_org(&store)?;
     let mut database = store.open(org)?;
     database.verify_audit()?;
@@ -58,6 +69,15 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let collaboration_stop = receiver.clone();
     let lifecycle = store.clone();
     let runtime_control = runtime.clone();
+    let diagnostic_store = store.clone();
+    let diagnostic_stop = receiver.clone();
+    store.diagnostics().record(
+        DiagnosticKind::DaemonStarted,
+        Severity::Info,
+        None,
+        Some(org),
+        None,
+    );
     let server = axum::serve(listener, app)
         .with_graceful_shutdown(async move {
             let _ = server_stop.changed().await;
@@ -71,6 +91,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             let store = store.clone();
             let runtime = runtime.clone();
             tokio::task::spawn_blocking(move || -> botbook_core::Result<()> {
+                let organization_id = org;
                 let mut org = store.open(org)?;
                 if let Some(task) = org.claim()? {
                     let context = org.context_for_worker(task.id)?;
@@ -140,12 +161,30 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     | Error::Conflict
                                     | Error::InvalidInput
                                     | Error::NotFound),
-                                ) => org.fail(task.id, &error)?,
+                                ) => {
+                                    store.diagnostics().record(
+                                        DiagnosticKind::TaskFailure,
+                                        Severity::Error,
+                                        Some(&error),
+                                        Some(organization_id),
+                                        Some(task.id),
+                                    );
+                                    org.fail(task.id, &error)?;
+                                }
                                 Err(error) => return Err(error),
                             }
                         }
                         Err(Error::ProfileBusy) => org.defer_busy_profile(task.id)?,
-                        Err(error) => org.fail(task.id, &error)?,
+                        Err(error) => {
+                            store.diagnostics().record(
+                                DiagnosticKind::TaskFailure,
+                                Severity::Error,
+                                Some(&error),
+                                Some(organization_id),
+                                Some(task.id),
+                            );
+                            org.fail(task.id, &error)?;
+                        }
                     };
                 }
                 Ok(())
@@ -168,6 +207,11 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         org,
         collaboration_stop,
     ));
+    let mut diagnostic_worker = tokio::spawn(botbook_daemon::diagnostic_worker::run(
+        diagnostic_store,
+        org,
+        diagnostic_stop,
+    ));
     tokio::pin!(server);
     // Never detach a worker with an outstanding SQLite/HTTP cycle. The daemon lock must
     // outlive all cooperative joins and channel recovery, on failures as well as signals.
@@ -176,6 +220,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         result=&mut worker => {(2,unexpected_worker(result))},
         result=&mut channels => {(3,unexpected_worker(result))},
         result=&mut collaboration => {(4,unexpected_worker(result))},
+        result=&mut diagnostic_worker => {(5,unexpected_worker(result))},
         result=shutdown_signal() => {(0,result.map_err(|_|Error::Storage))},
     };
     // This closes the submission gate, including handlers whose request body is still arriving.
@@ -207,6 +252,12 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     {
         outcome = Err(error);
     }
+    if finished != 5
+        && let Err(error) = join_worker(diagnostic_worker.await)
+        && outcome.is_ok()
+    {
+        outcome = Err(error);
+    }
     if finished != 1 {
         // Only HTTP connection drainage is bounded; no background mutator is abandoned.
         if let Ok(Err(_)) = tokio::time::timeout(Duration::from_secs(5), server).await
@@ -217,6 +268,15 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     while lifecycle.pending_api_operations()? != 0 {
         tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    if outcome.is_ok() {
+        lifecycle.diagnostics().record(
+            DiagnosticKind::DaemonStopped,
+            Severity::Info,
+            None,
+            Some(org),
+            None,
+        );
     }
     outcome?;
 
