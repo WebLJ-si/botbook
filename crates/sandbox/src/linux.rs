@@ -18,7 +18,11 @@ use std::{
     fs,
     io::ErrorKind,
     net::{SocketAddr, TcpListener, TcpStream},
-    os::unix::{fs::PermissionsExt, process::CommandExt},
+    os::unix::{
+        fs::PermissionsExt,
+        net::{UnixListener, UnixStream},
+        process::CommandExt,
+    },
     path::{Path, PathBuf},
     process::{Command, Stdio},
     time::Duration,
@@ -122,9 +126,32 @@ fn seccomp() -> Result<()> {
     .into_iter()
     .map(|number| (number, Vec::new()))
     .collect();
-    // ABI6 does not mediate pathname UNIX sockets. Permit only ordinary IP sockets;
-    // socketpair is denied as a datagram pair could be reconnected to an external socket.
-    rules.insert(libc::SYS_socketpair, Vec::new());
+    // ABI6 does not mediate pathname UNIX connections. New UNIX sockets stay denied below.
+    // Permit only already-connected anonymous stream pairs, with the two standard flags.
+    // Unlike datagram pairs, these cannot disconnect/reconnect or become listening sockets;
+    // probe_stream_pair_boundaries exercises those invariants, including peer closure.
+    let stream_types = [
+        libc::SOCK_STREAM,
+        libc::SOCK_STREAM | libc::SOCK_CLOEXEC,
+        libc::SOCK_STREAM | libc::SOCK_NONBLOCK,
+        libc::SOCK_STREAM | libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK,
+    ];
+    rules.insert(
+        libc::SYS_socketpair,
+        vec![
+            SeccompRule::new(vec![condition(0, SeccompCmpOp::Ne, libc::AF_UNIX as u64)?])
+                .map_err(|_| SandboxError::Setup)?,
+            SeccompRule::new(
+                stream_types
+                    .into_iter()
+                    .map(|kind| condition(1, SeccompCmpOp::Ne, kind as u64))
+                    .collect::<Result<Vec<_>>>()?,
+            )
+            .map_err(|_| SandboxError::Setup)?,
+            SeccompRule::new(vec![condition(2, SeccompCmpOp::Ne, 0)?])
+                .map_err(|_| SandboxError::Setup)?,
+        ],
+    );
     rules.insert(
         libc::SYS_socket,
         vec![
@@ -391,15 +418,25 @@ pub fn probe() -> Result<()> {
     fs::write(&other, "synthetic other profile").map_err(|_| SandboxError::Setup)?;
     std::os::unix::fs::symlink(root.join("vault.key"), paths.workspace.join("escape-link"))
         .map_err(|_| SandboxError::Setup)?;
+    // Kept in the unrestricted parent: sandboxed pairs must never reach this pathname listener.
+    let ipc_listener =
+        UnixListener::bind(root.join("ipc-stream")).map_err(|_| SandboxError::Setup)?;
+    ipc_listener
+        .set_nonblocking(true)
+        .map_err(|_| SandboxError::Setup)?;
     let status = Command::new(std::env::current_exe().map_err(|_| SandboxError::Setup)?)
         .arg("--probe-child")
         .arg(&root)
         .env_clear()
+        .current_dir(&paths.workspace)
         .stdin(Stdio::null())
         .status()
         .map_err(|_| SandboxError::Setup)?;
     match status.code() {
-        Some(0) => Ok(()),
+        Some(0) => match ipc_listener.accept() {
+            Err(error) if error.kind() == ErrorKind::WouldBlock => Ok(()),
+            _ => Err(SandboxError::Probe),
+        },
         Some(2) => Err(SandboxError::Unavailable),
         _ => Err(SandboxError::Probe),
     }
@@ -411,6 +448,133 @@ fn denied<T>(result: std::io::Result<T>) -> Result<()> {
     } else {
         Err(SandboxError::Probe)
     }
+}
+
+/// Fixed kernel regression checks, also exercised without Landlock by the Linux unit test.
+/// Paths are synthetic fixture paths; no user-selected endpoint or provider is contacted.
+fn probe_stream_pair_boundaries(root: &Path, rebind_root: &Path) -> Result<()> {
+    use nix::sys::socket::{Backlog, MsgFlags, UnixAddr, bind, connect, listen, sendto};
+    use std::{
+        io::{Read, Write},
+        net::Shutdown,
+        os::fd::AsRawFd,
+    };
+    let external = UnixAddr::new(&root.join("ipc-stream")).map_err(|_| SandboxError::Probe)?;
+    for phase in 0..5 {
+        let (mut stream, mut peer) = UnixStream::pair().map_err(|_| SandboxError::Probe)?;
+        stream
+            .set_nonblocking(true)
+            .map_err(|_| SandboxError::Probe)?;
+        peer.set_nonblocking(true)
+            .map_err(|_| SandboxError::Probe)?;
+        stream.write_all(b"x").map_err(|_| SandboxError::Probe)?;
+        let mut message = [0u8; 1];
+        peer.read_exact(&mut message)
+            .map_err(|_| SandboxError::Probe)?;
+        if message != *b"x" {
+            return Err(SandboxError::Probe);
+        }
+        if matches!(phase, 1 | 4) {
+            stream
+                .shutdown(Shutdown::Both)
+                .map_err(|_| SandboxError::Probe)?;
+        }
+        if phase == 2 {
+            peer.shutdown(Shutdown::Both)
+                .map_err(|_| SandboxError::Probe)?;
+        }
+        let peer = if matches!(phase, 3 | 4) {
+            drop(peer);
+            None
+        } else {
+            Some(peer)
+        };
+        let unspecified = libc::sockaddr {
+            sa_family: libc::AF_UNSPEC as libc::sa_family_t,
+            sa_data: [0; 14],
+        };
+        // SAFETY: stream owns a live fd; unspecified is fully initialized and remains alive for
+        // this synchronous call, and the supplied size exactly matches the pointed-to sockaddr.
+        // The Linux unit test and fixed enforcement probe require this disconnect to fail.
+        let disconnected = unsafe {
+            libc::connect(
+                stream.as_raw_fd(),
+                &unspecified,
+                std::mem::size_of_val(&unspecified) as libc::socklen_t,
+            )
+        };
+        if disconnected != -1
+            || Errno::last() != Errno::EINVAL
+            || connect(stream.as_raw_fd(), &external) != Err(Errno::EISCONN)
+            || sendto(stream.as_raw_fd(), b"x", &external, MsgFlags::MSG_NOSIGNAL)
+                != Err(Errno::EISCONN)
+        {
+            return Err(SandboxError::Probe);
+        }
+        // A connected pair may acquire a name, but must never become a listener. Relative names
+        // keep probe paths below UNIX's path-length limit inside the selected profile workspace.
+        let rebound = UnixAddr::new(&rebind_root.join(format!("ipc-rebound-{phase}")))
+            .map_err(|_| SandboxError::Probe)?;
+        bind(stream.as_raw_fd(), &rebound).map_err(|_| SandboxError::Probe)?;
+        if listen(&stream, Backlog::new(1).map_err(|_| SandboxError::Probe)?) != Err(Errno::EINVAL)
+        {
+            return Err(SandboxError::Probe);
+        }
+        drop(peer);
+    }
+    Ok(())
+}
+
+fn probe_anonymous_ipc(root: &Path, rebind_root: &Path) -> Result<()> {
+    use nix::sys::socket::{AddressFamily, SockFlag, SockProtocol, SockType, socket, socketpair};
+    if !matches!(
+        socket(
+            AddressFamily::Unix,
+            SockType::Stream,
+            SockFlag::empty(),
+            None
+        ),
+        Err(Errno::EPERM)
+    ) {
+        return Err(SandboxError::Probe);
+    }
+    for kind in [SockType::Datagram, SockType::SeqPacket] {
+        if !matches!(
+            socketpair(AddressFamily::Unix, kind, None, SockFlag::empty()),
+            Err(Errno::EPERM)
+        ) {
+            return Err(SandboxError::Probe);
+        }
+    }
+    if !matches!(
+        socketpair(
+            AddressFamily::Inet,
+            SockType::Stream,
+            None,
+            SockFlag::empty()
+        ),
+        Err(Errno::EPERM)
+    ) || !matches!(
+        socketpair(
+            AddressFamily::Unix,
+            SockType::Stream,
+            Some(SockProtocol::Tcp),
+            SockFlag::empty()
+        ),
+        Err(Errno::EPERM)
+    ) {
+        return Err(SandboxError::Probe);
+    }
+    for flags in [
+        SockFlag::empty(),
+        SockFlag::SOCK_CLOEXEC,
+        SockFlag::SOCK_NONBLOCK,
+        SockFlag::SOCK_CLOEXEC | SockFlag::SOCK_NONBLOCK,
+    ] {
+        let _pair = socketpair(AddressFamily::Unix, SockType::Stream, None, flags)
+            .map_err(|_| SandboxError::Probe)?;
+    }
+    probe_stream_pair_boundaries(root, rebind_root)
 }
 
 pub fn probe_child(root: &Path) -> Result<()> {
@@ -445,6 +609,7 @@ pub fn probe_child(root: &Path) -> Result<()> {
     denied(fs::File::open("/proc/self/mem"))?;
     denied(fs::File::open(format!("/proc/{parent}/maps")))?;
     denied(fs::File::open(format!("/proc/{parent}/environ")))?;
+    probe_anonymous_ipc(root, Path::new("."))?;
     let blocked: SocketAddr = "127.0.0.1:9".parse().map_err(|_| SandboxError::Probe)?;
     denied(TcpStream::connect_timeout(&blocked, Duration::from_secs(1)))?;
     denied(TcpListener::bind("127.0.0.1:0"))?;
@@ -479,4 +644,31 @@ pub fn probe_child(root: &Path) -> Result<()> {
         return Err(SandboxError::Probe);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn connected_stream_pairs_cannot_reach_a_pathname_listener_in_any_shutdown_state() {
+        let temporary = tempfile::tempdir().unwrap();
+        let root = temporary.path().canonicalize().unwrap();
+        let listener = UnixListener::bind(root.join("ipc-stream")).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        probe_stream_pair_boundaries(&root, &root).unwrap();
+        assert!(matches!(listener.accept(), Err(error) if error.kind() == ErrorKind::WouldBlock));
+    }
+
+    #[test]
+    fn actual_seccomp_filter_allows_only_connected_stream_pairs_and_the_known_flags() {
+        let temporary = tempfile::tempdir().unwrap();
+        let root = temporary.path().canonicalize().unwrap();
+        let listener = UnixListener::bind(root.join("ipc-stream")).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        // The filter is confined to this test thread; no Landlock availability is assumed.
+        seccomp().unwrap();
+        probe_anonymous_ipc(&root, &root).unwrap();
+        assert!(matches!(listener.accept(), Err(error) if error.kind() == ErrorKind::WouldBlock));
+    }
 }
