@@ -70,6 +70,8 @@ docker compose --env-file /srv/botbook/acme.env -f compose.organization.yaml sto
 
 The Docker, Compose and same-origin gateway smokes use fresh disposable volumes, synthetic UI assets and mock tasks. They exercise login, authorization, SSE, restart and cleanup without provider requests. Their success establishes the backend/browser packaging path.
 
+`python3 scripts/smoke-organization-compose.py` also passes two concurrent projects using this standalone manifest, separate environment files/volumes/networks and ephemeral loopback ports. It verifies independent organization logins, node/charter state, token rejection across instances, mock task/SSE flow and restart persistence. Removing one disposable deployment leaves the other healthy. Both test projects and their volumes/networks are removed afterward. This is a local isolation test; actual separate machines remain untested.
+
 Real Claude/Codex execution additionally requires successful isolated provider login and a successful `botbook-sandbox --probe` on the destination Linux kernel. The observed Docker Desktop LinuxKit kernel reports `sandbox_unavailable`; the application must keep real execution disabled there. Test the actual destination machine without privileged mode or a relaxed seccomp policy.
 
 For explicit messages between separate organizations, configure the [manual HTTPS bridge](organization-bridges.md) on both instances and provide an independently administered HTTPS endpoint. The deployment file does not configure this endpoint, share organization state or synchronize credentials.
