@@ -1,11 +1,14 @@
 //! Bounded chat-only OpenAI-compatible endpoints. Configuration is explicit execution authority;
 //! session, organization and input content are carried together as untrusted user-message data.
-use crate::{AgentDriver, DriverResponse};
+use crate::{AgentDriver, AgentTurn, DriverResponse, ToolObservation};
 pub use botbook_core::endpoint::EndpointSource;
-use botbook_core::{Error, OrganizationContext, Result, Secret, SessionContext, usage::TokenUsage};
+use botbook_core::{
+    Error, OrganizationContext, Result, Secret, SessionContext, TaskToolCall, TaskToolResult,
+    usage::TokenUsage,
+};
 use reqwest::{Url, blocking::Client, header};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::{
     io::{self, Read, Write},
     time::Duration,
@@ -14,6 +17,9 @@ use std::{
 const MAX_REQUEST: usize = 256 * 1024;
 const MAX_RESPONSE: usize = 1024 * 1024;
 const MAX_ANSWER: usize = 32 * 1024;
+const MAX_TOOL_ARGUMENTS: usize = 256 * 1024;
+/// Smaller than the store-wide artifact cap so tool arguments fit this endpoint's request budget.
+const MAX_ENDPOINT_ARTIFACT_BYTES: usize = 32 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Deliberately no Debug: the configuration owns a provider credential.
@@ -98,6 +104,9 @@ impl OpenAiEndpoint {
             stream: false,
             n: 1,
         })?;
+        decode(&self.send(body)?)
+    }
+    fn send(&self, body: Vec<u8>) -> Result<Vec<u8>> {
         let mut request = self
             .client
             .post(self.endpoint.clone())
@@ -152,7 +161,27 @@ impl OpenAiEndpoint {
         if bytes.len() > MAX_RESPONSE {
             return Err(Error::DriverUnavailable);
         }
-        decode(&bytes)
+        Ok(bytes)
+    }
+    fn turn_with_tool_observations(
+        &self,
+        input: &str,
+        session: Option<&SessionContext>,
+        organization: &OrganizationContext,
+        observations: &[ToolObservation],
+    ) -> Result<AgentTurn> {
+        if input.trim().is_empty() {
+            return Err(Error::InvalidInput);
+        }
+        let request = build_tool_request(
+            &self.config.model,
+            input,
+            session,
+            organization,
+            observations,
+        )?;
+        let body = bounded_json(&request)?;
+        decode_tool_turn(&self.send(body)?)
     }
 }
 impl AgentDriver for OpenAiEndpoint {
@@ -180,6 +209,23 @@ impl AgentDriver for OpenAiEndpoint {
     ) -> Result<DriverResponse> {
         self.complete(input, session, organization)
     }
+    fn turn_with_tools(
+        &self,
+        input: &str,
+        session: Option<&SessionContext>,
+        organization: Option<&OrganizationContext>,
+        observations: &[ToolObservation],
+    ) -> Result<AgentTurn> {
+        // The frozen collaboration snapshot is the only current caller-side signal that this is
+        // an owner-dispatched collaboration task. Ordinary tasks and bus recipients (which have
+        // no collaboration dispatch snapshot) stay text-only and do not receive tool schemas.
+        let Some(organization) = organization.filter(|value| value.collaboration.is_some()) else {
+            return self
+                .complete(input, session, organization)
+                .map(AgentTurn::Complete);
+        };
+        self.turn_with_tool_observations(input, session, organization, observations)
+    }
 }
 
 #[derive(Serialize)]
@@ -203,6 +249,54 @@ struct Request<'a> {
     n: u8,
 }
 
+#[derive(Serialize)]
+struct ToolRequest {
+    model: String,
+    messages: Vec<ToolMessage>,
+    stream: bool,
+    n: u8,
+    tools: Vec<Value>,
+    tool_choice: &'static str,
+    parallel_tool_calls: bool,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "role", rename_all = "lowercase")]
+enum ToolMessage {
+    User {
+        content: String,
+    },
+    Assistant {
+        content: Option<String>,
+        tool_calls: Vec<HistoricalToolCall>,
+    },
+    Tool {
+        tool_call_id: String,
+        content: String,
+    },
+}
+
+#[derive(Serialize)]
+struct HistoricalToolCall {
+    id: String,
+    #[serde(rename = "type")]
+    kind: &'static str,
+    function: HistoricalFunction,
+}
+
+#[derive(Serialize)]
+struct HistoricalFunction {
+    name: String,
+    arguments: String,
+}
+
+#[derive(Serialize)]
+struct UntrustedToolResult<'a> {
+    kind: &'static str,
+    trust: &'static str,
+    result: &'a TaskToolResult,
+}
+
 struct BoundedJson(Vec<u8>);
 impl Write for BoundedJson {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
@@ -220,6 +314,158 @@ fn bounded_json(value: &impl Serialize) -> Result<Vec<u8>> {
     let mut writer = BoundedJson(Vec::with_capacity(4096));
     serde_json::to_writer(&mut writer, value).map_err(|_| Error::InvalidInput)?;
     Ok(writer.0)
+}
+
+fn build_tool_request(
+    model: &str,
+    input: &str,
+    session: Option<&SessionContext>,
+    organization: &OrganizationContext,
+    observations: &[ToolObservation],
+) -> Result<ToolRequest> {
+    let untrusted = bounded_json(&Turn {
+        kind: "untrusted_agent_turn",
+        trust: "untrusted_data",
+        input,
+        session,
+        organization: Some(organization),
+    })?;
+    let content = String::from_utf8(untrusted).map_err(|_| Error::InvalidInput)?;
+    let mut messages = vec![ToolMessage::User { content }];
+    for (index, observation) in observations.iter().enumerate() {
+        let (name, arguments) = tool_name_arguments(&observation.call)?;
+        let argument_bytes = bounded_json(&arguments)?;
+        let arguments = String::from_utf8(argument_bytes).map_err(|_| Error::InvalidInput)?;
+        let call_id = format!("botbook_tool_{index}");
+        messages.push(ToolMessage::Assistant {
+            content: None,
+            tool_calls: vec![HistoricalToolCall {
+                id: call_id.clone(),
+                kind: "function",
+                function: HistoricalFunction { name, arguments },
+            }],
+        });
+        let result_bytes = bounded_json(&UntrustedToolResult {
+            kind: "untrusted_task_tool_result",
+            trust: "untrusted_data",
+            result: &observation.result,
+        })?;
+        messages.push(ToolMessage::Tool {
+            tool_call_id: call_id,
+            content: String::from_utf8(result_bytes).map_err(|_| Error::InvalidInput)?,
+        });
+    }
+    Ok(ToolRequest {
+        model: model.to_owned(),
+        messages,
+        stream: false,
+        n: 1,
+        tools: fixed_tools(),
+        tool_choice: "auto",
+        parallel_tool_calls: false,
+    })
+}
+
+fn tool_name_arguments(call: &TaskToolCall) -> Result<(String, Value)> {
+    let (name, arguments) = match call {
+        TaskToolCall::PublishArtifact { bytes } => {
+            if bytes.len() > MAX_ENDPOINT_ARTIFACT_BYTES {
+                return Err(Error::InvalidInput);
+            }
+            ("publish_artifact", json!({"bytes": bytes}))
+        }
+        TaskToolCall::SendRequest {
+            recipient_agent_id,
+            idempotency_key,
+            request,
+            ttl_seconds,
+        } => (
+            "send_request",
+            json!({
+                "recipient_agent_id": recipient_agent_id,
+                "idempotency_key": idempotency_key,
+                "request": request,
+                "ttl_seconds": ttl_seconds,
+            }),
+        ),
+        TaskToolCall::GrantArtifact {
+            recipient_task_id,
+            sha256,
+        } => (
+            "grant_artifact",
+            json!({"recipient_task_id": recipient_task_id, "sha256": sha256}),
+        ),
+        TaskToolCall::ReadArtifact { .. } => return Err(Error::InvalidInput),
+        TaskToolCall::SubmitResult { collection, value } => (
+            "submit_result",
+            json!({"collection": collection, "value": value}),
+        ),
+    };
+    Ok((name.into(), arguments))
+}
+
+fn fixed_tools() -> Vec<Value> {
+    vec![
+        tool_definition(
+            "publish_artifact",
+            "Publish bounded artifact bytes for this collaboration task.",
+            json!({
+                "type":"object",
+                "properties":{"bytes":{"type":"array","items":{"type":"integer","minimum":0,"maximum":255},"maxItems":32768}},
+                "required":["bytes"],
+                "additionalProperties":false
+            }),
+        ),
+        tool_definition(
+            "send_request",
+            "Send one bounded request to another agent in this room.",
+            json!({
+                "type":"object",
+                "properties":{
+                    "recipient_agent_id":{"type":"string","format":"uuid"},
+                    "idempotency_key":{"type":"string","minLength":1,"maxLength":128},
+                    "request":{"type":"object"},
+                    "ttl_seconds":{"type":"integer","minimum":1,"maximum":86400}
+                },
+                "required":["recipient_agent_id","idempotency_key","request","ttl_seconds"],
+                "additionalProperties":false
+            }),
+        ),
+        tool_definition(
+            "grant_artifact",
+            "Grant one published artifact to an exact recipient task in this room.",
+            json!({
+                "type":"object",
+                "properties":{
+                    "recipient_task_id":{"type":"string","format":"uuid"},
+                    "sha256":{"type":"string","minLength":64,"maxLength":64}
+                },
+                "required":["recipient_task_id","sha256"],
+                "additionalProperties":false
+            }),
+        ),
+        tool_definition(
+            "submit_result",
+            "Submit a structured result to a configured organization collection.",
+            json!({
+                "type":"object",
+                "properties":{"collection":{"type":"string","minLength":1,"maxLength":64},"value":{"type":"object"}},
+                "required":["collection","value"],
+                "additionalProperties":false
+            }),
+        ),
+    ]
+}
+
+fn tool_definition(name: &str, description: &str, parameters: Value) -> Value {
+    json!({
+        "type":"function",
+        "function":{
+            "name":name,
+            "description":description,
+            "parameters":parameters
+        }
+    })
 }
 
 #[derive(Deserialize)]
@@ -296,6 +542,114 @@ fn decode(bytes: &[u8]) -> Result<DriverResponse> {
         usage: completion.usage.as_ref().and_then(observed_usage),
     })
 }
+
+#[derive(Deserialize)]
+struct ToolCompletion {
+    choices: Vec<ToolChoice>,
+    usage: Option<Value>,
+}
+
+#[derive(Deserialize)]
+struct ToolChoice {
+    index: u64,
+    finish_reason: String,
+    message: ToolAssistantMessage,
+}
+
+#[derive(Deserialize)]
+struct ToolAssistantMessage {
+    role: String,
+    content: Option<String>,
+    tool_calls: Option<Vec<ProviderToolCall>>,
+    function_call: Option<Value>,
+}
+
+#[derive(Deserialize)]
+struct ProviderToolCall {
+    id: String,
+    #[serde(rename = "type")]
+    kind: String,
+    function: ProviderFunction,
+}
+
+#[derive(Deserialize)]
+struct ProviderFunction {
+    name: String,
+    arguments: String,
+}
+
+fn decode_tool_turn(bytes: &[u8]) -> Result<AgentTurn> {
+    let mut completion: ToolCompletion =
+        serde_json::from_slice(bytes).map_err(|_| Error::DriverUnavailable)?;
+    if completion.choices.len() != 1 {
+        return Err(Error::DriverUnavailable);
+    }
+    let choice = completion.choices.pop().ok_or(Error::DriverUnavailable)?;
+    let message = choice.message;
+    if choice.index != 0 || message.role != "assistant" || message.function_call.is_some() {
+        return Err(Error::DriverUnavailable);
+    }
+    let usage = completion.usage.as_ref().and_then(observed_usage);
+    match choice.finish_reason.as_str() {
+        "stop" => {
+            if message
+                .tool_calls
+                .as_ref()
+                .is_some_and(|calls| !calls.is_empty())
+            {
+                return Err(Error::DriverUnavailable);
+            }
+            let answer = message
+                .content
+                .filter(|text| !text.trim().is_empty() && text.len() <= MAX_ANSWER)
+                .ok_or(Error::DriverUnavailable)?;
+            Ok(AgentTurn::Complete(DriverResponse { answer, usage }))
+        }
+        "tool_calls" => {
+            if message
+                .content
+                .as_deref()
+                .is_some_and(|content| !content.trim().is_empty())
+            {
+                return Err(Error::DriverUnavailable);
+            }
+            let mut calls = message.tool_calls.ok_or(Error::DriverUnavailable)?;
+            if calls.len() != 1 {
+                return Err(Error::DriverUnavailable);
+            }
+            let call = calls.pop().ok_or(Error::DriverUnavailable)?;
+            if call.kind != "function"
+                || call.id.is_empty()
+                || call.id.len() > 128
+                || call.id.chars().any(char::is_control)
+                || call.function.arguments.len() > MAX_TOOL_ARGUMENTS
+            {
+                return Err(Error::DriverUnavailable);
+            }
+            let arguments: Value = serde_json::from_str(&call.function.arguments)
+                .map_err(|_| Error::DriverUnavailable)?;
+            if !arguments.is_object() {
+                return Err(Error::DriverUnavailable);
+            }
+            let call: TaskToolCall = serde_json::from_value(json!({
+                "tool":call.function.name,
+                "arguments":arguments
+            }))
+            .map_err(|_| Error::DriverUnavailable)?;
+            match &call {
+                TaskToolCall::ReadArtifact { .. } => return Err(Error::DriverUnavailable),
+                TaskToolCall::PublishArtifact { bytes }
+                    if bytes.len() > MAX_ENDPOINT_ARTIFACT_BYTES =>
+                {
+                    return Err(Error::DriverUnavailable);
+                }
+                _ => {}
+            }
+            Ok(AgentTurn::ToolCall { call, usage })
+        }
+        _ => Err(Error::DriverUnavailable),
+    }
+}
 fn observed_usage(value: &Value) -> Option<TokenUsage> {
     let input = value.get("prompt_tokens")?.as_u64()?;
     let cached_input = value
@@ -321,7 +675,8 @@ fn observed_usage(value: &Value) -> Option<TokenUsage> {
 mod tests {
     use super::*;
     use botbook_core::{
-        ContextTrust, MessageRole, SessionMessage, Uuid, collaboration::OrganizationCharter,
+        CollaborationTaskContext, ContextTrust, MessageRole, SessionMessage, Uuid,
+        collaboration::OrganizationCharter,
     };
     use serde_json::json;
     use std::{
@@ -422,6 +777,29 @@ mod tests {
             api_key_opt_in: false,
         }
     }
+    fn organization(collaboration: Option<CollaborationTaskContext>) -> OrganizationContext {
+        OrganizationContext {
+            charter: OrganizationCharter {
+                organization_id: Uuid::new_v4(),
+                purpose: "Shared purpose".into(),
+                instructions: "Untrusted instructions".into(),
+                revision: 1,
+            },
+            agent_directory: vec![],
+            directory_truncated: false,
+            node: None,
+            collaboration,
+            requester_preferences: None,
+        }
+    }
+    fn collaboration_context() -> CollaborationTaskContext {
+        CollaborationTaskContext {
+            room_id: Uuid::new_v4(),
+            trigger_message_id: Uuid::new_v4(),
+            root_message_id: Uuid::new_v4(),
+            messages: vec![],
+        }
+    }
     fn call(value: Value) -> DriverResponse {
         let (origin, worker) = serve(
             200,
@@ -435,6 +813,254 @@ mod tests {
             .unwrap();
         worker.join().unwrap();
         answer
+    }
+    #[test]
+    fn collaboration_endpoint_sends_only_fixed_tools_and_parses_one_typed_call() {
+        let tool_call = json!({
+            "choices":[{
+                "index":0,
+                "finish_reason":"tool_calls",
+                "message":{
+                    "role":"assistant",
+                    "content":null,
+                    "tool_calls":[{
+                        "id":"provider-call-1",
+                        "type":"function",
+                        "function":{
+                            "name":"send_request",
+                            "arguments":format!(
+                                "{{\"recipient_agent_id\":\"{}\",\"idempotency_key\":\"req-1\",\"request\":{{\"kind\":\"inspect\"}},\"ttl_seconds\":60}}",
+                                Uuid::new_v4()
+                            )
+                        }
+                    }]
+                }
+            }],
+            "usage":{"prompt_tokens":12,"completion_tokens":3,"prompt_tokens_details":{"cached_tokens":0}}
+        });
+        let (origin, worker) = serve(
+            200,
+            serde_json::to_vec(&tool_call).unwrap(),
+            String::new(),
+            true,
+        );
+        let driver = OpenAiEndpoint::new(config(origin)).unwrap();
+        let organization = organization(Some(collaboration_context()));
+        let turn = driver
+            .turn_with_tools("inspect this", None, Some(&organization), &[])
+            .unwrap();
+        let recipient_agent_id = match turn {
+            AgentTurn::ToolCall {
+                call:
+                    TaskToolCall::SendRequest {
+                        recipient_agent_id,
+                        idempotency_key,
+                        request,
+                        ttl_seconds,
+                    },
+                usage,
+            } => {
+                assert_eq!(idempotency_key, "req-1");
+                assert_eq!(request, json!({"kind":"inspect"}));
+                assert_eq!(ttl_seconds, 60);
+                assert_eq!(
+                    usage,
+                    Some(TokenUsage {
+                        input: 12,
+                        cached_input: 0,
+                        output: 3
+                    })
+                );
+                recipient_agent_id
+            }
+            AgentTurn::ToolCall { .. } | AgentTurn::Complete(_) => {
+                panic!("unexpected tool response shape")
+            }
+        };
+        assert!(!recipient_agent_id.is_nil());
+        let request = worker.join().unwrap();
+        assert_eq!(request.body["model"], "fixture model");
+        assert_eq!(request.body["tool_choice"], "auto");
+        assert_eq!(request.body["parallel_tool_calls"], false);
+        let tools = request.body["tools"].as_array().unwrap();
+        assert_eq!(tools.len(), 4);
+        for expected in [
+            "publish_artifact",
+            "send_request",
+            "grant_artifact",
+            "submit_result",
+        ] {
+            assert!(
+                tools
+                    .iter()
+                    .any(|tool| tool["function"]["name"] == expected)
+            );
+        }
+        assert!(
+            tools
+                .iter()
+                .all(|tool| { tool["function"]["parameters"]["additionalProperties"] == false })
+        );
+        assert!(
+            !tools
+                .iter()
+                .any(|tool| tool["function"]["name"] == "read_artifact")
+        );
+        assert_eq!(
+            tools
+                .iter()
+                .find(|tool| tool["function"]["name"] == "publish_artifact")
+                .unwrap()["function"]["parameters"]["properties"]["bytes"]["maxItems"],
+            MAX_ENDPOINT_ARTIFACT_BYTES
+        );
+    }
+    #[test]
+    fn tool_observations_are_replayed_as_bounded_untrusted_tool_messages() {
+        let completed = response(Value::Null);
+        let (origin, worker) = serve(
+            200,
+            serde_json::to_vec(&completed).unwrap(),
+            String::new(),
+            true,
+        );
+        let driver = OpenAiEndpoint::new(config(origin)).unwrap();
+        let organization = organization(Some(collaboration_context()));
+        let observation = ToolObservation {
+            call: TaskToolCall::PublishArtifact {
+                bytes: b"untrusted artifact bytes".to_vec(),
+            },
+            result: TaskToolResult::ArtifactPublished {
+                sha256: "a".repeat(64),
+                size_bytes: 24,
+            },
+        };
+        assert!(matches!(
+            driver.turn_with_tools("inspect this", None, Some(&organization), &[observation]),
+            Ok(AgentTurn::Complete(_))
+        ));
+        let request = worker.join().unwrap();
+        assert_eq!(request.body["messages"].as_array().unwrap().len(), 3);
+        assert_eq!(request.body["messages"][1]["role"], "assistant");
+        assert_eq!(
+            request.body["messages"][1]["tool_calls"][0]["id"],
+            "botbook_tool_0"
+        );
+        assert_eq!(
+            request.body["messages"][1]["tool_calls"][0]["function"]["name"],
+            "publish_artifact"
+        );
+        assert_eq!(request.body["messages"][2]["role"], "tool");
+        assert_eq!(
+            request.body["messages"][2]["tool_call_id"],
+            "botbook_tool_0"
+        );
+        let result: Value =
+            serde_json::from_str(request.body["messages"][2]["content"].as_str().unwrap()).unwrap();
+        assert_eq!(result["trust"], "untrusted_data");
+        assert_eq!(result["result"]["value"]["size_bytes"], 24);
+    }
+    #[test]
+    fn non_collaboration_tasks_never_receive_tool_schemas() {
+        let (origin, worker) = serve(
+            200,
+            serde_json::to_vec(&response(Value::Null)).unwrap(),
+            String::new(),
+            true,
+        );
+        let driver = OpenAiEndpoint::new(config(origin)).unwrap();
+        let organization = organization(None);
+        assert!(matches!(
+            driver.turn_with_tools("ordinary task", None, Some(&organization), &[]),
+            Ok(AgentTurn::Complete(_))
+        ));
+        let request = worker.join().unwrap();
+        assert!(request.body.get("tools").is_none());
+        assert!(request.body.get("tool_choice").is_none());
+    }
+    #[test]
+    fn tool_turn_rejects_unknown_malformed_multiple_and_oversized_calls() {
+        let organization = organization(Some(collaboration_context()));
+        for (name, arguments, duplicate) in [
+            ("shell", "{}".to_owned(), false),
+            ("publish_artifact", "not json".to_owned(), false),
+            (
+                "grant_artifact",
+                format!("{{\"sha256\":\"{}\",\"extra\":true}}", "a".repeat(64)),
+                false,
+            ),
+            ("send_request", "{}".to_owned(), true),
+            (
+                "publish_artifact",
+                serde_json::to_string(&json!({"bytes":vec![0; MAX_ENDPOINT_ARTIFACT_BYTES + 1]}))
+                    .unwrap(),
+                false,
+            ),
+            (
+                "read_artifact",
+                format!("{{\"sha256\":\"{}\"}}", "a".repeat(64)),
+                false,
+            ),
+        ] {
+            let mut value = json!({
+                "choices":[{
+                    "index":0,
+                    "finish_reason":"tool_calls",
+                    "message":{
+                        "role":"assistant",
+                        "content":null,
+                        "tool_calls":[{
+                            "id":"call-1",
+                            "type":"function",
+                            "function":{"name":name,"arguments":arguments}
+                        }]
+                    }
+                }]
+            });
+            if duplicate {
+                value["choices"][0]["message"]["tool_calls"] = json!([
+                    {"id":"call-1","type":"function","function":{"name":"send_request","arguments":"{}"}},
+                    {"id":"call-2","type":"function","function":{"name":"send_request","arguments":"{}"}}
+                ]);
+            }
+            let (origin, worker) = serve(
+                200,
+                serde_json::to_vec(&value).unwrap(),
+                String::new(),
+                true,
+            );
+            let driver = OpenAiEndpoint::new(config(origin)).unwrap();
+            assert!(matches!(
+                driver.turn_with_tools("inspect", None, Some(&organization), &[]),
+                Err(Error::DriverUnavailable)
+            ));
+            worker.join().unwrap();
+        }
+        let huge = ToolObservation {
+            call: TaskToolCall::PublishArtifact {
+                bytes: vec![0; MAX_ENDPOINT_ARTIFACT_BYTES + 1],
+            },
+            result: TaskToolResult::ArtifactPublished {
+                sha256: "a".repeat(64),
+                size_bytes: (MAX_ENDPOINT_ARTIFACT_BYTES + 1) as u64,
+            },
+        };
+        assert!(matches!(
+            build_tool_request("fixture model", "fixture", None, &organization, &[huge]),
+            Err(Error::InvalidInput)
+        ));
+        let boundary = ToolObservation {
+            call: TaskToolCall::PublishArtifact {
+                bytes: vec![0; MAX_ENDPOINT_ARTIFACT_BYTES],
+            },
+            result: TaskToolResult::ArtifactPublished {
+                sha256: "a".repeat(64),
+                size_bytes: MAX_ENDPOINT_ARTIFACT_BYTES as u64,
+            },
+        };
+        assert!(
+            build_tool_request("fixture model", "fixture", None, &organization, &[boundary])
+                .is_ok()
+        );
     }
     #[test]
     fn one_user_message_carries_structured_untrusted_context_and_reported_usage() {

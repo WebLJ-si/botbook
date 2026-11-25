@@ -89,6 +89,9 @@ impl OrgStore {
                 }
                 Ok(TaskToolResult::ArtifactRead { sha256, bytes })
             }
+            TaskToolCall::SubmitResult { collection, value } => {
+                self.submit_task_result(task_id, &collection, &value)
+            }
         }
     }
 

@@ -26,6 +26,7 @@ mod lifecycle;
 mod mfa;
 mod preferences;
 mod profiles;
+mod results;
 mod routes;
 mod sessions;
 mod task_list;
@@ -34,7 +35,7 @@ mod telegram_delivery;
 mod tools;
 mod usage;
 
-const SCHEMA_VERSION: i64 = 32;
+const SCHEMA_VERSION: i64 = 33;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -351,6 +352,12 @@ impl OrgStore {
             if current < 32 {
                 tx.execute_batch(include_str!(
                     "../migrations/032-artifact-task-transfers.sql"
+                ))
+                .map_err(storage)?;
+            }
+            if current < 33 {
+                tx.execute_batch(include_str!(
+                    "../migrations/033-task-result-collections.sql"
                 ))
                 .map_err(storage)?;
             }

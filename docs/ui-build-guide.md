@@ -14,7 +14,7 @@ Authoritative contract, in order:
 2. The current `crates/api/src/` handlers and `crates/core/src/` DTOs.
 3. The feature documents linked below and this guide. If documentation disagrees with executable behavior, record the mismatch and fix it; do not invent a route to make a mockup look functional.
 
-The API appendix at the end was generated from this checkout's OpenAPI: 72 paths / 91 operations. It is a reference snapshot, not a substitute for regenerating the schema when the backend changes. Some response annotations intentionally use generic JSON; inspect the linked handler/feature document for the concrete wrapper.
+The API appendix at the end was generated from this checkout's OpenAPI: 80 paths / 104 operations. It is a reference snapshot, not a substitute for regenerating the schema when the backend changes. Some response annotations intentionally use generic JSON; inspect the linked handler/feature document for the concrete wrapper.
 
 ## 2. Application structure
 
@@ -269,7 +269,7 @@ These limitations must remain visible in development planning. Existing foundati
 | Optional per-bot container orchestration | Not implemented; do not expose Docker socket or claim container lifecycle controls |
 | User preference injection, login-expiry alerts, full version management | Not complete; current binaries are pinned and runtime checks expose availability |
 | Advanced departments/delegation | Existing agents/rooms do not provide full ownership/delegation bus or structured-result workflows |
-| Artifact store, file upload/download, collections, agent question workflow | Admin-only raw binary upload/download exists with a 32 MiB bound and SHA-256 response; recipient ACL, task attachment, agent-to-agent delivery, collections and questions are not implemented |
+| Artifact store, file upload/download, collections, agent question workflow | Admin-only raw binary upload/download exists with a 32 MiB bound and SHA-256 response; exact-task artifact transfer is available only through bounded host tools. Admins can configure fixed primitive-field result schemas and page collection documents; current limits are 100 schemas, 10,000 documents and 100,000 task submissions per collection. Running authorized collaboration tasks can submit one schema-validated result per task, atomically upserted by a required string natural key. Schemas freeze after first use; per-agent schema assignment, nested field types, deletion/retention, full task-result workflow, and chat questions/buttons are not implemented |
 | Scheduler and signed webhook triggers | Not implemented as a complete user feature |
 | Server MCP, scripts/skills/compaction and advanced mechanical triggers | Not complete; existing SHA256/JSON operations are a small bounded subset |
 | Weekly usage planner and inefficiency detector | Historical projected need from complete provider-reported weeks and configured-threshold suggestions are available; provider quota, near-duplicate/no-progress/ping-pong signals, and graded actions remain unimplemented |
@@ -321,7 +321,7 @@ When reporting completion, distinguish tested real backend flows, deterministic 
 
 ## References
 
-- [UI/runtime contract](ui-integration.md), [API overview](api.md), [tasks](tasks.md), [endpoints](endpoints.md), [collaboration](collaboration.md), [organization bridges](organization-bridges.md), [usage](usage.md), [diagnostics](diagnostics.md), [progress](PROGRESS.md).
+- [UI/runtime contract](ui-integration.md), [API overview](api.md), [tasks](tasks.md), [structured task results](task-results.md), [endpoints](endpoints.md), [collaboration](collaboration.md), [organization bridges](organization-bridges.md), [usage](usage.md), [diagnostics](diagnostics.md), [progress](PROGRESS.md).
 - Local MDN mirror did not include the Fetch/SSE/TextDecoder API pages; the exact browser behavior above was checked against official [Fetch](https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API/Using_Fetch), [SSE](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events/Using_server-sent_events) and [TextDecoder](https://developer.mozilla.org/en-US/docs/Web/API/TextDecoder/decode) documentation. Code examples here are protocol payload examples; no complete frontend implementation is claimed tested.
 
 ## Appendix A. Exact route inventory from generated OpenAPI
@@ -338,6 +338,9 @@ All abbreviated feature paths above are relative to `/v1/orgs/{org}` except wher
 | POST | `/v1/orgs/{org}/agents` | `CreateAgent` | 201 |
 | GET | `/v1/orgs/{org}/agents/{agent}/route` | `—` | 200 |
 | PUT | `/v1/orgs/{org}/agents/{agent}/route` | `AgentRouteConfig` | 200 |
+| GET | `/v1/orgs/{org}/agents/{agent}/budget` | `—` | 200 |
+| PUT | `/v1/orgs/{org}/agents/{agent}/budget` | `TokenBudgetPolicy` | 200 |
+| GET | `/v1/orgs/{org}/agents/{agent}/budget/usage` | `—` | 200 |
 | PUT | `/v1/orgs/{org}/agents/{agent}/collaboration-consent` | `AgentConsent` | 204 |
 | PUT | `/v1/orgs/{org}/agents/{agent}/description` | `SetDescription` | 200 |
 | POST | `/v1/orgs/{org}/agents/{agent}/profile` | `Rebind` | 204 |
@@ -363,6 +366,9 @@ All abbreviated feature paths above are relative to `/v1/orgs/{org}` except wher
 | POST | `/v1/orgs/{org}/bridges/{bridge}/grants` | `Grant` | 201 |
 | POST | `/v1/orgs/{org}/bridges/{bridge}/outbox` | `Prepare` | 201 |
 | PUT | `/v1/orgs/{org}/bridges/{bridge}/target` | `Target` | 204 |
+| GET | `/v1/orgs/{org}/budgets/organization` | `—` | 200 |
+| PUT | `/v1/orgs/{org}/budgets/organization` | `TokenBudgetPolicy` | 200 |
+| GET | `/v1/orgs/{org}/budgets/organization/usage` | `—` | 200 |
 | GET | `/v1/orgs/{org}/channels/telegram` | `—` | 200 |
 | POST | `/v1/orgs/{org}/channels/telegram` | `CreateTelegram` | 201 |
 | GET | `/v1/orgs/{org}/channels/telegram/{channel}` | `—` | 200 |
@@ -382,6 +388,7 @@ All abbreviated feature paths above are relative to `/v1/orgs/{org}` except wher
 | PUT | `/v1/orgs/{org}/collaboration/rooms/{room}/members` | `SetMembers` | 200 |
 | GET | `/v1/orgs/{org}/collaboration/rooms/{room}/messages` | `—` | 200 |
 | POST | `/v1/orgs/{org}/collaboration/rooms/{room}/messages` | `HumanMessage` | 201 |
+| GET | `/v1/orgs/{org}/collections/{collection}/records` | Query: `after?`, `limit?` | 200 |
 | GET | `/v1/orgs/{org}/diagnostics` | `—` | 200 |
 | GET | `/v1/orgs/{org}/diagnostics/grants` | `—` | 200 |
 | POST | `/v1/orgs/{org}/diagnostics/grants` | `Grant` | 201 |
@@ -402,6 +409,8 @@ All abbreviated feature paths above are relative to `/v1/orgs/{org}` except wher
 | PUT | `/v1/orgs/{org}/profiles/{profile}/endpoint` | `ConfigureEndpoint` | 200 |
 | GET | `/v1/orgs/{org}/profiles/{profile}/runtime` | `—` | 200 |
 | GET | `/v1/orgs/{org}/profiles/{profile}/usage` | `—` | 200 |
+| GET | `/v1/orgs/{org}/result-schemas` | `—` | 200 |
+| PUT | `/v1/orgs/{org}/result-schemas` | `SetSchema` | 200 |
 | GET | `/v1/orgs/{org}/profiles/{profile}/pricing` | `—` | 200 |
 | PUT | `/v1/orgs/{org}/profiles/{profile}/pricing` | `SetProfileTokenPricing` | 200 |
 | GET | `/v1/orgs/{org}/runtime` | `—` | 200 |
@@ -429,6 +438,8 @@ All abbreviated feature paths above are relative to `/v1/orgs/{org}` except wher
 ## Appendix B. Request fields from the same schema
 
 Fields marked `*` are required by the generated schema. Nested enums/DTOs, defaults and narrower validation bounds remain in OpenAPI and the feature documents. Secret fields remain write-only; do not generate debug/logging code that prints these objects.
+
+Collection records are ordered by natural key and use a bounded keyset page (`limit` defaults to 100 and must be 1–100). Pass the last returned `natural_key` as `after` for the next page; it is an exclusive cursor. See [structured task results](task-results.md) for the contract and limitations.
 
 | Schema | Properties (`*` required) |
 |---|---|
@@ -462,6 +473,8 @@ Fields marked `*` are required by the generated schema. Nested enums/DTOs, defau
 | `Prepare` | `content*`, `ttl_seconds*` |
 | `Rebind` | `profile_id*` |
 | `Resolution` | `delivered*` |
+| `ResultFieldDefinition` | `field_type*`, `name*`, `required*` |
+| `ResultSchemaDefinition` | `collection*`, `fields*`, `natural_key_field*` |
 | `Review` | `room_id` |
 | `ServiceToken` | `service_token*` |
 | `SetCharter` | `expected_revision*`, `instructions*`, `purpose*` |
@@ -469,6 +482,8 @@ Fields marked `*` are required by the generated schema. Nested enums/DTOs, defau
 | `SetMembers` | `expected_revision*`, `members*` |
 | `SetProfileTokenPricing` | `expected_revision*`, `rates*` |
 | `SetPolicy` | `allow_unknown_subscription_quota`, `cooldown_seconds*`, `enabled*`, `expected_revision*`, `interval_seconds*`, `max_tasks_per_hour`, `max_turns*`, `min_budget_percent*` |
+| `SetSchema` | `definition*`, `expected_revision*` |
+| `TokenBudgetPolicy` | `limit_tokens`, `mode*`, `revision*`, `scope*` |
 | `SubmitCode` | `code*` |
 | `Summary` | `expected_revision*`, `summary*` |
 | `Target` | `ca_pem`, `collector_node_id*`, `credential*`, `enabled`, `expected_revision*`, `origin*` |

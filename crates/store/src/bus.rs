@@ -361,7 +361,7 @@ pub(super) fn expire_pending(tx: &Transaction<'_>, timestamp: i64) -> Result<()>
         let room = uuid(raw_room)?;
         let (state, error_key, action) = if deadline <= timestamp {
             ("expired", "agent_bus_expired", "agent_bus.request_expired")
-        } else if !authorized_pending_request(tx, uuid(sender_task)?, recipient, room)? {
+        } else if !authorized_pending_request(tx, uuid(sender_task)?, recipient, room, task)? {
             (
                 "failed",
                 "agent_bus_authority_revoked",
@@ -387,6 +387,7 @@ fn authorized_pending_request(
     sender_task: Uuid,
     recipient: Uuid,
     room: Uuid,
+    recipient_task: Uuid,
 ) -> Result<bool> {
     let source: Option<(String, String, String, String)> = tx.query_row(
         "SELECT d.agent_id,d.room_id,d.authorization_token_id,t.created_by FROM collaboration_dispatch d JOIN collaboration_message_owners o ON o.task_id=d.task_id JOIN tasks t ON t.id=d.task_id WHERE d.task_id=?1",
@@ -413,8 +414,29 @@ fn authorized_pending_request(
     if !collaboration::member_agent(tx, room, recipient)? {
         return Ok(false);
     }
-    Ok(collaboration::execution_authority(tx, recipient, &actor)?
-        .is_some_and(|(recipient_actor, _, _)| recipient_actor.user_id == actor.user_id))
+    let task: Option<(String, String, String)> = tx
+        .query_row(
+            "SELECT created_by,profile_id,agent_id FROM tasks WHERE id=?1",
+            [recipient_task.to_string()],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()
+        .map_err(storage)?;
+    let Some((creator, profile_id, agent_id)) = task else {
+        return Ok(false);
+    };
+    if agent_id != recipient.to_string() {
+        return Ok(false);
+    }
+    Ok(
+        collaboration::execution_authority(tx, recipient, &actor)?.is_some_and(
+            |(recipient_actor, profile, _)| {
+                recipient_actor.user_id.to_string() == creator
+                    && recipient_actor.user_id == actor.user_id
+                    && profile.to_string() == profile_id
+            },
+        ),
+    )
 }
 
 pub(super) fn on_claim(tx: &Transaction<'_>, task: Uuid) -> Result<()> {
@@ -433,15 +455,34 @@ pub(super) fn complete_response(
     task: Uuid,
     output: &str,
 ) -> Result<ResponseCompletion> {
-    let row: Option<(String, i64, String)> = tx
+    let row: Option<(String, i64, String, String, String, String)> = tx
         .query_row(
-            "SELECT id,deadline_at,state FROM agent_bus_requests WHERE task_id=?1",
+            "SELECT b.id,b.deadline_at,b.state,b.sender_task_id,b.recipient_agent_id,b.room_id FROM agent_bus_requests b JOIN tasks t ON t.id=b.task_id WHERE b.task_id=?1 AND t.state='running' AND t.agent_id=b.recipient_agent_id",
             [task.to_string()],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                ))
+            },
         )
         .optional()
         .map_err(storage)?;
-    let Some((id, deadline, state)) = row else {
+    let Some((id, deadline, state, sender_task, recipient, room)) = row else {
+        let is_bus_task: bool = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM agent_bus_requests WHERE task_id=?1)",
+                [task.to_string()],
+                |row| row.get(0),
+            )
+            .map_err(storage)?;
+        if is_bus_task {
+            return Err(Error::Conflict);
+        }
         return Ok(ResponseCompletion::NotBusRequest);
     };
     if state != "delivering" {
@@ -458,6 +499,12 @@ pub(super) fn complete_response(
             return Err(Error::Conflict);
         }
         return Ok(ResponseCompletion::Expired);
+    }
+    let sender_task = uuid(sender_task)?;
+    let recipient = uuid(recipient)?;
+    let room = uuid(room)?;
+    if !authorized_pending_request(tx, sender_task, recipient, room, task)? {
+        return Err(Error::Forbidden);
     }
     if output.len() > DOCUMENT_LIMIT {
         return Err(Error::InvalidInput);
@@ -688,6 +735,92 @@ mod tests {
             .unwrap();
         assert_eq!(expired.state, "expired");
         assert_eq!(expired.response, None);
+        assert_eq!(org.task(&actor, recipient_task.id).unwrap().state, "failed");
+    }
+
+    #[test]
+    fn revoked_paid_recipient_cannot_publish_response_after_claim() {
+        let (_dir, store, id, token) = crate::tests::fixture();
+        let mut org = store.open(id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let lead = org.agents(&actor).unwrap()[0].id;
+        let mut paid_agents = Vec::new();
+        for name in ["paid-recipient-a", "paid-recipient-b"] {
+            let profile = org
+                .create_profile(&actor, name, DriverKind::ClaudeCli, false)
+                .unwrap();
+            let agent = org.create_agent(&actor, name, profile.id).unwrap();
+            org.set_agent_collaboration_consent(&actor, agent.id, true)
+                .unwrap();
+            paid_agents.push(agent.id);
+        }
+        let room = org
+            .create_group_room(
+                &actor,
+                "Paid bus revocation",
+                &[lead, paid_agents[0], paid_agents[1]],
+            )
+            .unwrap();
+        let mut policy = org.proactive_collaboration_policy(&actor).unwrap();
+        policy.enabled = true;
+        policy.interval_seconds = 300;
+        policy.max_turns = 2;
+        policy.cooldown_seconds = 30;
+        policy.max_tasks_per_hour = 16;
+        policy.allow_unknown_subscription_quota = true;
+        org.set_proactive_collaboration_policy(&actor, &policy)
+            .unwrap();
+        org.conn
+            .execute(
+                "UPDATE proactive_collaboration_policy SET last_proactive_at=?1 WHERE singleton=1",
+                [now().unwrap()],
+            )
+            .unwrap();
+        org.post_human_message(
+            &actor,
+            room.id,
+            "paid-bus-revocation",
+            "Start paid bus fixture",
+            None,
+        )
+        .unwrap();
+        assert_eq!(org.dispatch_collaboration(None).unwrap(), 1);
+        let source = org.claim().unwrap().unwrap();
+        let recipient = paid_agents
+            .into_iter()
+            .find(|agent| *agent != source.agent_id)
+            .expect("one of the two paid agents is not the source");
+        let request = org
+            .send_agent_request(
+                &actor,
+                source.id,
+                recipient,
+                "revoke-after-claim",
+                &serde_json::json!({"kind":"produce result"}),
+                300,
+            )
+            .unwrap();
+        assert!(
+            org.complete_collaboration_task(source.id, "Request submitted")
+                .unwrap()
+        );
+        let recipient_task = org.claim().unwrap().unwrap();
+        assert_eq!(recipient_task.id, request.task_id);
+        assert_eq!(recipient_task.agent_id, recipient);
+
+        org.set_agent_collaboration_consent(&actor, recipient, false)
+            .unwrap();
+        assert!(matches!(
+            org.complete(recipient_task.id, r#"{"ok":true}"#),
+            Err(Error::Forbidden)
+        ));
+        org.fail(recipient_task.id, &Error::Forbidden).unwrap();
+
+        let stored = org
+            .agent_bus_request(&actor, source.id, "revoke-after-claim")
+            .unwrap();
+        assert_eq!(stored.state, "failed");
+        assert_eq!(stored.response, None);
         assert_eq!(org.task(&actor, recipient_task.id).unwrap().state, "failed");
     }
 

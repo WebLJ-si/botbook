@@ -9,6 +9,7 @@ pub mod diagnostics;
 pub mod endpoint;
 pub mod inefficiency;
 pub mod preferences;
+pub mod results;
 pub mod routing;
 pub mod task_list;
 pub mod usage;
@@ -17,6 +18,9 @@ pub use budgets::{
     UsagePlannerSuggestion, WeeklyUsagePlanner, WeeklyUsageWindow,
 };
 pub use collaboration::{CollaborationTaskContext, OrganizationContext};
+pub use results::{
+    ResultDocument, ResultFieldDefinition, ResultFieldType, ResultSchema, ResultSchemaDefinition,
+};
 /// Keep every configured agent's basic description in the bounded shared context.
 pub const MAX_ORGANIZATION_AGENTS: usize = 32;
 /// Maximum host tool turns exposed by the task runtime.
@@ -48,6 +52,10 @@ pub enum TaskToolCall {
     ReadArtifact {
         sha256: String,
     },
+    SubmitResult {
+        collection: String,
+        value: serde_json::Value,
+    },
 }
 
 /// Typed result from a fixed host tool. Artifact bytes are bounded by the
@@ -75,6 +83,11 @@ pub enum TaskToolResult {
     ArtifactRead {
         sha256: String,
         bytes: Vec<u8>,
+    },
+    ResultStored {
+        collection: String,
+        natural_key: String,
+        revision: u64,
     },
 }
 
