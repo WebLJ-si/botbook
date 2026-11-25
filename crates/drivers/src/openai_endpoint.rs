@@ -420,6 +420,7 @@ mod tests {
             directory_truncated: false,
             node: None,
             collaboration: None,
+            requester_preferences: None,
         };
         let result = driver
             .answer_with_usage(input, Some(&session), Some(&organization))

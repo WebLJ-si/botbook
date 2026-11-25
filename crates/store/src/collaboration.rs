@@ -106,23 +106,30 @@ fn context(tx: &Transaction<'_>, preferred: Option<Uuid>) -> Result<Organization
         directory_truncated,
         node: node(tx)?,
         collaboration: None,
+        requester_preferences: None,
     })
 }
 
 /// Parent calls this inside enqueue/claim transactions, before publishing the queued/running task.
 pub(super) fn freeze_organization_context(tx: &Transaction<'_>, task: Uuid) -> Result<()> {
-    let (stored, agent): (Option<String>, Option<String>) = tx
+    freeze_context(tx, task, true)
+}
+fn freeze_context(tx: &Transaction<'_>, task: Uuid, include_preferences: bool) -> Result<()> {
+    let (stored, agent, creator): (Option<String>, Option<String>, String) = tx
         .query_row(
-            "SELECT organization_context,agent_id FROM tasks WHERE id=?1",
+            "SELECT organization_context,agent_id,created_by FROM tasks WHERE id=?1",
             [task.to_string()],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .optional()
         .map_err(storage)?
         .ok_or(Error::NotFound)?;
     if stored.is_none() {
-        let snapshot =
-            serde_json::to_string(&context(tx, agent.map(uuid).transpose()?)?).map_err(storage)?;
+        let mut value = context(tx, agent.map(uuid).transpose()?)?;
+        if include_preferences {
+            value.requester_preferences = super::preferences::snapshot(tx, uuid(creator)?)?;
+        }
+        let snapshot = serde_json::to_string(&value).map_err(storage)?;
         tx.execute(
             "UPDATE tasks SET organization_context=?1 WHERE id=?2 AND organization_context IS NULL",
             params![snapshot, task.to_string()],
@@ -149,7 +156,8 @@ pub(super) fn initialize_collaboration_snapshots(tx: &Transaction<'_>) -> Result
         }
         drop(stmt);
         for task in tasks {
-            freeze_organization_context(tx, uuid(task)?)?;
+            // Historical schema-nine snapshots precede preference migration018.
+            freeze_context(tx, uuid(task)?, false)?;
         }
     }
 }

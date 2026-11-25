@@ -34,6 +34,8 @@ pub struct OrganizationContext {
     pub node: Option<OrganizationNodeBinding>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub collaboration: Option<CollaborationTaskContext>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requester_preferences: Option<crate::preferences::UserPreferenceContext>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]

@@ -20,6 +20,7 @@ mod identity;
 mod keystore;
 mod lifecycle;
 mod mfa;
+mod preferences;
 mod profiles;
 mod sessions;
 mod task_list;
@@ -27,7 +28,7 @@ mod telegram;
 mod telegram_delivery;
 mod usage;
 
-const SCHEMA_VERSION: i64 = 17;
+const SCHEMA_VERSION: i64 = 18;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -279,6 +280,10 @@ impl OrgStore {
             }
             if current < 17 {
                 tx.execute_batch(include_str!("../migrations/017-diagnostic-forwarding.sql"))
+                    .map_err(storage)?;
+            }
+            if current < 18 {
+                tx.execute_batch(include_str!("../migrations/018-user-preferences.sql"))
                     .map_err(storage)?;
             }
             tx.commit().map_err(storage)?;

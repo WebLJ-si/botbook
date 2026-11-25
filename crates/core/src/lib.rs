@@ -6,6 +6,7 @@ pub use uuid::Uuid;
 pub mod collaboration;
 pub mod diagnostics;
 pub mod endpoint;
+pub mod preferences;
 pub mod task_list;
 pub mod usage;
 pub use collaboration::{CollaborationTaskContext, OrganizationContext};
@@ -355,7 +356,7 @@ pub struct SessionMessage {
     pub role: MessageRole,
     pub content: String,
 }
-#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ContextTrust {
     UntrustedData,
