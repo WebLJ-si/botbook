@@ -122,8 +122,8 @@ impl OrgStore {
         self.seven_day_token_usage_at(actor, scope, now()?)
     }
 
-    /// Read-only, bounded four-window summary. All usage and suggestions come from
-    /// provider-reported token counts and the explicit organization threshold.
+    /// Read-only four-window report with a bounded historical average forecast.
+    /// Suggestions use only provider-reported counts and the explicit organization threshold.
     pub fn weekly_usage_planner(&self, actor: &Principal) -> Result<WeeklyUsagePlanner> {
         self.weekly_usage_planner_at(actor, now()?)
     }
@@ -236,6 +236,25 @@ impl OrgStore {
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .map_err(storage)?;
+        let mut complete_prior_week_tokens = Vec::with_capacity(PLANNER_WINDOWS - 1);
+        for window in windows.iter().skip(1) {
+            let (week_observed, week_measured, week_unmeasured): (Option<i64>, i64, i64) = tx
+                .query_row(
+                    "SELECT SUM(CASE WHEN measurement='provider_reported' THEN input_tokens+output_tokens END),
+                     COUNT(CASE WHEN measurement='provider_reported' THEN 1 END),
+                     COUNT(CASE WHEN driver_kind NOT IN ('mock','mechanical') AND measurement<>'provider_reported' THEN 1 END)
+                     FROM execution_attempts WHERE started_at>=?1 AND started_at<?2",
+                    params![window.start_at, window.end_at],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )
+                .map_err(storage)?;
+            if week_measured > 0
+                && week_unmeasured == 0
+                && let Some(tokens) = week_observed
+            {
+                complete_prior_week_tokens.push(u64::try_from(tokens).map_err(storage)?);
+            }
+        }
         tx.commit().map_err(storage)?;
         let observed_tokens = observed.map(u64::try_from).transpose().map_err(storage)?;
         let measured_attempts = u64::try_from(measured).map_err(storage)?;
@@ -257,8 +276,21 @@ impl OrgStore {
             .filter(|_| measurement_complete)
             .zip(observed_tokens)
             .map(|(limit, observed)| observed > limit);
+        let projected_need_tokens = if complete_prior_week_tokens.is_empty() {
+            None
+        } else {
+            let total = complete_prior_week_tokens
+                .iter()
+                .try_fold(0_u128, |sum, tokens| sum.checked_add(u128::from(*tokens)));
+            total
+                .map(|sum| sum / complete_prior_week_tokens.len() as u128)
+                .map(u64::try_from)
+                .transpose()
+                .map_err(storage)?
+        };
         let suggestion = configured_threshold_remaining_tokens
-            .filter(|remaining| *remaining > 0)
+            .zip(projected_need_tokens)
+            .filter(|(remaining, projected)| remaining > projected)
             .map(|_| UsagePlannerSuggestion::ConfiguredTokenBudgetHeadroom);
         Ok(WeeklyUsagePlanner {
             generated_at,
@@ -270,7 +302,7 @@ impl OrgStore {
             provider_quota_remaining: None,
             quota_percent: None,
             cost_eur: None,
-            projected_need_tokens: None,
+            projected_need_tokens,
             profiles,
             profiles_truncated,
         })
@@ -356,25 +388,38 @@ mod tests {
         agent.id
     }
 
-    fn unmeasured_provider_task(db: &mut OrgStore, owner: &Principal, key: &str) {
+    fn historical_attempt(
+        db: &mut OrgStore,
+        owner: &Principal,
+        key: &str,
+        started_at: i64,
+        measured: bool,
+    ) {
         let profile = db
             .create_profile(owner, key, DriverKind::CodexCli, false)
             .unwrap();
         let agent = db.create_agent(owner, key, profile.id).unwrap();
         let task = db
-            .enqueue(owner, "unmeasured fixture", false, false, key)
+            .enqueue(owner, "synthetic planner fixture", false, false, key)
             .unwrap();
+        let id = Uuid::new_v4();
         db.conn
             .execute(
-                "UPDATE tasks SET agent_id=?1,profile_id=?2 WHERE id=?3",
+                "INSERT INTO execution_attempts(id,task_id,agent_id,profile_id,driver_kind,state,started_at,finished_at,measurement,input_tokens,cached_input_tokens,output_tokens) VALUES(?1,?2,?3,?4,'codex_cli','completed',?5,?6,?7,?8,?9,?10)",
                 params![
+                    id.to_string(),
+                    task.id.to_string(),
                     agent.id.to_string(),
                     profile.id.to_string(),
-                    task.id.to_string()
+                    started_at,
+                    started_at + 1,
+                    if measured { "provider_reported" } else { "unavailable" },
+                    measured.then_some(10_i64),
+                    measured.then_some(4_i64),
+                    measured.then_some(7_i64),
                 ],
             )
             .unwrap();
-        db.claim().unwrap().unwrap();
     }
 
     #[test]
@@ -465,17 +510,24 @@ mod tests {
         let mut db = store.open(org_id).unwrap();
         let owner = db.authenticate(&token).unwrap();
         let _agent = provider_task(&mut db, &owner, "planner-measured");
+        let generated_at = now().unwrap() + 10;
+        historical_attempt(
+            &mut db,
+            &owner,
+            "planner-historical",
+            generated_at - WEEK_SECONDS - 10,
+            true,
+        );
         db.set_token_budget_policy(&owner, BudgetScope::Organization, Some(100), 0)
             .unwrap();
 
-        let report = db
-            .weekly_usage_planner_at(&owner, now().unwrap() + 10)
-            .unwrap();
+        let report = db.weekly_usage_planner_at(&owner, generated_at).unwrap();
         assert_eq!(report.organization_window.observed_tokens, Some(13));
         assert_eq!(report.organization_window.measured_attempts, 1);
         assert_eq!(report.organization_window.unmeasured_attempts, 0);
         assert_eq!(report.organization_limit_tokens, Some(100));
         assert_eq!(report.configured_threshold_remaining_tokens, Some(87));
+        assert_eq!(report.projected_need_tokens, Some(17));
         assert_eq!(
             report.suggestion,
             Some(UsagePlannerSuggestion::ConfiguredTokenBudgetHeadroom)
@@ -483,11 +535,11 @@ mod tests {
         assert!(report.provider_quota_remaining.is_none());
         assert!(report.quota_percent.is_none());
         assert!(report.cost_eur.is_none());
-        assert!(report.projected_need_tokens.is_none());
+        assert_eq!(report.projected_need_tokens, Some(17));
         let profile = report
             .profiles
             .iter()
-            .find(|profile| profile.driver_kind == "codex_cli")
+            .find(|profile| profile.profile_name == "planner-measured")
             .unwrap();
         assert_eq!(profile.windows.len(), PLANNER_WINDOWS);
         assert_eq!(profile.windows[0].observed_tokens, Some(13));
@@ -495,21 +547,19 @@ mod tests {
 
         db.set_token_budget_policy(&owner, BudgetScope::Organization, Some(10), 1)
             .unwrap();
-        let exceeded = db
-            .weekly_usage_planner_at(&owner, now().unwrap() + 10)
-            .unwrap();
+        let exceeded = db.weekly_usage_planner_at(&owner, generated_at).unwrap();
         assert_eq!(exceeded.threshold_exceeded, Some(true));
         assert_eq!(exceeded.configured_threshold_remaining_tokens, Some(0));
         assert_eq!(exceeded.suggestion, None);
 
         let shifted = db
-            .weekly_usage_planner_at(&owner, now().unwrap() + WEEK_SECONDS + 10)
+            .weekly_usage_planner_at(&owner, generated_at + WEEK_SECONDS)
             .unwrap();
         assert_eq!(shifted.organization_window.observed_tokens, None);
         let shifted_profile = shifted
             .profiles
             .iter()
-            .find(|profile| profile.driver_kind == "codex_cli")
+            .find(|profile| profile.profile_name == "planner-measured")
             .unwrap();
         assert_eq!(shifted_profile.windows[1].observed_tokens, Some(13));
         assert_eq!(
@@ -517,15 +567,42 @@ mod tests {
             shifted_profile.windows[1].end_at - WEEK_SECONDS
         );
 
-        unmeasured_provider_task(&mut db, &owner, "planner-unmeasured");
-        let incomplete = db
-            .weekly_usage_planner_at(&owner, now().unwrap() + 10)
-            .unwrap();
+        historical_attempt(&mut db, &owner, "planner-unmeasured", now().unwrap(), false);
+        let incomplete = db.weekly_usage_planner_at(&owner, generated_at).unwrap();
         assert_eq!(incomplete.organization_window.observed_tokens, Some(13));
         assert_eq!(incomplete.organization_window.unmeasured_attempts, 1);
         assert_eq!(incomplete.configured_threshold_remaining_tokens, None);
         assert_eq!(incomplete.threshold_exceeded, None);
         assert_eq!(incomplete.suggestion, None);
+    }
+
+    #[test]
+    fn weekly_planner_ignores_prior_weeks_with_unmeasured_attempts() {
+        let (_dir, store, org_id, token) = crate::tests::fixture();
+        let mut db = store.open(org_id).unwrap();
+        let owner = db.authenticate(&token).unwrap();
+        let generated_at = now().unwrap() + 10;
+        let prior_week = generated_at - WEEK_SECONDS - 10;
+        historical_attempt(
+            &mut db,
+            &owner,
+            "planner-history-measured",
+            prior_week,
+            true,
+        );
+        historical_attempt(
+            &mut db,
+            &owner,
+            "planner-history-unmeasured",
+            prior_week + 1,
+            false,
+        );
+        db.set_token_budget_policy(&owner, BudgetScope::Organization, Some(100), 0)
+            .unwrap();
+
+        let report = db.weekly_usage_planner_at(&owner, generated_at).unwrap();
+        assert_eq!(report.projected_need_tokens, None);
+        assert_eq!(report.suggestion, None);
     }
 
     #[test]

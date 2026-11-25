@@ -57,8 +57,9 @@ pub enum UsagePlannerSuggestion {
     ConfiguredTokenBudgetHeadroom,
 }
 
-/// Read-only usage summary. Token headroom is based only on an explicit configured
-/// threshold and complete provider-reported measurements, never subscription quota or prices.
+/// Read-only usage summary. Projection is the mean of up to three prior complete
+/// seven-day windows. Suggestions compare it only with explicit configured token headroom.
+/// Neither value estimates subscription quota or price.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct WeeklyUsagePlanner {
     pub generated_at: i64,

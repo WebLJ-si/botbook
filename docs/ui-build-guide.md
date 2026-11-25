@@ -217,7 +217,7 @@ Telegram is optional and initially disabled. Its UI must explain allowlisted sen
 
 GET `/profiles/{profile}/usage` and `/agents/{agent}/usage` are administrator views of recorded attempts, with cursor pages. Show actual attempt state, timestamps, driver and measurement source. `tokens` may contain observed input/cached_input/output. `quota_percent` remains unknown. `cost_eur` is an estimate only when provider-reported token counts and an explicit administrator-configured rate snapshot exist; otherwise render localized unknown, never0%,100% or€0. Mock/mechanical work is not a real model-token observation. The ledger is not provider billing, live quota or active runtime fallback. Admins configure profile rates at `/profiles/{profile}/pricing`; rates are estimates, EUR per million tokens, revisioned and frozen per attempt.
 
-GET `/usage/planner` returns an administrator-only read-only report across four rolling seven-day windows, capped at64 profiles with a `profiles_truncated` flag. Render measured token counts and configured threshold headroom only when the report provides them. Provider quota remaining, quota percent, EUR cost and projected need are unknown/null; never estimate these values or present the suggestion as an alert or task action. See [token budgets](api.md#token-budgets).
+GET `/usage/planner` returns an administrator-only read-only report across four rolling seven-day windows, capped at64 profiles with a `profiles_truncated` flag. `projected_need_tokens` may contain a simple integer mean of up to three prior complete weekly organization totals; no qualifying measured history returns null. It uses aggregate execution metadata and never task content. Render a configured-budget-headroom suggestion only when the current window is fully measured and remaining configured threshold is greater than the projection. Provider quota remaining, quota percent and EUR cost remain unknown/null; never present the suggestion as an alert or task action. See [token budgets](api.md#token-budgets).
 
 ## 12. Central diagnostics and all-machine UI
 
@@ -271,7 +271,7 @@ These limitations must remain visible in development planning. Existing foundati
 | Artifact store, file upload/download, collections, agent question workflow | Admin-only raw binary upload/download exists with a 32 MiB bound and SHA-256 response; recipient ACL, task attachment, agent-to-agent delivery, collections and questions are not implemented |
 | Scheduler and signed webhook triggers | Not implemented as a complete user feature |
 | Server MCP, scripts/skills/compaction and advanced mechanical triggers | Not complete; existing SHA256/JSON operations are a small bounded subset |
-| Weekly usage planner and inefficiency detector | Partial measured-usage/explicit-threshold report and bounded admin-only F2 repeated-input/failure observations are available; provider quota, projected need, near-duplicate/no-progress/ping-pong signals, and graded actions remain unimplemented |
+| Weekly usage planner and inefficiency detector | Historical projected need from complete provider-reported weeks and configured-threshold suggestions are available; provider quota, near-duplicate/no-progress/ping-pong signals, and graded actions remain unimplemented |
 | IMAP/SMTP application | Not implemented |
 | Full-server restore/retention/deletion lifecycle | Online organization backup CLI exists; a complete restore/retention/GDPR/admin UI API is not implemented |
 | Browser/computer use, Discord/Slack, rich blocks/dashboard agent, Composio | Not implemented |

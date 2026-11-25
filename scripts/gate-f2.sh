@@ -10,6 +10,10 @@ cargo test -p botbook-store per_task_deferrable_uses_least_busy_selection_even_o
 cargo test -p botbook-store configured_route_wake_survives_reopen_without_recording_attempt
 cargo test -p botbook-daemon routing::tests
 cargo test -p botbook-api usage_routes_require_admin_and_expose_observations_without_conversation_content
+cargo test -p botbook-store weekly_planner_reports_rolling_windows_and_only_suggests_measured_headroom
+cargo test -p botbook-store weekly_planner_ignores_prior_weeks_with_unmeasured_attempts
+cargo test -p botbook-store weekly_planner_no_data_stays_unknown_and_profile_output_is_bounded
+cargo test -p botbook-api weekly_planner_is_admin_only_and_keeps_unmeasured_values_unknown
 cargo test -p botbook-store profile_pricing_
 cargo test -p botbook-api profile_pricing_api_is_admin_only_and_uses_revisioned_decimal_rates
 cargo test -p botbook-store cost_aware_uses_measured_agent_mix_and_unknowns_keep_manual_order
@@ -22,8 +26,8 @@ python3 scripts/smoke-quota-fallback.py
 
 printf '%s\n' 'COULD NOT TEST: live Claude/Codex subscription quota signals and real account responses (no authorized model requests or provider expiry metadata).'
 printf '%s\n' 'COULD NOT TEST: local inference on destination hardware/GPU and physical TrueNAS resource limits.'
-printf '%s\n' 'PARTIAL: configured UTC route windows now persist the exact next opening as a durable wake time; there is no separate user-visible window-wake ping or cheapest-model selection.'
+printf '%s\n' 'PARTIAL: configured UTC route windows now persist the exact next opening as a durable wake time; there is no separate user-visible window-wake ping or default cost-aware selection.'
 printf '%s\n' 'PARTIAL: admin-supplied per-profile EUR/token rates produce immutable per-attempt cost estimates; opt-in cost-aware route ranking uses only explicit rates and the target agent measured mix. Live provider billing truth and remaining subscription percentages are unknown.'
-printf '%s\n' 'NOT DONE: F2 still lacks local-model installation and enforced GPU/resource caps, a cheapest-model default policy, a demand-estimating weekly planner, login-expiry alerts, optional bot containers, and a user-visible window-wake ping.'
+printf '%s\n' 'NOT DONE: F2 still lacks local-model installation and enforced GPU/resource caps, a cheapest-provider default guarantee, login-expiry alerts, optional bot containers, and a user-visible window-wake ping.'
 printf '%s\n' 'NOT DONE: internal F2 requirements remain; this gate intentionally exits nonzero until they are implemented and verified.'
 exit 1
