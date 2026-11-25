@@ -39,7 +39,7 @@ mod usage;
 
 pub use tools::TaskToolCheckpoint;
 
-const SCHEMA_VERSION: i64 = 36;
+const SCHEMA_VERSION: i64 = 37;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -377,6 +377,12 @@ impl OrgStore {
                 tx.execute_batch(include_str!("../migrations/036-chat-questions.sql"))
                     .map_err(storage)?;
             }
+            if current < 37 {
+                tx.execute_batch(include_str!(
+                    "../migrations/037-task-chat-question-tools.sql"
+                ))
+                .map_err(storage)?;
+            }
             tx.commit().map_err(storage)?;
         }
         Ok(Self {
@@ -594,7 +600,7 @@ impl OrgStore {
         self.task(actor, id)
     }
     pub fn task(&self, actor: &Principal, id: Uuid) -> Result<Task> {
-        let (input,state,output,shared,execution,error,agent,profile,session,deferrable)=self.conn.query_row("SELECT input,CASE WHEN EXISTS(SELECT 1 FROM agent_bus_suspensions s JOIN agent_bus_requests b ON b.id=s.request_id WHERE s.task_id=tasks.id AND b.state IN ('awaiting_approval','queued','delivering')) THEN 'waiting_bus' ELSE state END,output,shared,execution,error_key,agent_id,profile_id,session_id,is_deferrable FROM tasks WHERE id=?1",[id.to_string()],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,Option<String>>(2)?,r.get::<_,bool>(3)?,r.get::<_,String>(4)?,r.get::<_,Option<String>>(5)?,r.get::<_,String>(6)?,r.get::<_,String>(7)?,r.get::<_,Option<String>>(8)?,r.get::<_,bool>(9)?))).optional().map_err(storage)?.ok_or(Error::NotFound)?;
+        let (input,state,output,shared,execution,error,agent,profile,session,deferrable)=self.conn.query_row("SELECT input,CASE WHEN EXISTS(SELECT 1 FROM agent_bus_suspensions s JOIN agent_bus_requests b ON b.id=s.request_id WHERE s.task_id=tasks.id AND b.state IN ('awaiting_approval','queued','delivering')) THEN 'waiting_bus' WHEN EXISTS(SELECT 1 FROM task_chat_question_suspensions s WHERE s.task_id=tasks.id) THEN 'waiting_question' ELSE state END,output,shared,execution,error_key,agent_id,profile_id,session_id,is_deferrable FROM tasks WHERE id=?1",[id.to_string()],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,Option<String>>(2)?,r.get::<_,bool>(3)?,r.get::<_,String>(4)?,r.get::<_,Option<String>>(5)?,r.get::<_,String>(6)?,r.get::<_,String>(7)?,r.get::<_,Option<String>>(8)?,r.get::<_,bool>(9)?))).optional().map_err(storage)?.ok_or(Error::NotFound)?;
         let task = Task {
             id,
             input,
@@ -681,7 +687,9 @@ impl OrgStore {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage)?;
         bus::expire_pending(&tx, now()?)?;
-        let row=tx.query_row("SELECT t.id,t.input,t.shared,t.execution,t.agent_id,t.profile_id,t.session_id,t.route_snapshot,t.route_selection_applied,t.is_deferrable,t.wake_reason FROM tasks t WHERE t.state='queued' AND t.not_before<=?1 AND NOT EXISTS(SELECT 1 FROM agent_bus_suspensions s JOIN agent_bus_requests b ON b.id=s.request_id WHERE s.task_id=t.id AND b.state IN ('awaiting_approval','queued','delivering')) AND (NOT EXISTS(SELECT 1 FROM collaboration_dispatch d WHERE d.task_id=t.id) OR EXISTS(SELECT 1 FROM collaboration_message_owners o WHERE o.task_id=t.id)) AND (t.session_id IS NULL OR NOT EXISTS(SELECT 1 FROM tasks earlier WHERE earlier.session_id=t.session_id AND earlier.enqueue_seq<t.enqueue_seq AND earlier.state IN ('awaiting_approval','queued','running'))) ORDER BY t.enqueue_seq LIMIT 1",[now()?],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,bool>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?,r.get::<_,Option<String>>(6)?,r.get::<_,String>(7)?,r.get::<_,bool>(8)?,r.get::<_,bool>(9)?,r.get::<_,String>(10)?))).optional().map_err(storage)?;
+        let clock = now()?;
+        chat_questions::wake_expired_task_questions(&tx, clock)?;
+        let row=tx.query_row("SELECT t.id,t.input,t.shared,t.execution,t.agent_id,t.profile_id,t.session_id,t.route_snapshot,t.route_selection_applied,t.is_deferrable,t.wake_reason FROM tasks t WHERE t.state='queued' AND t.not_before<=?1 AND NOT EXISTS(SELECT 1 FROM agent_bus_suspensions s JOIN agent_bus_requests b ON b.id=s.request_id WHERE s.task_id=t.id AND b.state IN ('awaiting_approval','queued','delivering')) AND NOT EXISTS(SELECT 1 FROM task_chat_question_suspensions s WHERE s.task_id=t.id) AND (NOT EXISTS(SELECT 1 FROM collaboration_dispatch d WHERE d.task_id=t.id) OR EXISTS(SELECT 1 FROM collaboration_message_owners o WHERE o.task_id=t.id)) AND (t.session_id IS NULL OR NOT EXISTS(SELECT 1 FROM tasks earlier WHERE earlier.session_id=t.session_id AND earlier.enqueue_seq<t.enqueue_seq AND earlier.state IN ('awaiting_approval','queued','running'))) ORDER BY t.enqueue_seq LIMIT 1",[clock],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,bool>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?,r.get::<_,Option<String>>(6)?,r.get::<_,String>(7)?,r.get::<_,bool>(8)?,r.get::<_,bool>(9)?,r.get::<_,String>(10)?))).optional().map_err(storage)?;
         let Some((
             id,
             input,

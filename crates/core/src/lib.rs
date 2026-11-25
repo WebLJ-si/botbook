@@ -41,6 +41,8 @@ pub enum TaskToolAccess {
     CollaborationOwner,
     /// A sender has queued its one request and may finish local handoff work before suspending.
     CollaborationAwaitingBus,
+    /// The current task has an open human question and must not create another.
+    CollaborationAwaitingQuestion,
     /// A sender resumed after its one bus request; it can finish but cannot re-delegate.
     CollaborationContinuation,
     BusRecipient,
@@ -75,6 +77,10 @@ pub enum TaskToolCall {
     SubmitResult {
         collection: String,
         value: serde_json::Value,
+    },
+    AskQuestion {
+        idempotency_key: String,
+        spec: ChatQuestionSpec,
     },
 }
 
@@ -113,6 +119,15 @@ pub enum TaskToolResult {
         collection: String,
         natural_key: String,
         revision: u64,
+    },
+    QuestionQueued {
+        question_id: Uuid,
+        expires_at: i64,
+    },
+    /// Replayed terminal state after an authenticated answer or expiry.
+    QuestionFinished {
+        status: ChatQuestionStatus,
+        answer: Option<ChatQuestionAnswer>,
     },
 }
 

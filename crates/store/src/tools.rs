@@ -1,7 +1,10 @@
 //! Fixed, task-scoped host tools. The model supplies only typed arguments;
 //! organization, actor, and task authority are derived from persisted state.
-use crate::{OrgStore, bus, collaboration, storage, validate_actor};
-use botbook_core::{Error, Principal, Result, TaskToolAccess, TaskToolCall, TaskToolResult, Uuid};
+use crate::{OrgStore, bus, collaboration, now, storage, validate_actor};
+use botbook_core::{
+    ChatQuestionAnswer, ChatQuestionStatus, Error, Principal, Result, TaskToolAccess, TaskToolCall,
+    TaskToolResult, Uuid,
+};
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
@@ -200,6 +203,38 @@ impl OrgStore {
                         });
                     }
                 }
+                if let (
+                    TaskToolCall::AskQuestion { .. },
+                    Some(TaskToolResult::QuestionQueued { question_id, .. }),
+                ) = (&call, &result)
+                {
+                    let provenance: Option<(i64, Option<String>, String, String, String)> = tx
+                        .query_row(
+                            "SELECT q.expires_at,q.answer_json,l.room_id,l.agent_id,l.authorization_token_id FROM collaboration_chat_questions q JOIN task_chat_questions l ON l.question_id=q.id JOIN collaboration_dispatch d ON d.task_id=l.task_id WHERE q.id=?1 AND l.task_id=?2 AND l.room_id=d.room_id AND l.agent_id=d.agent_id AND l.authorization_token_id=d.authorization_token_id",
+                            params![question_id.to_string(), task_id.to_string()],
+                            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+                        )
+                        .optional()
+                        .map_err(storage)?;
+                    let Some((expires_at, answer_json, _, _, _)) = provenance else {
+                        return Err(Error::Forbidden);
+                    };
+                    let answer = answer_json
+                        .map(|value| {
+                            serde_json::from_str::<ChatQuestionAnswer>(&value).map_err(storage)
+                        })
+                        .transpose()?;
+                    let status = if answer.is_some() {
+                        Some(ChatQuestionStatus::Answered)
+                    } else if expires_at <= now()? {
+                        Some(ChatQuestionStatus::Expired)
+                    } else {
+                        None
+                    };
+                    if let Some(status) = status {
+                        result = Some(TaskToolResult::QuestionFinished { status, answer });
+                    }
+                }
                 history.push(TaskToolCheckpoint { call, result });
             }
         }
@@ -314,6 +349,81 @@ impl OrgStore {
         tx.commit().map_err(storage)
     }
 
+    /// Suspend the same task until its linked room question is answered or expires.
+    /// Returns false when a terminal answer raced with the model's final turn.
+    pub fn suspend_for_chat_question(
+        &mut self,
+        task_id: Uuid,
+        question_id: Uuid,
+        observed_usage: Option<botbook_core::usage::TokenUsage>,
+    ) -> Result<bool> {
+        let (actor, access) = self.task_tool_actor(task_id)?;
+        if !matches!(
+            access,
+            TaskToolAccess::CollaborationOwner | TaskToolAccess::CollaborationAwaitingQuestion
+        ) {
+            return Err(Error::Forbidden);
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        validate_actor(&tx, &actor)?;
+        let provenance: Option<(String, i64, Option<String>)> = tx
+            .query_row(
+                "SELECT l.authorization_token_id,q.expires_at,q.answer_json FROM task_chat_questions l JOIN collaboration_chat_questions q ON q.id=l.question_id JOIN tasks t ON t.id=l.task_id WHERE l.task_id=?1 AND l.question_id=?2 AND t.state='running'",
+                params![task_id.to_string(), question_id.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()
+            .map_err(storage)?;
+        let Some((token, expires_at, answer)) = provenance else {
+            return Err(Error::Forbidden);
+        };
+        if token != actor.token_id.to_string() {
+            return Err(Error::Forbidden);
+        }
+        crate::collaboration::authorize_collaboration_task(&tx, task_id)?;
+        if answer.is_some() || expires_at <= now()? {
+            tx.commit().map_err(storage)?;
+            return Ok(false);
+        }
+        if let Some(tokens) = observed_usage {
+            crate::usage::record_task_tokens(&tx, task_id, tokens)?;
+        }
+        tx.execute(
+            "INSERT INTO task_chat_question_suspensions(task_id,question_id,created_at) VALUES(?1,?2,?3) ON CONFLICT(task_id) DO NOTHING",
+            params![task_id.to_string(), question_id.to_string(), now()?],
+        )
+        .map_err(storage)?;
+        let saved: String = tx
+            .query_row(
+                "SELECT question_id FROM task_chat_question_suspensions WHERE task_id=?1",
+                [task_id.to_string()],
+                |row| row.get(0),
+            )
+            .map_err(storage)?;
+        if saved != question_id.to_string() {
+            return Err(Error::Conflict);
+        }
+        if tx.execute(
+            "UPDATE tasks SET state='queued',not_before=9223372036854775807,wake_reason='' WHERE id=?1 AND state='running'",
+            [task_id.to_string()],
+        ).map_err(storage)? != 1 {
+            return Err(Error::Conflict);
+        }
+        crate::audit(
+            &tx,
+            "daemon",
+            "collaboration.question_task_waiting",
+            &question_id.to_string(),
+        )?;
+        crate::usage::finish(&tx, task_id, "deferred")?;
+        crate::event(&tx, task_id, "waiting", "collaboration_question")?;
+        tx.commit().map_err(storage)?;
+        Ok(true)
+    }
+
     /// Dispatch one typed operation for the currently running task.
     ///
     /// The runtime supplies `task_id`; the model cannot select a task or actor.
@@ -397,10 +507,20 @@ impl OrgStore {
             TaskToolCall::SubmitResult { collection, value } => {
                 self.submit_task_result(task_id, &collection, &value)
             }
+            TaskToolCall::AskQuestion {
+                idempotency_key,
+                spec,
+            } => {
+                let question = self.create_task_chat_question(task_id, &idempotency_key, &spec)?;
+                Ok(TaskToolResult::QuestionQueued {
+                    question_id: question.id,
+                    expires_at: question.expires_at,
+                })
+            }
         }
     }
 
-    fn task_tool_actor(&self, task_id: Uuid) -> Result<(Principal, TaskToolAccess)> {
+    pub(super) fn task_tool_actor(&self, task_id: Uuid) -> Result<(Principal, TaskToolAccess)> {
         let tx = self.conn.unchecked_transaction().map_err(storage)?;
         let owner_provenance: Option<(String, String)> = tx
             .query_row(
@@ -440,11 +560,20 @@ impl OrgStore {
                     |row| row.get(0),
                 )
                 .map_err(storage)?;
+            let awaiting_question: bool = tx
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM task_chat_questions l JOIN collaboration_chat_questions q ON q.id=l.question_id WHERE l.task_id=?1 AND q.answered_at IS NULL AND q.expires_at>?2)",
+                    params![task_id.to_string(), now()?],
+                    |row| row.get(0),
+                )
+                .map_err(storage)?;
             tx.commit().map_err(storage)?;
             return Ok((
                 actor,
                 if resumed {
                     TaskToolAccess::CollaborationContinuation
+                } else if awaiting_question {
+                    TaskToolAccess::CollaborationAwaitingQuestion
                 } else if awaiting_bus {
                     TaskToolAccess::CollaborationAwaitingBus
                 } else {
@@ -487,6 +616,31 @@ fn current_tool_actor(tx: &rusqlite::Transaction<'_>, token: &str) -> Result<Pri
     Ok(actor)
 }
 
+pub(super) fn validate_task_question_link(
+    tx: &rusqlite::Transaction<'_>,
+    question_id: Uuid,
+) -> Result<()> {
+    let task: Option<(String, String, String, String)> = tx
+        .query_row(
+            "SELECT l.task_id,l.room_id,l.agent_id,l.authorization_token_id FROM task_chat_questions l JOIN collaboration_dispatch d ON d.task_id=l.task_id JOIN collaboration_message_owners o ON o.task_id=l.task_id JOIN tasks t ON t.id=l.task_id JOIN collaboration_chat_questions q ON q.id=l.question_id WHERE l.question_id=?1 AND l.room_id=d.room_id AND l.agent_id=d.agent_id AND l.authorization_token_id=d.authorization_token_id",
+            [question_id.to_string()],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .optional()
+        .map_err(storage)?;
+    let Some((task, _, _, _)) = task else {
+        let linked: bool = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM task_chat_questions WHERE question_id=?1)",
+                [question_id.to_string()],
+                |row| row.get(0),
+            )
+            .map_err(storage)?;
+        return if linked { Err(Error::Conflict) } else { Ok(()) };
+    };
+    collaboration::authorize_collaboration_task(tx, Uuid::parse_str(&task).map_err(storage)?)
+}
+
 fn tool_allowed(access: TaskToolAccess, call: &TaskToolCall) -> bool {
     match access {
         TaskToolAccess::None => false,
@@ -496,6 +650,7 @@ fn tool_allowed(access: TaskToolAccess, call: &TaskToolCall) -> bool {
                 | TaskToolCall::SendRequest { .. }
                 | TaskToolCall::GrantArtifact { .. }
                 | TaskToolCall::SubmitResult { .. }
+                | TaskToolCall::AskQuestion { .. }
         ),
         TaskToolAccess::CollaborationAwaitingBus => matches!(
             call,
@@ -509,6 +664,14 @@ fn tool_allowed(access: TaskToolAccess, call: &TaskToolCall) -> bool {
             TaskToolCall::PublishArtifact { .. }
                 | TaskToolCall::GrantArtifact { .. }
                 | TaskToolCall::SubmitResult { .. }
+                | TaskToolCall::AskQuestion { .. }
+        ),
+        TaskToolAccess::CollaborationAwaitingQuestion => matches!(
+            call,
+            TaskToolCall::PublishArtifact { .. }
+                | TaskToolCall::GrantArtifact { .. }
+                | TaskToolCall::SubmitResult { .. }
+                | TaskToolCall::AskQuestion { .. }
         ),
         TaskToolAccess::BusRecipient => matches!(
             call,

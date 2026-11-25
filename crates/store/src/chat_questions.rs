@@ -4,7 +4,7 @@ use botbook_auth::digest;
 use botbook_core::collaboration::CollaborationAuthor;
 use botbook_core::{
     ChatQuestion, ChatQuestionAnswer, ChatQuestionKind, ChatQuestionPage, ChatQuestionSpec,
-    ChatQuestionStatus, Error, Principal, Result, Uuid,
+    ChatQuestionStatus, Error, Principal, Result, TaskToolCall, Uuid,
 };
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 
@@ -335,6 +335,7 @@ impl OrgStore {
         validate_actor(&tx, actor)?;
         let question = load(&tx, id, now()?)?;
         super::collaboration::human_room(&tx, actor, question.room_id)?;
+        super::tools::validate_task_question_link(&tx, id)?;
         let encoded = validate_answer(question.kind, &question.choices, &answer)?;
         let previous_answer: Option<(Option<String>, Option<String>)> = tx
             .query_row(
@@ -367,10 +368,237 @@ impl OrgStore {
             "collaboration.question_answered",
             &id.to_string(),
         )?;
+        wake_answered_task_question(&tx, id, clock)?;
         let answered = load(&tx, id, clock)?;
         tx.commit().map_err(storage)?;
         Ok(answered)
     }
+
+    /// Creates a bounded human question as the current collaboration task.
+    /// The durable intent sequence and task/room/token provenance make retries safe.
+    pub fn create_task_chat_question(
+        &mut self,
+        task_id: Uuid,
+        idempotency_key: &str,
+        spec: &ChatQuestionSpec,
+    ) -> Result<ChatQuestion> {
+        valid_key(idempotency_key)?;
+        let encoded_spec =
+            validate_question(spec.kind, &spec.prompt, &spec.choices, spec.ttl_seconds)?;
+        let (actor, access) = self.task_tool_actor(task_id)?;
+        if !matches!(
+            access,
+            botbook_core::TaskToolAccess::CollaborationOwner
+                | botbook_core::TaskToolAccess::CollaborationContinuation
+                | botbook_core::TaskToolAccess::CollaborationAwaitingQuestion
+        ) {
+            return Err(Error::Forbidden);
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        actor.write()?;
+        validate_actor(&tx, &actor)?;
+        let provenance: Option<(String, String, String, String)> = tx
+            .query_row(
+                "SELECT d.room_id,d.agent_id,d.authorization_token_id,t.created_by FROM collaboration_dispatch d JOIN collaboration_message_owners o ON o.task_id=d.task_id JOIN tasks t ON t.id=d.task_id WHERE d.task_id=?1 AND t.state='running'",
+                [task_id.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .optional()
+            .map_err(storage)?;
+        let Some((room, agent, token, creator)) = provenance else {
+            return Err(Error::Forbidden);
+        };
+        if token != actor.token_id.to_string() || creator != actor.user_id.to_string() {
+            return Err(Error::Forbidden);
+        }
+        super::collaboration::authorize_collaboration_task(&tx, task_id)?;
+        let room_id = uuid(room)?;
+        super::collaboration::human_room(&tx, &actor, room_id)?;
+        let pending_call: Option<(i64, String)> = tx
+            .query_row(
+                "SELECT sequence,call_json FROM task_tool_calls WHERE task_id=?1 AND result_json IS NULL ORDER BY sequence DESC LIMIT 1",
+                [task_id.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(storage)?;
+        let Some((sequence, call_json)) = pending_call else {
+            return Err(Error::Forbidden);
+        };
+        let call: TaskToolCall = serde_json::from_str(&call_json).map_err(storage)?;
+        let TaskToolCall::AskQuestion {
+            idempotency_key: intent_key,
+            spec: intent_spec,
+        } = call
+        else {
+            return Err(Error::Forbidden);
+        };
+        if intent_key != idempotency_key || intent_spec != *spec {
+            return Err(Error::Conflict);
+        }
+        let scoped_key = format!(
+            "task-question:{}",
+            digest(format!("{task_id}:{idempotency_key}").as_bytes())
+        );
+        let request_hash = digest(&encoded_spec);
+        let existing: Option<(String, String)> = tx
+            .query_row(
+                "SELECT id,request_hash FROM collaboration_chat_questions WHERE room_id=?1 AND created_by=?2 AND idempotency_key=?3",
+                params![room_id.to_string(), actor.user_id.to_string(), scoped_key],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(storage)?;
+        if let Some((question, old_hash)) = existing {
+            if old_hash != request_hash {
+                return Err(Error::Conflict);
+            }
+            let question_id = uuid(question)?;
+            let linked_task: Option<(String, i64)> = tx
+                .query_row(
+                    "SELECT task_id,call_sequence FROM task_chat_questions WHERE question_id=?1",
+                    [question_id.to_string()],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()
+                .map_err(storage)?;
+            if linked_task != Some((task_id.to_string(), sequence)) {
+                return Err(Error::Conflict);
+            }
+            let question = load(&tx, question_id, now()?)?;
+            tx.commit().map_err(storage)?;
+            return Ok(question);
+        }
+        if access == botbook_core::TaskToolAccess::CollaborationAwaitingQuestion {
+            return Err(Error::Forbidden);
+        }
+        let count: i64 = tx
+            .query_row(
+                "SELECT COUNT(*) FROM collaboration_chat_questions",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(storage)?;
+        if count >= MAX_QUESTIONS_PER_ORG {
+            return Err(Error::RateLimited);
+        }
+        let clock = now()?;
+        let expires_at = clock
+            .checked_add(i64::from(spec.ttl_seconds))
+            .ok_or(Error::InvalidInput)?;
+        let message = super::collaboration::post(
+            &tx,
+            room_id,
+            CollaborationAuthor::Agent {
+                agent_id: uuid(agent.clone())?,
+                task_id,
+                created_by: actor.user_id,
+            },
+            &format!("question:{scoped_key}"),
+            &spec.prompt,
+            None,
+            Some(actor.token_id),
+        )?;
+        let question_id = Uuid::new_v4();
+        tx.execute(
+            "INSERT INTO collaboration_chat_questions(id,room_id,message_id,created_by,idempotency_key,request_hash,prompt,kind,choices_json,created_at,expires_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+            params![
+                question_id.to_string(), room_id.to_string(), message.id.to_string(),
+                actor.user_id.to_string(), scoped_key, request_hash, spec.prompt,
+                kind_name(spec.kind), serde_json::to_string(&spec.choices).map_err(storage)?, clock, expires_at,
+            ],
+        )
+        .map_err(storage)?;
+        tx.execute(
+            "INSERT INTO task_chat_questions(question_id,task_id,room_id,agent_id,authorization_token_id,call_sequence,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7)",
+            params![question_id.to_string(), task_id.to_string(), room_id.to_string(), agent, actor.token_id.to_string(), sequence, clock],
+        )
+        .map_err(storage)?;
+        audit(
+            &tx,
+            &actor.user_id.to_string(),
+            "collaboration.task_question_created",
+            &question_id.to_string(),
+        )?;
+        let question = load(&tx, question_id, clock)?;
+        tx.commit().map_err(storage)?;
+        Ok(question)
+    }
+}
+
+/// Wake the same durable task in the answer transaction; a racing pre-wait answer
+/// is observed by the daemon before it commits its suspension.
+fn wake_answered_task_question(tx: &Transaction<'_>, question: Uuid, clock: i64) -> Result<()> {
+    let task: Option<String> = tx
+        .query_row(
+            "SELECT s.task_id FROM task_chat_question_suspensions s JOIN task_chat_questions l ON l.question_id=s.question_id WHERE s.question_id=?1",
+            [question.to_string()],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(storage)?;
+    if let Some(task) = task {
+        let task_id = uuid(task.clone())?;
+        tx.execute(
+            "UPDATE tasks SET state='queued',not_before=?1,wake_reason='' WHERE id=?2 AND state='queued'",
+            params![clock, task],
+        )
+        .map_err(storage)?;
+        tx.execute(
+            "DELETE FROM task_chat_question_suspensions WHERE task_id=?1",
+            [task],
+        )
+        .map_err(storage)?;
+        audit(
+            tx,
+            "daemon",
+            "collaboration.question_task_resumed",
+            &question.to_string(),
+        )?;
+        super::event(tx, task_id, "queued", "collaboration_question_answered")?;
+    }
+    Ok(())
+}
+
+pub(super) fn wake_expired_task_questions(tx: &Transaction<'_>, clock: i64) -> Result<()> {
+    let mut statement = tx
+        .prepare(
+            "SELECT s.task_id,q.id FROM task_chat_question_suspensions s JOIN task_chat_questions l ON l.question_id=s.question_id JOIN collaboration_chat_questions q ON q.id=s.question_id WHERE q.answered_at IS NULL AND q.expires_at<=?1",
+        )
+        .map_err(storage)?;
+    let rows = statement
+        .query_map([clock], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
+        .map_err(storage)?;
+    let expired = rows
+        .map(|row| row.map_err(storage))
+        .collect::<Result<Vec<_>>>()?;
+    drop(statement);
+    for (task, question) in expired {
+        let task_id = uuid(task.clone())?;
+        tx.execute(
+            "UPDATE tasks SET not_before=?1,wake_reason='' WHERE id=?2 AND state='queued'",
+            params![clock, task],
+        )
+        .map_err(storage)?;
+        tx.execute(
+            "DELETE FROM task_chat_question_suspensions WHERE task_id=?1",
+            [task],
+        )
+        .map_err(storage)?;
+        audit(
+            tx,
+            "daemon",
+            "collaboration.question_task_expired",
+            &question,
+        )?;
+        super::event(tx, task_id, "queued", "collaboration_question_expired")?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

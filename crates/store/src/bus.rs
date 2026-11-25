@@ -606,7 +606,10 @@ pub(super) fn fail_request(tx: &Transaction<'_>, task: Uuid) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use botbook_core::{DriverKind, TaskToolCall, TaskToolResult};
+    use botbook_core::{
+        ChatQuestionKind, ChatQuestionSpec, ChatQuestionStatus, DriverKind, TaskToolCall,
+        TaskToolResult,
+    };
 
     fn prepare_source(org: &mut OrgStore, actor: &Principal) -> (Uuid, Uuid, Uuid) {
         let agents = org.agents(actor).unwrap();
@@ -870,6 +873,112 @@ mod tests {
                 .state,
             "expired"
         );
+    }
+
+    #[test]
+    fn task_question_intent_replays_after_restart_and_expiry_wakes_same_task() {
+        let (_dir, store, id, token) = crate::tests::fixture();
+        let mut org = store.open(id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let (sender, _, room) = prepare_source(&mut org, &actor);
+        let call = TaskToolCall::AskQuestion {
+            idempotency_key: "approval-question-1".into(),
+            spec: ChatQuestionSpec {
+                prompt: "Continue?".into(),
+                kind: ChatQuestionKind::Boolean,
+                choices: Vec::new(),
+                ttl_seconds: 30,
+            },
+        };
+        assert!(
+            org.begin_task_tool_call(sender, 0, &call)
+                .unwrap()
+                .is_none()
+        );
+        let first = org.execute_task_tool(sender, call.clone()).unwrap();
+        let TaskToolResult::QuestionQueued {
+            question_id,
+            expires_at: first_expires_at,
+        } = first
+        else {
+            panic!("question should be created");
+        };
+        drop(org);
+
+        let mut org = store.open(id).unwrap();
+        org.recover().unwrap();
+        let resumed = org.claim().unwrap().unwrap();
+        assert_eq!(resumed.id, sender);
+        assert!(
+            org.begin_task_tool_call(sender, 0, &call)
+                .unwrap()
+                .is_none()
+        );
+        let replayed = org.execute_task_tool(sender, call.clone()).unwrap();
+        let TaskToolResult::QuestionQueued {
+            question_id: replayed_id,
+            expires_at: replayed_expires_at,
+        } = replayed
+        else {
+            panic!("retry should return the original question");
+        };
+        assert_eq!(replayed_id, question_id);
+        assert_eq!(replayed_expires_at, first_expires_at);
+        let replayed = TaskToolResult::QuestionQueued {
+            question_id: replayed_id,
+            expires_at: replayed_expires_at,
+        };
+        org.finish_task_tool_call(sender, 0, &replayed).unwrap();
+        assert_eq!(
+            org.task_tool_access(sender).unwrap(),
+            botbook_core::TaskToolAccess::CollaborationAwaitingQuestion
+        );
+        assert!(
+            org.suspend_for_chat_question(sender, question_id, None)
+                .unwrap()
+        );
+        assert_eq!(org.task(&actor, sender).unwrap().state, "waiting_question");
+
+        org.conn
+            .execute_batch("DROP TRIGGER collaboration_chat_question_definition_immutable")
+            .unwrap();
+        org.conn
+            .execute(
+                "UPDATE collaboration_chat_questions SET created_at=?1,expires_at=?2 WHERE id=?3",
+                params![
+                    now().unwrap() - 2,
+                    now().unwrap() - 1,
+                    question_id.to_string()
+                ],
+            )
+            .unwrap();
+        drop(org);
+
+        let mut org = store.open(id).unwrap();
+        org.recover().unwrap();
+        let expired = org.claim().unwrap().unwrap();
+        assert_eq!(expired.id, sender);
+        let history = org.task_tool_history(sender).unwrap();
+        assert!(matches!(
+            history
+                .last()
+                .and_then(|checkpoint| checkpoint.result.as_ref()),
+            Some(TaskToolResult::QuestionFinished {
+                status: ChatQuestionStatus::Expired,
+                answer: None
+            })
+        ));
+        let location = org.chat_questions(&actor, room, None, 10).unwrap();
+        assert_eq!(location.questions[0].status, ChatQuestionStatus::Expired);
+        let wake_count: i64 = org
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM audit WHERE action='collaboration.question_task_expired'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(wake_count, 1);
     }
 
     #[test]
