@@ -231,7 +231,26 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                             }
                             match org.complete_collaboration_task(task.id, &response.answer) {
                                 Ok(true) => {}
-                                Ok(false) => org.complete(task.id, &response.answer)?,
+                                Ok(false) => match org.complete(task.id, &response.answer) {
+                                    Ok(()) => {}
+                                    Err(
+                                        error @ (Error::Forbidden
+                                        | Error::Unauthorized
+                                        | Error::Conflict
+                                        | Error::InvalidInput
+                                        | Error::NotFound),
+                                    ) => {
+                                        store.diagnostics().record(
+                                            DiagnosticKind::TaskFailure,
+                                            Severity::Error,
+                                            Some(&error),
+                                            Some(organization_id),
+                                            Some(task.id),
+                                        );
+                                        org.fail(task.id, &error)?;
+                                    }
+                                    Err(error) => return Err(error),
+                                },
                                 Err(
                                     error @ (Error::Forbidden
                                     | Error::Unauthorized

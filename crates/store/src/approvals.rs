@@ -20,6 +20,7 @@ impl OrgStore {
         if changed != 1 {
             return Err(Error::Conflict);
         }
+        super::bus::fail_request(&tx, id)?;
         audit(
             &tx,
             &actor.user_id.to_string(),

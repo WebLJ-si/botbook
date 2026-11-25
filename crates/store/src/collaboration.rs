@@ -916,7 +916,7 @@ impl OrgStore {
 }
 
 // A token reference is durable authority, never a raw credential or a caller-supplied identity.
-fn token_actor(tx: &Transaction<'_>, token: Uuid) -> Result<Option<Principal>> {
+pub(super) fn token_actor(tx: &Transaction<'_>, token: Uuid) -> Result<Option<Principal>> {
     let row: Option<(String, String, String)> = tx.query_row(
         "SELECT u.id,u.role,t.scope FROM tokens t JOIN users u ON u.id=t.user_id WHERE t.id=?1 AND t.revoked=0 AND t.expires_at>?2",
         params![token.to_string(), now()?], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?)),
@@ -949,7 +949,7 @@ fn policy_actor(tx: &Transaction<'_>) -> Result<Option<Principal>> {
     };
     Ok(token_actor(tx, uuid(token)?)?.filter(|actor| actor.admin().is_ok()))
 }
-fn execution_authority(
+pub(super) fn execution_authority(
     tx: &Transaction<'_>,
     agent: Uuid,
     policy_actor: &Principal,
@@ -997,7 +997,7 @@ fn execution_authority(
     super::profiles::authorize_profile_use(tx, actor.user_id, profile)?;
     Ok(Some((actor, profile, !local_endpoint)))
 }
-fn member_agent(tx: &Transaction<'_>, room_id: Uuid, agent: Uuid) -> Result<bool> {
+pub(super) fn member_agent(tx: &Transaction<'_>, room_id: Uuid, agent: Uuid) -> Result<bool> {
     tx.query_row("SELECT EXISTS(SELECT 1 FROM collaboration_rooms r WHERE r.id=?1 AND (r.kind='organization' OR EXISTS(SELECT 1 FROM collaboration_room_members m WHERE m.room_id=r.id AND m.agent_id=?2)))",params![room_id.to_string(),agent.to_string()],|r|r.get(0)).map_err(storage)
 }
 fn origin_authorized(tx: &Transaction<'_>, root: Uuid) -> Result<bool> {
@@ -2746,7 +2746,7 @@ mod tests {
             .unwrap();
         org.conn
             .execute_batch(
-                "DROP TRIGGER collaboration_message_owner_immutable_update; DROP TRIGGER collaboration_message_owner_immutable_delete; DROP TABLE collaboration_message_owners; PRAGMA user_version=29;",
+                "DROP TRIGGER agent_bus_request_immutable_delete; DROP TRIGGER agent_bus_request_response_immutable; DROP TRIGGER agent_bus_request_identity_immutable; DROP INDEX agent_bus_requests_pending_deadline; DROP INDEX agent_bus_requests_task_state; DROP TABLE agent_bus_requests; DROP TRIGGER collaboration_message_owner_immutable_update; DROP TRIGGER collaboration_message_owner_immutable_delete; DROP TABLE collaboration_message_owners; PRAGMA user_version=29;",
             )
             .unwrap();
         drop(org);
