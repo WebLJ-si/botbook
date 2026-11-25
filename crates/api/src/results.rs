@@ -6,7 +6,9 @@ use axum::{
     http::HeaderMap,
     routing::get,
 };
-use botbook_core::{Error, ResultDocument, ResultSchema, ResultSchemaDefinition, Uuid};
+use botbook_core::{
+    AgentResultSchemaAssignment, Error, ResultDocument, ResultSchema, ResultSchemaDefinition, Uuid,
+};
 use serde::Deserialize;
 use utoipa::ToSchema;
 
@@ -14,6 +16,13 @@ use utoipa::ToSchema;
 #[serde(deny_unknown_fields)]
 pub(super) struct SetSchema {
     definition: ResultSchemaDefinition,
+    expected_revision: i64,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SetAgentSchemas {
+    schema_ids: Vec<Uuid>,
     expected_revision: i64,
 }
 
@@ -53,6 +62,41 @@ async fn set_schema(
     ))
 }
 
+#[utoipa::path(get,path="/v1/orgs/{org}/agents/{agent}/result-schemas",params(("org"=Uuid,Path),("agent"=Uuid,Path)),responses((status=200,body=AgentResultSchemaAssignment),(status=401),(status=403),(status=404)),security(("bearer"=[])))]
+async fn agent_schemas(
+    State(state): State<ApiState>,
+    Path((org, agent)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+) -> Result<Json<AgentResultSchemaAssignment>, ApiError> {
+    Ok(Json(
+        db(state.store, org, bearer(&headers)?, move |db, actor| {
+            db.agent_result_schema_assignment(&actor, agent)
+        })
+        .await?,
+    ))
+}
+
+#[utoipa::path(put,path="/v1/orgs/{org}/agents/{agent}/result-schemas",params(("org"=Uuid,Path),("agent"=Uuid,Path)),request_body=SetAgentSchemas,responses((status=200,body=AgentResultSchemaAssignment),(status=400),(status=401),(status=403),(status=404),(status=409)),security(("bearer"=[])))]
+async fn set_agent_schemas(
+    State(state): State<ApiState>,
+    Path((org, agent)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+    body: Result<Json<SetAgentSchemas>, JsonRejection>,
+) -> Result<Json<AgentResultSchemaAssignment>, ApiError> {
+    let Json(body) = body.map_err(|_| Error::InvalidInput)?;
+    Ok(Json(
+        db(state.store, org, bearer(&headers)?, move |db, actor| {
+            db.set_agent_result_schema_assignment(
+                &actor,
+                agent,
+                &body.schema_ids,
+                body.expected_revision,
+            )
+        })
+        .await?,
+    ))
+}
+
 #[utoipa::path(get,path="/v1/orgs/{org}/collections/{collection}/records",params(("org"=Uuid,Path),("collection"=String,Path),("after"=Option<String>,Query),("limit"=Option<usize>,Query)),responses((status=200,body=[ResultDocument]),(status=400),(status=401),(status=403),(status=404)),security(("bearer"=[])))]
 async fn records(
     State(state): State<ApiState>,
@@ -75,6 +119,10 @@ pub(super) fn router() -> Router<ApiState> {
         .route(
             "/v1/orgs/{org}/result-schemas",
             get(list_schemas).put(set_schema),
+        )
+        .route(
+            "/v1/orgs/{org}/agents/{agent}/result-schemas",
+            get(agent_schemas).put(set_agent_schemas),
         )
         .route(
             "/v1/orgs/{org}/collections/{collection}/records",
@@ -102,6 +150,7 @@ mod tests {
             .unwrap();
         let mut database = store.open(org).unwrap();
         let owner = database.authenticate(&owner_token).unwrap();
+        let agent_id = database.agents(&owner).unwrap()[0].id;
         let reader_token = database
             .create_user(
                 &owner,
@@ -116,6 +165,11 @@ mod tests {
         assert!(
             crate::openapi()["paths"]
                 .get("/v1/orgs/{org}/result-schemas")
+                .is_some()
+        );
+        assert!(
+            crate::openapi()["paths"]
+                .get("/v1/orgs/{org}/agents/{agent}/result-schemas")
                 .is_some()
         );
         let openapi = crate::openapi();
@@ -158,6 +212,56 @@ mod tests {
             serde_json::from_slice(&to_bytes(response.into_body(), 1024 * 1024).await.unwrap())
                 .unwrap();
         assert_eq!(value["revision"], 1);
+        let schema_id = value["id"].as_str().unwrap();
+        let assignment_body = json!({
+            "schema_ids": [schema_id],
+            "expected_revision": 0
+        });
+        let assignment_path = format!("/v1/orgs/{org}/agents/{agent_id}/result-schemas");
+        let request = Request::builder()
+            .method("PUT")
+            .uri(&assignment_path)
+            .header("authorization", format!("Bearer {}", owner_token.expose()))
+            .header("content-type", "application/json")
+            .body(Body::from(assignment_body.to_string()))
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let assignment: serde_json::Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 1024 * 1024).await.unwrap())
+                .unwrap();
+        assert_eq!(assignment["revision"], 1);
+        assert_eq!(assignment["schema_ids"][0], schema_id);
+
+        let request = Request::builder()
+            .uri(&assignment_path)
+            .header("authorization", format!("Bearer {}", owner_token.expose()))
+            .body(Body::empty())
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let reread: serde_json::Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 1024 * 1024).await.unwrap())
+                .unwrap();
+        assert_eq!(reread, assignment);
+
+        let request = Request::builder()
+            .uri(&assignment_path)
+            .header("authorization", format!("Bearer {}", reader_token.expose()))
+            .body(Body::empty())
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+
+        let request = Request::builder()
+            .method("PUT")
+            .uri(&assignment_path)
+            .header("authorization", format!("Bearer {}", reader_token.expose()))
+            .header("content-type", "application/json")
+            .body(Body::from(assignment_body.to_string()))
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
 
         let request = Request::builder()
             .uri(format!(

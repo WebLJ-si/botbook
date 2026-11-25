@@ -43,6 +43,12 @@ Migration 002 assigns identifiers to existing hashed tokens without invalidating
 
 Agents created after migration029 default to `cost_aware`; pre-existing agents retain the historical `fixed` default. An explicit route configuration always overrides that per-agent default, and already queued tasks keep their frozen selection. `PUT /v1/orgs/{org}/agents/{agent}/route` accepts `selection` values `fixed`, `least_used`, `least_busy`, and `cost_aware`; omitting selection on this full-replacement request retains the legacy `fixed` behavior, so clients should send the value returned by GET. Cost-aware selection ranks only links with explicit configured profile prices, using the target agent's complete provider-reported input/cached/output token totals from the rolling seven-day window (latest 1000 observations). Frozen link order breaks ties. Missing observations, any missing eligible profile rate, or arithmetic overflow preserves the first eligible frozen link and records a `route_selection_unranked` task event; this is an estimated default, not a cheapest-provider guarantee. `never` links are excluded, `ask` still waits for approval, and runtime login, consent, availability, quota and UTC-window checks continue to apply.
 
+## Structured task results
+
+Administrators configure organization-local fixed primitive-field schemas with `GET`/`PUT /v1/orgs/{org}/result-schemas`. They assign allowed schemas per agent with `GET /v1/orgs/{org}/agents/{agent}/result-schemas`; the assignment is organization-local and reports `schema_ids` and `revision`. `PUT` accepts `{"schema_ids":["<schema UUID>"],"expected_revision":0}` and returns the updated assignment. It is an admin write, audited with identifiers only, and uses optimistic revision checking; a stale revision returns `409`. An identical assignment is idempotent. Empty `schema_ids` clears an existing assignment. The first nonempty assignment uses expected revision `0` and creates revision `1`; at most 100 schema IDs may be assigned.
+
+Task execution is authorized against the currently assigned schema using the running task's persisted agent ID and organization-local database, at the moment the result is submitted. A task without an explicit matching assignment is denied. Reassigning or clearing schemas therefore affects later submissions, including already-running tasks. Schema definitions freeze after first use. Collection reads remain admin-only and bounded.
+
 ## TOTP MFA
 
 Authenticated self-service, with password reauthentication and the same bounded Argon2 execution:

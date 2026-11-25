@@ -271,7 +271,7 @@ These limitations must remain visible in development planning. Existing foundati
 | Optional per-bot container orchestration | Not implemented; do not expose Docker socket or claim container lifecycle controls |
 | User preference injection, login-expiry alerts, full version management | Not complete; current binaries are pinned and runtime checks expose availability |
 | Advanced departments/delegation | Existing agents/rooms do not provide full ownership/delegation bus or structured-result workflows |
-| Artifact store, file upload/download, collections, agent question workflow | Admin-only raw binary upload/download exists with a 32 MiB bound and SHA-256 response; task-scoped artifact publish/read tools cap content at 32 KiB and grant access to one exact recipient task. A sender resumes the same task after a terminal bus response; task GET/list expose `waiting_bus`. Admins can configure fixed primitive-field result schemas and page collection documents; current limits are 100 schemas, 10,000 documents and 100,000 task submissions per collection. Running authorized collaboration tasks can submit one schema-validated result per task, atomically upserted by a required string natural key. Schemas freeze after first use; per-agent schema assignment, nested field types, deletion/retention, full task-result workflow, and chat questions/buttons are not implemented |
+| Artifact store, file upload/download, collections, agent question workflow | Admin-only raw binary upload/download exists with a 32 MiB bound and SHA-256 response; task-scoped artifact publish/read tools cap content at 32 KiB and grant access to one exact recipient task. A sender resumes the same task after a terminal bus response; task GET/list expose `waiting_bus`. Admins can configure fixed primitive-field result schemas, assign up to 100 schemas per agent with optimistic revisions, and page collection documents; current limits are 100 schemas, 10,000 documents and 100,000 task submissions per collection. Running tasks can submit a result only when that task's executing agent currently has the schema assigned; the check uses persisted task provenance at submission time. Accepted results are atomically upserted by a required string natural key. Schemas freeze after first use; nested field types, deletion/retention, full task-result workflow, and chat questions/buttons are not implemented |
 | Scheduler and signed webhook triggers | Not implemented as a complete user feature |
 | Server MCP, scripts/skills/compaction and advanced mechanical triggers | Not complete; existing SHA256/JSON operations are a small bounded subset |
 | Weekly usage planner and inefficiency detector | Historical projected need from complete provider-reported weeks and configured-threshold suggestions are available; provider quota, near-duplicate/no-progress/ping-pong signals, and graded actions remain unimplemented |
@@ -413,6 +413,8 @@ All abbreviated feature paths above are relative to `/v1/orgs/{org}` except wher
 | GET | `/v1/orgs/{org}/profiles/{profile}/usage` | `—` | 200 |
 | GET | `/v1/orgs/{org}/result-schemas` | `—` | 200 |
 | PUT | `/v1/orgs/{org}/result-schemas` | `SetSchema` | 200 |
+| GET | `/v1/orgs/{org}/agents/{agent}/result-schemas` | `—` | 200 |
+| PUT | `/v1/orgs/{org}/agents/{agent}/result-schemas` | `SetAgentSchemas` | 200 |
 | GET | `/v1/orgs/{org}/profiles/{profile}/pricing` | `—` | 200 |
 | PUT | `/v1/orgs/{org}/profiles/{profile}/pricing` | `SetProfileTokenPricing` | 200 |
 | GET | `/v1/orgs/{org}/runtime` | `—` | 200 |

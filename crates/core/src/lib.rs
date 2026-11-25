@@ -20,7 +20,8 @@ pub use budgets::{
 };
 pub use collaboration::{CollaborationTaskContext, OrganizationContext};
 pub use results::{
-    ResultDocument, ResultFieldDefinition, ResultFieldType, ResultSchema, ResultSchemaDefinition,
+    AgentResultSchemaAssignment, ResultDocument, ResultFieldDefinition, ResultFieldType,
+    ResultSchema, ResultSchemaDefinition,
 };
 /// Keep every configured agent's basic description in the bounded shared context.
 pub const MAX_ORGANIZATION_AGENTS: usize = 32;

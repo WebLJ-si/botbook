@@ -1,10 +1,10 @@
 //! Fixed-schema task results and organization-local natural-key collections.
 use super::{OrgStore, audit, collaboration, event, now, storage, uuid, validate_actor};
 use botbook_core::{
-    Error, Principal, Result, ResultDocument, ResultFieldType, ResultSchema,
-    ResultSchemaDefinition, TaskToolResult, Uuid,
+    AgentResultSchemaAssignment, Error, Principal, Result, ResultDocument, ResultFieldType,
+    ResultSchema, ResultSchemaDefinition, TaskToolResult, Uuid,
 };
-use rusqlite::{OptionalExtension, TransactionBehavior, params};
+use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 use serde_json::Value;
 use std::collections::BTreeSet;
 
@@ -13,6 +13,7 @@ pub const MAX_RESULT_VALUE_BYTES: usize = 64 * 1024;
 pub const MAX_RESULT_FIELDS: usize = 32;
 pub const MAX_COLLECTION_PAGE: usize = 100;
 pub const MAX_RESULT_SCHEMAS: i64 = 100;
+pub const MAX_AGENT_RESULT_SCHEMAS: usize = 100;
 pub const MAX_RESULT_DOCUMENTS: i64 = 10_000;
 pub const MAX_RESULT_SUBMISSIONS_PER_SCHEMA: i64 = 100_000;
 
@@ -96,6 +97,46 @@ fn validate_value(definition: &ResultSchemaDefinition, value: &Value) -> Result<
         .ok_or(Error::InvalidInput)?
         .to_owned();
     Ok(natural_key)
+}
+
+fn load_agent_schema_assignment(
+    tx: &Transaction<'_>,
+    agent_id: Uuid,
+) -> Result<AgentResultSchemaAssignment> {
+    let agent_exists: bool = tx
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM agents WHERE id=?1)",
+            [agent_id.to_string()],
+            |row| row.get(0),
+        )
+        .map_err(storage)?;
+    if !agent_exists {
+        return Err(Error::NotFound);
+    }
+    let revision: Option<i64> = tx
+        .query_row(
+            "SELECT revision FROM agent_result_schema_assignments WHERE agent_id=?1",
+            [agent_id.to_string()],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(storage)?;
+    let mut statement = tx
+        .prepare(
+            "SELECT schema_id FROM agent_result_schema_links WHERE agent_id=?1 ORDER BY schema_id",
+        )
+        .map_err(storage)?;
+    let rows = statement
+        .query_map([agent_id.to_string()], |row| row.get::<_, String>(0))
+        .map_err(storage)?;
+    let schema_ids = rows
+        .map(|row| uuid(row.map_err(storage)?))
+        .collect::<Result<Vec<_>>>()?;
+    Ok(AgentResultSchemaAssignment {
+        agent_id,
+        schema_ids,
+        revision: revision.unwrap_or(0),
+    })
 }
 
 impl OrgStore {
@@ -199,6 +240,103 @@ impl OrgStore {
         Ok(schemas)
     }
 
+    /// Returns one agent's allowed result schemas. Only current admins may inspect assignments.
+    pub fn agent_result_schema_assignment(
+        &self,
+        actor: &Principal,
+        agent_id: Uuid,
+    ) -> Result<AgentResultSchemaAssignment> {
+        actor.read(false)?;
+        actor.admin()?;
+        let tx = self.conn.unchecked_transaction().map_err(storage)?;
+        validate_actor(&tx, actor)?;
+        let assignment = load_agent_schema_assignment(&tx, agent_id)?;
+        tx.commit().map_err(storage)?;
+        Ok(assignment)
+    }
+
+    /// Replaces one agent's allowed result schemas with an audited optimistic revision.
+    pub fn set_agent_result_schema_assignment(
+        &mut self,
+        actor: &Principal,
+        agent_id: Uuid,
+        schema_ids: &[Uuid],
+        expected_revision: i64,
+    ) -> Result<AgentResultSchemaAssignment> {
+        actor.write()?;
+        actor.admin()?;
+        if schema_ids.len() > MAX_AGENT_RESULT_SCHEMAS
+            || !(0..i64::MAX).contains(&expected_revision)
+        {
+            return Err(Error::InvalidInput);
+        }
+        let mut desired = schema_ids.to_vec();
+        desired.sort_unstable();
+        desired.dedup();
+        if desired.len() != schema_ids.len() {
+            return Err(Error::InvalidInput);
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        validate_actor(&tx, actor)?;
+        let current = load_agent_schema_assignment(&tx, agent_id)?;
+        if current.schema_ids == desired {
+            tx.commit().map_err(storage)?;
+            return Ok(current);
+        }
+        if current.revision != expected_revision {
+            return Err(Error::Conflict);
+        }
+        for schema_id in &desired {
+            let schema_exists: bool = tx
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM task_result_schemas WHERE id=?1)",
+                    [schema_id.to_string()],
+                    |row| row.get(0),
+                )
+                .map_err(storage)?;
+            if !schema_exists {
+                return Err(Error::NotFound);
+            }
+        }
+        let next_revision = current.revision.checked_add(1).ok_or(Error::InvalidInput)?;
+        if current.revision == 0 {
+            tx.execute(
+                "INSERT INTO agent_result_schema_assignments(agent_id,revision,updated_by,updated_at) VALUES(?1,?2,?3,?4)",
+                params![agent_id.to_string(), next_revision, actor.user_id.to_string(), now()?],
+            )
+            .map_err(storage)?;
+        } else if tx.execute(
+            "UPDATE agent_result_schema_assignments SET revision=?1,updated_by=?2,updated_at=?3 WHERE agent_id=?4 AND revision=?5",
+            params![next_revision, actor.user_id.to_string(), now()?, agent_id.to_string(), current.revision],
+        ).map_err(storage)? != 1 {
+            return Err(Error::Conflict);
+        }
+        tx.execute(
+            "DELETE FROM agent_result_schema_links WHERE agent_id=?1",
+            [agent_id.to_string()],
+        )
+        .map_err(storage)?;
+        for schema_id in desired {
+            tx.execute(
+                "INSERT INTO agent_result_schema_links(agent_id,schema_id) VALUES(?1,?2)",
+                params![agent_id.to_string(), schema_id.to_string()],
+            )
+            .map_err(storage)?;
+        }
+        audit(
+            &tx,
+            &actor.user_id.to_string(),
+            "task_result.agent_schemas_updated",
+            &agent_id.to_string(),
+        )?;
+        let assignment = load_agent_schema_assignment(&tx, agent_id)?;
+        tx.commit().map_err(storage)?;
+        Ok(assignment)
+    }
+
     /// Records one immutable result per running collaboration task and
     /// atomically upserts the current collection document by natural key.
     pub(super) fn submit_task_result(
@@ -292,6 +430,25 @@ impl OrgStore {
         let Some((schema_id, definition_json)) = schema else {
             return Err(Error::NotFound);
         };
+        let agent_id: String = tx
+            .query_row(
+                "SELECT agent_id FROM tasks WHERE id=?1 AND state='running'",
+                [task_id.to_string()],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(storage)?
+            .ok_or(Error::Forbidden)?;
+        let schema_assigned: bool = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM agent_result_schema_links WHERE agent_id=?1 AND schema_id=?2)",
+                params![agent_id, schema_id],
+                |row| row.get(0),
+            )
+            .map_err(storage)?;
+        if !schema_assigned {
+            return Err(Error::Forbidden);
+        }
         let definition: ResultSchemaDefinition =
             serde_json::from_str(&definition_json).map_err(storage)?;
         let natural_key = validate_value(&definition, value)?;
@@ -477,6 +634,109 @@ mod tests {
     }
 
     #[test]
+    fn task_result_submission_requires_an_explicit_agent_schema_assignment() {
+        let directory = tempdir().unwrap();
+        let store = super::super::Store::new(directory.path()).unwrap();
+        let (org_id, token) = store
+            .bootstrap(
+                "assignment test",
+                "owner",
+                &Secret::new("assignment test password".into()),
+            )
+            .unwrap();
+        let mut org = store.open(org_id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let profile = org
+            .create_profile(&actor, "assignment-worker", DriverKind::Mock, false)
+            .unwrap();
+        let worker = org
+            .create_agent(&actor, "assignment-worker", profile.id)
+            .unwrap();
+        let other_profile = org
+            .create_profile(&actor, "other-assignment-worker", DriverKind::Mock, false)
+            .unwrap();
+        let other_worker = org
+            .create_agent(&actor, "other-assignment-worker", other_profile.id)
+            .unwrap();
+        let room = org
+            .create_group_room(&actor, "assigned results", &[worker.id, other_worker.id])
+            .unwrap();
+        let mut policy = org.proactive_collaboration_policy(&actor).unwrap();
+        policy.enabled = true;
+        policy.interval_seconds = 3600;
+        policy.cooldown_seconds = 3600;
+        policy.max_turns = 4;
+        policy.max_tasks_per_hour = 16;
+        org.set_proactive_collaboration_policy(&actor, &policy)
+            .unwrap();
+        org.conn
+            .execute(
+                "UPDATE proactive_collaboration_policy SET last_proactive_at=?1",
+                [now().unwrap()],
+            )
+            .unwrap();
+        let schema = org
+            .set_result_schema(
+                &actor,
+                ResultSchemaDefinition {
+                    collection: "assigned_results".into(),
+                    natural_key_field: "id".into(),
+                    fields: vec![botbook_core::ResultFieldDefinition {
+                        name: "id".into(),
+                        field_type: ResultFieldType::String,
+                        required: true,
+                    }],
+                },
+                0,
+            )
+            .unwrap();
+        let task_id = dispatch_result_task(&mut org, &actor, room.id, "unassigned-result");
+        assert_eq!(org.claim().unwrap().unwrap().id, task_id);
+        let task_agent: String = org
+            .conn
+            .query_row(
+                "SELECT agent_id FROM tasks WHERE id=?1",
+                [task_id.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let task_agent = Uuid::parse_str(&task_agent).unwrap();
+        let other_agent = if task_agent == worker.id {
+            other_worker.id
+        } else {
+            worker.id
+        };
+        let call = TaskToolCall::SubmitResult {
+            collection: "assigned_results".into(),
+            value: serde_json::json!({"id":"entry-1"}),
+        };
+        assert!(matches!(
+            org.execute_task_tool(task_id, call.clone()),
+            Err(Error::Forbidden)
+        ));
+
+        org.set_agent_result_schema_assignment(&actor, other_agent, &[schema.id], 0)
+            .unwrap();
+        assert!(matches!(
+            org.execute_task_tool(task_id, call.clone()),
+            Err(Error::Forbidden)
+        ));
+        let assignment = org
+            .set_agent_result_schema_assignment(&actor, task_agent, &[schema.id], 0)
+            .unwrap();
+        assert_eq!(assignment.revision, 1);
+        org.verify_audit().unwrap();
+        assert_eq!(
+            org.execute_task_tool(task_id, call).unwrap(),
+            TaskToolResult::ResultStored {
+                collection: "assigned_results".into(),
+                natural_key: "entry-1".into(),
+                revision: 1,
+            }
+        );
+    }
+
+    #[test]
     fn task_results_validate_upsert_by_natural_key_and_freeze_schema() {
         let directory = tempdir().unwrap();
         let store = super::super::Store::new(directory.path()).unwrap();
@@ -545,6 +805,14 @@ mod tests {
             .set_result_schema(&actor, definition.clone(), 0)
             .unwrap();
         assert_eq!(schema.revision, 1);
+        for agent_id in [lead, worker.id, worker_two.id] {
+            assert_eq!(
+                org.set_agent_result_schema_assignment(&actor, agent_id, &[schema.id], 0)
+                    .unwrap()
+                    .schema_ids,
+                vec![schema.id]
+            );
+        }
         assert!(matches!(
             org.set_result_schema(&actor, definition.clone(), 0),
             Err(Error::Conflict)
@@ -761,20 +1029,25 @@ mod tests {
                 [now().unwrap()],
             )
             .unwrap();
-        org.set_result_schema(
-            &actor,
-            ResultSchemaDefinition {
-                collection: "revocations".into(),
-                natural_key_field: "id".into(),
-                fields: vec![botbook_core::ResultFieldDefinition {
-                    name: "id".into(),
-                    field_type: ResultFieldType::String,
-                    required: true,
-                }],
-            },
-            0,
-        )
-        .unwrap();
+        let schema = org
+            .set_result_schema(
+                &actor,
+                ResultSchemaDefinition {
+                    collection: "revocations".into(),
+                    natural_key_field: "id".into(),
+                    fields: vec![botbook_core::ResultFieldDefinition {
+                        name: "id".into(),
+                        field_type: ResultFieldType::String,
+                        required: true,
+                    }],
+                },
+                0,
+            )
+            .unwrap();
+        org.set_agent_result_schema_assignment(&actor, first.id, &[schema.id], 0)
+            .unwrap();
+        org.set_agent_result_schema_assignment(&actor, second.id, &[schema.id], 0)
+            .unwrap();
 
         org.post_human_message(&actor, room.id, "revocation-root", "delegate", None)
             .unwrap();
