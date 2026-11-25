@@ -26,6 +26,16 @@ pub const MAX_ORGANIZATION_AGENTS: usize = 32;
 /// Maximum host tool turns exposed by the task runtime.
 pub const MAX_TASK_TOOL_CALLS: usize = 8;
 
+/// Trusted runtime selector for fixed task-tool schemas. This is derived from
+/// live server-side task provenance, not serialized into model-visible context,
+/// and is not an authorization proof for store operations.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TaskToolAccess {
+    None,
+    CollaborationOwner,
+    BusRecipient,
+}
+
 /// Fixed host-supported operations. Authority (organization, actor, and task)
 /// is supplied by the runtime and must never be decoded from model output.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

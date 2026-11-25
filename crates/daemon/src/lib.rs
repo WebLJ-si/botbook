@@ -123,7 +123,9 @@ pub fn run_task_tool_loop(
     let mut calls = 0usize;
     let mut usage: Option<botbook_core::usage::TokenUsage> = None;
     loop {
-        let turn = driver.turn_with_tools(input, session, Some(context), &observations)?;
+        let tool_access = organization.task_tool_access(task_id)?;
+        let turn =
+            driver.turn_with_tools(input, session, Some(context), tool_access, &observations)?;
         match turn {
             AgentTurn::Complete(mut response) => {
                 if let Some(turn_usage) = response.usage {
@@ -212,8 +214,12 @@ mod task_tool_tests {
             _: &str,
             _: Option<&botbook_core::SessionContext>,
             _: Option<&botbook_core::OrganizationContext>,
+            tool_access: botbook_core::TaskToolAccess,
             observations: &[ToolObservation],
         ) -> botbook_core::Result<AgentTurn> {
+            if tool_access != botbook_core::TaskToolAccess::CollaborationOwner {
+                return Err(Error::Forbidden);
+            }
             let turn = match observations.len() {
                 0 => AgentTurn::ToolCall {
                     call: TaskToolCall::PublishArtifact {
@@ -281,8 +287,12 @@ mod task_tool_tests {
             _: &str,
             _: Option<&botbook_core::SessionContext>,
             _: Option<&botbook_core::OrganizationContext>,
+            tool_access: botbook_core::TaskToolAccess,
             observations: &[ToolObservation],
         ) -> botbook_core::Result<AgentTurn> {
+            if tool_access != botbook_core::TaskToolAccess::BusRecipient {
+                return Err(Error::Forbidden);
+            }
             if observations.is_empty() {
                 return Ok(AgentTurn::ToolCall {
                     call: TaskToolCall::ReadArtifact {

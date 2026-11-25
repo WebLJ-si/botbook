@@ -1,5 +1,5 @@
 //! Drivers must not silently bypass isolation when an external runner is unavailable.
-use botbook_core::{Error, Result};
+use botbook_core::{Error, Result, TaskToolAccess};
 use botbook_core::{TaskToolCall, TaskToolResult};
 
 /// A typed tool observation is untrusted data even though the host produced it.
@@ -67,6 +67,7 @@ pub trait AgentDriver: Send + Sync {
         input: &str,
         session: Option<&botbook_core::SessionContext>,
         organization: Option<&botbook_core::OrganizationContext>,
+        _tool_access: TaskToolAccess,
         _observations: &[ToolObservation],
     ) -> Result<AgentTurn> {
         self.answer_with_usage(input, session, organization)

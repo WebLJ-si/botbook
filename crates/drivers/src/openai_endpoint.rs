@@ -3,8 +3,8 @@
 use crate::{AgentDriver, AgentTurn, DriverResponse, ToolObservation};
 pub use botbook_core::endpoint::EndpointSource;
 use botbook_core::{
-    Error, OrganizationContext, Result, Secret, SessionContext, TaskToolCall, TaskToolResult,
-    usage::TokenUsage,
+    Error, OrganizationContext, Result, Secret, SessionContext, TaskToolAccess, TaskToolCall,
+    TaskToolResult, usage::TokenUsage,
 };
 use reqwest::{Url, blocking::Client, header};
 use serde::{Deserialize, Serialize};
@@ -168,6 +168,7 @@ impl OpenAiEndpoint {
         input: &str,
         session: Option<&SessionContext>,
         organization: &OrganizationContext,
+        tool_access: TaskToolAccess,
         observations: &[ToolObservation],
     ) -> Result<AgentTurn> {
         if input.trim().is_empty() {
@@ -178,10 +179,11 @@ impl OpenAiEndpoint {
             input,
             session,
             organization,
+            tool_access,
             observations,
         )?;
         let body = bounded_json(&request)?;
-        decode_tool_turn(&self.send(body)?)
+        decode_tool_turn(&self.send(body)?, tool_access)
     }
 }
 impl AgentDriver for OpenAiEndpoint {
@@ -214,17 +216,16 @@ impl AgentDriver for OpenAiEndpoint {
         input: &str,
         session: Option<&SessionContext>,
         organization: Option<&OrganizationContext>,
+        tool_access: TaskToolAccess,
         observations: &[ToolObservation],
     ) -> Result<AgentTurn> {
-        // The frozen collaboration snapshot is the only current caller-side signal that this is
-        // an owner-dispatched collaboration task. Ordinary tasks and bus recipients (which have
-        // no collaboration dispatch snapshot) stay text-only and do not receive tool schemas.
-        let Some(organization) = organization.filter(|value| value.collaboration.is_some()) else {
+        if tool_access == TaskToolAccess::None {
             return self
                 .complete(input, session, organization)
                 .map(AgentTurn::Complete);
-        };
-        self.turn_with_tool_observations(input, session, organization, observations)
+        }
+        let organization = organization.ok_or(Error::InvalidInput)?;
+        self.turn_with_tool_observations(input, session, organization, tool_access, observations)
     }
 }
 
@@ -321,6 +322,7 @@ fn build_tool_request(
     input: &str,
     session: Option<&SessionContext>,
     organization: &OrganizationContext,
+    tool_access: TaskToolAccess,
     observations: &[ToolObservation],
 ) -> Result<ToolRequest> {
     let untrusted = bounded_json(&Turn {
@@ -333,7 +335,7 @@ fn build_tool_request(
     let content = String::from_utf8(untrusted).map_err(|_| Error::InvalidInput)?;
     let mut messages = vec![ToolMessage::User { content }];
     for (index, observation) in observations.iter().enumerate() {
-        let (name, arguments) = tool_name_arguments(&observation.call)?;
+        let (name, arguments) = tool_name_arguments(&observation.call, tool_access)?;
         let argument_bytes = bounded_json(&arguments)?;
         let arguments = String::from_utf8(argument_bytes).map_err(|_| Error::InvalidInput)?;
         let call_id = format!("botbook_tool_{index}");
@@ -360,13 +362,19 @@ fn build_tool_request(
         messages,
         stream: false,
         n: 1,
-        tools: fixed_tools(),
+        tools: fixed_tools(tool_access),
         tool_choice: "auto",
         parallel_tool_calls: false,
     })
 }
 
-fn tool_name_arguments(call: &TaskToolCall) -> Result<(String, Value)> {
+fn tool_name_arguments(
+    call: &TaskToolCall,
+    tool_access: TaskToolAccess,
+) -> Result<(String, Value)> {
+    if !tool_allowed(tool_access, call) {
+        return Err(Error::InvalidInput);
+    }
     let (name, arguments) = match call {
         TaskToolCall::PublishArtifact { bytes } => {
             if bytes.len() > MAX_ENDPOINT_ARTIFACT_BYTES {
@@ -395,7 +403,7 @@ fn tool_name_arguments(call: &TaskToolCall) -> Result<(String, Value)> {
             "grant_artifact",
             json!({"recipient_task_id": recipient_task_id, "sha256": sha256}),
         ),
-        TaskToolCall::ReadArtifact { .. } => return Err(Error::InvalidInput),
+        TaskToolCall::ReadArtifact { sha256 } => ("read_artifact", json!({"sha256": sha256})),
         TaskToolCall::SubmitResult { collection, value } => (
             "submit_result",
             json!({"collection": collection, "value": value}),
@@ -404,57 +412,99 @@ fn tool_name_arguments(call: &TaskToolCall) -> Result<(String, Value)> {
     Ok((name.into(), arguments))
 }
 
-fn fixed_tools() -> Vec<Value> {
-    vec![
-        tool_definition(
-            "publish_artifact",
-            "Publish bounded artifact bytes for this collaboration task.",
-            json!({
-                "type":"object",
-                "properties":{"bytes":{"type":"array","items":{"type":"integer","minimum":0,"maximum":255},"maxItems":32768}},
-                "required":["bytes"],
-                "additionalProperties":false
-            }),
+fn fixed_tools(tool_access: TaskToolAccess) -> Vec<Value> {
+    match tool_access {
+        TaskToolAccess::None => Vec::new(),
+        TaskToolAccess::CollaborationOwner => vec![
+            tool_definition(
+                "publish_artifact",
+                "Publish bounded artifact bytes for this collaboration task.",
+                json!({
+                    "type":"object",
+                    "properties":{"bytes":{"type":"array","items":{"type":"integer","minimum":0,"maximum":255},"maxItems":32768}},
+                    "required":["bytes"],
+                    "additionalProperties":false
+                }),
+            ),
+            tool_definition(
+                "send_request",
+                "Send one bounded request to another agent in this room.",
+                json!({
+                    "type":"object",
+                    "properties":{
+                        "recipient_agent_id":{"type":"string","format":"uuid"},
+                        "idempotency_key":{"type":"string","minLength":1,"maxLength":128},
+                        "request":{"type":"object"},
+                        "ttl_seconds":{"type":"integer","minimum":1,"maximum":86400}
+                    },
+                    "required":["recipient_agent_id","idempotency_key","request","ttl_seconds"],
+                    "additionalProperties":false
+                }),
+            ),
+            tool_definition(
+                "grant_artifact",
+                "Grant one published artifact to an exact recipient task in this room.",
+                json!({
+                    "type":"object",
+                    "properties":{
+                        "recipient_task_id":{"type":"string","format":"uuid"},
+                        "sha256":{"type":"string","minLength":64,"maxLength":64}
+                    },
+                    "required":["recipient_task_id","sha256"],
+                    "additionalProperties":false
+                }),
+            ),
+            tool_definition(
+                "submit_result",
+                "Submit a structured result to a configured organization collection.",
+                json!({
+                    "type":"object",
+                    "properties":{"collection":{"type":"string","minLength":1,"maxLength":64},"value":{"type":"object"}},
+                    "required":["collection","value"],
+                    "additionalProperties":false
+                }),
+            ),
+        ],
+        TaskToolAccess::BusRecipient => vec![
+            tool_definition(
+                "read_artifact",
+                "Read an artifact granted to this exact running task.",
+                json!({
+                    "type":"object",
+                    "properties":{"sha256":{"type":"string","minLength":64,"maxLength":64}},
+                    "required":["sha256"],
+                    "additionalProperties":false
+                }),
+            ),
+            tool_definition(
+                "submit_result",
+                "Submit a structured result to a configured organization collection.",
+                json!({
+                    "type":"object",
+                    "properties":{"collection":{"type":"string","minLength":1,"maxLength":64},"value":{"type":"object"}},
+                    "required":["collection","value"],
+                    "additionalProperties":false
+                }),
+            ),
+        ],
+    }
+}
+
+fn tool_allowed(tool_access: TaskToolAccess, call: &TaskToolCall) -> bool {
+    match tool_access {
+        TaskToolAccess::None => false,
+        TaskToolAccess::CollaborationOwner => matches!(
+            call,
+            TaskToolCall::PublishArtifact { .. }
+                | TaskToolCall::SendRequest { .. }
+                | TaskToolCall::GrantArtifact { .. }
+                | TaskToolCall::SubmitResult { .. }
         ),
-        tool_definition(
-            "send_request",
-            "Send one bounded request to another agent in this room.",
-            json!({
-                "type":"object",
-                "properties":{
-                    "recipient_agent_id":{"type":"string","format":"uuid"},
-                    "idempotency_key":{"type":"string","minLength":1,"maxLength":128},
-                    "request":{"type":"object"},
-                    "ttl_seconds":{"type":"integer","minimum":1,"maximum":86400}
-                },
-                "required":["recipient_agent_id","idempotency_key","request","ttl_seconds"],
-                "additionalProperties":false
-            }),
+        TaskToolAccess::BusRecipient => matches!(
+            call,
+            TaskToolCall::ReadArtifact { .. } | TaskToolCall::SubmitResult { .. }
         ),
-        tool_definition(
-            "grant_artifact",
-            "Grant one published artifact to an exact recipient task in this room.",
-            json!({
-                "type":"object",
-                "properties":{
-                    "recipient_task_id":{"type":"string","format":"uuid"},
-                    "sha256":{"type":"string","minLength":64,"maxLength":64}
-                },
-                "required":["recipient_task_id","sha256"],
-                "additionalProperties":false
-            }),
-        ),
-        tool_definition(
-            "submit_result",
-            "Submit a structured result to a configured organization collection.",
-            json!({
-                "type":"object",
-                "properties":{"collection":{"type":"string","minLength":1,"maxLength":64},"value":{"type":"object"}},
-                "required":["collection","value"],
-                "additionalProperties":false
-            }),
-        ),
-    ]
+    }
 }
 
 fn tool_definition(name: &str, description: &str, parameters: Value) -> Value {
@@ -578,7 +628,7 @@ struct ProviderFunction {
     arguments: String,
 }
 
-fn decode_tool_turn(bytes: &[u8]) -> Result<AgentTurn> {
+fn decode_tool_turn(bytes: &[u8], tool_access: TaskToolAccess) -> Result<AgentTurn> {
     let mut completion: ToolCompletion =
         serde_json::from_slice(bytes).map_err(|_| Error::DriverUnavailable)?;
     if completion.choices.len() != 1 {
@@ -636,8 +686,10 @@ fn decode_tool_turn(bytes: &[u8]) -> Result<AgentTurn> {
                 "arguments":arguments
             }))
             .map_err(|_| Error::DriverUnavailable)?;
+            if !tool_allowed(tool_access, &call) {
+                return Err(Error::DriverUnavailable);
+            }
             match &call {
-                TaskToolCall::ReadArtifact { .. } => return Err(Error::DriverUnavailable),
                 TaskToolCall::PublishArtifact { bytes }
                     if bytes.len() > MAX_ENDPOINT_ARTIFACT_BYTES =>
                 {
@@ -847,7 +899,13 @@ mod tests {
         let driver = OpenAiEndpoint::new(config(origin)).unwrap();
         let organization = organization(Some(collaboration_context()));
         let turn = driver
-            .turn_with_tools("inspect this", None, Some(&organization), &[])
+            .turn_with_tools(
+                "inspect this",
+                None,
+                Some(&organization),
+                TaskToolAccess::CollaborationOwner,
+                &[],
+            )
             .unwrap();
         let recipient_agent_id = match turn {
             AgentTurn::ToolCall {
@@ -914,6 +972,118 @@ mod tests {
             MAX_ENDPOINT_ARTIFACT_BYTES
         );
     }
+
+    #[test]
+    fn bus_recipient_endpoint_only_exposes_and_accepts_read_and_result_tools() {
+        let tool_call = json!({
+            "choices":[{
+                "index":0,
+                "finish_reason":"tool_calls",
+                "message":{
+                    "role":"assistant",
+                    "content":null,
+                    "tool_calls":[{
+                        "id":"recipient-read-1",
+                        "type":"function",
+                        "function":{
+                            "name":"read_artifact",
+                            "arguments":format!("{{\"sha256\":\"{}\"}}", "a".repeat(64))
+                        }
+                    }]
+                }
+            }]
+        });
+        let (origin, worker) = serve(
+            200,
+            serde_json::to_vec(&tool_call).unwrap(),
+            String::new(),
+            true,
+        );
+        let driver = OpenAiEndpoint::new(config(origin)).unwrap();
+        let organization = organization(None);
+        let turn = driver
+            .turn_with_tools(
+                "inspect granted artifact",
+                None,
+                Some(&organization),
+                TaskToolAccess::BusRecipient,
+                &[],
+            )
+            .unwrap();
+        assert!(matches!(
+            turn,
+            AgentTurn::ToolCall {
+                call: TaskToolCall::ReadArtifact { .. },
+                ..
+            }
+        ));
+        let request = worker.join().unwrap();
+        let tools = request.body["tools"].as_array().unwrap();
+        assert_eq!(tools.len(), 2);
+        assert!(
+            tools
+                .iter()
+                .any(|tool| tool["function"]["name"] == "read_artifact")
+        );
+        assert!(
+            tools
+                .iter()
+                .any(|tool| tool["function"]["name"] == "submit_result")
+        );
+        assert!(tools.iter().all(|tool| {
+            !["publish_artifact", "send_request", "grant_artifact"]
+                .iter()
+                .any(|name| tool["function"]["name"] == *name)
+        }));
+        assert!(
+            request.body["messages"][0]["content"]
+                .as_str()
+                .unwrap()
+                .find("BusRecipient")
+                .is_none()
+        );
+
+        let forbidden_call = json!({
+            "choices":[{
+                "index":0,
+                "finish_reason":"tool_calls",
+                "message":{
+                    "role":"assistant",
+                    "content":null,
+                    "tool_calls":[{
+                        "id":"recipient-send-1",
+                        "type":"function",
+                        "function":{
+                            "name":"send_request",
+                            "arguments":format!(
+                                "{{\"recipient_agent_id\":\"{}\",\"idempotency_key\":\"again\",\"request\":{{}},\"ttl_seconds\":60}}",
+                                Uuid::new_v4()
+                            )
+                        }
+                    }]
+                }
+            }]
+        });
+        let (origin, worker) = serve(
+            200,
+            serde_json::to_vec(&forbidden_call).unwrap(),
+            String::new(),
+            true,
+        );
+        let driver = OpenAiEndpoint::new(config(origin)).unwrap();
+        assert!(matches!(
+            driver.turn_with_tools(
+                "do another request",
+                None,
+                Some(&organization),
+                TaskToolAccess::BusRecipient,
+                &[]
+            ),
+            Err(Error::DriverUnavailable)
+        ));
+        worker.join().unwrap();
+    }
+
     #[test]
     fn tool_observations_are_replayed_as_bounded_untrusted_tool_messages() {
         let completed = response(Value::Null);
@@ -935,7 +1105,13 @@ mod tests {
             },
         };
         assert!(matches!(
-            driver.turn_with_tools("inspect this", None, Some(&organization), &[observation]),
+            driver.turn_with_tools(
+                "inspect this",
+                None,
+                Some(&organization),
+                TaskToolAccess::CollaborationOwner,
+                &[observation]
+            ),
             Ok(AgentTurn::Complete(_))
         ));
         let request = worker.join().unwrap();
@@ -970,7 +1146,13 @@ mod tests {
         let driver = OpenAiEndpoint::new(config(origin)).unwrap();
         let organization = organization(None);
         assert!(matches!(
-            driver.turn_with_tools("ordinary task", None, Some(&organization), &[]),
+            driver.turn_with_tools(
+                "ordinary task",
+                None,
+                Some(&organization),
+                TaskToolAccess::None,
+                &[]
+            ),
             Ok(AgentTurn::Complete(_))
         ));
         let request = worker.join().unwrap();
@@ -1030,7 +1212,13 @@ mod tests {
             );
             let driver = OpenAiEndpoint::new(config(origin)).unwrap();
             assert!(matches!(
-                driver.turn_with_tools("inspect", None, Some(&organization), &[]),
+                driver.turn_with_tools(
+                    "inspect",
+                    None,
+                    Some(&organization),
+                    TaskToolAccess::CollaborationOwner,
+                    &[]
+                ),
                 Err(Error::DriverUnavailable)
             ));
             worker.join().unwrap();
@@ -1045,7 +1233,14 @@ mod tests {
             },
         };
         assert!(matches!(
-            build_tool_request("fixture model", "fixture", None, &organization, &[huge]),
+            build_tool_request(
+                "fixture model",
+                "fixture",
+                None,
+                &organization,
+                TaskToolAccess::CollaborationOwner,
+                &[huge]
+            ),
             Err(Error::InvalidInput)
         ));
         let boundary = ToolObservation {
@@ -1058,8 +1253,15 @@ mod tests {
             },
         };
         assert!(
-            build_tool_request("fixture model", "fixture", None, &organization, &[boundary])
-                .is_ok()
+            build_tool_request(
+                "fixture model",
+                "fixture",
+                None,
+                &organization,
+                TaskToolAccess::CollaborationOwner,
+                &[boundary]
+            )
+            .is_ok()
         );
     }
     #[test]

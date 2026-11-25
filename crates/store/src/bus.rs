@@ -361,7 +361,7 @@ pub(super) fn expire_pending(tx: &Transaction<'_>, timestamp: i64) -> Result<()>
         let room = uuid(raw_room)?;
         let (state, error_key, action) = if deadline <= timestamp {
             ("expired", "agent_bus_expired", "agent_bus.request_expired")
-        } else if !authorized_pending_request(tx, uuid(sender_task)?, recipient, room, task)? {
+        } else if !authorized_bus_request(tx, uuid(sender_task)?, recipient, room, task)? {
             (
                 "failed",
                 "agent_bus_authority_revoked",
@@ -382,7 +382,7 @@ pub(super) fn expire_pending(tx: &Transaction<'_>, timestamp: i64) -> Result<()>
     Ok(())
 }
 
-fn authorized_pending_request(
+pub(super) fn authorized_bus_request(
     tx: &Transaction<'_>,
     sender_task: Uuid,
     recipient: Uuid,
@@ -503,7 +503,7 @@ pub(super) fn complete_response(
     let sender_task = uuid(sender_task)?;
     let recipient = uuid(recipient)?;
     let room = uuid(room)?;
-    if !authorized_pending_request(tx, sender_task, recipient, room, task)? {
+    if !authorized_bus_request(tx, sender_task, recipient, room, task)? {
         return Err(Error::Forbidden);
     }
     if output.len() > DOCUMENT_LIMIT {
@@ -810,6 +810,10 @@ mod tests {
 
         org.set_agent_collaboration_consent(&actor, recipient, false)
             .unwrap();
+        assert!(matches!(
+            org.task_tool_access(recipient_task.id),
+            Err(Error::Forbidden)
+        ));
         assert!(matches!(
             org.complete(recipient_task.id, r#"{"ok":true}"#),
             Err(Error::Forbidden)

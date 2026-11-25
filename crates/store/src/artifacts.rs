@@ -679,6 +679,10 @@ mod tests {
         let actor = org.authenticate(&token).unwrap();
         let (_room, sender, other_root, recipient_agent) = room_tasks(&mut org, &actor);
         assert_eq!(org.claim().unwrap().unwrap().id, sender);
+        assert_eq!(
+            org.task_tool_access(sender).unwrap(),
+            botbook_core::TaskToolAccess::CollaborationOwner
+        );
 
         let bytes = b"typed host tool artifact".to_vec();
         let TaskToolResult::ArtifactPublished { sha256, size_bytes } = org
@@ -693,6 +697,15 @@ mod tests {
             panic!("unexpected tool result");
         };
         assert_eq!(size_bytes, bytes.len() as u64);
+        assert!(matches!(
+            org.execute_task_tool(
+                sender,
+                TaskToolCall::ReadArtifact {
+                    sha256: sha256.clone(),
+                },
+            ),
+            Err(Error::Forbidden)
+        ));
 
         let TaskToolResult::RequestQueued { recipient_task_id } = org
             .execute_task_tool(
@@ -741,6 +754,10 @@ mod tests {
 
         let recipient = org.claim().unwrap().unwrap();
         assert_eq!(recipient.id, recipient_task_id);
+        assert_eq!(
+            org.task_tool_access(recipient_task_id).unwrap(),
+            botbook_core::TaskToolAccess::BusRecipient
+        );
         let TaskToolResult::ArtifactRead {
             sha256: read_hash,
             bytes: read_bytes,
@@ -765,6 +782,15 @@ mod tests {
                     idempotency_key: "ping-pong".into(),
                     request: serde_json::json!({"kind":"ping"}),
                     ttl_seconds: 120,
+                },
+            ),
+            Err(Error::Forbidden)
+        ));
+        assert!(matches!(
+            org.execute_task_tool(
+                recipient_task_id,
+                TaskToolCall::PublishArtifact {
+                    bytes: b"recipient upload is not authorized".to_vec(),
                 },
             ),
             Err(Error::Forbidden)
