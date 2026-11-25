@@ -4,7 +4,7 @@
 //! decide which task/agent may receive an artifact before sharing its digest.
 use super::{OrgStore, audit, storage, validate_actor};
 use botbook_core::{Error, Principal, Result, Uuid};
-use rusqlite::TransactionBehavior;
+use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -26,6 +26,7 @@ pub struct ArtifactRef {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ArtifactTransfer {
     pub artifact: ArtifactRef,
+    pub recipient_task_id: Uuid,
     pub recipient_agent_id: Uuid,
 }
 
@@ -159,14 +160,14 @@ impl OrgStore {
         read_verified(&blob_path(&root, hash), hash)
     }
 
-    /// Record a same-organization handoff by content address to an existing agent.
-    /// The receiving agent is validated against this organization before the
-    /// audited transfer record is committed; bytes remain in the shared blob.
-    pub fn record_artifact_handoff(
+    /// Grant a content-addressed artifact from one running room task to a
+    /// specific task assigned to another agent in that room.
+    pub fn grant_artifact_to_task(
         &mut self,
         actor: &Principal,
+        sender_task_id: Uuid,
+        recipient_task_id: Uuid,
         hash: &str,
-        recipient_agent_id: Uuid,
     ) -> Result<ArtifactTransfer> {
         actor.write()?;
         validate_digest(hash)?;
@@ -176,32 +177,250 @@ impl OrgStore {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage)?;
         validate_actor(&tx, actor)?;
-        let exists: bool = tx
+        let sender = transfer_sender(&tx, sender_task_id, true)?.ok_or(Error::Forbidden)?;
+        let recipient = transfer_recipient(&tx, recipient_task_id, sender_task_id, false)?
+            .ok_or(Error::Forbidden)?;
+        if sender.room_id != recipient.room_id || sender.agent_id == recipient.agent_id {
+            return Err(Error::Forbidden);
+        }
+        authorize_transfer_actor(actor, &sender)?;
+        authorize_transfer_actor(actor, &recipient)?;
+        super::collaboration::authorize_collaboration_task(&tx, sender_task_id)?;
+        authorize_recipient_authority(&tx, recipient_task_id, sender_task_id, &recipient)?;
+        let bytes = read_verified(&blob_path(&root, hash), hash)?;
+        let existing: Option<(String, String)> = tx
             .query_row(
-                "SELECT EXISTS(SELECT 1 FROM agents WHERE id=?1)",
-                [recipient_agent_id.to_string()],
-                |row| row.get(0),
+                "SELECT sender_task_id,recipient_agent_id FROM artifact_task_transfers WHERE sha256=?1 AND recipient_task_id=?2",
+                params![hash, recipient_task_id.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(storage)?;
+        if let Some((old_sender, old_recipient)) = existing {
+            if old_sender != sender_task_id.to_string() || old_recipient != recipient.agent_id {
+                return Err(Error::Conflict);
+            }
+        } else {
+            tx.execute(
+                "INSERT INTO artifact_task_transfers(sha256,size_bytes,sender_task_id,sender_agent_id,recipient_task_id,recipient_agent_id,room_id,granted_by,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+                params![hash, i64::try_from(bytes.len()).map_err(storage)?, sender_task_id.to_string(), sender.agent_id, recipient_task_id.to_string(), recipient.agent_id, sender.room_id, actor.user_id.to_string(), super::now()?],
             )
             .map_err(storage)?;
-        if !exists {
-            return Err(Error::NotFound);
+            audit(
+                &tx,
+                &actor.user_id.to_string(),
+                "artifact.transferred",
+                &format!("{hash}:{sender_task_id}:{recipient_task_id}"),
+            )?;
         }
-        let bytes = read_verified(&blob_path(&root, hash), hash)?;
-        audit(
-            &tx,
-            &actor.user_id.to_string(),
-            "artifact.transferred",
-            &format!("{hash}:{recipient_agent_id}"),
-        )?;
         tx.commit().map_err(storage)?;
         Ok(ArtifactTransfer {
             artifact: ArtifactRef {
                 sha256: hash.to_owned(),
                 size_bytes: bytes.len() as u64,
             },
-            recipient_agent_id,
+            recipient_task_id,
+            recipient_agent_id: Uuid::parse_str(&recipient.agent_id).map_err(storage)?,
         })
     }
+
+    /// Read a blob only while the exact granted recipient task is executing.
+    pub fn read_artifact_for_task(
+        &mut self,
+        actor: &Principal,
+        recipient_task_id: Uuid,
+        hash: &str,
+    ) -> Result<Vec<u8>> {
+        actor.read(false)?;
+        validate_digest(hash)?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        validate_actor(&tx, actor)?;
+        let grant: Option<(i64, String, String, String)> = tx
+            .query_row(
+                "SELECT size_bytes,sender_task_id,recipient_agent_id,room_id FROM artifact_task_transfers WHERE sha256=?1 AND recipient_task_id=?2",
+                params![hash, recipient_task_id.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .optional()
+            .map_err(storage)?;
+        let Some((expected_size, raw_sender_task, raw_recipient_agent, room_id)) = grant else {
+            return Err(Error::Forbidden);
+        };
+        let sender_task_id = Uuid::parse_str(&raw_sender_task).map_err(storage)?;
+        let sender = transfer_sender(&tx, sender_task_id, false)?.ok_or(Error::Forbidden)?;
+        let recipient = transfer_recipient(&tx, recipient_task_id, sender_task_id, true)?
+            .ok_or(Error::Forbidden)?;
+        if sender.room_id != room_id
+            || recipient.room_id != room_id
+            || recipient.agent_id != raw_recipient_agent
+        {
+            return Err(Error::Forbidden);
+        }
+        authorize_transfer_actor(actor, &sender)?;
+        authorize_transfer_actor(actor, &recipient)?;
+        super::collaboration::authorize_collaboration_task(&tx, sender_task_id)?;
+        authorize_recipient_authority(&tx, recipient_task_id, sender_task_id, &recipient)?;
+        let bytes = read_verified(&blob_path(&self.folder.join("artifacts"), hash), hash)?;
+        if u64::try_from(expected_size).map_err(storage)? != bytes.len() as u64 {
+            return Err(Error::Storage);
+        }
+        audit(
+            &tx,
+            &actor.user_id.to_string(),
+            "artifact.read",
+            &format!("{hash}:{recipient_task_id}"),
+        )?;
+        tx.commit().map_err(storage)?;
+        Ok(bytes)
+    }
+}
+
+struct TransferTask {
+    room_id: String,
+    agent_id: String,
+    created_by: String,
+    token_id: String,
+}
+
+fn transfer_sender(
+    tx: &Transaction<'_>,
+    task: Uuid,
+    require_running: bool,
+) -> Result<Option<TransferTask>> {
+    let state_filter = if require_running {
+        " AND t.state='running'"
+    } else {
+        ""
+    };
+    let sql = format!(
+        "SELECT d.room_id,d.agent_id,t.created_by,d.authorization_token_id FROM collaboration_dispatch d JOIN collaboration_message_owners o ON o.task_id=d.task_id JOIN tasks t ON t.id=d.task_id WHERE d.task_id=?1{state_filter}"
+    );
+    let row: Option<(String, String, String, String)> = tx
+        .query_row(&sql, [task.to_string()], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })
+        .optional()
+        .map_err(storage)?;
+    Ok(
+        row.map(|(room_id, agent_id, created_by, token_id)| TransferTask {
+            room_id,
+            agent_id,
+            created_by,
+            token_id,
+        }),
+    )
+}
+
+fn transfer_recipient(
+    tx: &Transaction<'_>,
+    task: Uuid,
+    sender_task: Uuid,
+    require_running: bool,
+) -> Result<Option<TransferTask>> {
+    let state_filter = if require_running {
+        "t.state='running'"
+    } else {
+        "t.state IN ('queued','awaiting_approval','running')"
+    };
+    let collaboration_sql = format!(
+        "SELECT d.room_id,d.agent_id,t.created_by,d.authorization_token_id FROM collaboration_dispatch d JOIN collaboration_message_owners o ON o.task_id=d.task_id JOIN tasks t ON t.id=d.task_id WHERE d.task_id=?1 AND {state_filter}"
+    );
+    let collaboration_task: Option<(String, String, String, String)> = tx
+        .query_row(&collaboration_sql, [task.to_string()], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })
+        .optional()
+        .map_err(storage)?;
+    let row = if collaboration_task.is_some() {
+        collaboration_task
+    } else {
+        let bus_sql = format!(
+            "SELECT b.room_id,b.recipient_agent_id,t.created_by,d.authorization_token_id FROM agent_bus_requests b JOIN tasks t ON t.id=b.task_id JOIN collaboration_dispatch d ON d.task_id=b.sender_task_id JOIN collaboration_message_owners o ON o.task_id=d.task_id WHERE b.task_id=?1 AND b.sender_task_id=?2 AND {state_filter}"
+        );
+        tx.query_row(
+            &bus_sql,
+            params![task.to_string(), sender_task.to_string()],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .optional()
+        .map_err(storage)?
+    };
+    Ok(
+        row.map(|(room_id, agent_id, created_by, token_id)| TransferTask {
+            room_id,
+            agent_id,
+            created_by,
+            token_id,
+        }),
+    )
+}
+
+fn authorize_transfer_actor(actor: &Principal, task: &TransferTask) -> Result<()> {
+    if task.created_by != actor.user_id.to_string() || task.token_id != actor.token_id.to_string() {
+        return Err(Error::Forbidden);
+    }
+    Ok(())
+}
+
+fn authorize_recipient_authority(
+    tx: &Transaction<'_>,
+    recipient_task: Uuid,
+    sender_task: Uuid,
+    recipient: &TransferTask,
+) -> Result<()> {
+    let collaboration: bool = tx
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM collaboration_dispatch WHERE task_id=?1)",
+            [recipient_task.to_string()],
+            |row| row.get(0),
+        )
+        .map_err(storage)?;
+    if collaboration {
+        return super::collaboration::authorize_collaboration_task(tx, recipient_task);
+    }
+    let bus_request_active: bool = tx
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM agent_bus_requests WHERE task_id=?1 AND sender_task_id=?2 AND state IN ('awaiting_approval','queued','delivering') AND deadline_at>?3)",
+            params![recipient_task.to_string(), sender_task.to_string(), super::now()?],
+            |row| row.get(0),
+        )
+        .map_err(storage)?;
+    if !bus_request_active {
+        return Err(Error::Forbidden);
+    }
+    let room = Uuid::parse_str(&recipient.room_id).map_err(storage)?;
+    let agent = Uuid::parse_str(&recipient.agent_id).map_err(storage)?;
+    if !super::collaboration::member_agent(tx, room, agent)? {
+        return Err(Error::Forbidden);
+    }
+    let Some(sender) = transfer_sender(tx, sender_task, false)? else {
+        return Err(Error::Forbidden);
+    };
+    let sender_actor =
+        super::collaboration::token_actor(tx, Uuid::parse_str(&sender.token_id).map_err(storage)?)?
+            .filter(|actor| actor.user_id.to_string() == sender.created_by && actor.write().is_ok())
+            .ok_or(Error::Forbidden)?;
+    let Some((recipient_actor, profile, _paid)) =
+        super::collaboration::execution_authority(tx, agent, &sender_actor)?
+    else {
+        return Err(Error::Forbidden);
+    };
+    if recipient_actor.user_id.to_string() != recipient.created_by
+        || profile.to_string()
+            != tx
+                .query_row(
+                    "SELECT profile_id FROM tasks WHERE id=?1",
+                    [recipient_task.to_string()],
+                    |row| row.get::<_, String>(0),
+                )
+                .map_err(storage)?
+    {
+        return Err(Error::Forbidden);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -210,6 +429,86 @@ mod tests {
     use crate::Store;
     use botbook_core::{Role, Scope, Secret, Uuid};
     use tempfile::tempdir;
+
+    fn room_tasks(org: &mut OrgStore, actor: &Principal) -> (Uuid, Uuid, Uuid, Uuid) {
+        let sender_agent = org.agents(actor).unwrap()[0].id;
+        let profile = org
+            .create_profile(
+                actor,
+                "artifact-recipient",
+                botbook_core::DriverKind::Mock,
+                false,
+            )
+            .unwrap();
+        let recipient_agent = org
+            .create_agent(actor, "artifact-recipient", profile.id)
+            .unwrap()
+            .id;
+        let room = org
+            .create_group_room(actor, "artifact-room", &[sender_agent, recipient_agent])
+            .unwrap();
+        let mut policy = org.proactive_collaboration_policy(actor).unwrap();
+        policy.enabled = true;
+        policy.interval_seconds = 3600;
+        policy.cooldown_seconds = 3600;
+        policy.max_turns = 4;
+        policy.max_tasks_per_hour = 16;
+        org.set_proactive_collaboration_policy(actor, &policy)
+            .unwrap();
+        org.conn
+            .execute(
+                "UPDATE proactive_collaboration_policy SET last_proactive_at=?1",
+                [super::super::now().unwrap()],
+            )
+            .unwrap();
+        let first = org
+            .post_human_message(actor, room.id, "artifact-root-1", "First task", None)
+            .unwrap();
+        assert_eq!(org.dispatch_collaboration(None).unwrap(), 1);
+        let first_task: String = org
+            .conn
+            .query_row(
+                "SELECT task_id FROM collaboration_dispatch WHERE message_id=?1",
+                [first.id.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let second = org
+            .post_human_message(actor, room.id, "artifact-root-2", "Second task", None)
+            .unwrap();
+        assert_eq!(org.dispatch_collaboration(None).unwrap(), 1);
+        let second_task: String = org
+            .conn
+            .query_row(
+                "SELECT task_id FROM collaboration_dispatch WHERE message_id=?1",
+                [second.id.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let first_agent: String = org
+            .conn
+            .query_row(
+                "SELECT agent_id FROM collaboration_dispatch WHERE task_id=?1",
+                [&first_task],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let second_agent: String = org
+            .conn
+            .query_row(
+                "SELECT agent_id FROM collaboration_dispatch WHERE task_id=?1",
+                [&second_task],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_ne!(first_agent, second_agent);
+        (
+            room.id,
+            Uuid::parse_str(&first_task).unwrap(),
+            Uuid::parse_str(&second_task).unwrap(),
+            Uuid::parse_str(&second_agent).unwrap(),
+        )
+    }
 
     #[test]
     fn artifact_is_addressed_verified_bounded_and_audited() {
@@ -224,23 +523,89 @@ mod tests {
             .unwrap();
         let mut org = store.open(org_id).unwrap();
         let actor = org.authenticate(&token).unwrap();
+        let (room_id, sender_task, recipient_task, recipient_agent) = room_tasks(&mut org, &actor);
+        assert_eq!(org.claim().unwrap().unwrap().id, sender_task);
         let bytes = b"report from agent B";
         let artifact = org.put_artifact(&actor, bytes).unwrap();
         assert_eq!(artifact.sha256, digest(bytes));
         assert_eq!(org.read_artifact(&actor, &artifact.sha256).unwrap(), bytes);
-        let agent_id: String = org
-            .conn
-            .query_row("SELECT id FROM agents LIMIT 1", [], |row| row.get(0))
-            .unwrap();
+        assert!(matches!(
+            org.read_artifact_for_task(&actor, recipient_task, &artifact.sha256),
+            Err(Error::Forbidden)
+        ));
         let transfer = org
-            .record_artifact_handoff(
-                &actor,
-                &artifact.sha256,
-                Uuid::parse_str(&agent_id).unwrap(),
-            )
+            .grant_artifact_to_task(&actor, sender_task, recipient_task, &artifact.sha256)
             .unwrap();
         assert_eq!(transfer.artifact, artifact);
-        assert_eq!(org.verify_audit().unwrap(), 3);
+        assert_eq!(transfer.recipient_task_id, recipient_task);
+        assert_eq!(transfer.recipient_agent_id, recipient_agent);
+        let first_claim = org.claim().unwrap().unwrap();
+        assert_eq!(first_claim.id, recipient_task);
+        assert_eq!(
+            org.read_artifact_for_task(&actor, recipient_task, &artifact.sha256)
+                .unwrap(),
+            bytes
+        );
+        assert!(matches!(
+            org.read_artifact_for_task(&actor, sender_task, &artifact.sha256),
+            Err(Error::Forbidden)
+        ));
+        let count: i64 = org
+            .conn
+            .query_row("SELECT COUNT(*) FROM artifact_task_transfers", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(count, 1);
+        org.grant_artifact_to_task(&actor, sender_task, recipient_task, &artifact.sha256)
+            .unwrap();
+        let count: i64 = org
+            .conn
+            .query_row("SELECT COUNT(*) FROM artifact_task_transfers", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(count, 1);
+        assert!(org.verify_audit().is_ok());
+
+        drop(org);
+        let mut org = store.open(org_id).unwrap();
+        org.recover().unwrap();
+        assert_eq!(org.claim().unwrap().unwrap().id, sender_task);
+        assert_eq!(org.claim().unwrap().unwrap().id, recipient_task);
+        assert_eq!(
+            org.read_artifact_for_task(&actor, recipient_task, &artifact.sha256)
+                .unwrap(),
+            bytes,
+            "task-bound transfer survives restart and is re-hashed on read"
+        );
+        let sender_agent: String = org
+            .conn
+            .query_row(
+                "SELECT agent_id FROM collaboration_dispatch WHERE task_id=?1",
+                [sender_task.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let room_revision = org
+            .collaboration_rooms(&actor)
+            .unwrap()
+            .into_iter()
+            .find(|room| room.id == room_id)
+            .unwrap()
+            .revision;
+        org.set_group_members(
+            &actor,
+            room_id,
+            &[Uuid::parse_str(&sender_agent).unwrap()],
+            room_revision,
+        )
+        .unwrap();
+        assert!(matches!(
+            org.read_artifact_for_task(&actor, recipient_task, &artifact.sha256),
+            Err(Error::Forbidden)
+        ));
+        assert!(org.verify_audit().is_ok());
 
         assert!(org.read_artifact(&actor, "../store.sqlite").is_err());
         assert!(

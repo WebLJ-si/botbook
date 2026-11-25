@@ -33,7 +33,7 @@ mod telegram;
 mod telegram_delivery;
 mod usage;
 
-const SCHEMA_VERSION: i64 = 31;
+const SCHEMA_VERSION: i64 = 32;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -346,6 +346,12 @@ impl OrgStore {
             if current < 31 {
                 tx.execute_batch(include_str!("../migrations/031-agent-bus.sql"))
                     .map_err(storage)?;
+            }
+            if current < 32 {
+                tx.execute_batch(include_str!(
+                    "../migrations/032-artifact-task-transfers.sql"
+                ))
+                .map_err(storage)?;
             }
             tx.commit().map_err(storage)?;
         }
