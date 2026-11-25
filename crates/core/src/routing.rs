@@ -15,6 +15,8 @@ pub enum RouteSelection {
     Fixed,
     /// Select the least attempted provider among the frozen route links.
     LeastUsed,
+    /// Wait until at least one route profile has no active execution, then select the least busy.
+    LeastBusy,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

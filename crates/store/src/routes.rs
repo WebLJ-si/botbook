@@ -87,6 +87,49 @@ pub(super) fn least_used_route_index(
     Ok(best.map(|(index, _)| index))
 }
 
+pub(super) enum LeastBusyChoice {
+    Ready(usize),
+    Busy,
+    NoCandidate,
+}
+
+/// Choose an idle candidate with the fewest active execution attempts. If every eligible
+/// candidate is active, leave the task queued for a later recheck. Route order breaks ties.
+pub(super) fn least_busy_route_index(
+    tx: &Transaction<'_>,
+    config: &AgentRouteConfig,
+    primary: Uuid,
+) -> Result<LeastBusyChoice> {
+    let mut candidates = config
+        .links
+        .iter()
+        .enumerate()
+        .filter(|(_, link)| link.mode != LinkMode::Never)
+        .map(|(index, link)| (index, link.profile_id))
+        .collect::<Vec<_>>();
+    if candidates.is_empty() && config.links.is_empty() {
+        candidates.push((0, primary));
+    }
+    let mut least: Option<(usize, i64)> = None;
+    for (index, profile) in candidates {
+        let active: i64 = tx
+            .query_row(
+                "SELECT COUNT(*) FROM execution_attempts WHERE profile_id=?1 AND state='running'",
+                [profile.to_string()],
+                |row| row.get(0),
+            )
+            .map_err(storage)?;
+        if least.is_none_or(|(_, count)| active < count) {
+            least = Some((index, active));
+        }
+    }
+    match least {
+        None => Ok(LeastBusyChoice::NoCandidate),
+        Some((_, active)) if active > 0 => Ok(LeastBusyChoice::Busy),
+        Some((index, _)) => Ok(LeastBusyChoice::Ready(index)),
+    }
+}
+
 impl OrgStore {
     /// Returns the immutable route snapshot and active link index for a running task.
     pub fn route_for_running_task(&self, task: Uuid) -> Result<(AgentRouteConfig, usize)> {
@@ -218,7 +261,7 @@ impl OrgStore {
         }
         let row: Option<(String, String, String, i64)> = tx
             .query_row(
-                "SELECT links_json,policy_json,selection,revision FROM agent_routes WHERE agent_id=?1",
+            "SELECT links_json,policy_json,selection,revision FROM agent_routes WHERE agent_id=?1",
                 [agent.to_string()],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
@@ -594,16 +637,26 @@ mod tests {
     }
 
     #[test]
-    fn migration_21_to_22_restores_least_used_attempt_index() {
+    fn migration_22_to_23_restores_route_attempt_indexes() {
         let (_dir, store, org_id, token) = crate::tests::fixture();
-        let org = store.open(org_id).unwrap();
-        let _actor = org.authenticate(&token).unwrap();
+        let mut org = store.open(org_id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let agent = org.agents(&actor).unwrap()[0].id;
+        org.set_agent_route_selection(
+            &actor,
+            agent,
+            Vec::new(),
+            BotPolicy::default(),
+            RouteSelection::LeastUsed,
+            0,
+        )
+        .unwrap();
         org.conn
-            .execute_batch("DROP INDEX execution_attempt_profile_started; PRAGMA user_version=21;")
+            .execute_batch("DROP INDEX execution_attempt_profile_active; ALTER TABLE tasks DROP COLUMN least_busy_deferrals; PRAGMA user_version=22;")
             .unwrap();
         drop(org);
 
-        let migrated = store.open(org_id).unwrap();
+        let mut migrated = store.open(org_id).unwrap();
         let plan: String = migrated
             .conn
             .query_row(
@@ -616,11 +669,264 @@ mod tests {
             plan.contains("execution_attempt_profile_started"),
             "post-migration least-used query should retain its range index: {plan}"
         );
+        let active_plan: String = migrated
+            .conn
+            .query_row(
+                "EXPLAIN QUERY PLAN SELECT COUNT(*) FROM execution_attempts WHERE profile_id=?1 AND state='running'",
+                [Uuid::new_v4().to_string()],
+                |row| row.get(3),
+            )
+            .unwrap();
+        assert!(
+            active_plan.contains("execution_attempt_profile_active"),
+            "post-migration least-busy query should use its partial index: {active_plan}"
+        );
         let version: i64 = migrated
             .conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 22);
+        assert_eq!(version, 23);
+        let actor = migrated.authenticate(&token).unwrap();
+        assert_eq!(
+            migrated.agent_route(&actor, agent).unwrap().selection,
+            RouteSelection::LeastUsed,
+            "migration should preserve existing route selection"
+        );
+        assert_eq!(
+            migrated
+                .set_agent_route_selection(
+                    &actor,
+                    agent,
+                    Vec::new(),
+                    BotPolicy::default(),
+                    RouteSelection::LeastBusy,
+                    1,
+                )
+                .unwrap()
+                .selection,
+            RouteSelection::LeastBusy
+        );
+    }
+
+    #[test]
+    fn least_busy_defers_until_an_idle_link_and_wakes_fairly_after_reopen() {
+        let (_dir, store, org_id, token) = crate::tests::fixture();
+        let mut org = store.open(org_id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let agent = org.agents(&actor).unwrap()[0].id;
+        let primary = org.agents(&actor).unwrap()[0].profile_id;
+        let secondary = org
+            .create_profile(&actor, "least-busy-secondary", DriverKind::Mock, false)
+            .unwrap()
+            .id;
+        org.set_agent_route_selection(
+            &actor,
+            agent,
+            vec![
+                ChainLink::new(primary, LinkMode::Auto),
+                ChainLink::new(secondary, LinkMode::Auto),
+            ],
+            BotPolicy::default(),
+            RouteSelection::LeastBusy,
+            0,
+        )
+        .unwrap();
+
+        let enqueue = |org: &mut crate::OrgStore, actor: &Principal, key: &'static str| {
+            let session = org.create_session(actor, Some(agent), key, false).unwrap();
+            org.enqueue_request(
+                actor,
+                &EnqueueRequest {
+                    input: "preserve this deferred conversation",
+                    shared: false,
+                    approval: false,
+                    key,
+                    execution: &Execution::Mock,
+                    agent_id: Some(agent),
+                    session_id: Some(session.id),
+                    channel_id: None,
+                },
+            )
+            .unwrap()
+        };
+        let first = enqueue(&mut org, &actor, "least-busy-first");
+        let second = enqueue(&mut org, &actor, "least-busy-second");
+        let deferred = enqueue(&mut org, &actor, "least-busy-deferred");
+
+        assert_eq!(org.claim().unwrap().unwrap().id, first.id);
+        assert_eq!(org.route_for_running_task(first.id).unwrap().1, 0);
+        assert_eq!(org.claim().unwrap().unwrap().id, second.id);
+        assert_eq!(org.route_for_running_task(second.id).unwrap().1, 1);
+        assert!(org.claim().unwrap().is_none());
+        let waiting = org.task(&actor, deferred.id).unwrap();
+        assert_eq!(waiting.state, "queued");
+        let not_before: i64 = org
+            .conn
+            .query_row(
+                "SELECT not_before FROM tasks WHERE id=?1",
+                [deferred.id.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(not_before > crate::now().unwrap());
+        let persisted_wake_at = crate::now().unwrap().saturating_add(60);
+        org.conn
+            .execute(
+                "UPDATE tasks SET not_before=?1 WHERE id=?2",
+                params![persisted_wake_at, deferred.id.to_string()],
+            )
+            .unwrap();
+        let deferrals: i64 = org
+            .conn
+            .query_row(
+                "SELECT least_busy_deferrals FROM tasks WHERE id=?1",
+                [deferred.id.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(deferrals, 1);
+        let attempt_count: i64 = org
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM execution_attempts WHERE task_id=?1",
+                [deferred.id.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            attempt_count, 0,
+            "waiting must not create a phantom attempt"
+        );
+        drop(org);
+        let mut org = store.open(org_id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let reopened_wake_at: i64 = org
+            .conn
+            .query_row(
+                "SELECT not_before FROM tasks WHERE id=?1",
+                [deferred.id.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(reopened_wake_at, persisted_wake_at);
+        assert!(
+            org.claim().unwrap().is_none(),
+            "the persisted wake time must survive reopen"
+        );
+        org.complete(first.id, "first profile is now idle").unwrap();
+        org.conn
+            .execute(
+                "UPDATE tasks SET not_before=0 WHERE id=?1",
+                [deferred.id.to_string()],
+            )
+            .unwrap();
+        assert_eq!(org.claim().unwrap().unwrap().id, deferred.id);
+        assert_eq!(org.route_for_running_task(deferred.id).unwrap().1, 0);
+        assert_eq!(org.profile_for_task(deferred.id).unwrap().id, primary);
+        assert_eq!(org.task(&actor, deferred.id).unwrap().state, "running");
+        assert_eq!(
+            org.context_for_worker(deferred.id)
+                .unwrap()
+                .unwrap()
+                .messages[0]
+                .content,
+            "preserve this deferred conversation"
+        );
+    }
+
+    #[test]
+    fn least_busy_never_bypasses_ask_or_never_links() {
+        let (_dir, store, org_id, token) = crate::tests::fixture();
+        let mut org = store.open(org_id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let agent = org.agents(&actor).unwrap()[0].id;
+        let primary = org.agents(&actor).unwrap()[0].profile_id;
+        let approval = org
+            .create_profile(&actor, "least-busy-ask", DriverKind::Mock, false)
+            .unwrap()
+            .id;
+        let never = org
+            .create_profile(&actor, "least-busy-never", DriverKind::Mock, false)
+            .unwrap()
+            .id;
+        org.set_agent_route_selection(
+            &actor,
+            agent,
+            vec![
+                ChainLink::new(primary, LinkMode::Auto),
+                ChainLink::new(approval, LinkMode::Ask),
+                ChainLink::new(never, LinkMode::Never),
+            ],
+            BotPolicy::default(),
+            RouteSelection::LeastBusy,
+            0,
+        )
+        .unwrap();
+        let first_session = org
+            .create_session(&actor, Some(agent), "first", false)
+            .unwrap();
+        let first = org
+            .enqueue_request(
+                &actor,
+                &EnqueueRequest {
+                    input: "first",
+                    shared: false,
+                    approval: false,
+                    key: "least-busy-ask-first",
+                    execution: &Execution::Mock,
+                    agent_id: Some(agent),
+                    session_id: Some(first_session.id),
+                    channel_id: None,
+                },
+            )
+            .unwrap();
+        assert_eq!(org.claim().unwrap().unwrap().id, first.id);
+
+        let second_session = org
+            .create_session(&actor, Some(agent), "second", false)
+            .unwrap();
+        let second = org
+            .enqueue_request(
+                &actor,
+                &EnqueueRequest {
+                    input: "ask before execution",
+                    shared: false,
+                    approval: false,
+                    key: "least-busy-ask-second",
+                    execution: &Execution::Mock,
+                    agent_id: Some(agent),
+                    session_id: Some(second_session.id),
+                    channel_id: None,
+                },
+            )
+            .unwrap();
+        assert!(org.claim().unwrap().is_none());
+        let waiting = org.task(&actor, second.id).unwrap();
+        assert_eq!(waiting.state, "awaiting_approval");
+        let selected = org.route_snapshot_for_task(second.id).unwrap();
+        assert_eq!(selected.links[1].mode, LinkMode::Ask);
+        let selected_index: i64 = org
+            .conn
+            .query_row(
+                "SELECT route_index FROM tasks WHERE id=?1",
+                [second.id.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(selected_index, 1);
+        let attempt_count: i64 = org
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM execution_attempts WHERE task_id=?1",
+                [second.id.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(attempt_count, 0);
+        org.approve(&actor, second.id).unwrap();
+        assert_eq!(org.claim().unwrap().unwrap().id, second.id);
+        assert_eq!(org.profile_for_task(second.id).unwrap().id, approval);
+        assert_ne!(org.profile_for_task(second.id).unwrap().id, never);
     }
 
     #[test]

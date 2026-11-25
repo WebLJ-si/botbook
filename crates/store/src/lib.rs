@@ -30,7 +30,7 @@ mod telegram;
 mod telegram_delivery;
 mod usage;
 
-const SCHEMA_VERSION: i64 = 22;
+const SCHEMA_VERSION: i64 = 23;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -302,6 +302,10 @@ impl OrgStore {
             }
             if current < 22 {
                 tx.execute_batch(include_str!("../migrations/022-acp-attempts.sql"))
+                    .map_err(storage)?;
+            }
+            if current < 23 {
+                tx.execute_batch(include_str!("../migrations/023-deferrable-least-busy.sql"))
                     .map_err(storage)?;
             }
             tx.commit().map_err(storage)?;
@@ -612,6 +616,7 @@ impl OrgStore {
         let id = uuid(id)?;
         let route: botbook_core::routing::AgentRouteConfig =
             serde_json::from_str(&route_snapshot).map_err(storage)?;
+        let primary_profile = uuid(profile.clone())?;
         if route.selection == botbook_core::routing::RouteSelection::LeastUsed && !selection_applied
         {
             let index = routes::least_used_route_index(&tx, &route)?.unwrap_or(0);
@@ -639,6 +644,75 @@ impl OrgStore {
                 params![i64::try_from(index).map_err(storage)?, id.to_string()],
             )
             .map_err(storage)?;
+        }
+        if route.selection == botbook_core::routing::RouteSelection::LeastBusy && !selection_applied
+        {
+            match routes::least_busy_route_index(&tx, &route, primary_profile)? {
+                routes::LeastBusyChoice::Ready(index) => {
+                    let needs_approval = route
+                        .links
+                        .get(index)
+                        .is_some_and(|link| link.mode == botbook_core::routing::LinkMode::Ask);
+                    if needs_approval {
+                        tx.execute(
+                            "UPDATE tasks SET route_index=?1,route_selection_applied=1,least_busy_deferrals=0,state='awaiting_approval' WHERE id=?2 AND state='queued'",
+                            params![i64::try_from(index).map_err(storage)?, id.to_string()],
+                        )
+                        .map_err(storage)?;
+                        audit(
+                            &tx,
+                            "daemon",
+                            "task.route_approval_requested",
+                            &id.to_string(),
+                        )?;
+                        event(&tx, id, "awaiting_approval", "route_selection")?;
+                        tx.commit().map_err(storage)?;
+                        return Ok(None);
+                    }
+                    tx.execute(
+                        "UPDATE tasks SET route_index=?1,route_selection_applied=1,least_busy_deferrals=0 WHERE id=?2 AND state='queued'",
+                        params![i64::try_from(index).map_err(storage)?, id.to_string()],
+                    )
+                    .map_err(storage)?;
+                }
+                routes::LeastBusyChoice::Busy => {
+                    let previous: i64 = tx
+                        .query_row(
+                            "SELECT least_busy_deferrals FROM tasks WHERE id=?1",
+                            [id.to_string()],
+                            |row| row.get(0),
+                        )
+                        .map_err(storage)?;
+                    let deferrals = previous.saturating_add(1);
+                    let delay = (1_i64 << (previous.min(5) as u32)).min(30);
+                    tx.execute(
+                        "UPDATE tasks SET not_before=?1,least_busy_deferrals=?2 WHERE id=?3 AND state='queued'",
+                        params![now()?.saturating_add(delay), deferrals, id.to_string()],
+                    )
+                    .map_err(storage)?;
+                    // Exponential retry is capped at 30 seconds. Record only the first deferral
+                    // and powers of two afterwards to avoid unbounded audit/event churn.
+                    if deferrals == 1
+                        || u64::try_from(deferrals).is_ok_and(|value| value.is_power_of_two())
+                    {
+                        audit(&tx, "daemon", "task.least_busy_deferred", &id.to_string())?;
+                        event(&tx, id, "waiting", "least_busy_profile_active")?;
+                    }
+                    tx.commit().map_err(storage)?;
+                    return Ok(None);
+                }
+                routes::LeastBusyChoice::NoCandidate => {
+                    tx.execute(
+                        "UPDATE tasks SET state='failed',error_key='route_unavailable' WHERE id=?1 AND state='queued'",
+                        [id.to_string()],
+                    )
+                    .map_err(storage)?;
+                    audit(&tx, "daemon", "task.route_unavailable", &id.to_string())?;
+                    event(&tx, id, "failed", "route_unavailable")?;
+                    tx.commit().map_err(storage)?;
+                    return Ok(None);
+                }
+            }
         }
         let task = Task {
             id,
