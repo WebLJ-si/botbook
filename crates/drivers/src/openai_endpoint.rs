@@ -392,6 +392,8 @@ fn historical_tool_name_arguments(call: &TaskToolCall) -> Result<(String, Value)
                 "ttl_seconds": ttl_seconds,
             }),
         ),
+        TaskToolCall::CreateAgent { name } => ("create_agent", json!({"name":name})),
+        TaskToolCall::RemoveAgent { agent_id } => ("remove_agent", json!({"agent_id":agent_id})),
         TaskToolCall::GrantArtifact {
             recipient_task_id,
             sha256,
@@ -436,6 +438,16 @@ fn fixed_tools(tool_access: TaskToolAccess) -> Vec<Value> {
                     "required":["recipient_agent_id","idempotency_key","request","ttl_seconds"],
                     "additionalProperties":false
                 }),
+            ),
+            tool_definition(
+                "create_agent",
+                "Create one bounded child agent using this lead's current profile.",
+                json!({"type":"object","properties":{"name":{"type":"string","minLength":1,"maxLength":200}},"required":["name"],"additionalProperties":false}),
+            ),
+            tool_definition(
+                "remove_agent",
+                "Deactivate a child agent previously created by this lead.",
+                json!({"type":"object","properties":{"agent_id":{"type":"string","format":"uuid"}},"required":["agent_id"],"additionalProperties":false}),
             ),
             tool_definition(
                 "grant_artifact",
@@ -530,6 +542,8 @@ fn tool_allowed(tool_access: TaskToolAccess, call: &TaskToolCall) -> bool {
             call,
             TaskToolCall::PublishArtifact { .. }
                 | TaskToolCall::SendRequest { .. }
+                | TaskToolCall::CreateAgent { .. }
+                | TaskToolCall::RemoveAgent { .. }
                 | TaskToolCall::GrantArtifact { .. }
                 | TaskToolCall::SubmitResult { .. }
         ),
@@ -986,10 +1000,12 @@ mod tests {
         assert_eq!(request.body["tool_choice"], "auto");
         assert_eq!(request.body["parallel_tool_calls"], false);
         let tools = request.body["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 4);
+        assert_eq!(tools.len(), 6);
         for expected in [
             "publish_artifact",
             "send_request",
+            "create_agent",
+            "remove_agent",
             "grant_artifact",
             "submit_result",
         ] {

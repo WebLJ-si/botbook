@@ -375,6 +375,10 @@ impl OrgStore {
                     recipient_task_id: request.task_id,
                 })
             }
+            TaskToolCall::CreateAgent { name } => self.create_delegated_agent(task_id, &name),
+            TaskToolCall::RemoveAgent { agent_id } => {
+                self.remove_delegated_agent(task_id, agent_id)
+            }
             TaskToolCall::GrantArtifact {
                 recipient_task_id,
                 sha256,
@@ -398,6 +402,101 @@ impl OrgStore {
                 self.submit_task_result(task_id, &collection, &value)
             }
         }
+    }
+
+    fn create_delegated_agent(&mut self, task_id: Uuid, name: &str) -> Result<TaskToolResult> {
+        let (actor, _) = self.task_tool_actor(task_id)?;
+        if name.trim().is_empty() || name.len() > 200 || name.chars().any(char::is_control) {
+            return Err(Error::InvalidInput);
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        validate_actor(&tx, &actor)?;
+        collaboration::authorize_collaboration_task(&tx, task_id)?;
+        let row: Option<(String,String,String)> = tx.query_row("SELECT t.agent_id,t.profile_id,d.room_id FROM tasks t JOIN collaboration_dispatch d ON d.task_id=t.id JOIN collaboration_message_owners o ON o.task_id=t.id WHERE t.id=?1 AND t.state='running'",[task_id.to_string()],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional().map_err(storage)?;
+        let Some((lead, profile, room)) = row else {
+            return Err(Error::Forbidden);
+        };
+        let allowed: Option<(u8,i64)> = tx.query_row("SELECT p.max_children,(SELECT COUNT(*) FROM lead_delegation_children c WHERE c.lead_agent_id=p.lead_agent_id AND c.active=1) FROM lead_delegation_permissions p JOIN users u ON u.id=p.updated_by WHERE p.lead_agent_id=?1 AND p.allow_create=1 AND u.role IN('owner','admin')",[lead.as_str()],|r|Ok((r.get(0)?,r.get(1)?))).optional().map_err(storage)?;
+        let Some((max, count)) = allowed else {
+            return Err(Error::Forbidden);
+        };
+        if count >= i64::from(max) {
+            return Err(Error::RateLimited);
+        }
+        let total: i64 = tx
+            .query_row("SELECT COUNT(*) FROM agents", [], |r| r.get(0))
+            .map_err(storage)?;
+        if usize::try_from(total).map_err(storage)? >= botbook_core::MAX_ORGANIZATION_AGENTS {
+            return Err(Error::RateLimited);
+        }
+        if tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM agents WHERE name=?1)",
+                [name.trim()],
+                |r| r.get::<_, bool>(0),
+            )
+            .map_err(storage)?
+        {
+            return Err(Error::Conflict);
+        }
+        let id = Uuid::new_v4();
+        tx.execute("INSERT INTO agents(id,name,profile_id,default_route_selection) VALUES(?1,?2,?3,'cost_aware')",params![id.to_string(),name.trim(),profile]).map_err(storage)?;
+        tx.execute("INSERT INTO lead_delegation_children(lead_agent_id,child_agent_id,created_by_task_id,created_at) VALUES(?1,?2,?3,?4)",params![lead,id.to_string(),task_id.to_string(),crate::now()?]).map_err(storage)?;
+        let is_group: bool = tx
+            .query_row(
+                "SELECT kind='group' FROM collaboration_rooms WHERE id=?1",
+                [room.as_str()],
+                |r| r.get(0),
+            )
+            .map_err(storage)?;
+        if is_group {
+            tx.execute(
+                "INSERT INTO collaboration_room_members(room_id,agent_id) VALUES(?1,?2)",
+                params![room, id.to_string()],
+            )
+            .map_err(storage)?;
+        }
+        crate::audit(
+            &tx,
+            &actor.user_id.to_string(),
+            "collaboration.agent_created_by_lead",
+            &id.to_string(),
+        )?;
+        tx.commit().map_err(storage)?;
+        Ok(TaskToolResult::AgentCreated {
+            agent_id: id,
+            name: name.trim().to_owned(),
+        })
+    }
+
+    fn remove_delegated_agent(&mut self, task_id: Uuid, child: Uuid) -> Result<TaskToolResult> {
+        let (actor, _) = self.task_tool_actor(task_id)?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        validate_actor(&tx, &actor)?;
+        collaboration::authorize_collaboration_task(&tx, task_id)?;
+        let lead:Option<String>=tx.query_row("SELECT t.agent_id FROM tasks t JOIN collaboration_dispatch d ON d.task_id=t.id JOIN collaboration_message_owners o ON o.task_id=t.id WHERE t.id=?1 AND t.state='running'",[task_id.to_string()],|r|r.get(0)).optional().map_err(storage)?;
+        let Some(lead) = lead else {
+            return Err(Error::Forbidden);
+        };
+        let allowed:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM lead_delegation_permissions p JOIN users u ON u.id=p.updated_by WHERE p.lead_agent_id=?1 AND p.allow_remove=1 AND u.role IN('owner','admin'))",[lead.as_str()],|r|r.get(0)).map_err(storage)?;
+        if !allowed {
+            return Err(Error::Forbidden);
+        }
+        if tx.execute("UPDATE lead_delegation_children SET active=0,removed_at=?1 WHERE lead_agent_id=?2 AND child_agent_id=?3 AND active=1",params![crate::now()?,lead,child.to_string()]).map_err(storage)? != 1 { return Err(Error::Forbidden); }
+        crate::audit(
+            &tx,
+            &actor.user_id.to_string(),
+            "collaboration.agent_removed_by_lead",
+            &child.to_string(),
+        )?;
+        tx.commit().map_err(storage)?;
+        Ok(TaskToolResult::AgentRemoved { agent_id: child })
     }
 
     fn task_tool_actor(&self, task_id: Uuid) -> Result<(Principal, TaskToolAccess)> {
@@ -494,6 +593,8 @@ fn tool_allowed(access: TaskToolAccess, call: &TaskToolCall) -> bool {
             call,
             TaskToolCall::PublishArtifact { .. }
                 | TaskToolCall::SendRequest { .. }
+                | TaskToolCall::CreateAgent { .. }
+                | TaskToolCall::RemoveAgent { .. }
                 | TaskToolCall::GrantArtifact { .. }
                 | TaskToolCall::SubmitResult { .. }
         ),
@@ -501,6 +602,8 @@ fn tool_allowed(access: TaskToolAccess, call: &TaskToolCall) -> bool {
             call,
             TaskToolCall::PublishArtifact { .. }
                 | TaskToolCall::SendRequest { .. }
+                | TaskToolCall::CreateAgent { .. }
+                | TaskToolCall::RemoveAgent { .. }
                 | TaskToolCall::GrantArtifact { .. }
                 | TaskToolCall::SubmitResult { .. }
         ),

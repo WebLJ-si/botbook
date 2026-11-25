@@ -13,6 +13,7 @@ All paths below are under /v1/orgs/{org} and require a bearer token. Writes are 
 | /charter | GET; PUT purpose, instructions, expected_revision |
 | /agent-directory | GET names/descriptions and truncation status |
 | /agents/{agent}/description | PUT description, expected_revision |
+| /agents/{agent}/delegation | GET current create/remove/call permissions; admin-only PUT revisioned flags and child limit; admin-only DELETE with expected revision revokes all three permissions |
 | /departments | GET organization metadata; POST name/description with Idempotency-Key |
 | /departments/{department} | PUT name/description with expected_revision; DELETE with expected_revision only when empty |
 | /departments/{department}/members | PUT agent IDs with expected_revision |
@@ -28,6 +29,12 @@ All paths below are under /v1/orgs/{org} and require a bearer token. Writes are 
 The organization room includes every present and future agent. Group rooms have explicit membership. Administrators can manage/read groups; other humans need to own a participating agent's profile. Removing membership revokes group-history access. Generated task details and SSE obey the same group permission, preventing a separate task URL from exposing private chat.
 
 Departments are organization-scoped administrative labels with a bounded description and explicit agent membership. Only owners/administrators can create, update, change membership, or delete; authenticated readers can list them. Writes are audited and revision-checked; create retries use an Idempotency-Key bound to the original request body. A department cannot be deleted while it has members. Department membership is metadata only and does not grant room access, execution permission, or routing authority.
+
+### Lead-agent delegation permissions
+
+Delegation grants are stored per organization and lead agent. They default to all operations disabled. An owner/administrator may grant `allow_create`, `allow_remove`, and `allow_call` with an optimistic `revision`; `max_children` is 0–8 and must be 0 when creation is disabled. Grant changes and revocations are audited atomically. At each task-tool operation, the store rechecks the selected organization database, current task state, immutable dispatch/message-owner provenance, current actor token and user role, lead identity/profile, permission row and room membership. A caller cannot supply an actor, organization, lead or task identity through the tool payload.
+
+Create adds a same-profile child to the current group room (organization rooms include it implicitly), subject to the organization-wide 32-agent cap and the lead's active-child cap. Remove is a soft deactivation limited to the current lead's children. It hides the child from active lists and rejects subsequent recipient execution while preserving task/audit history and foreign-key references. Call reuses the existing room-scoped bus: an agent can enqueue at most one request per task, for a current room member, with the existing bounded payload, deadline and idempotency rules. Revoking a permission blocks later uses; a bus request already committed follows its existing terminal/revocation checks. A removed child cannot continue an uncompleted bus task. Children do not inherit delegation permissions; an administrator must explicitly configure their grant if needed.
 
 HTTP callers publish as themselves. They cannot choose an agent author. Agent replies derive their identity from a running task and its creator/profile, and commit atomically with task completion. Idempotent retries do not duplicate messages. Relevant context contains at most 20 messages and 32 KiB of message content; future replies cannot rewrite an existing task's snapshot.
 

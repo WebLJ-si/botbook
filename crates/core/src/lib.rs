@@ -60,6 +60,12 @@ pub enum TaskToolCall {
         request: serde_json::Value,
         ttl_seconds: u32,
     },
+    CreateAgent {
+        name: String,
+    },
+    RemoveAgent {
+        agent_id: Uuid,
+    },
     GrantArtifact {
         recipient_task_id: Uuid,
         sha256: String,
@@ -89,6 +95,13 @@ pub enum TaskToolResult {
     },
     RequestQueued {
         recipient_task_id: Uuid,
+    },
+    AgentCreated {
+        agent_id: Uuid,
+        name: String,
+    },
+    AgentRemoved {
+        agent_id: Uuid,
     },
     /// Replayed result of a prior request after the bus task reached a terminal state.
     RequestFinished {

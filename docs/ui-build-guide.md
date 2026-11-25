@@ -14,7 +14,7 @@ Authoritative contract, in order:
 2. The current `crates/api/src/` handlers and `crates/core/src/` DTOs.
 3. The feature documents linked below and this guide. If documentation disagrees with executable behavior, record the mismatch and fix it; do not invent a route to make a mockup look functional.
 
-The API appendix at the end was generated from this checkout's OpenAPI: 80 paths / 104 operations. It is a reference snapshot, not a substitute for regenerating the schema when the backend changes. Some response annotations intentionally use generic JSON; inspect the linked handler/feature document for the concrete wrapper.
+The API appendix at the end was generated from this checkout's OpenAPI: 81 paths / 107 operations. It is a reference snapshot, not a substitute for regenerating the schema when the backend changes. Some response annotations intentionally use generic JSON; inspect the linked handler/feature document for the concrete wrapper.
 
 ## 2. Application structure
 
@@ -26,7 +26,7 @@ Provide these areas, with navigation constrained by the authenticated role and s
 | Overview | Observed backend/runtime state, visible tasks, available agent/profile metadata |
 | Tasks | Queue/history, state filter, approvals, details, events and final result |
 | Sessions | Conversation selection, history, composer, summaries and context inspection |
-| Agents | Agent list, bound profile, basic description and supported create/rebind controls |
+| Agents | Agent list, bound profile, basic description, supported create/rebind controls and admin-only lead delegation permissions |
 | Profiles | Personal provider connection, runtime status, explicit consent, endpoint settings |
 | Organization | Shared purpose/instructions, directory and deployment node metadata |
 | Rooms | Organization/group conversations, group membership, bounded proactive policy |
@@ -204,6 +204,8 @@ GET `/agent-directory` returns `{agents,truncated}`. Descriptions update through
 
 Department administration uses GET/POST `/departments`, PUT/DELETE `/departments/{department}`, and PUT `/departments/{department}/members`. POST sends `{name,description}` plus Idempotency-Key. PUT sends `expected_revision`; membership sends `{agents:[UUID...],expected_revision}`. DELETE sends `{expected_revision}` and succeeds only for empty departments. Owners/administrators manage metadata; authenticated readers may list it. Membership does not grant access or affect routing.
 
+Admin users may inspect and manage `/agents/{agent}/delegation`. GET reads the current policy (missing policy is all-off, revision 0). PUT sends `{allow_create,allow_remove,allow_call,max_children,revision}` and returns the incremented revision; `max_children` is at most 8 and must be 0 when creation is disabled. DELETE sends `{revision}` and revokes all three permissions. Explain that create uses the lead's existing profile, remove only deactivates its created children, and call creates a bounded room-scoped request. Children do not inherit these permissions. No chat questions/buttons or result-schema lifecycle UI is provided.
+
 GET `/collaboration/rooms` returns visible organization/group rooms. Create groups with POST `{name,members:[agent UUIDs]}`. PUT `/collaboration/rooms/{room}/members` uses `{members,expected_revision}`. Membership is expressed through agents; current owning humans and administrative policy govern group access. Current membership changes affect access to existing group history/tasks.
 
 Room history is GET `/collaboration/rooms/{room}/messages?before=...&limit=...`. Human POST to that path uses `{content,reply_to?}` plus Idempotency-Key. Never submit author identity or impersonate an agent. Server-generated agent messages include task provenance. Poll visible room history/queue; there is no invented room SSE/WebSocket endpoint.
@@ -345,6 +347,9 @@ All abbreviated feature paths above are relative to `/v1/orgs/{org}` except wher
 | GET | `/v1/orgs/{org}/agents/{agent}/budget/usage` | `—` | 200 |
 | PUT | `/v1/orgs/{org}/agents/{agent}/collaboration-consent` | `AgentConsent` | 204 |
 | PUT | `/v1/orgs/{org}/agents/{agent}/description` | `SetDescription` | 200 |
+| GET | `/v1/orgs/{org}/agents/{agent}/delegation` | `—` | 200 |
+| PUT | `/v1/orgs/{org}/agents/{agent}/delegation` | `SetLeadPermissions` | 200 |
+| DELETE | `/v1/orgs/{org}/agents/{agent}/delegation` | `RevokeLeadPermissions` | 204 |
 | POST | `/v1/orgs/{org}/agents/{agent}/profile` | `Rebind` | 204 |
 | GET | `/v1/orgs/{org}/agents/{agent}/usage` | `—` | 200 |
 | POST | `/v1/orgs/{org}/artifacts` | `octet-stream` | 201 |

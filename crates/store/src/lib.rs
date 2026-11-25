@@ -38,7 +38,7 @@ mod usage;
 
 pub use tools::TaskToolCheckpoint;
 
-const SCHEMA_VERSION: i64 = 35;
+const SCHEMA_VERSION: i64 = 36;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -370,6 +370,10 @@ impl OrgStore {
             }
             if current < 35 {
                 tx.execute_batch(include_str!("../migrations/035-departments.sql"))
+                    .map_err(storage)?;
+            }
+            if current < 36 {
+                tx.execute_batch(include_str!("../migrations/036-lead-delegation.sql"))
                     .map_err(storage)?;
             }
             tx.commit().map_err(storage)?;

@@ -787,6 +787,18 @@ mod tests {
             assert_eq!(sender_agent, second.id);
             first.id
         };
+        org.set_lead_delegation_permissions(
+            &actor,
+            &botbook_core::collaboration::LeadDelegationPermissions {
+                lead_agent_id: sender_agent,
+                allow_create: false,
+                allow_remove: false,
+                allow_call: true,
+                max_children: 0,
+                revision: 0,
+            },
+        )
+        .unwrap();
         assert_eq!(
             org.execute_task_tool(
                 sender.id,

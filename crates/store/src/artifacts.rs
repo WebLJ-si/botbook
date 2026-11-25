@@ -678,6 +678,28 @@ mod tests {
         let mut org = store.open(org_id).unwrap();
         let actor = org.authenticate(&token).unwrap();
         let (_room, sender, other_root, recipient_agent) = room_tasks(&mut org, &actor);
+        let sender_agent = Uuid::parse_str(
+            &org.conn
+                .query_row(
+                    "SELECT agent_id FROM tasks WHERE id=?1",
+                    [sender.to_string()],
+                    |row| row.get::<_, String>(0),
+                )
+                .unwrap(),
+        )
+        .unwrap();
+        org.set_lead_delegation_permissions(
+            &actor,
+            &botbook_core::collaboration::LeadDelegationPermissions {
+                lead_agent_id: sender_agent,
+                allow_create: false,
+                allow_remove: false,
+                allow_call: true,
+                max_children: 0,
+                revision: 0,
+            },
+        )
+        .unwrap();
         assert_eq!(org.claim().unwrap().unwrap().id, sender);
         assert_eq!(
             org.task_tool_access(sender).unwrap(),

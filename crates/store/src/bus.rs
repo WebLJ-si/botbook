@@ -163,6 +163,13 @@ impl OrgStore {
             return Err(Error::Forbidden);
         }
         collaboration::authorize_collaboration_task(&tx, sender_task_id)?;
+        let may_call: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM lead_delegation_permissions p JOIN users u ON u.id=p.updated_by WHERE p.lead_agent_id=?1 AND p.allow_call=1 AND u.role IN('owner','admin'))",
+            [sender_agent.as_str()], |row| row.get(0),
+        ).map_err(storage)?;
+        if !may_call {
+            return Err(Error::Forbidden);
+        }
         if recipient_agent_id.to_string() == sender_agent {
             return Err(Error::InvalidInput);
         }
@@ -415,6 +422,13 @@ pub(super) fn authorized_bus_request(
     if !collaboration::member_agent(tx, room, recipient)? {
         return Ok(false);
     }
+    let active: bool = tx.query_row(
+        "SELECT NOT EXISTS(SELECT 1 FROM lead_delegation_children WHERE child_agent_id=?1 AND active=0)",
+        [recipient.to_string()], |row| row.get(0),
+    ).map_err(storage)?;
+    if !active {
+        return Ok(false);
+    }
     let task: Option<(String, String, String)> = tx
         .query_row(
             "SELECT created_by,profile_id,agent_id FROM tasks WHERE id=?1",
@@ -622,6 +636,20 @@ mod tests {
             .create_group_room(actor, "Bus fixture room", &[initial_agent, recipient])
             .unwrap()
             .id;
+        for lead_agent_id in [initial_agent, recipient] {
+            org.set_lead_delegation_permissions(
+                actor,
+                &botbook_core::collaboration::LeadDelegationPermissions {
+                    lead_agent_id,
+                    allow_create: true,
+                    allow_remove: true,
+                    allow_call: true,
+                    max_children: 2,
+                    revision: 0,
+                },
+            )
+            .unwrap();
+        }
         org.post_human_message(actor, room, "bus-root", "Start bus fixture", None)
             .unwrap();
         let mut policy = org.proactive_collaboration_policy(actor).unwrap();
@@ -693,6 +721,102 @@ mod tests {
             done.response,
             Some(serde_json::json!({"kind":"result","value":42}))
         );
+    }
+
+    #[test]
+    fn lead_create_remove_call_permissions_are_bounded_audited_and_revocable() {
+        let (_dir, store, id, token) = crate::tests::fixture();
+        let mut org = store.open(id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let (lead_task, recipient, _) = prepare_source(&mut org, &actor);
+        let lead = Uuid::parse_str(
+            &org.conn
+                .query_row(
+                    "SELECT agent_id FROM tasks WHERE id=?1",
+                    [lead_task.to_string()],
+                    |row| row.get::<_, String>(0),
+                )
+                .unwrap(),
+        )
+        .unwrap();
+        let mut permissions = org.lead_delegation_permissions(&actor, lead).unwrap();
+        permissions.allow_create = false;
+        permissions.allow_remove = false;
+        permissions.allow_call = false;
+        permissions.max_children = 0;
+        org.set_lead_delegation_permissions(&actor, &permissions)
+            .unwrap();
+        assert!(matches!(
+            org.execute_task_tool(
+                lead_task,
+                TaskToolCall::CreateAgent {
+                    name: "denied".into()
+                }
+            ),
+            Err(Error::Forbidden)
+        ));
+        assert!(matches!(
+            org.send_agent_request(
+                &actor,
+                lead_task,
+                recipient,
+                "denied-call",
+                &serde_json::json!({"task":"x"}),
+                60
+            ),
+            Err(Error::Forbidden)
+        ));
+        permissions.revision = 2;
+        permissions.allow_create = true;
+        permissions.allow_remove = true;
+        permissions.max_children = 1;
+        org.set_lead_delegation_permissions(&actor, &permissions)
+            .unwrap();
+        let TaskToolResult::AgentCreated {
+            agent_id: child, ..
+        } = org
+            .execute_task_tool(
+                lead_task,
+                TaskToolCall::CreateAgent {
+                    name: "bounded-child".into(),
+                },
+            )
+            .unwrap()
+        else {
+            panic!("unexpected creation result")
+        };
+        assert!(
+            org.execute_task_tool(
+                lead_task,
+                TaskToolCall::CreateAgent {
+                    name: "over-limit".into()
+                }
+            )
+            .is_err()
+        );
+        assert!(
+            org.agents(&actor)
+                .unwrap()
+                .iter()
+                .any(|agent| agent.id == child)
+        );
+        assert_eq!(
+            org.execute_task_tool(lead_task, TaskToolCall::RemoveAgent { agent_id: child })
+                .unwrap(),
+            TaskToolResult::AgentRemoved { agent_id: child }
+        );
+        assert!(
+            !org.agents(&actor)
+                .unwrap()
+                .iter()
+                .any(|agent| agent.id == child)
+        );
+        assert!(matches!(
+            org.execute_task_tool(lead_task, TaskToolCall::RemoveAgent { agent_id: child }),
+            Err(Error::Forbidden)
+        ));
+        let audits:i64=org.conn.query_row("SELECT COUNT(*) FROM audit WHERE action IN('collaboration.lead_permissions_updated','collaboration.agent_created_by_lead','collaboration.agent_removed_by_lead')",[],|r|r.get(0)).unwrap();
+        assert_eq!(audits, 6);
     }
 
     #[test]
@@ -957,6 +1081,18 @@ mod tests {
             .into_iter()
             .find(|agent| *agent != source.agent_id)
             .expect("one of the two paid agents is not the source");
+        org.set_lead_delegation_permissions(
+            &actor,
+            &botbook_core::collaboration::LeadDelegationPermissions {
+                lead_agent_id: source.agent_id,
+                allow_create: false,
+                allow_remove: false,
+                allow_call: true,
+                max_children: 0,
+                revision: 0,
+            },
+        )
+        .unwrap();
         let request = org
             .send_agent_request(
                 &actor,

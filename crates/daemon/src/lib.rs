@@ -421,6 +421,20 @@ mod task_tool_tests {
         let room = org
             .create_group_room(actor, "tool-room", &[sender_agent, recipient_agent])
             .unwrap();
+        for lead_agent_id in [sender_agent, recipient_agent] {
+            org.set_lead_delegation_permissions(
+                actor,
+                &botbook_core::collaboration::LeadDelegationPermissions {
+                    lead_agent_id,
+                    allow_create: false,
+                    allow_remove: false,
+                    allow_call: true,
+                    max_children: 0,
+                    revision: 0,
+                },
+            )
+            .unwrap();
+        }
         let mut policy = org.proactive_collaboration_policy(actor).unwrap();
         policy.enabled = true;
         policy.interval_seconds = 3600;
