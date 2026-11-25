@@ -6,6 +6,17 @@ use utoipa::ToSchema;
 /// Maximum number of ordered profile links accepted for one agent route.
 pub const MAX_AGENT_ROUTE_LINKS: usize = 16;
 
+/// Selection policy for the first route link of newly claimed tasks.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RouteSelection {
+    /// Use the first non-never link in the frozen route.
+    #[default]
+    Fixed,
+    /// Select the least attempted provider among the frozen route links.
+    LeastUsed,
+}
+
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum LinkMode {
@@ -87,6 +98,9 @@ pub struct AgentRouteConfig {
     /// Empty means the agent's bound primary profile only.
     pub links: Vec<ChainLink>,
     pub policy: BotPolicy,
+    /// Selection is explicit and defaults to the configured fixed order.
+    #[serde(default)]
+    pub selection: RouteSelection,
     pub revision: i64,
 }
 
@@ -108,6 +122,7 @@ mod tests {
                 availability: AvailabilityMode::AlwaysWorks,
                 api_key_opt_in: Some(false),
             },
+            selection: RouteSelection::LeastUsed,
             revision: 4,
         };
 
@@ -128,5 +143,12 @@ mod tests {
             r#"{"links":[],"policy":{"availability":"only_available","api_key_opt_in":null},"revision":0,"unexpected":true}"#
         )
         .is_err());
+    }
+
+    #[test]
+    fn legacy_route_snapshot_defaults_to_fixed_selection() {
+        let legacy = r#"{"links":[],"policy":{"availability":"only_available","api_key_opt_in":null},"revision":3}"#;
+        let parsed: AgentRouteConfig = serde_json::from_str(legacy).unwrap();
+        assert_eq!(parsed.selection, RouteSelection::Fixed);
     }
 }

@@ -1,25 +1,27 @@
 //! Durable per-agent routing preferences and enqueue-time route snapshots.
 use super::{OrgStore, audit, storage, validate_actor};
 use botbook_core::routing::{
-    AgentRouteConfig, BotPolicy, ChainLink, LinkMode, MAX_AGENT_ROUTE_LINKS, UsageFilter,
+    AgentRouteConfig, BotPolicy, ChainLink, LinkMode, MAX_AGENT_ROUTE_LINKS, RouteSelection,
+    UsageFilter,
 };
 use botbook_core::{Error, Principal, Result, Uuid};
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 
 pub(super) fn snapshot_for_agent(tx: &Transaction<'_>, agent: Uuid) -> Result<AgentRouteConfig> {
-    let row: Option<(String, String, i64)> = tx
+    let row: Option<(String, String, String, i64)> = tx
         .query_row(
-            "SELECT links_json,policy_json,revision FROM agent_routes WHERE agent_id=?1",
+            "SELECT links_json,policy_json,selection,revision FROM agent_routes WHERE agent_id=?1",
             [agent.to_string()],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )
         .optional()
         .map_err(storage)?;
     match row {
         None => Ok(AgentRouteConfig::default()),
-        Some((links, policy, revision)) => Ok(AgentRouteConfig {
+        Some((links, policy, selection, revision)) => Ok(AgentRouteConfig {
             links: serde_json::from_str(&links).map_err(storage)?,
             policy: serde_json::from_str(&policy).map_err(storage)?,
+            selection: serde_json::from_str(&format!("\"{selection}\"")).map_err(storage)?,
             revision,
         }),
     }
@@ -56,6 +58,33 @@ pub(super) fn current_candidate(
     };
     // Access is rechecked by `profile_for_task` immediately before driver construction.
     Ok((candidate, index, config))
+}
+
+/// Returns the frozen route link with the fewest provider-attempt records in the preceding
+/// seven days. The original link order breaks ties; `never` links are never candidates.
+pub(super) fn least_used_route_index(
+    tx: &Transaction<'_>,
+    config: &AgentRouteConfig,
+) -> Result<Option<usize>> {
+    let upper = super::now()?;
+    let cutoff = upper.saturating_sub(7 * 24 * 60 * 60);
+    let mut best: Option<(usize, i64)> = None;
+    for (index, link) in config.links.iter().enumerate() {
+        if link.mode == LinkMode::Never {
+            continue;
+        }
+        let count: i64 = tx
+            .query_row(
+                "SELECT COUNT(*) FROM execution_attempts WHERE profile_id=?1 AND started_at>=?2 AND started_at<=?3 AND driver_kind NOT IN ('mock','mechanical')",
+                params![link.profile_id.to_string(), cutoff, upper],
+                |row| row.get(0),
+            )
+            .map_err(storage)?;
+        if best.is_none_or(|(_, best_count)| count < best_count) {
+            best = Some((index, count));
+        }
+    }
+    Ok(best.map(|(index, _)| index))
 }
 
 impl OrgStore {
@@ -187,19 +216,20 @@ impl OrgStore {
         if !exists {
             return Err(Error::NotFound);
         }
-        let row: Option<(String, String, i64)> = tx
+        let row: Option<(String, String, String, i64)> = tx
             .query_row(
-                "SELECT links_json,policy_json,revision FROM agent_routes WHERE agent_id=?1",
+                "SELECT links_json,policy_json,selection,revision FROM agent_routes WHERE agent_id=?1",
                 [agent.to_string()],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
             .optional()
             .map_err(storage)?;
         match row {
             None => Ok(AgentRouteConfig::default()),
-            Some((links, policy, revision)) => Ok(AgentRouteConfig {
+            Some((links, policy, selection, revision)) => Ok(AgentRouteConfig {
                 links: serde_json::from_str(&links).map_err(storage)?,
                 policy: serde_json::from_str(&policy).map_err(storage)?,
+                selection: serde_json::from_str(&format!("\"{selection}\"")).map_err(storage)?,
                 revision,
             }),
         }
@@ -211,6 +241,25 @@ impl OrgStore {
         agent: Uuid,
         links: Vec<ChainLink>,
         policy: BotPolicy,
+        expected_revision: i64,
+    ) -> Result<AgentRouteConfig> {
+        self.set_agent_route_selection(
+            actor,
+            agent,
+            links,
+            policy,
+            RouteSelection::Fixed,
+            expected_revision,
+        )
+    }
+
+    pub fn set_agent_route_selection(
+        &mut self,
+        actor: &Principal,
+        agent: Uuid,
+        links: Vec<ChainLink>,
+        policy: BotPolicy,
+        selection: RouteSelection,
         expected_revision: i64,
     ) -> Result<AgentRouteConfig> {
         actor.write()?;
@@ -274,7 +323,9 @@ impl OrgStore {
         let revision = current + 1;
         let links_json = serde_json::to_string(&links).map_err(storage)?;
         let policy_json = serde_json::to_string(&policy).map_err(storage)?;
-        tx.execute("INSERT INTO agent_routes(agent_id,links_json,policy_json,revision,updated_by) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(agent_id) DO UPDATE SET links_json=excluded.links_json,policy_json=excluded.policy_json,revision=excluded.revision,updated_by=excluded.updated_by", params![agent.to_string(), links_json, policy_json, revision, actor.user_id.to_string()]).map_err(storage)?;
+        let selection_json = serde_json::to_string(&selection).map_err(storage)?;
+        let selection_key = selection_json.trim_matches('"');
+        tx.execute("INSERT INTO agent_routes(agent_id,links_json,policy_json,selection,revision,updated_by) VALUES(?1,?2,?3,?4,?5,?6) ON CONFLICT(agent_id) DO UPDATE SET links_json=excluded.links_json,policy_json=excluded.policy_json,selection=excluded.selection,revision=excluded.revision,updated_by=excluded.updated_by", params![agent.to_string(), links_json, policy_json, selection_key, revision, actor.user_id.to_string()]).map_err(storage)?;
         audit(
             &tx,
             &actor.user_id.to_string(),
@@ -285,6 +336,7 @@ impl OrgStore {
         Ok(AgentRouteConfig {
             links,
             policy,
+            selection,
             revision,
         })
     }
@@ -392,6 +444,238 @@ mod tests {
         assert_eq!(failed.state, "failed");
         assert_eq!(failed.error.as_deref(), Some("quota_exhausted"));
         assert!(org.verify_audit().unwrap() >= 4);
+    }
+
+    #[test]
+    fn least_used_selection_is_frozen_counted_and_session_safe() {
+        let (_dir, store, org_id, token) = crate::tests::fixture();
+        let mut org = store.open(org_id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let plan: String = org
+            .conn
+            .query_row(
+                "EXPLAIN QUERY PLAN SELECT COUNT(*) FROM execution_attempts WHERE profile_id=?1 AND started_at>=?2 AND started_at<=?3 AND driver_kind NOT IN ('mock','mechanical')",
+                params![Uuid::new_v4().to_string(), 1_i64, 2_i64],
+                |row| row.get(3),
+            )
+            .unwrap();
+        assert!(
+            plan.contains("execution_attempt_profile_started"),
+            "rolling provider attempt count should use its bounded range index; plan: {plan}"
+        );
+        let primary = org
+            .create_profile(&actor, "least-primary", DriverKind::CodexCli, false)
+            .unwrap()
+            .id;
+        let secondary = org
+            .create_profile(&actor, "least-secondary", DriverKind::CodexCli, false)
+            .unwrap()
+            .id;
+        let agent = org.create_agent(&actor, "least-agent", primary).unwrap();
+
+        // Existing primary work is durable input to the bounded attempt count.
+        let seed = org
+            .enqueue_request(
+                &actor,
+                &EnqueueRequest {
+                    input: "seed primary attempt",
+                    shared: false,
+                    approval: false,
+                    key: "least-seed",
+                    execution: &Execution::Mock,
+                    agent_id: Some(agent.id),
+                    session_id: None,
+                    channel_id: None,
+                },
+            )
+            .unwrap();
+        org.claim().unwrap().unwrap();
+        org.complete(seed.id, "seed complete").unwrap();
+
+        let config = org
+            .set_agent_route_selection(
+                &actor,
+                agent.id,
+                vec![
+                    ChainLink::new(primary, LinkMode::Auto),
+                    ChainLink::new(secondary, LinkMode::Auto),
+                ],
+                BotPolicy::default(),
+                RouteSelection::LeastUsed,
+                0,
+            )
+            .unwrap();
+        assert_eq!(config.selection, RouteSelection::LeastUsed);
+
+        let session = org
+            .create_session(&actor, Some(agent.id), "Least-used identity", false)
+            .unwrap();
+        let first = org
+            .enqueue_request(
+                &actor,
+                &EnqueueRequest {
+                    input: "select the less-used profile",
+                    shared: false,
+                    approval: false,
+                    key: "least-first",
+                    execution: &Execution::Mock,
+                    agent_id: Some(agent.id),
+                    session_id: Some(session.id),
+                    channel_id: None,
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            org.route_snapshot_for_task(first.id).unwrap().selection,
+            RouteSelection::LeastUsed
+        );
+        let claimed = org.claim().unwrap().unwrap();
+        assert_eq!(claimed.id, first.id);
+        assert_eq!(claimed.session_id, Some(session.id));
+        assert_eq!(org.route_for_running_task(first.id).unwrap().1, 1);
+        assert_eq!(org.profile_for_task(first.id).unwrap().id, secondary);
+        org.complete(first.id, "secondary selected").unwrap();
+
+        // Equal seven-day counts deterministically return to the first frozen link.
+        let second = org
+            .enqueue_request(
+                &actor,
+                &EnqueueRequest {
+                    input: "tie breaks by frozen route order",
+                    shared: false,
+                    approval: false,
+                    key: "least-second",
+                    execution: &Execution::Mock,
+                    agent_id: Some(agent.id),
+                    session_id: Some(session.id),
+                    channel_id: None,
+                },
+            )
+            .unwrap();
+        drop(org);
+        let mut org = store.open(org_id).unwrap();
+        let resumed = org.claim().unwrap().unwrap();
+        assert_eq!(resumed.id, second.id);
+        assert_eq!(org.route_for_running_task(second.id).unwrap().1, 0);
+        assert_eq!(org.profile_for_task(second.id).unwrap().id, primary);
+        org.complete(second.id, "primary selected").unwrap();
+
+        // A `never` link remains excluded even when its provider has the smallest count.
+        org.set_agent_route_selection(
+            &actor,
+            agent.id,
+            vec![
+                ChainLink::new(primary, LinkMode::Never),
+                ChainLink::new(secondary, LinkMode::Auto),
+            ],
+            BotPolicy::default(),
+            RouteSelection::LeastUsed,
+            1,
+        )
+        .unwrap();
+        let third = org
+            .enqueue_request(
+                &actor,
+                &EnqueueRequest {
+                    input: "never remains unavailable",
+                    shared: false,
+                    approval: false,
+                    key: "least-third",
+                    execution: &Execution::Mock,
+                    agent_id: Some(agent.id),
+                    session_id: None,
+                    channel_id: None,
+                },
+            )
+            .unwrap();
+        assert_eq!(org.claim().unwrap().unwrap().id, third.id);
+        assert_eq!(org.route_for_running_task(third.id).unwrap().1, 1);
+        assert_eq!(org.profile_for_task(third.id).unwrap().id, secondary);
+    }
+
+    #[test]
+    fn least_used_ask_link_requires_approval_and_stays_selected_after_restart() {
+        let (_dir, store, org_id, token) = crate::tests::fixture();
+        let mut org = store.open(org_id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let primary = org
+            .create_profile(&actor, "ask-primary", DriverKind::CodexCli, false)
+            .unwrap()
+            .id;
+        let ask_profile = org
+            .create_profile(&actor, "ask-secondary", DriverKind::CodexCli, false)
+            .unwrap()
+            .id;
+        let agent = org.create_agent(&actor, "ask-agent", primary).unwrap();
+        let seed = org
+            .enqueue_request(
+                &actor,
+                &EnqueueRequest {
+                    input: "seed primary",
+                    shared: false,
+                    approval: false,
+                    key: "ask-seed",
+                    execution: &Execution::Mock,
+                    agent_id: Some(agent.id),
+                    session_id: None,
+                    channel_id: None,
+                },
+            )
+            .unwrap();
+        org.claim().unwrap().unwrap();
+        org.complete(seed.id, "complete").unwrap();
+        org.set_agent_route_selection(
+            &actor,
+            agent.id,
+            vec![
+                ChainLink::new(primary, LinkMode::Auto),
+                ChainLink::new(ask_profile, LinkMode::Ask),
+            ],
+            BotPolicy::default(),
+            RouteSelection::LeastUsed,
+            0,
+        )
+        .unwrap();
+        let pending = org
+            .enqueue_request(
+                &actor,
+                &EnqueueRequest {
+                    input: "least-used chooses the ask link",
+                    shared: false,
+                    approval: false,
+                    key: "ask-selected",
+                    execution: &Execution::Mock,
+                    agent_id: Some(agent.id),
+                    session_id: None,
+                    channel_id: None,
+                },
+            )
+            .unwrap();
+        assert_eq!(pending.state, "queued");
+        assert!(org.claim().unwrap().is_none());
+        let awaiting = org.task(&actor, pending.id).unwrap();
+        assert_eq!(awaiting.state, "awaiting_approval");
+        assert!(matches!(
+            org.route_for_running_task(pending.id),
+            Err(Error::Conflict)
+        ));
+        let selected_index: i64 = org
+            .conn
+            .query_row(
+                "SELECT route_index FROM tasks WHERE id=?1",
+                [pending.id.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(selected_index, 1);
+        org.approve(&actor, pending.id).unwrap();
+        drop(org);
+
+        let mut org = store.open(org_id).unwrap();
+        let claimed = org.claim().unwrap().unwrap();
+        assert_eq!(claimed.id, pending.id);
+        assert_eq!(org.route_for_running_task(pending.id).unwrap().1, 1);
+        assert_eq!(org.profile_for_task(pending.id).unwrap().id, ask_profile);
     }
 
     #[test]

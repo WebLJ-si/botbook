@@ -38,7 +38,14 @@ pub(super) async fn update(
     let Json(UpdateRoute(config)) = body.map_err(|_| Error::InvalidInput)?;
     Ok(Json(
         db(state.store, org, bearer(&headers)?, move |db, actor| {
-            db.set_agent_route(&actor, agent, config.links, config.policy, config.revision)
+            db.set_agent_route_selection(
+                &actor,
+                agent,
+                config.links,
+                config.policy,
+                config.selection,
+                config.revision,
+            )
         })
         .await?,
     ))
@@ -113,7 +120,7 @@ mod tests {
                 .status(),
             StatusCode::OK
         );
-        let body = serde_json::json!({"links":[],"policy":{"availability":"only_available","api_key_opt_in":null},"revision":0}).to_string();
+        let body = serde_json::json!({"links":[],"policy":{"availability":"only_available","api_key_opt_in":null},"selection":"least_used","revision":0}).to_string();
         assert_eq!(
             app.clone()
                 .oneshot(request("PUT", Some(&reader), Some(body.clone())))
@@ -154,5 +161,6 @@ mod tests {
         let value: serde_json::Value =
             serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap();
         assert_eq!(value["revision"], 1);
+        assert_eq!(value["selection"], "least_used");
     }
 }

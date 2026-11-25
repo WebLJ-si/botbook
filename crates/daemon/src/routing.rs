@@ -161,6 +161,7 @@ mod tests {
         AgentRouteConfig {
             links,
             policy,
+            selection: RouteSelection::Fixed,
             revision: 1,
         }
     }
