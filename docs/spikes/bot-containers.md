@@ -4,4 +4,4 @@ Docker 29.0.1 Linux/aarch64 is now available after starting Desktop. `docker bui
 
 Verdict: PARTIAL. Base image verification is not sibling-container orchestration. No daemon Docker API access, HOST_DATA_DIR mapping or remote execution service is implemented. No docker.sock is exposed to the base server; bot containers remain off.
 
-Pending: compare a constrained execution service to direct Docker API access and test validated host path mapping on the target host. Existing unrelated Docker containers are preserved.
+See the [proposed safe sibling-runner design](safe-container-runner.md) for the broker contract, rejected direct Docker API exposure, candidate runtimes, and acceptance tests. It is design work only: no runner, `HOST_DATA_DIR` mapping, or target-host validation is implemented. Existing unrelated Docker containers are preserved.
