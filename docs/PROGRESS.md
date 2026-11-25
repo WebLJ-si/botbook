@@ -11,7 +11,7 @@ Status vocabulary: DONE only with evidence; PARTIAL; NOT DONE; COULD NOT TEST (e
 - [ ] S1 Claude headless, resume, approvals, MCP, profile isolation, statusLine/rate limits.
 - [ ] S2 Codex headless/app-server, approvals, MCP, profile isolation, rate limits.
 - [ ] S3 Linux sandbox in Docker.
-- [ ] S4 Optional sibling containers and host path mapping.
+- [ ] S4 Optional sibling containers and host path mapping — PARTIAL; base image only. Safe broker/host prerequisites and target-host smoke remain COULD NOT TEST; see `docs/spikes/safe-container-runner.md`.
 - [ ] S5 OpenMausBot architecture/license/build and fork vs rewrite.
 - [ ] S6 Crate selection, smoke tests and license/advisory checks.
 - [ ] S7 SQLite WAL, tenant isolation, backup while writing.
@@ -45,6 +45,7 @@ Status vocabulary: DONE only with evidence; PARTIAL; NOT DONE; COULD NOT TEST (e
 - [x] Typed per-user response language/detail preferences with authenticated API, revision checks, audit and frozen untrusted task context; store defaults/revision/audit test and UI/API handoff docs are complete on branch `codex/user-response-preferences`.
 - [x] When every route link is skipped only because its configured UTC hour window is closed (or it is `never`), persist the exact next opening as a durable task wake time; on the first due claim after restart, emit one replayable `route_window_opened` task event before `running`. Generic retries do not emit it. Store/SSE contract tests cover this; there is no out-of-band OS push.
 - [ ] Local model installation/GPU caps, proactive login-expiry alerts, safe optional containers, and remaining F2 checklist items. Current runtime status can report `provider_login_required` when checked, but providers expose no verified expiry timestamp for proactive alerts. New agents default to estimated `cost_aware` selection; exact provider billing cost remains unverified.
+- Safe sibling runner: NOT DONE. `docs/spikes/safe-container-runner.md` is a design proposal only. It specifies a separate narrow broker, default-off behavior, profile-scoped credential isolation, revocable task leases, resource/network limits, and acceptance tests. COULD NOT TEST: no supported host broker/engine deployment or target Linux/TrueNAS enforcement evidence is available; do not enable or grant the daemon engine-socket access.
 - [ ] `scripts/gate-f2.sh` exercises known local acceptance and fails while internal F2 gaps remain; live provider accounts/signals and destination GPU/TrueNAS behavior are reported as COULD NOT TEST.
 
 ## F3 — collaboration
@@ -64,6 +65,8 @@ Status vocabulary: DONE only with evidence; PARTIAL; NOT DONE; COULD NOT TEST (e
 No web UI, voice, 3D or business-specific bots are in scope.
 
 ## Latest verification
+Safe runner design-only update: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo deny check` passed. The first `cargo test --workspace` attempt hit `No space left on device` at archive creation; after compilation completed, a full run had one timing-sensitive expiry test failure (127/128 store tests passed). The isolated expiry test then passed, and a second full `cargo test --workspace` passed all crate tests (including 128 store tests) and doc tests. No runner implementation or sibling-runner smoke was run; runner remains NOT DONE and host-specific acceptance remains COULD NOT TEST.
+
 `sh scripts/gate-f3.sh` on schema035 completed focused F3 tests, workspace format, Clippy with `-D warnings`, workspace tests/doc tests (287 passed), `cargo deny check`, build and all eight process smokes. Its final status is intentionally nonzero (exit 1) because delegation, chat questions/buttons and full result lifecycle remain incomplete. Migration035 departments API test covers authorization, idempotency, membership metadata-only behavior, deletion rules and audit. Docker endpoint collaboration smoke passes locally after extending its CI wait and adding bounded diagnostics; GitHub container CI still needs a fresh rerun. The root OpenAI-compatible adapter has not been exercised against a live endpoint. Real provider accounts/quota signals and destination GPU/TrueNAS remain COULD NOT TEST. No live model calls, merge, or deployment.
 
 Latest F3 result-collection slice: schema033, fixed-field validation, one immutable task submission, and atomic natural-key upsert; schema registry and collection reads are authenticated/admin-only with bounded keyset pagination. Recipient writes recheck current bus deadline, room membership, execution grant, current user/profile, and frozen task profile binding in the same transaction. Tests cover grant revocation after claim, audit rollback, idempotency/conflicts, upsert revisions, restart, two-page cursor traversal, API role limits, and migration22→33. Focused store/API tests and Clippy passed; parent will run the combined full F3 gate and independent review. The earlier bounded tool slice `f495fb1` had a full gate that passed local checks then intentionally exited1 for remaining F3 scope.
