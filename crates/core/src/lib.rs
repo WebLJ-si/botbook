@@ -5,6 +5,7 @@ use thiserror::Error;
 pub use uuid::Uuid;
 pub mod budgets;
 pub mod collaboration;
+pub mod departments;
 pub mod diagnostics;
 pub mod endpoint;
 pub mod inefficiency;

@@ -16,6 +16,7 @@ pub mod bridges;
 mod budgets;
 mod bus;
 mod collaboration;
+mod departments;
 pub mod diagnostic_forwarding;
 pub mod diagnostics;
 pub mod endpoints;
@@ -37,7 +38,7 @@ mod usage;
 
 pub use tools::TaskToolCheckpoint;
 
-const SCHEMA_VERSION: i64 = 34;
+const SCHEMA_VERSION: i64 = 35;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -365,6 +366,10 @@ impl OrgStore {
             }
             if current < 34 {
                 tx.execute_batch(include_str!("../migrations/034-bus-task-continuations.sql"))
+                    .map_err(storage)?;
+            }
+            if current < 35 {
+                tx.execute_batch(include_str!("../migrations/035-departments.sql"))
                     .map_err(storage)?;
             }
             tx.commit().map_err(storage)?;

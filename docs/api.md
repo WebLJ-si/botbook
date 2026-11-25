@@ -113,7 +113,7 @@ Policies are explicitly `observe_only`; limits do not block tasks. The forecast 
 
 ## Organization collaboration and manual bridges
 
-[Organization collaboration](collaboration.md) documents shared purpose/instructions, the bounded agent directory, organization/group rooms, immutable node binding and explicitly enabled proactive queue dispatch. Private-room task details and SSE follow current room membership.
+[Organization collaboration](collaboration.md) documents shared purpose/instructions, the bounded agent directory, metadata-only departments, organization/group rooms, immutable node binding and explicitly enabled proactive queue dispatch. Private-room task details and SSE follow current room membership.
 
 [Manual organization bridges](organization-bridges.md) document bilateral approval, dedicated receiver credentials, HTTPS target configuration, explicit outbox sends, manual inbox review and uncertainty resolution. A bridge credential authenticates only the receiver inbox path; ordinary API access still requires a general user token. No cross-organization forwarding or sending is automatic.
 

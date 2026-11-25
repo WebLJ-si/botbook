@@ -9,6 +9,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     routing::{get, put},
 };
+use botbook_core::departments::Department;
 use botbook_core::{Error, Uuid, collaboration::*};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -32,6 +33,121 @@ pub struct Directory {
 pub struct SetDescription {
     description: String,
     expected_revision: i64,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CreateDepartment {
+    name: String,
+    description: String,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateDepartment {
+    name: String,
+    description: String,
+    expected_revision: i64,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetDepartmentMembers {
+    agents: Vec<Uuid>,
+    expected_revision: i64,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DeleteDepartment {
+    expected_revision: i64,
+}
+
+#[utoipa::path(get,path="/v1/orgs/{org}/departments",params(("org"=Uuid,Path)),responses((status=200,body=Vec<Department>),(status=401),(status=403)),security(("bearer"=[])))]
+pub(super) async fn departments(
+    State(state): State<ApiState>,
+    Path(org): Path<Uuid>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<Department>>, ApiError> {
+    Ok(Json(
+        db(state.store, org, bearer(&headers)?, |db, actor| {
+            db.departments(&actor)
+        })
+        .await?,
+    ))
+}
+
+#[utoipa::path(post,path="/v1/orgs/{org}/departments",params(("org"=Uuid,Path),("Idempotency-Key"=String,Header)),request_body=CreateDepartment,responses((status=201,body=Department),(status=400),(status=401),(status=403),(status=409)),security(("bearer"=[])))]
+pub(super) async fn create_department(
+    State(state): State<ApiState>,
+    Path(org): Path<Uuid>,
+    headers: HeaderMap,
+    body: Result<Json<CreateDepartment>, JsonRejection>,
+) -> Result<(StatusCode, Json<Department>), ApiError> {
+    let Json(body) = body.map_err(|_| Error::InvalidInput)?;
+    let key = headers
+        .get("idempotency-key")
+        .and_then(|value| value.to_str().ok())
+        .ok_or(Error::InvalidInput)?
+        .to_owned();
+    let department = db(state.store, org, bearer(&headers)?, move |db, actor| {
+        db.create_department(&actor, &key, &body.name, &body.description)
+    })
+    .await?;
+    Ok((StatusCode::CREATED, Json(department)))
+}
+
+#[utoipa::path(put,path="/v1/orgs/{org}/departments/{department}",params(("org"=Uuid,Path),("department"=Uuid,Path)),request_body=UpdateDepartment,responses((status=200,body=Department),(status=400),(status=401),(status=403),(status=404),(status=409)),security(("bearer"=[])))]
+pub(super) async fn update_department(
+    State(state): State<ApiState>,
+    Path((org, department)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+    body: Result<Json<UpdateDepartment>, JsonRejection>,
+) -> Result<Json<Department>, ApiError> {
+    let Json(body) = body.map_err(|_| Error::InvalidInput)?;
+    Ok(Json(
+        db(state.store, org, bearer(&headers)?, move |db, actor| {
+            db.update_department(
+                &actor,
+                department,
+                &body.name,
+                &body.description,
+                body.expected_revision,
+            )
+        })
+        .await?,
+    ))
+}
+
+#[utoipa::path(put,path="/v1/orgs/{org}/departments/{department}/members",params(("org"=Uuid,Path),("department"=Uuid,Path)),request_body=SetDepartmentMembers,responses((status=200,body=Department),(status=400),(status=401),(status=403),(status=404),(status=409)),security(("bearer"=[])))]
+pub(super) async fn department_members(
+    State(state): State<ApiState>,
+    Path((org, department)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+    body: Result<Json<SetDepartmentMembers>, JsonRejection>,
+) -> Result<Json<Department>, ApiError> {
+    let Json(body) = body.map_err(|_| Error::InvalidInput)?;
+    Ok(Json(
+        db(state.store, org, bearer(&headers)?, move |db, actor| {
+            db.set_department_members(&actor, department, &body.agents, body.expected_revision)
+        })
+        .await?,
+    ))
+}
+
+#[utoipa::path(delete,path="/v1/orgs/{org}/departments/{department}",params(("org"=Uuid,Path),("department"=Uuid,Path)),request_body=DeleteDepartment,responses((status=204),(status=400),(status=401),(status=403),(status=404),(status=409)),security(("bearer"=[])))]
+pub(super) async fn delete_department(
+    State(state): State<ApiState>,
+    Path((org, department)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+    body: Result<Json<DeleteDepartment>, JsonRejection>,
+) -> Result<StatusCode, ApiError> {
+    let Json(body) = body.map_err(|_| Error::InvalidInput)?;
+    db(state.store, org, bearer(&headers)?, move |db, actor| {
+        db.delete_department(&actor, department, body.expected_revision)
+    })
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -406,6 +522,18 @@ pub(super) fn router() -> Router<ApiState> {
         .route("/v1/orgs/{org}/charter", get(charter).put(set_charter))
         .route("/v1/orgs/{org}/agent-directory", get(directory))
         .route(
+            "/v1/orgs/{org}/departments",
+            get(departments).post(create_department),
+        )
+        .route(
+            "/v1/orgs/{org}/departments/{department}",
+            put(update_department).delete(delete_department),
+        )
+        .route(
+            "/v1/orgs/{org}/departments/{department}/members",
+            put(department_members),
+        )
+        .route(
             "/v1/orgs/{org}/agents/{agent}/description",
             put(description),
         )
@@ -532,6 +660,171 @@ mod tests {
             serde_json::from_slice(&bytes).unwrap()
         };
         (status, value)
+    }
+
+    #[tokio::test]
+    async fn departments_are_admin_managed_audited_idempotent_and_metadata_only() {
+        let fixture = Fixture::new();
+        let app = crate::router(fixture.store.clone());
+        let path = fixture.path("/departments");
+        let payload = json!({"name":"Research","description":"Exploration"});
+        let (status, created) = call(
+            &app,
+            "POST",
+            &path,
+            Some(&fixture.owner),
+            Some(payload.clone()),
+            Some("department-1"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        let (status, replay) = call(
+            &app,
+            "POST",
+            &path,
+            Some(&fixture.owner),
+            Some(payload),
+            Some("department-1"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(created["id"], replay["id"]);
+        assert_eq!(
+            call(
+                &app,
+                "POST",
+                &path,
+                Some(&fixture.owner),
+                Some(json!({"name":"Different","description":"Exploration"})),
+                Some("department-1")
+            )
+            .await
+            .0,
+            StatusCode::CONFLICT
+        );
+        assert_eq!(
+            call(&app, "GET", &path, Some(&fixture.member), None, None)
+                .await
+                .0,
+            StatusCode::OK
+        );
+        assert_eq!(
+            call(
+                &app,
+                "POST",
+                &path,
+                Some(&fixture.member),
+                Some(json!({"name":"Blocked","description":""})),
+                Some("member-key")
+            )
+            .await
+            .0,
+            StatusCode::FORBIDDEN
+        );
+
+        let department = created["id"].as_str().unwrap();
+        let department_id = format!("{path}/{department}");
+        let agents = fixture
+            .store
+            .open(fixture.org)
+            .unwrap()
+            .agents(
+                &fixture
+                    .store
+                    .open(fixture.org)
+                    .unwrap()
+                    .authenticate(&fixture.owner)
+                    .unwrap(),
+            )
+            .unwrap();
+        let agent_id = agents[0].id.to_string();
+        let agent_group = fixture
+            .store
+            .open(fixture.org)
+            .unwrap()
+            .create_group_room(
+                &fixture
+                    .store
+                    .open(fixture.org)
+                    .unwrap()
+                    .authenticate(&fixture.owner)
+                    .unwrap(),
+                "Department metadata is not room access",
+                &[agents[0].id],
+            )
+            .unwrap();
+        let members_path = format!("{department_id}/members");
+        let (status, with_member) = call(
+            &app,
+            "PUT",
+            &members_path,
+            Some(&fixture.owner),
+            Some(json!({"agents":[agent_id],"expected_revision":0})),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(with_member["revision"], 1);
+        let private_history =
+            fixture.path(&format!("/collaboration/rooms/{}/messages", agent_group.id));
+        assert_eq!(
+            call(
+                &app,
+                "GET",
+                &private_history,
+                Some(&fixture.member),
+                None,
+                None
+            )
+            .await
+            .0,
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            call(
+                &app,
+                "DELETE",
+                &department_id,
+                Some(&fixture.owner),
+                Some(json!({"expected_revision":1})),
+                None
+            )
+            .await
+            .0,
+            StatusCode::CONFLICT
+        );
+        let (status, emptied) = call(
+            &app,
+            "PUT",
+            &members_path,
+            Some(&fixture.owner),
+            Some(json!({"agents":[],"expected_revision":1})),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(emptied["revision"], 2);
+        assert_eq!(
+            call(
+                &app,
+                "DELETE",
+                &department_id,
+                Some(&fixture.owner),
+                Some(json!({"expected_revision":2})),
+                None
+            )
+            .await
+            .0,
+            StatusCode::NO_CONTENT
+        );
+        assert!(
+            fixture
+                .store
+                .open(fixture.org)
+                .unwrap()
+                .verify_audit()
+                .is_ok()
+        );
     }
 
     #[tokio::test]

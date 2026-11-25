@@ -129,7 +129,9 @@ def main():
             require(state["State"]["ExitCode"] == 0, "Docker endpoint daemon did not stop gracefully")
 
         def wait_task(task_id, state):
-            deadline = time.monotonic() + 15
+            # Hosted container runners are slower than developer machines, and the
+            # supervised collaboration worker polls independently of this test.
+            deadline = time.monotonic() + 45
             while time.monotonic() < deadline:
                 task = api("/tasks/" + task_id)
                 if task["state"] in ("completed", "failed"):
@@ -238,9 +240,16 @@ def main():
                 if replies:
                     break
                 time.sleep(0.1)
-            require(len(replies) == 1 and replies[0]["content"] == ANSWER and metrics()["valid"]
-                    and metrics()["count"] == 2 and metrics()["rooms"][-1] == group["id"],
-                    "Docker local model collaboration lost its bounded reply or untrusted room context")
+            fixture_metrics = metrics()
+            reply_count = len(replies)
+            fixture_valid = fixture_metrics["valid"]
+            expected_room_seen = group["id"] in fixture_metrics["rooms"]
+            require(reply_count == 1 and replies[0]["content"] == ANSWER and fixture_valid
+                    and fixture_metrics["count"] == 2 and fixture_metrics["rooms"][-1] == group["id"],
+                    "Docker local model collaboration failed: replies=" + str(reply_count)
+                    + ", fixture_valid=" + str(fixture_valid)
+                    + ", endpoint_requests=" + str(fixture_metrics["count"])
+                    + ", expected_room_seen=" + str(expected_room_seen))
             usage = api("/agents/" + agent + "/usage")["attempts"]
             entry = next(attempt for attempt in usage if attempt["task_id"] == replies[0]["author"]["task_id"])
             require(entry["tokens"] == COUNTS and entry["measurement"] == "provider_reported"

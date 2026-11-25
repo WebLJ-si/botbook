@@ -13,6 +13,9 @@ All paths below are under /v1/orgs/{org} and require a bearer token. Writes are 
 | /charter | GET; PUT purpose, instructions, expected_revision |
 | /agent-directory | GET names/descriptions and truncation status |
 | /agents/{agent}/description | PUT description, expected_revision |
+| /departments | GET organization metadata; POST name/description with Idempotency-Key |
+| /departments/{department} | PUT name/description with expected_revision; DELETE with expected_revision only when empty |
+| /departments/{department}/members | PUT agent IDs with expected_revision |
 | /collaboration/rooms | GET; POST name and member agent IDs for a group |
 | /collaboration/rooms/{room}/members | PUT members, expected_revision |
 | /collaboration/rooms/{room}/messages | GET before/limit pagination; POST content/reply_to with Idempotency-Key |
@@ -23,6 +26,8 @@ All paths below are under /v1/orgs/{org} and require a bearer token. Writes are 
 | /collaboration/bridges/{bridge}/enabled | PUT explicit approval/disable |
 
 The organization room includes every present and future agent. Group rooms have explicit membership. Administrators can manage/read groups; other humans need to own a participating agent's profile. Removing membership revokes group-history access. Generated task details and SSE obey the same group permission, preventing a separate task URL from exposing private chat.
+
+Departments are organization-scoped administrative labels with a bounded description and explicit agent membership. Only owners/administrators can create, update, change membership, or delete; authenticated readers can list them. Writes are audited and revision-checked; create retries use an Idempotency-Key bound to the original request body. A department cannot be deleted while it has members. Department membership is metadata only and does not grant room access, execution permission, or routing authority.
 
 HTTP callers publish as themselves. They cannot choose an agent author. Agent replies derive their identity from a running task and its creator/profile, and commit atomically with task completion. Idempotent retries do not duplicate messages. Relevant context contains at most 20 messages and 32 KiB of message content; future replies cannot rewrite an existing task's snapshot.
 

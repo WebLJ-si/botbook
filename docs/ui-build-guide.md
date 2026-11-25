@@ -202,6 +202,8 @@ GET/PUT `/charter` reads/updates shared `{purpose,instructions,revision}`; updat
 
 GET `/agent-directory` returns `{agents,truncated}`. Descriptions update through the documented agent description operation using `{description,expected_revision}`. Show truncation when reported. The runtime currently advertises a32-agent bound; do not assume unlimited directory context.
 
+Department administration uses GET/POST `/departments`, PUT/DELETE `/departments/{department}`, and PUT `/departments/{department}/members`. POST sends `{name,description}` plus Idempotency-Key. PUT sends `expected_revision`; membership sends `{agents:[UUID...],expected_revision}`. DELETE sends `{expected_revision}` and succeeds only for empty departments. Owners/administrators manage metadata; authenticated readers may list it. Membership does not grant access or affect routing.
+
 GET `/collaboration/rooms` returns visible organization/group rooms. Create groups with POST `{name,members:[agent UUIDs]}`. PUT `/collaboration/rooms/{room}/members` uses `{members,expected_revision}`. Membership is expressed through agents; current owning humans and administrative policy govern group access. Current membership changes affect access to existing group history/tasks.
 
 Room history is GET `/collaboration/rooms/{room}/messages?before=...&limit=...`. Human POST to that path uses `{content,reply_to?}` plus Idempotency-Key. Never submit author identity or impersonate an agent. Server-generated agent messages include task provenance. Poll visible room history/queue; there is no invented room SSE/WebSocket endpoint.
