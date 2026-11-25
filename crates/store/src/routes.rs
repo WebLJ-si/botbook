@@ -490,6 +490,59 @@ mod tests {
     }
 
     #[test]
+    fn configured_route_wake_survives_reopen_without_recording_attempt() {
+        let (_dir, store, org_id, token) = crate::tests::fixture();
+        let mut org = store.open(org_id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let task = org
+            .enqueue(&actor, "wait for route window", false, false, "window-wake")
+            .unwrap();
+        assert_eq!(org.claim().unwrap().unwrap().id, task.id);
+
+        let wake_at = crate::now().unwrap().saturating_add(3600);
+        let attempts_before: i64 = org
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM execution_attempts WHERE task_id=?1",
+                [task.id.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        org.defer_unavailable_route_until(task.id, wake_at).unwrap();
+        let persisted_wake_at: i64 = org
+            .conn
+            .query_row(
+                "SELECT not_before FROM tasks WHERE id=?1",
+                [task.id.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(persisted_wake_at, wake_at);
+        let attempts: i64 = org
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM execution_attempts WHERE task_id=?1",
+                [task.id.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(attempts, attempts_before, "defer must not add an attempt");
+        drop(org);
+
+        let mut reopened = store.open(org_id).unwrap();
+        let reopened_wake_at: i64 = reopened
+            .conn
+            .query_row(
+                "SELECT not_before FROM tasks WHERE id=?1",
+                [task.id.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(reopened_wake_at, wake_at);
+        assert!(reopened.claim().unwrap().is_none());
+    }
+
+    #[test]
     fn least_used_selection_is_frozen_counted_and_session_safe() {
         let (_dir, store, org_id, token) = crate::tests::fixture();
         let mut org = store.open(org_id).unwrap();

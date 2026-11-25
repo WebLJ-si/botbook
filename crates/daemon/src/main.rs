@@ -116,10 +116,11 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                             &runtime,
                             store.root(),
                         )?;
+                        let observed_at = botbook_daemon::routing::utc_now_seconds()?;
                         let decision = botbook_daemon::routing::select_agent_route(
                             &policy_route,
                             &observations,
-                            botbook_daemon::routing::current_utc_hour()?,
+                            botbook_daemon::routing::utc_hour_at(observed_at)?,
                         );
                         match decision.action {
                             botbook_drivers::router::RoutingAction::Execute(route)
@@ -132,7 +133,17 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                             }
                             botbook_drivers::router::RoutingAction::Defer(_) => {
                                 if botbook_daemon::routing::should_defer_route(&decision) {
-                                    org.defer_unavailable_route(task.id)?;
+                                    if let Some(wake_at) =
+                                        botbook_daemon::routing::next_window_wake_at(
+                                            &policy_route,
+                                            &decision,
+                                            observed_at,
+                                        )
+                                    {
+                                        org.defer_unavailable_route_until(task.id, wake_at)?;
+                                    } else {
+                                        org.defer_unavailable_route(task.id)?;
+                                    }
                                 } else {
                                     org.fail(task.id, &Error::DriverUnavailable)?;
                                 }

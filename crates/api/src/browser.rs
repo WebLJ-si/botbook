@@ -530,5 +530,18 @@ mod tests {
                 .get("BrowserIdentity")
                 .is_some()
         );
+        let artifact_upload = &spec["paths"]["/v1/orgs/{org}/artifacts"]["post"];
+        assert_eq!(artifact_upload["security"], json!([{"bearer": []}]));
+        assert!(
+            artifact_upload["requestBody"]["content"]
+                .get("application/octet-stream")
+                .is_some()
+        );
+        assert!(spec["paths"]["/v1/orgs/{org}/artifacts/{sha256}"]["get"].is_object());
+        assert!(
+            spec["components"]["schemas"]
+                .get("ArtifactUpload")
+                .is_some()
+        );
     }
 }

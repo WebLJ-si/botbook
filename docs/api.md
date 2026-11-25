@@ -117,6 +117,10 @@ Policies are explicitly `observe_only`; limits do not block tasks. Usage counts 
 
 Administrators can read `/profiles/{profile}/usage` and `/agents/{agent}/usage` under the organization path, with an optional `before` sequence cursor. Pages contain at most100 execution attempts, their lifecycle states and optional provider-reported token counts. They contain no prompts or answers. Unknown token data, quota percent and EUR cost remain null. See [execution observations](usage.md) for lifecycle, authorization, pagination and accounting limits.
 
+## Binary artifacts
+
+Administrators can upload opaque binary data with `POST /v1/orgs/{org}/artifacts` using `Content-Type: application/octet-stream`. The raw request body is limited to 32 MiB. A successful response is `201` JSON containing the content-addressed `sha256` digest and `size_bytes`. Download an organization-local blob with `GET /v1/orgs/{org}/artifacts/{sha256}`; the response is the original bytes as `application/octet-stream`. Both routes require an administrator bearer token, write/read through the audited organization store, and set `Cache-Control: no-store`. Callers never supply filesystem paths. Sharing a digest with another agent is not supported by these endpoints; recipient authorization is not yet implemented.
+
 ## Task queue and history
 
 `GET /v1/orgs/{org}/tasks` lists visible task summaries with optional state/before/limit filters (default50, maximum100). It omits prompts/answers and applies guest/shared and current private-group permissions before pagination. This lets a UI discover jobs after login or restart without retaining every task ID locally. See [task listing](tasks.md).

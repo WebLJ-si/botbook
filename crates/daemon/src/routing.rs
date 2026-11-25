@@ -6,7 +6,9 @@ use botbook_core::routing::AgentRouteConfig;
 use botbook_core::{DriverKind, Error, Result, Uuid};
 use botbook_drivers::{
     cli_runner::CliLoginStatus,
-    router::{self, ProfileRuntime, ProfileSource, QuotaState, RoutingDecision, SkipReason},
+    router::{
+        self, ProfileRuntime, ProfileSource, QuotaState, RoutingAction, RoutingDecision, SkipReason,
+    },
     runtime::CliRuntime,
 };
 use botbook_store::OrgStore;
@@ -118,11 +120,84 @@ fn apply_login_status(observed: &mut ProfileRuntime, status: CliLoginStatus) {
 
 /// Hour windows are evaluated against UTC so the daemon's behavior is independent of host locale.
 pub fn current_utc_hour() -> Result<u8> {
+    utc_hour_at(utc_now_seconds()?)
+}
+
+/// Return the UTC hour represented by a nonnegative Unix timestamp.
+pub fn utc_hour_at(seconds: i64) -> Result<u8> {
+    if seconds < 0 {
+        return Err(Error::InvalidInput);
+    }
+    Ok(((seconds / 3600) % 24) as u8)
+}
+
+/// Current Unix time, used with UTC routing windows and persisted retry timestamps.
+pub fn utc_now_seconds() -> Result<i64> {
     let seconds = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|_| Error::InvalidInput)?
         .as_secs();
-    Ok(((seconds / 3600) % 24) as u8)
+    i64::try_from(seconds).map_err(|_| Error::InvalidInput)
+}
+
+/// Return the earliest next opening only when every considered candidate is blocked by an hour
+/// window. Any login, quota, usage, consent, or availability uncertainty keeps the shorter retry.
+/// `now` is a Unix timestamp in seconds; configured windows are interpreted as UTC.
+pub fn next_window_wake_at(
+    config: &AgentRouteConfig,
+    decision: &RoutingDecision,
+    now: i64,
+) -> Option<i64> {
+    if now < 0
+        || !matches!(decision.action, RoutingAction::Defer(_))
+        || decision.skipped.is_empty()
+        || !decision
+            .skipped
+            .iter()
+            .any(|skip| skip.reason == SkipReason::OutsideHourWindow)
+        || decision.skipped.iter().any(|skip| {
+            !matches!(
+                skip.reason,
+                SkipReason::OutsideHourWindow | SkipReason::Never
+            )
+        })
+    {
+        return None;
+    }
+
+    let current_hour = u8::try_from((now / 3600) % 24).ok()?;
+    let mut earliest = None;
+    for link in config
+        .links
+        .iter()
+        .filter(|link| link.mode != botbook_core::routing::LinkMode::Never)
+    {
+        let window = link.hours?;
+        if window.start > 23 || window.end > 23 || window.start == window.end {
+            return None;
+        }
+        let hours_until_open = if window.start < window.end {
+            if current_hour < window.start {
+                i64::from(window.start - current_hour)
+            } else {
+                24 - i64::from(current_hour) + i64::from(window.start)
+            }
+        } else if current_hour < window.end {
+            // This branch cannot be outside an overnight window, but keeps arithmetic explicit.
+            0
+        } else if current_hour < window.start {
+            i64::from(window.start - current_hour)
+        } else {
+            24 - i64::from(current_hour) + i64::from(window.start)
+        };
+        if hours_until_open <= 0 {
+            return None;
+        }
+        let day_start = now - now.rem_euclid(3600);
+        let opening = day_start.checked_add(hours_until_open.checked_mul(3600)?)?;
+        earliest = Some(earliest.map_or(opening, |value: i64| value.min(opening)));
+    }
+    earliest
 }
 
 /// Retry only when another observation can plausibly change route eligibility. An unknown usage
@@ -312,5 +387,114 @@ mod tests {
             12,
         );
         assert!(should_defer_route(&outside_window));
+    }
+
+    #[test]
+    fn next_window_wake_handles_daytime_overnight_and_fallback_windows() {
+        const HOUR: i64 = 3600;
+        const DAY: i64 = 24 * HOUR;
+        let profile = observed(10, ProfileSource::Local);
+        let decision = |links: Vec<ChainLink>, hour| {
+            select_agent_route(
+                &config(links.clone(), BotPolicy::default()),
+                std::slice::from_ref(&profile),
+                hour,
+            )
+        };
+
+        let mut daytime = ChainLink::new(profile.profile_id, LinkMode::Auto);
+        daytime.hours = Some(HourWindow { start: 9, end: 17 });
+        let now = 3 * DAY + 18 * HOUR + 20 * 60;
+        let blocked = decision(vec![daytime.clone()], 18);
+        assert_eq!(
+            next_window_wake_at(&config(vec![daytime], BotPolicy::default()), &blocked, now),
+            Some(4 * DAY + 9 * HOUR)
+        );
+
+        let mut overnight = ChainLink::new(profile.profile_id, LinkMode::Auto);
+        overnight.hours = Some(HourWindow { start: 22, end: 6 });
+        let blocked = decision(vec![overnight.clone()], 12);
+        assert_eq!(
+            next_window_wake_at(
+                &config(vec![overnight.clone()], BotPolicy::default()),
+                &blocked,
+                3 * DAY + 12 * HOUR
+            ),
+            Some(3 * DAY + 22 * HOUR)
+        );
+
+        let boundary = 3 * DAY + 22 * HOUR;
+        let before_boundary = boundary - 1;
+        let blocked = decision(vec![overnight.clone()], 21);
+        assert_eq!(utc_hour_at(before_boundary).unwrap(), 21);
+        assert_eq!(utc_hour_at(boundary).unwrap(), 22);
+        assert_eq!(
+            next_window_wake_at(
+                &config(vec![overnight], BotPolicy::default()),
+                &blocked,
+                before_boundary
+            ),
+            Some(boundary)
+        );
+
+        let mut never = ChainLink::new(Uuid::from_u128(11), LinkMode::Never);
+        never.hours = Some(HourWindow { start: 0, end: 0 });
+        let mut second = ChainLink::new(profile.profile_id, LinkMode::Auto);
+        second.hours = Some(HourWindow { start: 22, end: 23 });
+        let blocked = decision(vec![never.clone(), second.clone()], 18);
+        assert_eq!(
+            next_window_wake_at(
+                &config(vec![never, second], BotPolicy::default()),
+                &blocked,
+                3 * DAY + 18 * HOUR
+            ),
+            Some(3 * DAY + 22 * HOUR)
+        );
+    }
+
+    #[test]
+    fn no_exact_wake_for_empty_or_mixed_recoverable_windows() {
+        const HOUR: i64 = 3600;
+        let profile = observed(12, ProfileSource::Local);
+        let mut empty = ChainLink::new(profile.profile_id, LinkMode::Auto);
+        empty.hours = Some(HourWindow { start: 8, end: 8 });
+        let blocked = select_agent_route(
+            &config(vec![empty.clone()], BotPolicy::default()),
+            std::slice::from_ref(&profile),
+            12,
+        );
+        assert_eq!(
+            next_window_wake_at(
+                &config(vec![empty], BotPolicy::default()),
+                &blocked,
+                12 * HOUR
+            ),
+            None
+        );
+
+        let mut windowed = ChainLink::new(profile.profile_id, LinkMode::Auto);
+        windowed.hours = Some(HourWindow { start: 9, end: 17 });
+        let login_profile = observed(13, ProfileSource::Local);
+        let login_link = ChainLink::new(login_profile.profile_id, LinkMode::Auto);
+        let mixed_profiles = [
+            profile.clone(),
+            ProfileRuntime {
+                logged_in: false,
+                ..login_profile
+            },
+        ];
+        let blocked = select_agent_route(
+            &config(vec![windowed.clone(), login_link], BotPolicy::default()),
+            &mixed_profiles,
+            18,
+        );
+        assert_eq!(
+            next_window_wake_at(
+                &config(vec![windowed], BotPolicy::default()),
+                &blocked,
+                18 * HOUR
+            ),
+            None
+        );
     }
 }

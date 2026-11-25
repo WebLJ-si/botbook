@@ -812,6 +812,13 @@ impl OrgStore {
     }
     /// Keep a route with no currently eligible profile queued for a later recheck.
     pub fn defer_unavailable_route(&mut self, task: Uuid) -> Result<()> {
+        self.defer_unavailable_route_until(task, now()?.saturating_add(30))
+    }
+    /// Keep a route queued until a known future eligibility time, such as a configured hour-window opening.
+    pub fn defer_unavailable_route_until(&mut self, task: Uuid, not_before: i64) -> Result<()> {
+        if not_before < 0 {
+            return Err(Error::InvalidInput);
+        }
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -819,7 +826,7 @@ impl OrgStore {
         if tx
             .execute(
                 "UPDATE tasks SET state='queued',not_before=?1 WHERE id=?2 AND state='running'",
-                params![now()? + 30, task.to_string()],
+                params![not_before, task.to_string()],
             )
             .map_err(storage)?
             != 1

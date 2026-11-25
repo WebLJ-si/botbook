@@ -14,7 +14,7 @@ Authoritative contract, in order:
 2. The current `crates/api/src/` handlers and `crates/core/src/` DTOs.
 3. The feature documents linked below and this guide. If documentation disagrees with executable behavior, record the mismatch and fix it; do not invent a route to make a mockup look functional.
 
-The API appendix at the end was generated from this checkout's OpenAPI: 68 paths / 86 operations. It is a reference snapshot, not a substitute for regenerating the schema when the backend changes. Some response annotations intentionally use generic JSON; inspect the linked handler/feature document for the concrete wrapper.
+The API appendix at the end was generated from this checkout's OpenAPI: 71 paths / 89 operations. It is a reference snapshot, not a substitute for regenerating the schema when the backend changes. Some response annotations intentionally use generic JSON; inspect the linked handler/feature document for the concrete wrapper.
 
 ## 2. Application structure
 
@@ -262,13 +262,13 @@ These limitations must remain visible in development planning. Existing foundati
 |---|---|
 | Automatic fallback chains | Admin API stores immutable route snapshots; daemon applies verified login/configuration, UTC-window, consent and fail-closed usage filters, with quota fallback on explicit signals. No UI editor; live provider quota remains unknown |
 | Live provider quotas, price/currency accounting and budgets | Token ledger exists; real quota/EUR observations and hard budget enforcement are unfinished. Unknown stays unknown |
-| Cheapest-model selection, wake ping and cost/task-requirement routing | Not implemented; UTC hour-window routing is available, and no per-task CLI model selection API exists |
+| Cheapest-model selection, wake ping and cost/task-requirement routing | Not implemented; UTC hour-window routing now persists the next wake time, but there is no user-visible ping or per-task CLI model selection API |
 | ACP driver | Stable v1 stdio client, fixed sandboxed operator binary; real binary/model behavior COULD NOT TEST |
 | Model installation, downloads, GPU passthrough/power caps | Not implemented; endpoint configuration does not install a model |
 | Optional per-bot container orchestration | Not implemented; do not expose Docker socket or claim container lifecycle controls |
 | User preference injection, login-expiry alerts, full version management | Not complete; current binaries are pinned and runtime checks expose availability |
 | Advanced departments/delegation | Existing agents/rooms do not provide full ownership/delegation bus or structured-result workflows |
-| Artifact store, file upload/download, collections, agent question workflow | No complete APIs; do not build pretend attachment/artifact controls |
+| Artifact store, file upload/download, collections, agent question workflow | Admin-only raw binary upload/download exists with a 32 MiB bound and SHA-256 response; recipient ACL, task attachment, agent-to-agent delivery, collections and questions are not implemented |
 | Scheduler and signed webhook triggers | Not implemented as a complete user feature |
 | Server MCP, scripts/skills/compaction and advanced mechanical triggers | Not complete; existing SHA256/JSON operations are a small bounded subset |
 | Weekly usage planner and inefficiency detector | Partial measured-usage/explicit-threshold report and bounded admin-only F2 repeated-input/failure observations are available; provider quota, projected need, near-duplicate/no-progress/ping-pong signals, and graded actions remain unimplemented |
@@ -341,6 +341,8 @@ All abbreviated feature paths above are relative to `/v1/orgs/{org}` except wher
 | PUT | `/v1/orgs/{org}/agents/{agent}/description` | `SetDescription` | 200 |
 | POST | `/v1/orgs/{org}/agents/{agent}/profile` | `Rebind` | 204 |
 | GET | `/v1/orgs/{org}/agents/{agent}/usage` | `—` | 200 |
+| POST | `/v1/orgs/{org}/artifacts` | `octet-stream` | 201 |
+| GET | `/v1/orgs/{org}/artifacts/{sha256}` | `—` | 200 |
 | GET | `/v1/orgs/{org}/inefficiency` | `—` | 200 |
 | GET | `/v1/orgs/{org}/usage/planner` | `—` | 200 |
 | POST | `/v1/orgs/{org}/auth/login` | `Login` | 200 |
@@ -435,6 +437,7 @@ Fields marked `*` are required by the generated schema. Nested enums/DTOs, defau
 | `Consent` | `subscription_opt_in*` |
 | `CreateAgent` | `name*`, `profile_id*` |
 | `AgentRouteConfig` | `links*`, `policy*`, `revision*` |
+| `ArtifactUpload` | `sha256*`, `size_bytes*` |
 | `CreateBridge` | `capabilities*`, `destination_node_id*`, `destination_organization_id*` |
 | `CreateGroup` | `members*`, `name*` |
 | `CreateProfile` | `kind*`, `name*`, `subscription_opt_in` |

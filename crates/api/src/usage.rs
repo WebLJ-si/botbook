@@ -2,14 +2,107 @@
 use super::{ApiError, ApiState, bearer, db};
 use axum::{
     Json, Router,
+    body::{Body, to_bytes},
     extract::{Path, Query, State, rejection::QueryRejection},
-    http::HeaderMap,
-    routing::get,
+    http::Request,
+    http::{HeaderMap, HeaderValue, StatusCode, header},
+    response::{IntoResponse, Response},
+    routing::{get, post},
 };
 use botbook_core::{
     Error, Uuid, budgets::WeeklyUsagePlanner, inefficiency::InefficiencyReport, usage::UsagePage,
 };
 use serde::Deserialize;
+use utoipa::ToSchema;
+
+const MAX_ARTIFACT_BYTES: usize = botbook_store::artifacts::MAX_ARTIFACT_BYTES;
+
+#[derive(serde::Serialize, ToSchema)]
+pub(super) struct ArtifactUpload {
+    sha256: String,
+    size_bytes: u64,
+}
+
+#[utoipa::path(post,path="/v1/orgs/{org}/artifacts",params(("org"=Uuid,Path)),request_body(content=Vec<u8>,content_type="application/octet-stream"),responses((status=201,body=ArtifactUpload),(status=400),(status=401),(status=403),(status=413)),security(("bearer"=[])))]
+pub(super) async fn upload_artifact(
+    State(state): State<ApiState>,
+    Path(org): Path<Uuid>,
+    request: Request<Body>,
+) -> Result<Response, ApiError> {
+    let headers = request.headers();
+    let content_type = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next())
+        .map(str::trim);
+    if content_type != Some("application/octet-stream") {
+        return Err(Error::InvalidInput.into());
+    }
+    let token = bearer(headers)?;
+    db(state.store.clone(), org, token.clone(), |_, actor| {
+        actor.admin()
+    })
+    .await?;
+    if headers
+        .get(header::CONTENT_LENGTH)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<u64>().ok())
+        .is_some_and(|length| length > MAX_ARTIFACT_BYTES as u64)
+    {
+        let mut response = StatusCode::PAYLOAD_TOO_LARGE.into_response();
+        response
+            .headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        return Ok(response);
+    }
+    let bytes = match to_bytes(request.into_body(), MAX_ARTIFACT_BYTES).await {
+        Ok(bytes) => bytes,
+        Err(_) => {
+            let mut response = StatusCode::PAYLOAD_TOO_LARGE.into_response();
+            response
+                .headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            return Ok(response);
+        }
+    };
+    let artifact = db(state.store, org, token, move |db, actor| {
+        db.put_artifact(&actor, &bytes)
+    })
+    .await?;
+    let mut response = (
+        StatusCode::CREATED,
+        Json(ArtifactUpload {
+            sha256: artifact.sha256,
+            size_bytes: artifact.size_bytes,
+        }),
+    )
+        .into_response();
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Ok(response)
+}
+
+#[utoipa::path(get,path="/v1/orgs/{org}/artifacts/{sha256}",params(("org"=Uuid,Path), ("sha256"=String,Path)),responses((status=200,description="Artifact bytes",content_type="application/octet-stream",body=Vec<u8>),(status=400),(status=401),(status=403),(status=404)),security(("bearer"=[])))]
+pub(super) async fn download_artifact(
+    State(state): State<ApiState>,
+    Path((org, sha256)): Path<(Uuid, String)>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let bytes = db(state.store, org, bearer(&headers)?, move |db, actor| {
+        db.read_artifact(&actor, &sha256)
+    })
+    .await?;
+    let mut response = Response::new(Body::from(bytes));
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/octet-stream"),
+    );
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Ok(response)
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -78,6 +171,8 @@ pub(super) async fn inefficiency(
 
 pub(super) fn router() -> Router<ApiState> {
     Router::new()
+        .route("/v1/orgs/{org}/artifacts", post(upload_artifact))
+        .route("/v1/orgs/{org}/artifacts/{sha256}", get(download_artifact))
         .route("/v1/orgs/{org}/profiles/{profile}/usage", get(profile))
         .route("/v1/orgs/{org}/agents/{agent}/usage", get(agent))
         .route("/v1/orgs/{org}/usage/planner", get(planner))
@@ -320,5 +415,142 @@ mod tests {
             }
         }
         assert!(crate::openapi()["paths"]["/v1/orgs/{org}/inefficiency"]["get"].is_object());
+    }
+
+    #[tokio::test]
+    async fn artifact_upload_and_download_are_admin_only_bounded_and_content_addressed() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path()).unwrap();
+        let (org, token) = store
+            .bootstrap(
+                "Artifact fixture",
+                "owner",
+                &Secret::new("fixture owner password".into()),
+            )
+            .unwrap();
+        let mut db = store.open(org).unwrap();
+        let owner = db.authenticate(&token).unwrap();
+        let reader = db
+            .create_user(
+                &owner,
+                "artifact-reader",
+                &Secret::new("fixture reader password".into()),
+                Role::Reader,
+                Scope::Read,
+            )
+            .unwrap();
+        drop(db);
+
+        let app = crate::router(store);
+        let upload_path = format!("/v1/orgs/{org}/artifacts");
+        let payload = b"opaque artifact bytes";
+        let upload = |credential: Option<&botbook_core::Secret>, content_type: &str, body: Body| {
+            let mut request = Request::builder()
+                .method("POST")
+                .uri(&upload_path)
+                .header("content-type", content_type);
+            if let Some(credential) = credential {
+                request =
+                    request.header("authorization", format!("Bearer {}", credential.expose()));
+            }
+            request.body(body).unwrap()
+        };
+
+        assert_eq!(
+            app.clone()
+                .oneshot(upload(
+                    None,
+                    "application/octet-stream",
+                    Body::from(payload.to_vec())
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            app.clone()
+                .oneshot(upload(
+                    Some(&reader),
+                    "application/octet-stream",
+                    Body::from(payload.to_vec())
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            app.clone()
+                .oneshot(upload(
+                    Some(&token),
+                    "application/json",
+                    Body::from(payload.to_vec())
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::BAD_REQUEST
+        );
+        let uploaded = app
+            .clone()
+            .oneshot(upload(
+                Some(&token),
+                "application/octet-stream",
+                Body::from(payload.to_vec()),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(uploaded.status(), StatusCode::CREATED);
+        assert_eq!(uploaded.headers()["cache-control"], "no-store");
+        let result: Value =
+            serde_json::from_slice(&to_bytes(uploaded.into_body(), 1024).await.unwrap()).unwrap();
+        let sha256 = result["sha256"].as_str().unwrap();
+        assert_eq!(
+            sha256,
+            "aea061691c929aaf89900589ec812b9eaf46d685685dbe013fe1796fba8163b8"
+        );
+        assert_eq!(result["size_bytes"], payload.len());
+
+        let download_path = format!("{upload_path}/{sha256}");
+        for (credential, expected) in [
+            (None, StatusCode::UNAUTHORIZED),
+            (Some(&reader), StatusCode::FORBIDDEN),
+            (Some(&token), StatusCode::OK),
+        ] {
+            let mut request = Request::builder().uri(&download_path);
+            if let Some(credential) = credential {
+                request =
+                    request.header("authorization", format!("Bearer {}", credential.expose()));
+            }
+            let response = app
+                .clone()
+                .oneshot(request.body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), expected);
+            if expected == StatusCode::OK {
+                assert_eq!(
+                    response.headers()["content-type"],
+                    "application/octet-stream"
+                );
+                assert_eq!(response.headers()["cache-control"], "no-store");
+                assert_eq!(
+                    to_bytes(response.into_body(), 1024).await.unwrap().as_ref(),
+                    payload
+                );
+            }
+        }
+
+        let too_large = vec![0; botbook_store::artifacts::MAX_ARTIFACT_BYTES + 1];
+        let response = app
+            .oneshot(upload(
+                Some(&token),
+                "application/octet-stream",
+                Body::from(too_large),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
     }
 }
