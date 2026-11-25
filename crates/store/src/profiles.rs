@@ -678,6 +678,63 @@ mod tests {
         assert!(db.create_agent(&actor, "other", Uuid::new_v4()).is_err());
         assert!(db.verify_audit().is_ok());
     }
+    #[test]
+    fn codex_and_claude_profiles_have_isolated_paths_and_owner_scope() {
+        let (_dir, store, id, token) = fixture();
+        let mut db = store.open(id).unwrap();
+        let owner = db.authenticate(&token).unwrap();
+        let other_token = db
+            .create_user(
+                &owner,
+                "other-admin",
+                &botbook_core::Secret::new("other admin password fixture".into()),
+                botbook_core::Role::Admin,
+                botbook_core::Scope::Admin,
+            )
+            .unwrap();
+        let other_admin = db.authenticate(&other_token).unwrap();
+
+        let profiles = [
+            db.create_profile(&owner, "codex-one", DriverKind::CodexCli, false)
+                .unwrap(),
+            db.create_profile(&owner, "codex-two", DriverKind::CodexCli, false)
+                .unwrap(),
+            db.create_profile(&owner, "claude-one", DriverKind::ClaudeCli, false)
+                .unwrap(),
+            db.create_profile(&owner, "claude-two", DriverKind::ClaudeCli, false)
+                .unwrap(),
+        ];
+        let paths = profiles
+            .iter()
+            .map(|profile| db.owned_profile_paths(&owner, profile.id).unwrap())
+            .collect::<Vec<_>>();
+
+        for profile in &profiles {
+            assert_eq!(profile.owner_user_id, owner.user_id);
+            assert!(matches!(
+                db.owned_profile_paths(&other_admin, profile.id),
+                Err(Error::Forbidden)
+            ));
+        }
+        for index in 0..paths.len() {
+            for other_index in (index + 1)..paths.len() {
+                assert_ne!(paths[index].home, paths[other_index].home);
+                assert_ne!(paths[index].config, paths[other_index].config);
+                assert_ne!(paths[index].workspace, paths[other_index].workspace);
+            }
+        }
+        for (profile, profile_paths) in profiles.iter().zip(&paths) {
+            let profile_root = db.folder.join("profiles").join(profile.id.to_string());
+            for path in [
+                &profile_paths.home,
+                &profile_paths.config,
+                &profile_paths.workspace,
+            ] {
+                assert!(path.starts_with(&profile_root));
+                assert!(std::fs::read_dir(path).unwrap().next().is_none());
+            }
+        }
+    }
     #[cfg(unix)]
     #[test]
     fn profile_directory_symlinks_are_rejected() {

@@ -10,6 +10,9 @@ botbook-core.workspace = true
 serde_json.workspace = true
 serde.workspace = true
 url.workspace = true
+agent-client-protocol.workspace = true
+futures.workspace = true
+tokio.workspace = true
 sha2.workspace = true
 
 [target.'cfg(unix)'.dependencies]

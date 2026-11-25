@@ -30,7 +30,7 @@ mod telegram;
 mod telegram_delivery;
 mod usage;
 
-const SCHEMA_VERSION: i64 = 21;
+const SCHEMA_VERSION: i64 = 22;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -298,6 +298,10 @@ impl OrgStore {
             }
             if current < 21 {
                 tx.execute_batch(include_str!("../migrations/021-route-selection.sql"))
+                    .map_err(storage)?;
+            }
+            if current < 22 {
+                tx.execute_batch(include_str!("../migrations/022-acp-attempts.sql"))
                     .map_err(storage)?;
             }
             tx.commit().map_err(storage)?;

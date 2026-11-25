@@ -594,6 +594,36 @@ mod tests {
     }
 
     #[test]
+    fn migration_21_to_22_restores_least_used_attempt_index() {
+        let (_dir, store, org_id, token) = crate::tests::fixture();
+        let org = store.open(org_id).unwrap();
+        let _actor = org.authenticate(&token).unwrap();
+        org.conn
+            .execute_batch("DROP INDEX execution_attempt_profile_started; PRAGMA user_version=21;")
+            .unwrap();
+        drop(org);
+
+        let migrated = store.open(org_id).unwrap();
+        let plan: String = migrated
+            .conn
+            .query_row(
+                "EXPLAIN QUERY PLAN SELECT COUNT(*) FROM execution_attempts WHERE profile_id=?1 AND started_at>=?2 AND started_at<=?3 AND driver_kind NOT IN ('mock','mechanical')",
+                params![Uuid::new_v4().to_string(), 1_i64, 2_i64],
+                |row| row.get(3),
+            )
+            .unwrap();
+        assert!(
+            plan.contains("execution_attempt_profile_started"),
+            "post-migration least-used query should retain its range index: {plan}"
+        );
+        let version: i64 = migrated
+            .conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 22);
+    }
+
+    #[test]
     fn least_used_ask_link_requires_approval_and_stays_selected_after_restart() {
         let (_dir, store, org_id, token) = crate::tests::fixture();
         let mut org = store.open(org_id).unwrap();

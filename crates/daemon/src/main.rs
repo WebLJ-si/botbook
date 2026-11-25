@@ -190,6 +190,22 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                             Some(&organization),
                                         )
                                 }
+                                DriverKind::Acp => {
+                                    let paths = org.task_profile_paths(task.id)?;
+                                    runtime
+                                        .acp_runner(
+                                            store.root(),
+                                            &profile,
+                                            paths.home,
+                                            paths.config,
+                                            paths.workspace,
+                                        )?
+                                        .answer_with_usage(
+                                            &task.input,
+                                            context.as_ref(),
+                                            Some(&organization),
+                                        )
+                                }
                             }
                         })(),
                         Execution::Mechanical { operation } => {

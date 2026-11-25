@@ -76,7 +76,7 @@ pub(super) async fn status(
                 execution_available: profile.kind == DriverKind::Mock,
                 requires_sandbox: matches!(
                     profile.kind,
-                    DriverKind::ClaudeCli | DriverKind::CodexCli
+                    DriverKind::ClaudeCli | DriverKind::CodexCli | DriverKind::Acp
                 ),
                 status_source: if profile.kind == DriverKind::Mock {
                     "mock"
@@ -99,6 +99,14 @@ pub(super) async fn status(
                     }
                 } else {
                     view.unavailable_reason = Some("endpoint_not_configured");
+                }
+                return Ok(view);
+            }
+            if profile.kind == DriverKind::Acp {
+                view.status_source = "fixed_acp_agent";
+                view.execution_available = runtime.acp_available();
+                if !runtime.acp_available() {
+                    view.unavailable_reason = Some("trusted_acp_agent_unavailable");
                 }
                 return Ok(view);
             }
@@ -171,6 +179,9 @@ mod tests {
         let profile = db
             .create_profile(&owner, "codex", DriverKind::CodexCli, false)
             .unwrap();
+        let acp = db
+            .create_profile(&owner, "acp", DriverKind::Acp, false)
+            .unwrap();
         let mock = db
             .profiles(&owner)
             .unwrap()
@@ -188,6 +199,7 @@ mod tests {
         for (id, available, reason) in [
             (mock.id, true, Value::Null),
             (profile.id, false, json!("sandbox_unavailable")),
+            (acp.id, false, json!("trusted_acp_agent_unavailable")),
         ] {
             let response = app
                 .clone()
@@ -204,6 +216,10 @@ mod tests {
             assert_eq!(body["execution_available"], available);
             assert_eq!(body["unavailable_reason"], reason);
             assert_eq!(body["logged_in"], Value::Null);
+            if id == acp.id {
+                assert_eq!(body["status_source"], "fixed_acp_agent");
+                assert_eq!(body["requires_sandbox"], true);
+            }
         }
         assert_eq!(
             app.oneshot(request(

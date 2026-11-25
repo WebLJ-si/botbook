@@ -113,8 +113,10 @@ impl CliRunner {
     }
 
     fn validated(config: CliRunnerConfig) -> Result<Self> {
-        if matches!(config.kind, DriverKind::Mock | DriverKind::OpenAiEndpoint)
-            || (config.kind == DriverKind::ClaudeCli && !config.claude_subscription_opt_in)
+        if matches!(
+            config.kind,
+            DriverKind::Mock | DriverKind::OpenAiEndpoint | DriverKind::Acp
+        ) || (config.kind == DriverKind::ClaudeCli && !config.claude_subscription_opt_in)
             || config.timeout.is_zero()
             || config.timeout > Duration::from_secs(600)
         {
@@ -208,7 +210,9 @@ impl CliRunner {
         let expected = match self.config.kind {
             DriverKind::ClaudeCli => format!("{CLAUDE_VERSION} (Claude Code)"),
             DriverKind::CodexCli => format!("codex-cli {CODEX_VERSION}"),
-            DriverKind::Mock | DriverKind::OpenAiEndpoint => return Err(Error::DriverUnavailable),
+            DriverKind::Mock | DriverKind::OpenAiEndpoint | DriverKind::Acp => {
+                return Err(Error::DriverUnavailable);
+            }
         };
         if !status.success() || version != expected.as_bytes() {
             return Err(Error::DriverUnavailable);
@@ -250,7 +254,9 @@ impl CliRunner {
                 "login",
                 "status",
             ],
-            DriverKind::Mock | DriverKind::OpenAiEndpoint => return Err(Error::DriverUnavailable),
+            DriverKind::Mock | DriverKind::OpenAiEndpoint | DriverKind::Acp => {
+                return Err(Error::DriverUnavailable);
+            }
         };
         let mut output = Vec::new();
         let (status, errors) = self.run(args, Vec::new(), deadline, true, |line| {
@@ -269,7 +275,9 @@ impl CliRunner {
                 }
                 classify_codex_status(status.code(), &errors)
             }
-            DriverKind::Mock | DriverKind::OpenAiEndpoint => Err(Error::DriverUnavailable),
+            DriverKind::Mock | DriverKind::OpenAiEndpoint | DriverKind::Acp => {
+                Err(Error::DriverUnavailable)
+            }
         }
     }
 
@@ -357,7 +365,7 @@ impl AgentDriver for CliRunner {
         match self.kind() {
             DriverKind::ClaudeCli => "claude_cli",
             DriverKind::CodexCli => "codex_cli",
-            DriverKind::Mock | DriverKind::OpenAiEndpoint => "unavailable_cli",
+            DriverKind::Mock | DriverKind::OpenAiEndpoint | DriverKind::Acp => "unavailable_cli",
         }
     }
 
@@ -488,7 +496,9 @@ fn arguments(kind: DriverKind) -> Result<Vec<&'static str>> {
             "tools.experimental_request_user_input.enabled=false",
             "-",
         ],
-        DriverKind::Mock | DriverKind::OpenAiEndpoint => return Err(Error::DriverUnavailable),
+        DriverKind::Mock | DriverKind::OpenAiEndpoint | DriverKind::Acp => {
+            return Err(Error::DriverUnavailable);
+        }
     })
 }
 
@@ -626,7 +636,7 @@ mod supervision {
             let binary = match c.kind {
                 DriverKind::ClaudeCli => "claude",
                 DriverKind::CodexCli => "codex",
-                DriverKind::Mock | DriverKind::OpenAiEndpoint => {
+                DriverKind::Mock | DriverKind::OpenAiEndpoint | DriverKind::Acp => {
                     return Err(Error::DriverUnavailable);
                 }
             };
@@ -662,7 +672,7 @@ mod supervision {
                 DriverKind::CodexCli => {
                     command.env("CODEX_HOME", &c.config);
                 }
-                DriverKind::Mock | DriverKind::OpenAiEndpoint => {
+                DriverKind::Mock | DriverKind::OpenAiEndpoint | DriverKind::Acp => {
                     return Err(Error::DriverUnavailable);
                 }
             }

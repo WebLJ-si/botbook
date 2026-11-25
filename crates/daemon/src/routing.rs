@@ -61,6 +61,7 @@ pub fn observe_route_profiles(
                 },
                 None => ProfileSource::Local,
             },
+            DriverKind::Acp => ProfileSource::Local,
             kind @ (DriverKind::ClaudeCli | DriverKind::CodexCli) => {
                 ProfileSource::SubscriptionCli(kind)
             }
@@ -82,6 +83,10 @@ pub fn observe_route_profiles(
                         observed.quota = QuotaState::Available;
                     }
                 }
+            }
+            DriverKind::Acp => {
+                observed.logged_in = runtime.acp_available();
+                observed.available = runtime.acp_available();
             }
             DriverKind::ClaudeCli | DriverKind::CodexCli => {
                 if runtime.sandbox_available()

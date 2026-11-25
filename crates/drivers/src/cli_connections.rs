@@ -169,7 +169,7 @@ impl CliConnections {
                         "--claudeai",
                     ]);
                 }
-                DriverKind::Mock | DriverKind::OpenAiEndpoint => {
+                DriverKind::Mock | DriverKind::OpenAiEndpoint | DriverKind::Acp => {
                     return Err(Error::DriverUnavailable);
                 }
             }
@@ -473,7 +473,9 @@ impl Prompt {
                     }
                 }
             }
-            DriverKind::Mock | DriverKind::OpenAiEndpoint => return Err(Error::DriverUnavailable),
+            DriverKind::Mock | DriverKind::OpenAiEndpoint | DriverKind::Acp => {
+                return Err(Error::DriverUnavailable);
+            }
         }
         Ok(())
     }

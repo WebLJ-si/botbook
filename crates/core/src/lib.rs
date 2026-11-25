@@ -301,6 +301,7 @@ pub enum DriverKind {
     CodexCli,
     #[serde(rename = "openai_endpoint")]
     OpenAiEndpoint,
+    Acp,
 }
 impl DriverKind {
     pub fn key(self) -> &'static str {
@@ -309,6 +310,7 @@ impl DriverKind {
             Self::ClaudeCli => "claude_cli",
             Self::CodexCli => "codex_cli",
             Self::OpenAiEndpoint => "openai_endpoint",
+            Self::Acp => "acp",
         }
     }
 }
@@ -320,6 +322,7 @@ impl std::str::FromStr for DriverKind {
             "claude_cli" => Ok(Self::ClaudeCli),
             "codex_cli" => Ok(Self::CodexCli),
             "openai_endpoint" => Ok(Self::OpenAiEndpoint),
+            "acp" => Ok(Self::Acp),
             _ => Err(Error::InvalidInput),
         }
     }

@@ -61,7 +61,7 @@ Execution configuration participates in the idempotency contract. Reusing the sa
 
 ## Profiles and agent bindings
 
-`GET/POST /v1/orgs/{org}/profiles` lists metadata or creates a profile. Creation requires admin role/scope and JSON `{name,kind,subscription_opt_in?}`; kinds are mock, claude_cli, codex_cli and openai_endpoint. Claude subscription opt-in defaults false and is explicit per profile. It never makes an unavailable runner available. Responses wrap profile metadata with execution_available and unavailable_reason. CLI runtime availability depends on the host sandbox, pinned CLI and isolated login; use the owner-only runtime endpoints described in [UI integration](ui-integration.md). Readers may list; guests cannot enumerate profiles.
+`GET/POST /v1/orgs/{org}/profiles` lists metadata or creates a profile. Creation requires admin role/scope and JSON `{name,kind,subscription_opt_in?}`; kinds are mock, claude_cli, codex_cli, openai_endpoint and acp. Claude subscription opt-in defaults false and is explicit per profile. It never makes an unavailable runner available. Responses wrap profile metadata with execution_available and unavailable_reason. CLI runtime availability depends on the host sandbox, pinned CLI and isolated login; ACP availability additionally requires the fixed operator-provisioned binary. Use the owner-only runtime endpoints described in [UI integration](ui-integration.md). Readers may list; guests cannot enumerate profiles. See [ACP runtime requirements](acp.md).
 
 `GET/POST /v1/orgs/{org}/agents` lists/creates agents; creation takes name/profile_id and requires admin. `POST /v1/orgs/{org}/agents/{agent}/profile` rebinds with profile_id. Names are labels, never paths. Cross-organization/missing profile IDs fail lookup.
 

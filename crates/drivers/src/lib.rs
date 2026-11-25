@@ -88,6 +88,7 @@ mod tests {
     }
 }
 
+pub mod acp;
 pub mod cli_connections;
 pub mod cli_protocol;
 pub mod cli_runner;

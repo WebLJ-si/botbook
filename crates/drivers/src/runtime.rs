@@ -29,6 +29,7 @@ pub struct CliRuntime {
     helper: PathBuf,
     timeout: Duration,
     sandbox_available: bool,
+    acp_available: bool,
     cancellation: Arc<AtomicBool>,
     active: Arc<Mutex<HashSet<Uuid>>>,
 }
@@ -39,6 +40,7 @@ impl CliRuntime {
             helper: PathBuf::from("/usr/local/bin/botbook-sandbox"),
             timeout: Duration::from_secs(120),
             sandbox_available: false,
+            acp_available: false,
             cancellation: Arc::new(AtomicBool::new(false)),
             active: Arc::new(Mutex::new(HashSet::new())),
         }
@@ -56,16 +58,21 @@ impl CliRuntime {
             return Err(Error::InvalidInput);
         }
         let sandbox_available = probe(&helper);
+        let acp_available = sandbox_available && probe_acp(&helper);
         Ok(Self {
             helper,
             timeout: Duration::from_secs(timeout),
             sandbox_available,
+            acp_available,
             cancellation: Arc::new(AtomicBool::new(false)),
             active: Arc::new(Mutex::new(HashSet::new())),
         })
     }
     pub fn sandbox_available(&self) -> bool {
         self.sandbox_available
+    }
+    pub fn acp_available(&self) -> bool {
+        self.acp_available
     }
     pub fn shutdown(&self) {
         self.cancellation.store(true, Ordering::Release);
@@ -104,6 +111,29 @@ impl CliRuntime {
                 .with_profile_lease(lease),
         )
     }
+    pub fn acp_runner(
+        &self,
+        root: &Path,
+        profile: &Profile,
+        home: PathBuf,
+        config: PathBuf,
+        workspace: PathBuf,
+    ) -> Result<crate::acp::AcpRunner> {
+        if profile.kind != DriverKind::Acp || !self.acp_available {
+            return Err(Error::DriverUnavailable);
+        }
+        let lease = self.acquire(profile.id)?;
+        Ok(crate::acp::AcpRunner::new(
+            self.helper.clone(),
+            root.to_path_buf(),
+            home,
+            config,
+            workspace,
+            self.timeout,
+        )?
+        .with_cancellation(self.cancellation.clone())
+        .with_profile_lease(lease))
+    }
     pub fn config(
         &self,
         root: &Path,
@@ -127,6 +157,10 @@ impl CliRuntime {
 
 #[cfg(not(target_os = "linux"))]
 fn probe(_: &Path) -> bool {
+    false
+}
+#[cfg(not(target_os = "linux"))]
+fn probe_acp(_: &Path) -> bool {
     false
 }
 
@@ -199,6 +233,33 @@ fn probe(helper: &Path) -> bool {
         .is_some_and(|value| {
             value.get("available").and_then(serde_json::Value::as_bool) == Some(true)
         })
+}
+
+#[cfg(target_os = "linux")]
+fn probe_acp(helper: &Path) -> bool {
+    use std::{
+        fs,
+        os::unix::fs::PermissionsExt,
+        process::{Command, Stdio},
+    };
+    let Ok(metadata) = fs::symlink_metadata(helper) else {
+        return false;
+    };
+    if !metadata.is_file() || metadata.permissions().mode() & 0o022 != 0 {
+        return false;
+    }
+    Command::new(helper)
+        .arg("--probe-acp")
+        .env_clear()
+        .env("PATH", "/usr/local/bin:/usr/bin:/bin")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .output()
+        .ok()
+        .filter(|output| output.status.success() && output.stdout.len() <= 4096)
+        .and_then(|output| serde_json::from_slice::<serde_json::Value>(&output.stdout).ok())
+        .is_some_and(|value| value["available"].as_bool() == Some(true))
 }
 
 #[cfg(test)]

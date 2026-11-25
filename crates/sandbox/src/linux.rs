@@ -327,6 +327,9 @@ fn enforce(paths: &ProfilePaths) -> Result<()> {
 }
 
 fn executable(driver: &str) -> Result<PathBuf> {
+    if driver == "botbook-acp-agent" {
+        return acp_executable();
+    }
     for prefix in ["/usr/local/bin", "/usr/bin"] {
         let path = Path::new(prefix).join(driver);
         if let Ok(target) = path.canonicalize() {
@@ -345,13 +348,70 @@ fn executable(driver: &str) -> Result<PathBuf> {
     Err(SandboxError::Driver)
 }
 
+/// Only the operator-installed, root-owned ACP v1 agent identity is accepted. Tenant APIs cannot
+/// choose a path or argv, and symlinks are rejected so this exact basename cannot be redirected.
+fn acp_executable() -> Result<PathBuf> {
+    validate_acp_executable(Path::new("/usr/local/bin/botbook-acp-agent"), true)
+}
+
+fn validate_acp_executable(path: &Path, require_root: bool) -> Result<PathBuf> {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let bin = path.parent().ok_or(SandboxError::Driver)?;
+    let local = bin.parent().ok_or(SandboxError::Driver)?;
+    let usr = local.parent().ok_or(SandboxError::Driver)?;
+    if require_root
+        && [usr, local, bin]
+            != [
+                Path::new("/usr"),
+                Path::new("/usr/local"),
+                Path::new("/usr/local/bin"),
+            ]
+    {
+        return Err(SandboxError::Driver);
+    }
+    for directory in [usr, local, bin] {
+        let metadata = fs::symlink_metadata(directory).map_err(|_| SandboxError::Driver)?;
+        if metadata.file_type().is_symlink()
+            || !metadata.is_dir()
+            || metadata.permissions().mode() & 0o022 != 0
+            || (require_root && metadata.uid() != 0)
+            || fs::canonicalize(directory).map_err(|_| SandboxError::Driver)? != directory
+        {
+            return Err(SandboxError::Driver);
+        }
+    }
+    let metadata = fs::symlink_metadata(path).map_err(|_| SandboxError::Driver)?;
+    if metadata.file_type().is_symlink()
+        || !metadata.is_file()
+        || metadata.permissions().mode() & 0o111 == 0
+        || metadata.permissions().mode() & 0o022 != 0
+        || (require_root && metadata.uid() != 0)
+        || fs::canonicalize(path).map_err(|_| SandboxError::Driver)? != path
+    {
+        return Err(SandboxError::Driver);
+    }
+    Ok(path.to_owned())
+}
+
+pub fn check_acp_executable() -> Result<()> {
+    acp_executable().map(|_| ())
+}
+
 pub fn launch(request: Launch) -> Result<()> {
+    if request.driver == "botbook-acp-agent"
+        && request.arguments.as_slice() != [std::ffi::OsString::from("--stdio")]
+    {
+        return Err(SandboxError::InvalidInput);
+    }
     let paths = ProfilePaths::validate(
         request.paths.home,
         request.paths.config,
         request.paths.workspace,
     )?;
-    if !matches!(request.driver.as_str(), "claude" | "codex") {
+    if !matches!(
+        request.driver.as_str(),
+        "claude" | "codex" | "botbook-acp-agent"
+    ) {
         return Err(SandboxError::InvalidInput);
     }
     let program = executable(&request.driver)?;
@@ -687,5 +747,43 @@ mod tests {
         seccomp().unwrap();
         probe_anonymous_ipc(&root, &root).unwrap();
         assert!(matches!(listener.accept(), Err(error) if error.kind() == ErrorKind::WouldBlock));
+    }
+
+    #[test]
+    fn acp_identity_requires_regular_executable_without_symlinks_or_write_access() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let temporary = tempfile::tempdir().unwrap();
+        let bin = temporary.path().join("usr/local/bin");
+        fs::create_dir_all(&bin).unwrap();
+        for directory in [
+            temporary.path().join("usr"),
+            temporary.path().join("usr/local"),
+            bin.clone(),
+        ] {
+            fs::set_permissions(directory, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let executable = bin.join("botbook-acp-agent");
+        fs::write(&executable, b"fixture").unwrap();
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(
+            validate_acp_executable(&executable, false).unwrap(),
+            executable
+        );
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o775)).unwrap();
+        assert!(validate_acp_executable(&executable, false).is_err());
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o777)).unwrap();
+        assert!(validate_acp_executable(&executable, false).is_err());
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::set_permissions(&bin, fs::Permissions::from_mode(0o775)).unwrap();
+        assert!(validate_acp_executable(&executable, false).is_err());
+        fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();
+        let local = temporary.path().join("usr/local");
+        fs::set_permissions(&local, fs::Permissions::from_mode(0o775)).unwrap();
+        assert!(validate_acp_executable(&executable, false).is_err());
+        fs::set_permissions(&local, fs::Permissions::from_mode(0o755)).unwrap();
+        let link = temporary.path().join("acp-link");
+        symlink(&executable, &link).unwrap();
+        assert!(validate_acp_executable(&link, false).is_err());
+        assert!(validate_acp_executable(&bin, false).is_err());
     }
 }
