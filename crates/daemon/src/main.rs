@@ -1,7 +1,7 @@
 use botbook_core::diagnostics::{DiagnosticKind, Severity};
 use botbook_core::{DriverKind, Error, Execution};
 use botbook_daemon::{lock, primary_org, store};
-use botbook_drivers::{AgentDriver, MockDriver};
+use botbook_drivers::MockDriver;
 use std::{future::IntoFuture, net::SocketAddr, time::Duration};
 
 #[tokio::main]
@@ -163,59 +163,70 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                             organization.collaboration =
                                 org.collaboration_context_for_task(task.id)?;
                             match profile.kind {
-                                DriverKind::Mock => MockDriver.answer_with_usage(
+                                DriverKind::Mock => botbook_daemon::run_task_tool_loop(
+                                    &mut org,
+                                    task.id,
+                                    &MockDriver,
                                     &task.input,
                                     context.as_ref(),
-                                    Some(&organization),
+                                    &organization,
                                 ),
                                 DriverKind::OpenAiEndpoint => {
                                     let configuration = org.endpoint_for_task(task.id)?;
-                                    botbook_drivers::openai_endpoint::OpenAiEndpoint::new(
-                                        botbook_drivers::openai_endpoint::Config {
-                                            origin: configuration.origin,
-                                            model: configuration.model,
-                                            source: configuration.source,
-                                            api_key: configuration.api_key,
-                                            api_key_opt_in: configuration.api_key_opt_in,
-                                        },
-                                    )?
-                                    .answer_with_usage(
+                                    let driver =
+                                        botbook_drivers::openai_endpoint::OpenAiEndpoint::new(
+                                            botbook_drivers::openai_endpoint::Config {
+                                                origin: configuration.origin,
+                                                model: configuration.model,
+                                                source: configuration.source,
+                                                api_key: configuration.api_key,
+                                                api_key_opt_in: configuration.api_key_opt_in,
+                                            },
+                                        )?;
+                                    botbook_daemon::run_task_tool_loop(
+                                        &mut org,
+                                        task.id,
+                                        &driver,
                                         &task.input,
                                         context.as_ref(),
-                                        Some(&organization),
+                                        &organization,
                                     )
                                 }
                                 DriverKind::ClaudeCli | DriverKind::CodexCli => {
                                     let paths = org.task_profile_paths(task.id)?;
-                                    runtime
-                                        .runner(
-                                            store.root(),
-                                            &profile,
-                                            paths.home,
-                                            paths.config,
-                                            paths.workspace,
-                                        )?
-                                        .answer_with_usage(
-                                            &task.input,
-                                            context.as_ref(),
-                                            Some(&organization),
-                                        )
+                                    let driver = runtime.runner(
+                                        store.root(),
+                                        &profile,
+                                        paths.home,
+                                        paths.config,
+                                        paths.workspace,
+                                    )?;
+                                    botbook_daemon::run_task_tool_loop(
+                                        &mut org,
+                                        task.id,
+                                        &driver,
+                                        &task.input,
+                                        context.as_ref(),
+                                        &organization,
+                                    )
                                 }
                                 DriverKind::Acp => {
                                     let paths = org.task_profile_paths(task.id)?;
-                                    runtime
-                                        .acp_runner(
-                                            store.root(),
-                                            &profile,
-                                            paths.home,
-                                            paths.config,
-                                            paths.workspace,
-                                        )?
-                                        .answer_with_usage(
-                                            &task.input,
-                                            context.as_ref(),
-                                            Some(&organization),
-                                        )
+                                    let driver = runtime.acp_runner(
+                                        store.root(),
+                                        &profile,
+                                        paths.home,
+                                        paths.config,
+                                        paths.workspace,
+                                    )?;
+                                    botbook_daemon::run_task_tool_loop(
+                                        &mut org,
+                                        task.id,
+                                        &driver,
+                                        &task.input,
+                                        context.as_ref(),
+                                        &organization,
+                                    )
                                 }
                             }
                         })(),

@@ -427,7 +427,7 @@ fn authorize_recipient_authority(
 mod tests {
     use super::*;
     use crate::Store;
-    use botbook_core::{Role, Scope, Secret, Uuid};
+    use botbook_core::{Role, Scope, Secret, TaskToolCall, TaskToolResult, Uuid};
     use tempfile::tempdir;
 
     fn room_tasks(org: &mut OrgStore, actor: &Principal) -> (Uuid, Uuid, Uuid, Uuid) {
@@ -662,5 +662,121 @@ mod tests {
             org.read_artifact(&guest, &artifact.sha256),
             Err(Error::Forbidden)
         ));
+    }
+
+    #[test]
+    fn typed_task_tools_are_task_scoped_and_stop_bus_ping_pong() {
+        let directory = tempdir().unwrap();
+        let store = Store::new(directory.path()).unwrap();
+        let (org_id, token) = store
+            .bootstrap(
+                "test org",
+                "owner",
+                &Secret::new("correct horse battery staple".into()),
+            )
+            .unwrap();
+        let mut org = store.open(org_id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let (_room, sender, other_root, recipient_agent) = room_tasks(&mut org, &actor);
+        assert_eq!(org.claim().unwrap().unwrap().id, sender);
+
+        let bytes = b"typed host tool artifact".to_vec();
+        let TaskToolResult::ArtifactPublished { sha256, size_bytes } = org
+            .execute_task_tool(
+                sender,
+                TaskToolCall::PublishArtifact {
+                    bytes: bytes.clone(),
+                },
+            )
+            .unwrap()
+        else {
+            panic!("unexpected tool result");
+        };
+        assert_eq!(size_bytes, bytes.len() as u64);
+
+        let TaskToolResult::RequestQueued { recipient_task_id } = org
+            .execute_task_tool(
+                sender,
+                TaskToolCall::SendRequest {
+                    recipient_agent_id: recipient_agent,
+                    idempotency_key: "tool-request-1".into(),
+                    request: serde_json::json!({"kind":"inspect","sha256":sha256}),
+                    ttl_seconds: 120,
+                },
+            )
+            .unwrap()
+        else {
+            panic!("unexpected tool result");
+        };
+        let TaskToolResult::ArtifactGranted { .. } = org
+            .execute_task_tool(
+                sender,
+                TaskToolCall::GrantArtifact {
+                    recipient_task_id,
+                    sha256: sha256.clone(),
+                },
+            )
+            .unwrap()
+        else {
+            panic!("unexpected tool result");
+        };
+        assert!(matches!(
+            org.execute_task_tool(
+                sender,
+                TaskToolCall::SendRequest {
+                    recipient_agent_id: recipient_agent,
+                    idempotency_key: "tool-request-2".into(),
+                    request: serde_json::json!({"kind":"ping"}),
+                    ttl_seconds: 120,
+                },
+            ),
+            Err(Error::RateLimited)
+        ));
+        org.complete(sender, "A queued a request and granted its artifact")
+            .unwrap();
+
+        assert_eq!(org.claim().unwrap().unwrap().id, other_root);
+        org.complete(other_root, "the independent room owner finished")
+            .unwrap();
+
+        let recipient = org.claim().unwrap().unwrap();
+        assert_eq!(recipient.id, recipient_task_id);
+        let TaskToolResult::ArtifactRead {
+            sha256: read_hash,
+            bytes: read_bytes,
+        } = org
+            .execute_task_tool(
+                recipient_task_id,
+                TaskToolCall::ReadArtifact {
+                    sha256: sha256.clone(),
+                },
+            )
+            .unwrap()
+        else {
+            panic!("unexpected tool result");
+        };
+        assert_eq!(read_hash, sha256);
+        assert_eq!(read_bytes, bytes);
+        assert!(matches!(
+            org.execute_task_tool(
+                recipient_task_id,
+                TaskToolCall::SendRequest {
+                    recipient_agent_id: recipient_agent,
+                    idempotency_key: "ping-pong".into(),
+                    request: serde_json::json!({"kind":"ping"}),
+                    ttl_seconds: 120,
+                },
+            ),
+            Err(Error::Forbidden)
+        ));
+        org.complete(recipient_task_id, r#"{"ok":true,"sha256":"done"}"#)
+            .unwrap();
+        let request = org
+            .agent_bus_request(&actor, sender, "tool-request-1")
+            .unwrap();
+        assert_eq!(
+            request.response,
+            Some(serde_json::json!({"ok":true,"sha256":"done"}))
+        );
     }
 }

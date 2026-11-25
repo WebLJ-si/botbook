@@ -1,5 +1,20 @@
 //! Drivers must not silently bypass isolation when an external runner is unavailable.
 use botbook_core::{Error, Result};
+use botbook_core::{TaskToolCall, TaskToolResult};
+
+/// A typed tool observation is untrusted data even though the host produced it.
+pub struct ToolObservation {
+    pub call: TaskToolCall,
+    pub result: TaskToolResult,
+}
+
+pub enum AgentTurn {
+    Complete(DriverResponse),
+    ToolCall {
+        call: TaskToolCall,
+        usage: Option<botbook_core::usage::TokenUsage>,
+    },
+}
 
 /// Deliberately no Debug: an answer may contain private conversation content.
 pub struct DriverResponse {
@@ -43,6 +58,19 @@ pub trait AgentDriver: Send + Sync {
     ) -> Result<DriverResponse> {
         self.answer_with_environment(input, session, organization)
             .map(DriverResponse::unmeasured)
+    }
+    /// Text-only drivers keep their existing behavior. Tool-capable drivers
+    /// opt in by returning typed calls; no string parsing or shell dispatch is
+    /// performed by the host.
+    fn turn_with_tools(
+        &self,
+        input: &str,
+        session: Option<&botbook_core::SessionContext>,
+        organization: Option<&botbook_core::OrganizationContext>,
+        _observations: &[ToolObservation],
+    ) -> Result<AgentTurn> {
+        self.answer_with_usage(input, session, organization)
+            .map(AgentTurn::Complete)
     }
 }
 /// Deterministic test double. It has no tools, subprocesses or network access.

@@ -31,6 +31,7 @@ mod sessions;
 mod task_list;
 mod telegram;
 mod telegram_delivery;
+mod tools;
 mod usage;
 
 const SCHEMA_VERSION: i64 = 32;

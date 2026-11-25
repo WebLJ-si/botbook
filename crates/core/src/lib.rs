@@ -19,6 +19,64 @@ pub use budgets::{
 pub use collaboration::{CollaborationTaskContext, OrganizationContext};
 /// Keep every configured agent's basic description in the bounded shared context.
 pub const MAX_ORGANIZATION_AGENTS: usize = 32;
+/// Maximum host tool turns exposed by the task runtime.
+pub const MAX_TASK_TOOL_CALLS: usize = 8;
+
+/// Fixed host-supported operations. Authority (organization, actor, and task)
+/// is supplied by the runtime and must never be decoded from model output.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(
+    tag = "tool",
+    content = "arguments",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
+pub enum TaskToolCall {
+    PublishArtifact {
+        bytes: Vec<u8>,
+    },
+    SendRequest {
+        recipient_agent_id: Uuid,
+        idempotency_key: String,
+        request: serde_json::Value,
+        ttl_seconds: u32,
+    },
+    GrantArtifact {
+        recipient_task_id: Uuid,
+        sha256: String,
+    },
+    ReadArtifact {
+        sha256: String,
+    },
+}
+
+/// Typed result from a fixed host tool. Artifact bytes are bounded by the
+/// dispatcher and are untrusted content when returned to an agent.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(
+    tag = "result",
+    content = "value",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
+pub enum TaskToolResult {
+    ArtifactPublished {
+        sha256: String,
+        size_bytes: u64,
+    },
+    RequestQueued {
+        recipient_task_id: Uuid,
+    },
+    ArtifactGranted {
+        recipient_task_id: Uuid,
+        sha256: String,
+        size_bytes: u64,
+    },
+    ArtifactRead {
+        sha256: String,
+        bytes: Vec<u8>,
+    },
+}
 
 #[derive(Debug, Error, Clone)]
 pub enum Error {

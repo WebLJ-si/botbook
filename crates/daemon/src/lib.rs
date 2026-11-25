@@ -101,3 +101,342 @@ pub fn install_panic_diagnostics(store: &Store) {
     }));
 }
 pub mod wizard;
+
+/// Serialized tool observations stay bounded before being returned to a driver.
+const MAX_TASK_TOOL_RESULT_JSON_BYTES: usize = 2 * 1024 * 1024;
+
+/// Run one task's fixed-schema host tools without waiting for other queued
+/// tasks. A bus request only enqueues its recipient; the current task yields
+/// by completing normally, allowing the single worker to claim that recipient.
+pub fn run_task_tool_loop(
+    organization: &mut botbook_store::OrgStore,
+    task_id: botbook_core::Uuid,
+    driver: &dyn botbook_drivers::AgentDriver,
+    input: &str,
+    session: Option<&botbook_core::SessionContext>,
+    context: &botbook_core::OrganizationContext,
+) -> botbook_core::Result<botbook_drivers::DriverResponse> {
+    use botbook_core::{Error, MAX_TASK_TOOL_CALLS};
+    use botbook_drivers::{AgentTurn, ToolObservation};
+
+    let mut observations = Vec::new();
+    let mut calls = 0usize;
+    let mut usage: Option<botbook_core::usage::TokenUsage> = None;
+    loop {
+        let turn = driver.turn_with_tools(input, session, Some(context), &observations)?;
+        match turn {
+            AgentTurn::Complete(mut response) => {
+                if let Some(turn_usage) = response.usage {
+                    usage = Some(add_usage(usage, turn_usage)?);
+                }
+                response.usage = usage;
+                return Ok(response);
+            }
+            AgentTurn::ToolCall {
+                call,
+                usage: turn_usage,
+            } => {
+                if calls >= MAX_TASK_TOOL_CALLS {
+                    return Err(Error::RateLimited);
+                }
+                calls += 1;
+                if let Some(turn_usage) = turn_usage {
+                    usage = Some(add_usage(usage, turn_usage)?);
+                }
+                let result = organization.execute_task_tool(task_id, call.clone())?;
+                let encoded = serde_json::to_vec(&result).map_err(|_| Error::Storage)?;
+                if encoded.len() > MAX_TASK_TOOL_RESULT_JSON_BYTES {
+                    return Err(Error::InvalidInput);
+                }
+                observations.push(ToolObservation { call, result });
+            }
+        }
+    }
+}
+
+fn add_usage(
+    previous: Option<botbook_core::usage::TokenUsage>,
+    next: botbook_core::usage::TokenUsage,
+) -> botbook_core::Result<botbook_core::usage::TokenUsage> {
+    let previous = previous.unwrap_or(botbook_core::usage::TokenUsage {
+        input: 0,
+        cached_input: 0,
+        output: 0,
+    });
+    if next.cached_input > next.input {
+        return Err(botbook_core::Error::InvalidInput);
+    }
+    Ok(botbook_core::usage::TokenUsage {
+        input: previous
+            .input
+            .checked_add(next.input)
+            .ok_or(botbook_core::Error::InvalidInput)?,
+        cached_input: previous
+            .cached_input
+            .checked_add(next.cached_input)
+            .ok_or(botbook_core::Error::InvalidInput)?,
+        output: previous
+            .output
+            .checked_add(next.output)
+            .ok_or(botbook_core::Error::InvalidInput)?,
+    })
+}
+
+#[cfg(test)]
+mod task_tool_tests {
+    use super::run_task_tool_loop;
+    use botbook_core::{
+        DriverKind, Error, Role, Scope, Secret, TaskToolCall, TaskToolResult, Uuid,
+    };
+    use botbook_drivers::{AgentDriver, AgentTurn, DriverResponse, ToolObservation};
+    use botbook_store::{OrgStore, Store};
+    use serde_json::json;
+    use tempfile::tempdir;
+
+    struct ScriptedA {
+        recipient: Uuid,
+    }
+    impl AgentDriver for ScriptedA {
+        fn name(&self) -> &'static str {
+            "scripted_mock_a"
+        }
+        fn answer_with_context(
+            &self,
+            _: &str,
+            _: Option<&botbook_core::SessionContext>,
+        ) -> botbook_core::Result<String> {
+            Err(Error::DriverUnavailable)
+        }
+        fn turn_with_tools(
+            &self,
+            _: &str,
+            _: Option<&botbook_core::SessionContext>,
+            _: Option<&botbook_core::OrganizationContext>,
+            observations: &[ToolObservation],
+        ) -> botbook_core::Result<AgentTurn> {
+            let turn = match observations.len() {
+                0 => AgentTurn::ToolCall {
+                    call: TaskToolCall::PublishArtifact {
+                        bytes: b"end-to-end handoff".to_vec(),
+                    },
+                    usage: None,
+                },
+                1 => {
+                    let TaskToolResult::ArtifactPublished { sha256, .. } = &observations[0].result
+                    else {
+                        return Err(Error::InvalidInput);
+                    };
+                    AgentTurn::ToolCall {
+                        call: TaskToolCall::SendRequest {
+                            recipient_agent_id: self.recipient,
+                            idempotency_key: "scripted-request-1".into(),
+                            request: json!({"artifact_sha256":sha256,"task":"verify file"}),
+                            ttl_seconds: 120,
+                        },
+                        usage: None,
+                    }
+                }
+                2 => {
+                    let TaskToolResult::ArtifactPublished { sha256, .. } = &observations[0].result
+                    else {
+                        return Err(Error::InvalidInput);
+                    };
+                    let TaskToolResult::RequestQueued { recipient_task_id } =
+                        observations[1].result
+                    else {
+                        return Err(Error::InvalidInput);
+                    };
+                    AgentTurn::ToolCall {
+                        call: TaskToolCall::GrantArtifact {
+                            recipient_task_id,
+                            sha256: sha256.clone(),
+                        },
+                        usage: None,
+                    }
+                }
+                _ => AgentTurn::Complete(DriverResponse::unmeasured(
+                    "A queued B and granted the exact artifact".into(),
+                )),
+            };
+            Ok(turn)
+        }
+    }
+
+    struct ScriptedB {
+        sha256: String,
+    }
+    impl AgentDriver for ScriptedB {
+        fn name(&self) -> &'static str {
+            "scripted_mock_b"
+        }
+        fn answer_with_context(
+            &self,
+            _: &str,
+            _: Option<&botbook_core::SessionContext>,
+        ) -> botbook_core::Result<String> {
+            Err(Error::DriverUnavailable)
+        }
+        fn turn_with_tools(
+            &self,
+            _: &str,
+            _: Option<&botbook_core::SessionContext>,
+            _: Option<&botbook_core::OrganizationContext>,
+            observations: &[ToolObservation],
+        ) -> botbook_core::Result<AgentTurn> {
+            if observations.is_empty() {
+                return Ok(AgentTurn::ToolCall {
+                    call: TaskToolCall::ReadArtifact {
+                        sha256: self.sha256.clone(),
+                    },
+                    usage: None,
+                });
+            }
+            let TaskToolResult::ArtifactRead { bytes, sha256 } = &observations[0].result else {
+                return Err(Error::InvalidInput);
+            };
+            if sha256 != &self.sha256 || bytes != b"end-to-end handoff" {
+                return Err(Error::InvalidInput);
+            }
+            Ok(AgentTurn::Complete(DriverResponse::unmeasured(
+                json!({"ok":true,"sha256":sha256,"bytes":bytes.len()}).to_string(),
+            )))
+        }
+    }
+
+    fn setup_room(org: &mut OrgStore, actor: &botbook_core::Principal) -> (Uuid, Uuid) {
+        let sender_agent = org.agents(actor).unwrap()[0].id;
+        let profile = org
+            .create_profile(actor, "scripted-b", DriverKind::Mock, false)
+            .unwrap();
+        let recipient_agent = org
+            .create_agent(actor, "scripted-b", profile.id)
+            .unwrap()
+            .id;
+        let room = org
+            .create_group_room(actor, "tool-room", &[sender_agent, recipient_agent])
+            .unwrap();
+        let mut policy = org.proactive_collaboration_policy(actor).unwrap();
+        policy.enabled = true;
+        policy.interval_seconds = 3600;
+        policy.cooldown_seconds = 3600;
+        policy.max_turns = 4;
+        policy.max_tasks_per_hour = 16;
+        org.set_proactive_collaboration_policy(actor, &policy)
+            .unwrap();
+        org.post_human_message(actor, room.id, "tool-root-a", "A task", None)
+            .unwrap();
+        assert!(org.dispatch_collaboration(None).unwrap() >= 1);
+        (sender_agent, recipient_agent)
+    }
+
+    #[test]
+    fn daemon_mock_task_hands_artifact_to_next_queue_claim_and_persists_response() {
+        let directory = tempdir().unwrap();
+        let store = Store::new(directory.path()).unwrap();
+        let (org_id, token) = store
+            .bootstrap(
+                "tool test org",
+                "owner",
+                &Secret::new("correct horse battery staple".into()),
+            )
+            .unwrap();
+        let mut org = store.open(org_id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        assert_eq!(actor.role, Role::Owner);
+        assert_eq!(actor.scope, Scope::Admin);
+        let (sender_agent, configured_recipient) = setup_room(&mut org, &actor);
+
+        let claimed_a = org.claim().unwrap().unwrap();
+        assert!(claimed_a.input.contains("A task"));
+        let task_a = claimed_a.id;
+        let recipient_agent = if claimed_a.agent_id == configured_recipient {
+            sender_agent
+        } else {
+            configured_recipient
+        };
+        let mut organization = org.organization_context_for_task(task_a).unwrap();
+        organization.collaboration = org.collaboration_context_for_task(task_a).unwrap();
+        let response_a = run_task_tool_loop(
+            &mut org,
+            task_a,
+            &ScriptedA {
+                recipient: recipient_agent,
+            },
+            &claimed_a.input,
+            None,
+            &organization,
+        )
+        .unwrap();
+        assert!(
+            org.complete_collaboration_task(task_a, &response_a.answer)
+                .unwrap()
+        );
+
+        let created_request = org
+            .agent_bus_request(&actor, task_a, "scripted-request-1")
+            .unwrap();
+        let request_id = created_request.id;
+        drop(org);
+        let mut org = store.open(org_id).unwrap();
+        org.recover().unwrap();
+        let after_a_restart = org
+            .agent_bus_request(&actor, task_a, "scripted-request-1")
+            .unwrap();
+        assert_eq!(after_a_restart.id, request_id);
+
+        let claimed_b = loop {
+            let next = org.claim().unwrap().unwrap();
+            if next.input.contains("Inter-agent request payload") {
+                break next;
+            }
+            if !org
+                .complete_collaboration_task(next.id, "bounded unrelated task")
+                .unwrap()
+            {
+                org.complete(next.id, "bounded unrelated task").unwrap();
+            }
+        };
+        let bus_request = org
+            .agent_bus_request(&actor, task_a, "scripted-request-1")
+            .unwrap();
+        assert_eq!(bus_request.task_id, claimed_b.id);
+        let payload = claimed_b.input.split_once('\n').unwrap().1;
+        let envelope: serde_json::Value = serde_json::from_str(payload).unwrap();
+        let sha256 = envelope["request"]["artifact_sha256"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let mut organization = org.organization_context_for_task(claimed_b.id).unwrap();
+        organization.collaboration = org.collaboration_context_for_task(claimed_b.id).unwrap();
+        let response_b = run_task_tool_loop(
+            &mut org,
+            claimed_b.id,
+            &ScriptedB { sha256 },
+            &claimed_b.input,
+            None,
+            &organization,
+        )
+        .unwrap();
+        if !org
+            .complete_collaboration_task(claimed_b.id, &response_b.answer)
+            .unwrap()
+        {
+            org.complete(claimed_b.id, &response_b.answer).unwrap();
+        }
+        let stored = org
+            .agent_bus_request(&actor, task_a, "scripted-request-1")
+            .unwrap();
+        assert_eq!(stored.response.as_ref().unwrap()["ok"], true);
+        assert_eq!(stored.id, request_id);
+
+        drop(org);
+        let mut reopened = store.open(org_id).unwrap();
+        reopened.recover().unwrap();
+        let after_restart = reopened
+            .agent_bus_request(&actor, task_a, "scripted-request-1")
+            .unwrap();
+        assert_eq!(after_restart.id, request_id);
+        assert_eq!(after_restart.task_id, claimed_b.id);
+        assert_eq!(after_restart.response.unwrap()["ok"], true);
+    }
+}

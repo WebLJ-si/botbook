@@ -195,6 +195,16 @@ impl OrgStore {
             tx.commit().map_err(storage)?;
             return Ok(request);
         }
+        let already_sent: bool = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM agent_bus_requests WHERE sender_task_id=?1)",
+                [sender_task_id.to_string()],
+                |row| row.get(0),
+            )
+            .map_err(storage)?;
+        if already_sent {
+            return Err(Error::RateLimited);
+        }
         let room = uuid(room_id)?;
         if !collaboration::member_agent(&tx, room, recipient_agent_id)? {
             return Err(Error::Forbidden);

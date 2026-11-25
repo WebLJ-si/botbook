@@ -13,6 +13,8 @@ cargo test -p botbook-store shared_room_message_has_one_owner_and_only_that_task
 cargo test -p botbook-store message_owner_migration_backfills_deterministically_and_retires_only_pending_losers
 cargo test -p botbook-store migration_22_to_32_restores_route_attempt_indexes_and_new_task_columns
 cargo test -p botbook-store bus::tests
+cargo test -p botbook-store typed_task_tools_are_task_scoped_and_stop_bus_ping_pong
+cargo test -p botbook-daemon daemon_mock_task_hands_artifact_to_next_queue_claim_and_persists_response
 cargo test -p botbook-store periodic_dispatch_is_bounded_by_hourly_budget_and_survives_restart
 cargo test -p botbook-api rooms_filter_group_history_and_human_posts_are_idempotent_without_impersonation
 
@@ -20,8 +22,9 @@ cargo test -p botbook-api rooms_filter_group_history_and_human_posts_are_idempot
 sh scripts/check-core.sh
 
 printf '%s\n' 'DONE: F3 shared-room messages have one persisted task owner, and non-owner tasks cannot be claimed or authorized.'
-printf '%s\n' 'PARTIAL: Store-level room-scoped bus requests create one recipient task atomically, bound structured JSON, deduplicate by sender task/key, recover delivery after restart, enforce deadlines, and store structured responses. Deadlines reject pending work and late responses but do not interrupt an already-running task. Agent-facing send/poll tools and a full request/response conversation loop remain NOT DONE.'
-printf '%s\n' 'PARTIAL: immutable same-room task-pair artifact grants now authorize only the exact running recipient task and re-verify SHA-256/size on read; storage survives restart. Agent runtime inclusion and agent-facing artifact tools remain NOT DONE; the direct upload/download API remains admin-only.'
-printf '%s\n' 'NOT DONE: structured task results, delegation permissions/departments, chat questions/buttons, schema-backed collections/natural-key upserts, and ping-pong loop prevention are not implemented.'
+printf '%s\n' 'PARTIAL: Store-level room-scoped bus requests create one recipient task atomically, bound structured JSON, deduplicate by sender task/key, recover delivery after restart, enforce deadlines, and store structured responses. The typed daemon tool loop can enqueue one request and stop recipient forwarding. The single worker lets A yield before B runs; durable sender continuation/response delivery back to A remains NOT DONE.'
+printf '%s\n' 'PARTIAL: immutable same-room task-pair artifact grants authorize only the exact running recipient task and re-verify SHA-256/size on read. The typed daemon tools publish, grant and read bounded content; direct upload/download API remains admin-only.'
+printf '%s\n' 'PARTIAL: fixed typed host tools and an eight-call daemon loop are exercised by a deterministic mock A-to-B queue flow. B stores a structured response and reads the exact granted artifact after A yields. The sender does not resume to receive that response; CLI/ACP/OpenAI adapters remain text-only, and bus recipient forwarding is denied.'
+printf '%s\n' 'NOT DONE: complete structured task-result schemas, delegation permissions/departments, chat questions/buttons, and schema-backed collections/natural-key upserts are not implemented.'
 printf '%s\n' 'NOT DONE: internal F3 requirements remain; this gate intentionally exits nonzero until they are implemented and verified.'
 exit 1
