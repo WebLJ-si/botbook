@@ -34,7 +34,7 @@ Status vocabulary: DONE only with evidence; PARTIAL; NOT DONE; COULD NOT TEST (e
 - [x] Default-off, owner-configured OpenAI-compatible text endpoint driver, verified with fixed loopback HTTP fixtures. Actual local model installation/GPU and live provider responses remain COULD NOT TEST.
 - [x] Durable per-attempt token observations and administrator per-profile/per-agent usage API; unknown quota/EUR values remain null. This is recorded execution data, not budget enforcement or runtime fallback.
 - [ ] Multiple isolated profiles, router/fallbacks, context/handoff, endpoint and ACP drivers.
-- [x] Typed per-user response language/detail preferences with authenticated API, revision checks, audit and frozen untrusted task context (branch `codex/user-response-preferences`; tests/docs being completed).
+- [x] Typed per-user response language/detail preferences with authenticated API, revision checks, audit and frozen untrusted task context; store defaults/revision/audit test and UI/API handoff docs are complete on branch `codex/user-response-preferences`.
 - [ ] Local installation/GPU limits, usage/budgets, login expiry, versions, advanced preferences/routing, observe-only protection, optional containers.
 - [ ] scripts/gate-f2.sh.
 
