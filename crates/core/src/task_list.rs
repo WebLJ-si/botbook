@@ -7,6 +7,7 @@ use utoipa::ToSchema;
 #[serde(rename_all = "snake_case")]
 pub enum TaskStateFilter {
     AwaitingApproval,
+    WaitingBus,
     Queued,
     Running,
     Completed,
@@ -16,6 +17,7 @@ impl TaskStateFilter {
     pub fn key(self) -> &'static str {
         match self {
             Self::AwaitingApproval => "awaiting_approval",
+            Self::WaitingBus => "waiting_bus",
             Self::Queued => "queued",
             Self::Running => "running",
             Self::Completed => "completed",

@@ -233,10 +233,12 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                         Execution::Mechanical { operation } => {
                             botbook_drivers::mechanical::run(operation, &task.input)
                                 .map(botbook_drivers::DriverResponse::unmeasured)
+                                .map(botbook_daemon::TaskRunOutcome::Complete)
                         }
                     };
                     match result {
-                        Ok(response) => {
+                        Ok(botbook_daemon::TaskRunOutcome::WaitingForBus) => {}
+                        Ok(botbook_daemon::TaskRunOutcome::Complete(response)) => {
                             if let Some(tokens) = response.usage {
                                 org.record_task_tokens(task.id, tokens)?;
                             }

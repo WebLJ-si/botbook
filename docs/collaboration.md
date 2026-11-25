@@ -36,6 +36,14 @@ A policy administrator cannot authorize another human's paid profile. Each owner
 
 Local OpenAI-compatible endpoints may join organization/group discussions after their owner explicitly grants the agent collaboration consent. The endpoint must currently be enabled with source `local`; policy alone is insufficient. Every endpoint configuration update revokes its grants and old tasks retain their original revision, preventing regrant from redirecting queued work to changed settings. API-key endpoints remain excluded. See [endpoint consent and limits](endpoints.md).
 
+### One durable agent request
+
+The task-scoped host tools cap published and returned artifact content at 32 KiB. The HTTP artifact API has a separate 32 MiB administrative limit. Tool calls are checkpointed in order with a maximum of eight calls per task; retries use the same stored result for a completed intent, while publish, request, grant, and result operations have idempotent store behavior if a process stops after the side effect but before saving its result.
+
+A sender may enqueue one request, then finish local handoff work such as granting the exact queued recipient task an artifact. When its provider turn ends while the request is active, the daemon stores a durable suspension marker and leaves the sender queued with a far-future `not_before`. The queue excludes senders whose marker points to an active request. A terminal response, failure, expiry, or authority revocation changes the request and wakes the same sender task in one SQLite transaction. API task reads and filters project that internal queued state as `waiting_bus` while the marker's request remains active.
+
+On resume, the daemon revalidates the original collaboration authority and replays the bounded tool ledger. The original request observation becomes a `RequestFinished` observation containing the terminal state and any structured response; the resumed schema omits `send_request`, so a second delegation is rejected. The deterministic mock flow covers a daemon restart before recipient execution, recipient artifact read and response, and reclaiming the same sender task. Provider usage observed in the initial run is recorded before the sender is suspended; a process crash between usage recording and the suspension transaction may leave the task runnable, but the per-attempt ledger preserves that measurement and durable tool intents prevent repeated side effects.
+
 ## Organizations on different machines
 
 Use the separate organization deployment manifest and private DATA_DIR volume described in organization-deployment.md. Organization and node IDs are metadata, not authentication. Profiles and credentials are independent per deployment.

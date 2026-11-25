@@ -105,9 +105,14 @@ pub mod wizard;
 /// Serialized tool observations stay bounded before being returned to a driver.
 const MAX_TASK_TOOL_RESULT_JSON_BYTES: usize = 2 * 1024 * 1024;
 
+pub enum TaskRunOutcome {
+    Complete(botbook_drivers::DriverResponse),
+    WaitingForBus,
+}
+
 /// Run one task's fixed-schema host tools without waiting for other queued
-/// tasks. A bus request only enqueues its recipient; the current task yields
-/// by completing normally, allowing the single worker to claim that recipient.
+/// tasks. A sender may finish local handoff work after enqueueing its one bus
+/// request, then suspend the same task while the worker claims the recipient.
 pub fn run_task_tool_loop(
     organization: &mut botbook_store::OrgStore,
     task_id: botbook_core::Uuid,
@@ -115,13 +120,34 @@ pub fn run_task_tool_loop(
     input: &str,
     session: Option<&botbook_core::SessionContext>,
     context: &botbook_core::OrganizationContext,
-) -> botbook_core::Result<botbook_drivers::DriverResponse> {
+) -> botbook_core::Result<TaskRunOutcome> {
     use botbook_core::{Error, MAX_TASK_TOOL_CALLS};
     use botbook_drivers::{AgentTurn, ToolObservation};
 
     let mut observations = Vec::new();
-    let mut calls = 0usize;
+    let history = organization.task_tool_history(task_id)?;
+    if history.len() > MAX_TASK_TOOL_CALLS {
+        return Err(Error::RateLimited);
+    }
+    let mut calls = history.len();
     let mut usage: Option<botbook_core::usage::TokenUsage> = None;
+    for (sequence, checkpoint) in history.into_iter().enumerate() {
+        let result = if let Some(result) = checkpoint.result {
+            result
+        } else {
+            let result =
+                match organization.begin_task_tool_call(task_id, sequence, &checkpoint.call)? {
+                    Some(result) => result,
+                    None => organization.execute_task_tool(task_id, checkpoint.call.clone())?,
+                };
+            organization.finish_task_tool_call(task_id, sequence, &result)?;
+            result
+        };
+        observations.push(ToolObservation {
+            call: checkpoint.call,
+            result,
+        });
+    }
     loop {
         let tool_access = organization.task_tool_access(task_id)?;
         let turn =
@@ -131,8 +157,57 @@ pub fn run_task_tool_loop(
                 if let Some(turn_usage) = response.usage {
                     usage = Some(add_usage(usage, turn_usage)?);
                 }
+                let access = organization.task_tool_access(task_id)?;
+                if access == botbook_core::TaskToolAccess::CollaborationAwaitingBus {
+                    let recipient_task = observations.iter().find_map(|observation| {
+                        match (&observation.call, &observation.result) {
+                            (
+                                botbook_core::TaskToolCall::SendRequest { .. },
+                                botbook_core::TaskToolResult::RequestQueued { recipient_task_id },
+                            ) => Some(*recipient_task_id),
+                            _ => None,
+                        }
+                    });
+                    if let Some(tokens) = usage {
+                        organization.record_task_tokens(task_id, tokens)?;
+                    }
+                    organization
+                        .suspend_for_bus_response(task_id, recipient_task.ok_or(Error::Storage)?)?;
+                    return Ok(TaskRunOutcome::WaitingForBus);
+                }
+                if observations.iter().any(|observation| {
+                    matches!(
+                        (&observation.call, &observation.result),
+                        (
+                            botbook_core::TaskToolCall::SendRequest { .. },
+                            botbook_core::TaskToolResult::RequestQueued { .. }
+                        )
+                    )
+                }) {
+                    let refreshed = organization.task_tool_history(task_id)?;
+                    if refreshed.iter().any(|checkpoint| {
+                        matches!(
+                            (&checkpoint.call, &checkpoint.result),
+                            (
+                                botbook_core::TaskToolCall::SendRequest { .. },
+                                Some(botbook_core::TaskToolResult::RequestFinished { .. })
+                            )
+                        )
+                    }) {
+                        observations = refreshed
+                            .into_iter()
+                            .filter_map(|checkpoint| {
+                                checkpoint.result.map(|result| ToolObservation {
+                                    call: checkpoint.call,
+                                    result,
+                                })
+                            })
+                            .collect();
+                        continue;
+                    }
+                }
                 response.usage = usage;
-                return Ok(response);
+                return Ok(TaskRunOutcome::Complete(response));
             }
             AgentTurn::ToolCall {
                 call,
@@ -141,11 +216,19 @@ pub fn run_task_tool_loop(
                 if calls >= MAX_TASK_TOOL_CALLS {
                     return Err(Error::RateLimited);
                 }
+                let sequence = calls;
                 calls += 1;
                 if let Some(turn_usage) = turn_usage {
                     usage = Some(add_usage(usage, turn_usage)?);
                 }
-                let result = organization.execute_task_tool(task_id, call.clone())?;
+                let result = match organization.begin_task_tool_call(task_id, sequence, &call)? {
+                    Some(result) => result,
+                    None => {
+                        let result = organization.execute_task_tool(task_id, call.clone())?;
+                        organization.finish_task_tool_call(task_id, sequence, &result)?;
+                        result
+                    }
+                };
                 let encoded = serde_json::to_vec(&result).map_err(|_| Error::Storage)?;
                 if encoded.len() > MAX_TASK_TOOL_RESULT_JSON_BYTES {
                     return Err(Error::InvalidInput);
@@ -189,6 +272,7 @@ mod task_tool_tests {
     use super::run_task_tool_loop;
     use botbook_core::{
         DriverKind, Error, Role, Scope, Secret, TaskToolCall, TaskToolResult, Uuid,
+        task_list::TaskStateFilter,
     };
     use botbook_drivers::{AgentDriver, AgentTurn, DriverResponse, ToolObservation};
     use botbook_store::{OrgStore, Store};
@@ -217,8 +301,20 @@ mod task_tool_tests {
             tool_access: botbook_core::TaskToolAccess,
             observations: &[ToolObservation],
         ) -> botbook_core::Result<AgentTurn> {
-            if tool_access != botbook_core::TaskToolAccess::CollaborationOwner {
+            if !matches!(
+                tool_access,
+                botbook_core::TaskToolAccess::CollaborationOwner
+                    | botbook_core::TaskToolAccess::CollaborationAwaitingBus
+                    | botbook_core::TaskToolAccess::CollaborationContinuation
+            ) {
                 return Err(Error::Forbidden);
+            }
+            if observations.iter().any(|observation| {
+                matches!(observation.result, TaskToolResult::RequestFinished { .. })
+            }) {
+                return Ok(AgentTurn::Complete(DriverResponse::unmeasured(
+                    "A received B's response".into(),
+                )));
             }
             let turn = match observations.len() {
                 0 => AgentTurn::ToolCall {
@@ -377,10 +473,16 @@ mod task_tool_tests {
             &organization,
         )
         .unwrap();
-        assert!(
-            org.complete_collaboration_task(task_a, &response_a.answer)
-                .unwrap()
-        );
+        assert!(matches!(response_a, super::TaskRunOutcome::WaitingForBus));
+        assert_eq!(org.task(&actor, task_a).unwrap().state, "waiting_bus");
+        let waiting = org
+            .list_tasks(&actor, None, Some(TaskStateFilter::WaitingBus), 100)
+            .unwrap();
+        assert!(waiting.tasks.iter().any(|task| task.id == task_a));
+        let queued = org
+            .list_tasks(&actor, None, Some(TaskStateFilter::Queued), 100)
+            .unwrap();
+        assert!(!queued.tasks.iter().any(|task| task.id == task_a));
 
         let created_request = org
             .agent_bus_request(&actor, task_a, "scripted-request-1")
@@ -427,6 +529,9 @@ mod task_tool_tests {
             &organization,
         )
         .unwrap();
+        let super::TaskRunOutcome::Complete(response_b) = response_b else {
+            panic!("recipient should complete without another bus request");
+        };
         if !org
             .complete_collaboration_task(claimed_b.id, &response_b.answer)
             .unwrap()
@@ -438,6 +543,39 @@ mod task_tool_tests {
             .unwrap();
         assert_eq!(stored.response.as_ref().unwrap()["ok"], true);
         assert_eq!(stored.id, request_id);
+
+        drop(org);
+        let mut org = store.open(org_id).unwrap();
+        org.recover().unwrap();
+        let response_after_restart = org
+            .agent_bus_request(&actor, task_a, "scripted-request-1")
+            .unwrap();
+        assert_eq!(response_after_restart.id, request_id);
+        assert_eq!(response_after_restart.response.unwrap()["ok"], true);
+
+        let claimed_a_again = org.claim().unwrap().unwrap();
+        assert_eq!(claimed_a_again.id, task_a);
+        let mut organization = org.organization_context_for_task(task_a).unwrap();
+        organization.collaboration = org.collaboration_context_for_task(task_a).unwrap();
+        let resumed_a = run_task_tool_loop(
+            &mut org,
+            task_a,
+            &ScriptedA {
+                recipient: recipient_agent,
+            },
+            &claimed_a_again.input,
+            None,
+            &organization,
+        )
+        .unwrap();
+        let super::TaskRunOutcome::Complete(resumed_a) = resumed_a else {
+            panic!("sender should complete after replaying the response");
+        };
+        assert_eq!(org.task_tool_history(task_a).unwrap().len(), 3);
+        assert!(
+            org.complete_collaboration_task(task_a, &resumed_a.answer)
+                .unwrap()
+        );
 
         drop(org);
         let mut reopened = store.open(org_id).unwrap();

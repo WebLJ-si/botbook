@@ -3,10 +3,22 @@
 use crate::{OrgStore, bus, collaboration, storage, validate_actor};
 use botbook_core::{Error, Principal, Result, TaskToolAccess, TaskToolCall, TaskToolResult, Uuid};
 use rusqlite::{OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+
+const MAX_TOOL_CALL_JSON_BYTES: usize = 256 * 1024;
+const MAX_TOOL_RESULT_JSON_BYTES: usize = 2 * 1024 * 1024;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct TaskToolCheckpoint {
+    pub call: TaskToolCall,
+    pub result: Option<TaskToolResult>,
+}
 
 /// Tool payloads and returned artifact content are capped independently from
 /// the larger administrative artifact API.
-pub const MAX_TASK_TOOL_ARTIFACT_BYTES: usize = 1024 * 1024;
+/// Keep JSON-encoded byte arrays below the persistent call/result limits and
+/// match the OpenAI-compatible adapter's argument bound.
+pub const MAX_TASK_TOOL_ARTIFACT_BYTES: usize = 32 * 1024;
 
 impl OrgStore {
     /// Returns only a schema-selection hint derived from live task provenance.
@@ -24,6 +36,282 @@ impl OrgStore {
             return Ok(TaskToolAccess::None);
         }
         self.task_tool_actor(task_id).map(|(_, access)| access)
+    }
+
+    /// Persist a typed call intent before executing it. Retrying the same task
+    /// sequence returns its durable result, or the same intent if interrupted.
+    pub fn begin_task_tool_call(
+        &mut self,
+        task_id: Uuid,
+        sequence: usize,
+        call: &TaskToolCall,
+    ) -> Result<Option<TaskToolResult>> {
+        if sequence >= botbook_core::MAX_TASK_TOOL_CALLS {
+            return Err(Error::RateLimited);
+        }
+        let (actor, access) = self.task_tool_actor(task_id)?;
+        if !tool_allowed(access, call) {
+            return Err(Error::Forbidden);
+        }
+        let encoded = serde_json::to_vec(call).map_err(storage)?;
+        if encoded.len() > MAX_TOOL_CALL_JSON_BYTES {
+            return Err(Error::InvalidInput);
+        }
+        let encoded = String::from_utf8(encoded).map_err(storage)?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        validate_actor(&tx, &actor)?;
+        let running: bool = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1 AND state='running')",
+                [task_id.to_string()],
+                |row| row.get(0),
+            )
+            .map_err(storage)?;
+        if !running {
+            return Err(Error::Conflict);
+        }
+        let existing: Option<(String, Option<String>)> = tx
+            .query_row(
+                "SELECT call_json,result_json FROM task_tool_calls WHERE task_id=?1 AND sequence=?2",
+                params![task_id.to_string(), sequence as i64],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(storage)?;
+        if let Some((old_call, result)) = existing {
+            if old_call != encoded {
+                return Err(Error::Conflict);
+            }
+            let result = result
+                .map(|value| serde_json::from_str(&value).map_err(storage))
+                .transpose()?;
+            tx.commit().map_err(storage)?;
+            return Ok(result);
+        }
+        let expected: i64 = tx
+            .query_row(
+                "SELECT COUNT(*) FROM task_tool_calls WHERE task_id=?1",
+                [task_id.to_string()],
+                |row| row.get(0),
+            )
+            .map_err(storage)?;
+        if expected != sequence as i64 {
+            return Err(Error::Conflict);
+        }
+        tx.execute(
+            "INSERT INTO task_tool_calls(task_id,sequence,call_json,created_at) VALUES(?1,?2,?3,?4)",
+            params![task_id.to_string(), sequence as i64, encoded, crate::now()?],
+        )
+        .map_err(storage)?;
+        tx.commit().map_err(storage)?;
+        Ok(None)
+    }
+
+    /// Store the bounded result for a previously committed tool intent.
+    pub fn finish_task_tool_call(
+        &mut self,
+        task_id: Uuid,
+        sequence: usize,
+        result: &TaskToolResult,
+    ) -> Result<()> {
+        let (actor, _) = self.task_tool_actor(task_id)?;
+        let encoded = serde_json::to_vec(result).map_err(storage)?;
+        if encoded.len() > MAX_TOOL_RESULT_JSON_BYTES {
+            return Err(Error::InvalidInput);
+        }
+        let encoded = String::from_utf8(encoded).map_err(storage)?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        validate_actor(&tx, &actor)?;
+        let previous: Option<Option<String>> = tx
+            .query_row(
+                "SELECT result_json FROM task_tool_calls WHERE task_id=?1 AND sequence=?2",
+                params![task_id.to_string(), sequence as i64],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(storage)?;
+        match previous {
+            None => return Err(Error::NotFound),
+            Some(Some(old)) if old == encoded => return tx.commit().map_err(storage),
+            Some(Some(_)) => return Err(Error::Conflict),
+            Some(None) => {}
+        }
+        if tx.execute(
+            "UPDATE task_tool_calls SET result_json=?1 WHERE task_id=?2 AND sequence=?3 AND result_json IS NULL",
+            params![encoded, task_id.to_string(), sequence as i64],
+        ).map_err(storage)? != 1 {
+            return Err(Error::Conflict);
+        }
+        tx.commit().map_err(storage)
+    }
+
+    /// Read ordered, bounded tool history for a running task. A terminal bus
+    /// result replaces its original queued observation for safe model replay.
+    pub fn task_tool_history(&self, task_id: Uuid) -> Result<Vec<TaskToolCheckpoint>> {
+        if self.task_tool_access(task_id)? == TaskToolAccess::None {
+            return Ok(Vec::new());
+        }
+        let (actor, _) = self.task_tool_actor(task_id)?;
+        let tx = self.conn.unchecked_transaction().map_err(storage)?;
+        validate_actor(&tx, &actor)?;
+        let mut history = Vec::new();
+        {
+            let mut stmt = tx
+                .prepare("SELECT call_json,result_json FROM task_tool_calls WHERE task_id=?1 ORDER BY sequence")
+                .map_err(storage)?;
+            let rows = stmt
+                .query_map([task_id.to_string()], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+                })
+                .map_err(storage)?;
+            for row in rows {
+                let (call, result) = row.map_err(storage)?;
+                let call: TaskToolCall = serde_json::from_str(&call).map_err(storage)?;
+                let mut result: Option<TaskToolResult> = result
+                    .map(|value| serde_json::from_str(&value).map_err(storage))
+                    .transpose()?;
+                if let (
+                    TaskToolCall::SendRequest {
+                        idempotency_key, ..
+                    },
+                    Some(TaskToolResult::RequestQueued { .. }),
+                ) = (&call, &result)
+                {
+                    let terminal: Option<(String, Option<String>)> = tx
+                        .query_row(
+                            "SELECT state,response_json FROM agent_bus_requests WHERE sender_task_id=?1 AND idempotency_key=?2 AND state IN ('completed','failed','expired')",
+                            params![task_id.to_string(), idempotency_key],
+                            |row| Ok((row.get(0)?, row.get(1)?)),
+                        )
+                        .optional()
+                        .map_err(storage)?;
+                    if let Some((state, response)) = terminal {
+                        result = Some(TaskToolResult::RequestFinished {
+                            state,
+                            response: response
+                                .map(|value| serde_json::from_str(&value).map_err(storage))
+                                .transpose()?,
+                        });
+                    }
+                }
+                history.push(TaskToolCheckpoint { call, result });
+            }
+        }
+        tx.commit().map_err(storage)?;
+        Ok(history)
+    }
+
+    /// Suspend the same sender task without occupying the single queue worker.
+    pub fn suspend_for_bus_response(
+        &mut self,
+        sender_task: Uuid,
+        recipient_task: Uuid,
+    ) -> Result<()> {
+        let (_, access) = self.task_tool_actor(sender_task)?;
+        if !matches!(
+            access,
+            TaskToolAccess::CollaborationOwner | TaskToolAccess::CollaborationAwaitingBus
+        ) {
+            return Err(Error::Forbidden);
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        let token: String = tx
+            .query_row(
+                "SELECT d.authorization_token_id FROM collaboration_dispatch d JOIN collaboration_message_owners o ON o.task_id=d.task_id JOIN tasks t ON t.id=d.task_id WHERE d.task_id=?1 AND t.state='running'",
+                [sender_task.to_string()],
+                |row| row.get(0),
+            )
+            .map_err(storage)?;
+        let _actor = current_tool_actor(&tx, &token)?;
+        collaboration::authorize_collaboration_task(&tx, sender_task)?;
+        let request: Option<(String, String)> = tx
+            .query_row(
+                "SELECT id,state FROM agent_bus_requests WHERE sender_task_id=?1 AND task_id=?2",
+                params![sender_task.to_string(), recipient_task.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(storage)?;
+        let Some((request_id, state)) = request else {
+            return Err(Error::NotFound);
+        };
+        if !matches!(
+            state.as_str(),
+            "queued" | "awaiting_approval" | "delivering"
+        ) {
+            return Err(Error::Conflict);
+        }
+        let matching_request: bool = {
+            let mut stmt = tx
+                .prepare("SELECT call_json,result_json FROM task_tool_calls WHERE task_id=?1")
+                .map_err(storage)?;
+            let rows = stmt
+                .query_map([sender_task.to_string()], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+                })
+                .map_err(storage)?;
+            let mut matched = false;
+            for row in rows {
+                let (call, result) = row.map_err(storage)?;
+                let call: TaskToolCall = serde_json::from_str(&call).map_err(storage)?;
+                let result: Option<TaskToolResult> = result
+                    .map(|json| serde_json::from_str(&json).map_err(storage))
+                    .transpose()?;
+                if matches!(
+                    (call, result),
+                    (
+                        TaskToolCall::SendRequest { .. },
+                        Some(TaskToolResult::RequestQueued { recipient_task_id: result_task })
+                    ) if result_task == recipient_task
+                ) {
+                    matched = true;
+                    break;
+                }
+            }
+            matched
+        };
+        if !matching_request {
+            return Err(Error::Forbidden);
+        }
+        tx.execute(
+            "INSERT INTO agent_bus_suspensions(task_id,request_id,created_at) VALUES(?1,?2,?3) ON CONFLICT(task_id) DO NOTHING",
+            params![sender_task.to_string(), request_id, crate::now()?],
+        )
+        .map_err(storage)?;
+        let saved_request: String = tx
+            .query_row(
+                "SELECT request_id FROM agent_bus_suspensions WHERE task_id=?1",
+                [sender_task.to_string()],
+                |row| row.get(0),
+            )
+            .map_err(storage)?;
+        if saved_request != request_id {
+            return Err(Error::Conflict);
+        }
+        if tx.execute(
+            "UPDATE tasks SET state='queued',not_before=9223372036854775807 WHERE id=?1 AND state='running'",
+            [sender_task.to_string()],
+        ).map_err(storage)? != 1 {
+            return Err(Error::Conflict);
+        }
+        crate::audit(
+            &tx,
+            "daemon",
+            "agent_bus.sender_waiting",
+            &sender_task.to_string(),
+        )?;
+        crate::usage::finish(&tx, sender_task, "deferred")?;
+        crate::event(&tx, sender_task, "waiting", "agent_bus_response")?;
+        tx.commit().map_err(storage)
     }
 
     /// Dispatch one typed operation for the currently running task.
@@ -138,8 +426,31 @@ impl OrgStore {
             if !creator_matches {
                 return Err(Error::Forbidden);
             }
+            let resumed: bool = tx
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM agent_bus_suspensions s JOIN agent_bus_requests b ON b.id=s.request_id WHERE s.task_id=?1 AND b.state IN ('completed','failed','expired'))",
+                    [task_id.to_string()],
+                    |row| row.get(0),
+                )
+                .map_err(storage)?;
+            let awaiting_bus: bool = tx
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM agent_bus_requests WHERE sender_task_id=?1 AND state IN ('awaiting_approval','queued','delivering'))",
+                    [task_id.to_string()],
+                    |row| row.get(0),
+                )
+                .map_err(storage)?;
             tx.commit().map_err(storage)?;
-            return Ok((actor, TaskToolAccess::CollaborationOwner));
+            return Ok((
+                actor,
+                if resumed {
+                    TaskToolAccess::CollaborationContinuation
+                } else if awaiting_bus {
+                    TaskToolAccess::CollaborationAwaitingBus
+                } else {
+                    TaskToolAccess::CollaborationOwner
+                },
+            ));
         }
 
         let bus_provenance: Option<(String, String, String, String)> = tx
@@ -183,6 +494,19 @@ fn tool_allowed(access: TaskToolAccess, call: &TaskToolCall) -> bool {
             call,
             TaskToolCall::PublishArtifact { .. }
                 | TaskToolCall::SendRequest { .. }
+                | TaskToolCall::GrantArtifact { .. }
+                | TaskToolCall::SubmitResult { .. }
+        ),
+        TaskToolAccess::CollaborationAwaitingBus => matches!(
+            call,
+            TaskToolCall::PublishArtifact { .. }
+                | TaskToolCall::SendRequest { .. }
+                | TaskToolCall::GrantArtifact { .. }
+                | TaskToolCall::SubmitResult { .. }
+        ),
+        TaskToolAccess::CollaborationContinuation => matches!(
+            call,
+            TaskToolCall::PublishArtifact { .. }
                 | TaskToolCall::GrantArtifact { .. }
                 | TaskToolCall::SubmitResult { .. }
         ),

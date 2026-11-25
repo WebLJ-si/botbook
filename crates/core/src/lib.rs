@@ -33,6 +33,10 @@ pub const MAX_TASK_TOOL_CALLS: usize = 8;
 pub enum TaskToolAccess {
     None,
     CollaborationOwner,
+    /// A sender has queued its one request and may finish local handoff work before suspending.
+    CollaborationAwaitingBus,
+    /// A sender resumed after its one bus request; it can finish but cannot re-delegate.
+    CollaborationContinuation,
     BusRecipient,
 }
 
@@ -84,6 +88,11 @@ pub enum TaskToolResult {
     },
     RequestQueued {
         recipient_task_id: Uuid,
+    },
+    /// Replayed result of a prior request after the bus task reached a terminal state.
+    RequestFinished {
+        state: String,
+        response: Option<serde_json::Value>,
     },
     ArtifactGranted {
         recipient_task_id: Uuid,

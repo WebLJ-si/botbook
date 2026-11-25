@@ -23,14 +23,19 @@ impl OrgStore {
         let tx = self.conn.unchecked_transaction().map_err(storage)?;
         validate_actor(&tx, actor)?;
         // These SQL fragments are internal constants; no caller-controlled SQL is interpolated.
-        let state_clause = if state.is_some() {
-            "AND t.state=?3"
-        } else {
-            "AND ?3 IS NULL"
+        let state_clause = match state {
+            Some(TaskStateFilter::WaitingBus) => {
+                "AND EXISTS(SELECT 1 FROM agent_bus_suspensions s JOIN agent_bus_requests b ON b.id=s.request_id WHERE s.task_id=t.id AND b.state IN ('awaiting_approval','queued','delivering'))"
+            }
+            Some(TaskStateFilter::Queued) => {
+                "AND t.state='queued' AND NOT EXISTS(SELECT 1 FROM agent_bus_suspensions s JOIN agent_bus_requests b ON b.id=s.request_id WHERE s.task_id=t.id AND b.state IN ('awaiting_approval','queued','delivering'))"
+            }
+            Some(_) => "AND t.state=?3",
+            None => "AND ?3 IS NULL",
         };
         let shared_clause = if guest { "AND t.shared=1" } else { "" };
         let sql = format!(
-            "SELECT t.enqueue_seq,t.id,t.state,t.shared,json_extract(t.execution,'$.kind'),t.error_key,t.agent_id,t.profile_id,t.session_id,t.created_at FROM tasks t WHERE t.enqueue_seq<=?1 {state_clause} {shared_clause} AND (NOT EXISTS(SELECT 1 FROM collaboration_dispatch d WHERE d.task_id=t.id) OR (?5=0 AND EXISTS(SELECT 1 FROM collaboration_dispatch d JOIN collaboration_rooms r ON r.id=d.room_id WHERE d.task_id=t.id AND (r.kind='organization' OR ?6=1 OR EXISTS(SELECT 1 FROM collaboration_room_members m JOIN agents a ON a.id=m.agent_id JOIN profiles p ON p.id=a.profile_id WHERE m.room_id=r.id AND p.owner_user_id=?4))))) ORDER BY t.enqueue_seq DESC LIMIT ?2"
+            "SELECT t.enqueue_seq,t.id,CASE WHEN EXISTS(SELECT 1 FROM agent_bus_suspensions s JOIN agent_bus_requests b ON b.id=s.request_id WHERE s.task_id=t.id AND b.state IN ('awaiting_approval','queued','delivering')) THEN 'waiting_bus' ELSE t.state END,t.shared,json_extract(t.execution,'$.kind'),t.error_key,t.agent_id,t.profile_id,t.session_id,t.created_at FROM tasks t WHERE t.enqueue_seq<=?1 {state_clause} {shared_clause} AND (NOT EXISTS(SELECT 1 FROM collaboration_dispatch d WHERE d.task_id=t.id) OR (?5=0 AND EXISTS(SELECT 1 FROM collaboration_dispatch d JOIN collaboration_rooms r ON r.id=d.room_id WHERE d.task_id=t.id AND (r.kind='organization' OR ?6=1 OR EXISTS(SELECT 1 FROM collaboration_room_members m JOIN agents a ON a.id=m.agent_id JOIN profiles p ON p.id=a.profile_id WHERE m.room_id=r.id AND p.owner_user_id=?4))))) ORDER BY t.enqueue_seq DESC LIMIT ?2"
         );
         let mut statement = tx.prepare(&sql).map_err(storage)?;
         let mut rows = statement

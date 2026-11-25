@@ -376,6 +376,7 @@ pub(super) fn expire_pending(tx: &Transaction<'_>, timestamp: i64) -> Result<()>
             params![state, timestamp, id],
         )
         .map_err(storage)?;
+        wake_sender(tx, uuid(id)?)?;
         audit(tx, "daemon", action, &task.to_string())?;
         event(tx, task, "failed", error_key)?;
     }
@@ -444,6 +445,39 @@ pub(super) fn on_claim(tx: &Transaction<'_>, task: Uuid) -> Result<()> {
     Ok(())
 }
 
+/// Wake the same sender task after its durable bus request reaches a terminal state.
+/// The task keeps its original owner mapping and frozen context.
+fn wake_sender(tx: &Transaction<'_>, request: Uuid) -> Result<()> {
+    let sender: Option<String> = tx
+        .query_row(
+            "SELECT sender_task_id FROM agent_bus_requests WHERE id=?1 AND state IN ('completed','failed','expired')",
+            [request.to_string()],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(storage)?;
+    let Some(sender) = sender else {
+        return Ok(());
+    };
+    let changed = tx
+        .execute(
+            "UPDATE tasks SET state='queued',not_before=0 WHERE id=?1 AND state='queued' AND EXISTS(SELECT 1 FROM agent_bus_suspensions s WHERE s.task_id=?1 AND s.request_id=?2)",
+            params![sender, request.to_string()],
+        )
+        .map_err(storage)?;
+    if changed == 1 {
+        let sender = uuid(sender)?;
+        audit(
+            tx,
+            "daemon",
+            "agent_bus.sender_resumed",
+            &sender.to_string(),
+        )?;
+        event(tx, sender, "queued", "agent_bus_response_ready")?;
+    }
+    Ok(())
+}
+
 pub(super) enum ResponseCompletion {
     NotBusRequest,
     Stored,
@@ -498,6 +532,7 @@ pub(super) fn complete_response(
         if changed != 1 {
             return Err(Error::Conflict);
         }
+        wake_sender(tx, uuid(id)?)?;
         return Ok(ResponseCompletion::Expired);
     }
     let sender_task = uuid(sender_task)?;
@@ -515,18 +550,63 @@ pub(super) fn complete_response(
     if changed != 1 {
         return Err(Error::Conflict);
     }
+    wake_sender(tx, uuid(id)?)?;
     Ok(ResponseCompletion::Stored)
 }
 
 pub(super) fn fail_request(tx: &Transaction<'_>, task: Uuid) -> Result<()> {
-    tx.execute("UPDATE agent_bus_requests SET state='failed',updated_at=?1 WHERE task_id=?2 AND state IN ('queued','delivering','awaiting_approval')",params![now()?,task.to_string()]).map_err(storage)?;
+    let request: Option<String> = tx
+        .query_row(
+            "SELECT id FROM agent_bus_requests WHERE task_id=?1 AND state IN ('queued','delivering','awaiting_approval')",
+            [task.to_string()],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(storage)?;
+    if let Some(request) = request {
+        tx.execute(
+            "UPDATE agent_bus_requests SET state='failed',updated_at=?1 WHERE id=?2",
+            params![now()?, request],
+        )
+        .map_err(storage)?;
+        wake_sender(tx, uuid(request)?)?;
+    }
+    let pending: Vec<(String, String)> = {
+        let mut stmt = tx
+            .prepare("SELECT id,task_id FROM agent_bus_requests WHERE sender_task_id=?1 AND state IN ('awaiting_approval','queued','delivering')")
+            .map_err(storage)?;
+        let rows = stmt
+            .query_map([task.to_string()], |row| Ok((row.get(0)?, row.get(1)?)))
+            .map_err(storage)?;
+        rows.map(|row| row.map_err(storage))
+            .collect::<Result<Vec<_>>>()?
+    };
+    for (request, recipient_task) in pending {
+        tx.execute(
+            "UPDATE agent_bus_requests SET state='failed',updated_at=?1 WHERE id=?2 AND state IN ('awaiting_approval','queued','delivering')",
+            params![now()?, request],
+        )
+        .map_err(storage)?;
+        tx.execute(
+            "UPDATE tasks SET state='failed',error_key='agent_bus_sender_failed' WHERE id=?1 AND state IN ('awaiting_approval','queued')",
+            [recipient_task.as_str()],
+        )
+        .map_err(storage)?;
+        audit(tx, "daemon", "agent_bus.sender_failed", &task.to_string())?;
+        event(
+            tx,
+            uuid(recipient_task)?,
+            "failed",
+            "agent_bus_sender_failed",
+        )?;
+    }
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use botbook_core::DriverKind;
+    use botbook_core::{DriverKind, TaskToolCall, TaskToolResult};
 
     fn prepare_source(org: &mut OrgStore, actor: &Principal) -> (Uuid, Uuid, Uuid) {
         let agents = org.agents(actor).unwrap();
@@ -613,6 +693,57 @@ mod tests {
             done.response,
             Some(serde_json::json!({"kind":"result","value":42}))
         );
+    }
+
+    #[test]
+    fn tool_intent_replay_after_send_side_effect_reuses_one_request() {
+        let (_dir, store, id, token) = crate::tests::fixture();
+        let mut org = store.open(id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let (sender, recipient, _) = prepare_source(&mut org, &actor);
+        let call = TaskToolCall::SendRequest {
+            recipient_agent_id: recipient,
+            idempotency_key: "crash-after-send".into(),
+            request: serde_json::json!({"kind":"work"}),
+            ttl_seconds: 300,
+        };
+        assert!(
+            org.begin_task_tool_call(sender, 0, &call)
+                .unwrap()
+                .is_none()
+        );
+        let first_result = org.execute_task_tool(sender, call.clone()).unwrap();
+        let TaskToolResult::RequestQueued {
+            recipient_task_id: first_recipient,
+        } = first_result
+        else {
+            panic!("request should be queued before the simulated crash");
+        };
+        drop(org);
+
+        let mut org = store.open(id).unwrap();
+        org.recover().unwrap();
+        let claimed = org.claim().unwrap().unwrap();
+        assert_eq!(claimed.id, sender);
+        assert!(
+            org.begin_task_tool_call(sender, 0, &call)
+                .unwrap()
+                .is_none()
+        );
+        let replayed = org.execute_task_tool(sender, call).unwrap();
+        let TaskToolResult::RequestQueued {
+            recipient_task_id: replayed_recipient,
+        } = replayed
+        else {
+            panic!("retry should return the original request result");
+        };
+        assert_eq!(first_recipient, replayed_recipient);
+        org.finish_task_tool_call(sender, 0, &replayed).unwrap();
+        let stored = org
+            .agent_bus_request(&actor, sender, "crash-after-send")
+            .unwrap();
+        assert_eq!(stored.task_id, first_recipient);
+        assert_eq!(org.task_tool_history(sender).unwrap().len(), 1);
     }
 
     #[test]
@@ -703,6 +834,42 @@ mod tests {
             "expired"
         );
         assert_eq!(org.task(&actor, request.task_id).unwrap().state, "failed");
+    }
+
+    #[test]
+    fn expiry_wakes_the_same_suspended_sender_and_excludes_it_from_early_claims() {
+        let (_dir, store, id, token) = crate::tests::fixture();
+        let mut org = store.open(id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let (sender, recipient, _) = prepare_source(&mut org, &actor);
+        let call = TaskToolCall::SendRequest {
+            recipient_agent_id: recipient,
+            idempotency_key: "wake-after-expiry".into(),
+            request: serde_json::json!({"kind":"work"}),
+            ttl_seconds: 1,
+        };
+        assert!(
+            org.begin_task_tool_call(sender, 0, &call)
+                .unwrap()
+                .is_none()
+        );
+        let result = org.execute_task_tool(sender, call.clone()).unwrap();
+        let TaskToolResult::RequestQueued { recipient_task_id } = result else {
+            panic!("request should be durably queued");
+        };
+        org.finish_task_tool_call(sender, 0, &result).unwrap();
+        org.suspend_for_bus_response(sender, recipient_task_id)
+            .unwrap();
+        assert_eq!(org.task(&actor, sender).unwrap().state, "waiting_bus");
+        std::thread::sleep(std::time::Duration::from_millis(2_100));
+        let resumed = org.claim().unwrap().unwrap();
+        assert_eq!(resumed.id, sender);
+        assert_eq!(
+            org.agent_bus_request(&actor, sender, "wake-after-expiry")
+                .unwrap()
+                .state,
+            "expired"
+        );
     }
 
     #[test]

@@ -335,7 +335,9 @@ fn build_tool_request(
     let content = String::from_utf8(untrusted).map_err(|_| Error::InvalidInput)?;
     let mut messages = vec![ToolMessage::User { content }];
     for (index, observation) in observations.iter().enumerate() {
-        let (name, arguments) = tool_name_arguments(&observation.call, tool_access)?;
+        // Historical calls were authorized when the store executed them. Replay
+        // their transcript even when the current continuation has fewer tools.
+        let (name, arguments) = historical_tool_name_arguments(&observation.call)?;
         let argument_bytes = bounded_json(&arguments)?;
         let arguments = String::from_utf8(argument_bytes).map_err(|_| Error::InvalidInput)?;
         let call_id = format!("botbook_tool_{index}");
@@ -368,13 +370,7 @@ fn build_tool_request(
     })
 }
 
-fn tool_name_arguments(
-    call: &TaskToolCall,
-    tool_access: TaskToolAccess,
-) -> Result<(String, Value)> {
-    if !tool_allowed(tool_access, call) {
-        return Err(Error::InvalidInput);
-    }
+fn historical_tool_name_arguments(call: &TaskToolCall) -> Result<(String, Value)> {
     let (name, arguments) = match call {
         TaskToolCall::PublishArtifact { bytes } => {
             if bytes.len() > MAX_ENDPOINT_ARTIFACT_BYTES {
@@ -465,6 +461,43 @@ fn fixed_tools(tool_access: TaskToolAccess) -> Vec<Value> {
                 }),
             ),
         ],
+        TaskToolAccess::CollaborationAwaitingBus | TaskToolAccess::CollaborationContinuation => {
+            vec![
+                tool_definition(
+                    "publish_artifact",
+                    "Publish bounded artifact bytes for this resumed collaboration task.",
+                    json!({
+                        "type":"object",
+                        "properties":{"bytes":{"type":"array","items":{"type":"integer","minimum":0,"maximum":255},"maxItems":32768}},
+                        "required":["bytes"],
+                        "additionalProperties":false
+                    }),
+                ),
+                tool_definition(
+                    "grant_artifact",
+                    "Grant one published artifact to an exact recipient task in this room.",
+                    json!({
+                        "type":"object",
+                        "properties":{
+                            "recipient_task_id":{"type":"string","format":"uuid"},
+                            "sha256":{"type":"string","minLength":64,"maxLength":64}
+                        },
+                        "required":["recipient_task_id","sha256"],
+                        "additionalProperties":false
+                    }),
+                ),
+                tool_definition(
+                    "submit_result",
+                    "Submit a structured result to a configured organization collection.",
+                    json!({
+                        "type":"object",
+                        "properties":{"collection":{"type":"string","minLength":1,"maxLength":64},"value":{"type":"object"}},
+                        "required":["collection","value"],
+                        "additionalProperties":false
+                    }),
+                ),
+            ]
+        }
         TaskToolAccess::BusRecipient => vec![
             tool_definition(
                 "read_artifact",
@@ -497,6 +530,18 @@ fn tool_allowed(tool_access: TaskToolAccess, call: &TaskToolCall) -> bool {
             call,
             TaskToolCall::PublishArtifact { .. }
                 | TaskToolCall::SendRequest { .. }
+                | TaskToolCall::GrantArtifact { .. }
+                | TaskToolCall::SubmitResult { .. }
+        ),
+        TaskToolAccess::CollaborationAwaitingBus => matches!(
+            call,
+            TaskToolCall::PublishArtifact { .. }
+                | TaskToolCall::GrantArtifact { .. }
+                | TaskToolCall::SubmitResult { .. }
+        ),
+        TaskToolAccess::CollaborationContinuation => matches!(
+            call,
+            TaskToolCall::PublishArtifact { .. }
                 | TaskToolCall::GrantArtifact { .. }
                 | TaskToolCall::SubmitResult { .. }
         ),
@@ -1135,6 +1180,81 @@ mod tests {
         assert_eq!(result["trust"], "untrusted_data");
         assert_eq!(result["result"]["value"]["size_bytes"], 24);
     }
+
+    #[test]
+    fn continuation_replays_finished_send_without_reoffering_send_tool() {
+        let (origin, worker) = serve(
+            200,
+            serde_json::to_vec(&response(Value::Null)).unwrap(),
+            String::new(),
+            true,
+        );
+        let driver = OpenAiEndpoint::new(config(origin)).unwrap();
+        let organization = organization(Some(collaboration_context()));
+        let observation = ToolObservation {
+            call: TaskToolCall::SendRequest {
+                recipient_agent_id: Uuid::new_v4(),
+                idempotency_key: "resume-request-1".into(),
+                request: json!({"kind":"review"}),
+                ttl_seconds: 120,
+            },
+            result: TaskToolResult::RequestFinished {
+                state: "completed".into(),
+                response: Some(json!({"approved":true})),
+            },
+        };
+        assert!(matches!(
+            driver.turn_with_tools(
+                "resume this task",
+                None,
+                Some(&organization),
+                TaskToolAccess::CollaborationContinuation,
+                &[observation]
+            ),
+            Ok(AgentTurn::Complete(_))
+        ));
+        let request = worker.join().unwrap();
+        assert_eq!(request.body["messages"].as_array().unwrap().len(), 3);
+        assert_eq!(
+            request.body["messages"][1]["tool_calls"][0]["function"]["name"],
+            "send_request"
+        );
+        let result: Value =
+            serde_json::from_str(request.body["messages"][2]["content"].as_str().unwrap()).unwrap();
+        assert_eq!(result["result"]["value"]["response"]["approved"], true);
+        let tools = request.body["tools"].as_array().unwrap();
+        assert!(
+            !tools
+                .iter()
+                .any(|tool| { tool["function"]["name"] == "send_request" })
+        );
+        assert!(matches!(
+            decode_tool_turn(
+                &serde_json::to_vec(&json!({
+                    "choices":[{
+                        "index":0,
+                        "finish_reason":"tool_calls",
+                        "message":{
+                            "role":"assistant",
+                            "content":null,
+                            "tool_calls":[{
+                                "id":"call-new-send",
+                                "type":"function",
+                                "function":{
+                                    "name":"send_request",
+                                    "arguments":"{}"
+                                }
+                            }]
+                        }
+                    }]
+                }))
+                .unwrap(),
+                TaskToolAccess::CollaborationContinuation
+            ),
+            Err(Error::DriverUnavailable)
+        ));
+    }
+
     #[test]
     fn non_collaboration_tasks_never_receive_tool_schemas() {
         let (origin, worker) = serve(
