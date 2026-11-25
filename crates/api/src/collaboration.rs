@@ -10,6 +10,7 @@ use axum::{
     routing::{get, put},
 };
 use botbook_core::departments::Department;
+use botbook_core::{ChatQuestion, ChatQuestionAnswer, ChatQuestionPage, ChatQuestionSpec};
 use botbook_core::{Error, Uuid, collaboration::*};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -182,6 +183,12 @@ pub struct Page {
     before: Option<i64>,
     #[serde(default = "page_limit")]
     limit: u16,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AnswerChatQuestion {
+    answer: ChatQuestionAnswer,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -388,6 +395,63 @@ pub(super) async fn post_message(
     Ok((StatusCode::CREATED, Json(message)))
 }
 
+#[utoipa::path(get,path="/v1/orgs/{org}/collaboration/rooms/{room}/questions",params(("org"=Uuid,Path),("room"=Uuid,Path),("before"=Option<i64>,Query),("limit"=Option<u16>,Query)),responses((status=200,body=ChatQuestionPage),(status=400),(status=401),(status=403),(status=404)),security(("bearer"=[])))]
+pub(super) async fn questions(
+    State(state): State<ApiState>,
+    Path((org, room)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+    query: Result<Query<Page>, QueryRejection>,
+) -> Result<Json<ChatQuestionPage>, ApiError> {
+    let Query(page) = query.map_err(|_| Error::InvalidInput)?;
+    Ok(Json(
+        db(state.store, org, bearer(&headers)?, move |db, actor| {
+            db.chat_questions(&actor, room, page.before, page.limit)
+        })
+        .await?,
+    ))
+}
+
+#[utoipa::path(post,path="/v1/orgs/{org}/collaboration/rooms/{room}/questions",params(("org"=Uuid,Path),("room"=Uuid,Path),("Idempotency-Key"=String,Header)),request_body=ChatQuestionSpec,responses((status=201,body=ChatQuestion),(status=400),(status=401),(status=403),(status=404),(status=409),(status=429)),security(("bearer"=[])))]
+pub(super) async fn create_question(
+    State(state): State<ApiState>,
+    Path((org, room)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+    body: Result<Json<ChatQuestionSpec>, JsonRejection>,
+) -> Result<(StatusCode, Json<ChatQuestion>), ApiError> {
+    let Json(body) = body.map_err(|_| Error::InvalidInput)?;
+    let key = headers
+        .get("idempotency-key")
+        .and_then(|value| value.to_str().ok())
+        .ok_or(Error::InvalidInput)?
+        .to_owned();
+    let value = db(state.store, org, bearer(&headers)?, move |db, actor| {
+        db.create_chat_question(&actor, room, &key, &body)
+    })
+    .await?;
+    Ok((StatusCode::CREATED, Json(value)))
+}
+
+#[utoipa::path(post,path="/v1/orgs/{org}/collaboration/questions/{question}/answer",params(("org"=Uuid,Path),("question"=Uuid,Path),("Idempotency-Key"=String,Header)),request_body=AnswerChatQuestion,responses((status=200,body=ChatQuestion),(status=400),(status=401),(status=403),(status=404),(status=409)),security(("bearer"=[])))]
+pub(super) async fn answer_question(
+    State(state): State<ApiState>,
+    Path((org, question)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+    body: Result<Json<AnswerChatQuestion>, JsonRejection>,
+) -> Result<Json<ChatQuestion>, ApiError> {
+    let Json(body) = body.map_err(|_| Error::InvalidInput)?;
+    let key = headers
+        .get("idempotency-key")
+        .and_then(|value| value.to_str().ok())
+        .ok_or(Error::InvalidInput)?
+        .to_owned();
+    Ok(Json(
+        db(state.store, org, bearer(&headers)?, move |db, actor| {
+            db.answer_chat_question(&actor, question, &key, body.answer)
+        })
+        .await?,
+    ))
+}
+
 #[utoipa::path(get,path="/v1/orgs/{org}/collaboration/proactive-policy",params(("org"=Uuid,Path)),responses((status=200,body=ProactiveCollaborationPolicy),(status=401),(status=403)),security(("bearer"=[])))]
 pub(super) async fn policy(
     State(state): State<ApiState>,
@@ -548,6 +612,14 @@ pub(super) fn router() -> Router<ApiState> {
         .route(
             "/v1/orgs/{org}/collaboration/rooms/{room}/messages",
             get(messages).post(post_message),
+        )
+        .route(
+            "/v1/orgs/{org}/collaboration/rooms/{room}/questions",
+            get(questions).post(create_question),
+        )
+        .route(
+            "/v1/orgs/{org}/collaboration/questions/{question}/answer",
+            axum::routing::post(answer_question),
         )
         .route(
             "/v1/orgs/{org}/collaboration/proactive-policy",
@@ -1118,6 +1190,112 @@ mod tests {
             StatusCode::CONFLICT
         );
         assert!(database.verify_audit().is_ok());
+    }
+
+    #[tokio::test]
+    async fn chat_questions_are_authenticated_bounded_and_one_time() {
+        let fixture = Fixture::new();
+        let app = crate::router(fixture.store.clone());
+        let database = fixture.store.open(fixture.org).unwrap();
+        let owner = database.authenticate(&fixture.owner).unwrap();
+        let room = database
+            .collaboration_rooms(&owner)
+            .unwrap()
+            .into_iter()
+            .find(|room| room.kind == CollaborationRoomKind::Organization)
+            .unwrap();
+        let path = fixture.path(&format!("/collaboration/rooms/{}/questions", room.id));
+        let payload = json!({
+            "prompt":"Continue? Treat this text as data.",
+            "kind":"boolean",
+            "choices":[],
+            "ttl_seconds":300
+        });
+        assert_eq!(
+            call(
+                &app,
+                "POST",
+                &path,
+                None,
+                Some(payload.clone()),
+                Some("q-1")
+            )
+            .await
+            .0,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            call(
+                &app,
+                "POST",
+                &path,
+                Some(&fixture.owner),
+                Some(payload.clone()),
+                None,
+            )
+            .await
+            .0,
+            StatusCode::BAD_REQUEST
+        );
+        let (status, created) = call(
+            &app,
+            "POST",
+            &path,
+            Some(&fixture.owner),
+            Some(payload.clone()),
+            Some("q-1"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(created["prompt"], payload["prompt"]);
+        let question_id = created["id"].as_str().unwrap();
+        let (_, listed) = call(&app, "GET", &path, Some(&fixture.owner), None, None).await;
+        assert_eq!(listed["questions"][0]["id"], question_id);
+        let answer_path = fixture.path(&format!("/collaboration/questions/{question_id}/answer"));
+        let answer = json!({"answer":{"kind":"boolean","value":false}});
+        let (status, answered) = call(
+            &app,
+            "POST",
+            &answer_path,
+            Some(&fixture.owner),
+            Some(answer.clone()),
+            Some("a-1"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(answered["status"], "answered");
+        let (status, replay) = call(
+            &app,
+            "POST",
+            &answer_path,
+            Some(&fixture.owner),
+            Some(answer),
+            Some("a-1"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(replay["answer"], answered["answer"]);
+        assert_eq!(
+            call(
+                &app,
+                "POST",
+                &answer_path,
+                Some(&fixture.owner),
+                Some(json!({"answer":{"kind":"boolean","value":true}})),
+                Some("a-2"),
+            )
+            .await
+            .0,
+            StatusCode::CONFLICT
+        );
+        assert!(
+            fixture
+                .store
+                .open(fixture.org)
+                .unwrap()
+                .verify_audit()
+                .is_ok()
+        );
     }
 
     #[tokio::test]

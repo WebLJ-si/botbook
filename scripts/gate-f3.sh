@@ -11,7 +11,9 @@ cargo test -p botbook-store history_idempotency_pagination_and_restart_preserve_
 cargo test -p botbook-store concurrent_dispatchers_persist_exactly_one_owner_per_message
 cargo test -p botbook-store shared_room_message_has_one_owner_and_only_that_task_is_claimable
 cargo test -p botbook-store message_owner_migration_backfills_deterministically_and_retires_only_pending_losers
-cargo test -p botbook-store migration_22_to_35_restores_route_indexes_and_task_results
+cargo test -p botbook-store migration_22_to_36_restores_route_indexes_and_task_results
+cargo test -p botbook-store chat_questions
+cargo test -p botbook-api chat_questions_are_authenticated_bounded_and_one_time
 cargo test -p botbook-api departments_are_admin_managed_audited_idempotent_and_metadata_only
 cargo test -p botbook-store bus::tests
 cargo test -p botbook-store typed_task_tools_are_task_scoped_and_stop_bus_ping_pong
@@ -31,6 +33,7 @@ printf '%s\n' 'PARTIAL: immutable same-room task-pair artifact grants authorize 
 printf '%s\n' 'PARTIAL: fixed typed host tools and an eight-call daemon loop are exercised by a deterministic mock A-to-B-to-A flow. Migration034 stores bounded ordered tool intent/results; active suspension markers prevent claim until terminal bus state; task API/list project waiting_bus; retries reuse idempotent side effects. Server-derived tool access is rechecked on each operation; resumed OpenAI-compatible history replays the saved send plus RequestFinished without offering send_request. CLI/ACP remain text-only and live endpoint compatibility is COULD NOT TEST. Tool artifact bytes are capped at 32 KiB; direct admin artifact API keeps its separate 32 MiB cap.'
 printf '%s\n' 'PARTIAL: administrators can register fixed primitive-field result schemas; a running authorized collaboration task can submit one bounded validated result, which is atomically retained per task and upserted into a schema-backed collection by its required string natural key. Schema meaning freezes after first use. Schemas and collection reads are admin-only; fields support string/integer/number/boolean only. Per-agent schema assignment, nested schema types, deletion/retention policy, and dashboard/UI access remain NOT DONE.'
 printf '%s\n' 'DONE: organization-scoped departments are revisioned, audited admin metadata; membership does not grant access or routing authority.'
-printf '%s\n' 'NOT DONE: lead-agent delegation permissions, chat questions/buttons, and complete structured task-result workflow remain incomplete.'
+printf '%s\n' 'PARTIAL: authenticated room-scoped chat questions/buttons support bounded boolean and 2–8 choice questions, immutable one-time typed answers, expiry, idempotency, audit and sl/en labels. Prompt/choice content is untrusted display data. Agent-facing question tools and automatic task wake/resume after an answer remain NOT DONE.'
+printf '%s\n' 'NOT DONE: lead-agent delegation permissions and complete structured task-result workflow remain incomplete.'
 printf '%s\n' 'NOT DONE: internal F3 requirements remain; this gate intentionally exits nonzero until they are implemented and verified.'
 exit 1

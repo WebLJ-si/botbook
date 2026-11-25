@@ -4,6 +4,7 @@ use std::fmt;
 use thiserror::Error;
 pub use uuid::Uuid;
 pub mod budgets;
+pub mod chat_questions;
 pub mod collaboration;
 pub mod departments;
 pub mod diagnostics;
@@ -17,6 +18,10 @@ pub mod usage;
 pub use budgets::{
     BudgetScope, ProfileUsagePattern, SevenDayTokenUsage, TokenBudgetPolicy,
     UsagePlannerSuggestion, WeeklyUsagePlanner, WeeklyUsageWindow,
+};
+pub use chat_questions::{
+    ChatQuestion, ChatQuestionAnswer, ChatQuestionKind, ChatQuestionPage, ChatQuestionSpec,
+    ChatQuestionStatus,
 };
 pub use collaboration::{CollaborationTaskContext, OrganizationContext};
 pub use results::{

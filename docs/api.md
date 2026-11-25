@@ -18,6 +18,10 @@ SSE sends queued/running/answer/completed events (or awaiting_approval). A colla
 
 Use `serverctl openapi` for generated schema without starting the server. Error responses from application handlers use stable i18n keys in `{"error":"forbidden"}`; `i18n/sl.json` and `i18n/en.json` map the keys. Framework-level malformed request errors are not yet normalized into that catalog.
 
+## Collaboration chat questions
+
+Room question routes require an authenticated bearer token and current room visibility; writes require current write scope and role. `GET /v1/orgs/{org}/collaboration/rooms/{room}/questions?before=&limit=` returns a chronological page. `POST` to the same path accepts `{prompt,kind,choices,ttl_seconds}` and an `Idempotency-Key`; `kind` is `boolean` (with an empty choices list) or `choice` (2–8 labels). Prompts are limited to 4 KiB, labels to 64 bytes, and expiry to 30 seconds–24 hours. `POST /v1/orgs/{org}/collaboration/questions/{question}/answer` accepts an `answer` tagged as `{kind:"boolean",value:true|false}` or `{kind:"choice",index:0}` and also requires an idempotency key. The first answer is immutable; a matching retry returns it, while a different answer/key conflicts. Question text and choice labels are untrusted display data. See [collaboration limits](collaboration.md); human answers are not yet connected to agent task wake/resume.
+
 ## Storage and administration
 
 `DATA_DIR/vault.key` is the private application encryption key; `vault-key.required` prevents silent replacement if it is lost. `DATA_DIR/organization.json` identifies the primary organization; `DATA_DIR/organizations/<uuid>/store.sqlite` contains its WAL database. Setup creates the owner, a mock profile, and a lead agent. Direct untrusted strings are never used as directory components. The daemon takes an exclusive file lock before recovering running tasks and verifies the audit before serving.
