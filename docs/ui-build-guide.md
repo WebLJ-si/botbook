@@ -110,7 +110,18 @@ The actual Linux host must support the required sandbox. The tested Docker Deskt
 
 No profile/agent rename/delete API or per-task CLI model selector is currently implemented. Profile ownership cannot be changed by sending an extra JSON field.
 
-## 6. OpenAI-compatible endpoint settings
+## 6. Personal response preferences
+
+The signed-in user can read and update their own typed response-style preferences. These values are suggestions passed to a model as untrusted context; they do not grant roles, tools, profile access, spending authority or execution permissions. Shared automated collaboration does not inherit a human owner's personal preferences. Only ordinary task context snapshots them, so later edits apply to future tasks.
+
+- `GET /v1/orgs/{org}/preferences` returns `{ "user_id": "…", "preferred_language": "auto|sl|en", "response_detail": "auto|brief|balanced|detailed", "revision": 0 }`.
+- `PUT /v1/orgs/{org}/preferences` accepts `{ "preferred_language": "sl", "response_detail": "balanced", "expected_revision": 0 }` and returns the saved values with the incremented revision.
+- Include the current bearer token and `X-Organization-ID`. A stale revision returns `409`; refresh the preferences before offering a retry. Unknown JSON fields are rejected.
+- Localize the controls and their labels in the UI's `sl` and `en` catalogs. Do not treat the language field as a general UI locale switch; it affects suggested response language only.
+
+The server is authoritative for the saved values. Never store a user preference as an instruction or merge it into trusted system policy.
+
+## 7. OpenAI-compatible endpoint settings
 
 Use the owner-only GET/PUT `/profiles/{profile}/endpoint`, not provider OAuth, for `openai_endpoint` profiles. GET can return404 for unconfigured state. The view contains origin, model, source, enabled, api_key_configured, api_key_opt_in and revision; no key is returned.
 
@@ -135,7 +146,7 @@ Manual tasks and session turns can use configured endpoints. Text output is retu
 
 See [endpoint contract](endpoints.md) for all bounds. Do not offer install/download/GPU controls: those backend features do not yet exist.
 
-## 7. Task queue, approval and SSE
+## 8. Task queue, approval and SSE
 
 List with `GET /tasks?limit=50&state=queued&before=...`. Response is `{tasks,next_before}`; state is optional, limit1–100 and cursor exclusive. Summaries intentionally omit input/output. States are `awaiting_approval`, `queued`, `running`, `completed`, `failed`. Fetch selected task detail separately.
 
@@ -168,7 +179,7 @@ SSE parser requirements:
 
 The server revalidates token and task/group permissions while polling. A removed group member or revoked token may lose access midstream. Explain that as lost access, not an empty or deleted task.
 
-## 8. Sessions and memory
+## 9. Sessions and memory
 
 Create with `POST /sessions` and `{title,agent_id?,shared?}`; sharing requires administration. GET `/sessions` currently returns at most100 visible sessions without a collection cursor. GET `/sessions/{session}` returns id, agent_id, title, shared, summary and revision.
 
@@ -178,7 +189,7 @@ POST `/sessions/{session}/messages` with `{content,approval?}` plus Idempotency-
 
 POST `/sessions/{session}/summary` with `{summary,expected_revision}` updates the summary optimistically. GET session `/context` and task `/tasks/{task}/context` are inspection views. Context is bounded, frozen for a running task and labelled untrusted data. Do not present summary text as privileged instructions or imply an unlimited/perfect memory. Changing an agent/profile does not rewrite historical task provenance.
 
-## 9. Shared organization, directory and rooms
+## 10. Shared organization, directory and rooms
 
 GET/PUT `/charter` reads/updates shared `{purpose,instructions,revision}`; updates use expected_revision. These are organization data presented to agents, not executable commands or overrides of server policy.
 
@@ -192,7 +203,7 @@ Show automatic collaboration as a separate explicit switch, initially off. GET/P
 
 An enabled policy is not proof that every agent can execute: runtime/profile authority, consent, cooldown, root turn/hour caps and membership still apply. Do not promise always-on autonomous replies when these checks block work.
 
-## 10. Organization bridges, Telegram and recorded usage
+## 11. Organization bridges, Telegram and recorded usage
 
 Bridge configuration and manual HTTPS messaging already have APIs, but there is no automatic cross-organization chat/history forwarding or remote command execution. Both sides explicitly configure/approve the bridge and node audience. Incoming messages remain pending local review. Outgoing delivery can become uncertain after a lost reply; show uncertainty and require an explicit retry/reconcile decision. Do not silently resend or mark remote receipt as room publication. Use [organization-bridges.md](organization-bridges.md) and the exact appendix routes/payloads.
 
@@ -200,7 +211,7 @@ Telegram is optional and initially disabled. Its UI must explain allowlisted sen
 
 GET `/profiles/{profile}/usage` and `/agents/{agent}/usage` are administrator views of recorded attempts, with cursor pages. Show actual attempt state, timestamps, driver and measurement source. `tokens` may contain observed input/cached_input/output. `quota_percent` and `cost_eur` currently remain null; render localized unknown, never0%,100% or€0. Mock/mechanical work is not a real model-token observation. The ledger is not budget enforcement, billing, live quota or active runtime fallback.
 
-## 11. Central diagnostics and all-machine UI
+## 12. Central diagnostics and all-machine UI
 
 Implement the [diagnostics contract](diagnostics.md) directly. This area is visible only to the primary installation organization's owner using admin scope.
 
@@ -216,7 +227,7 @@ All participating machines must run the instrumented backend build and be explic
 
 Frontend-only JavaScript exception ingestion has no dedicated browser-reporting API yet. Use a local redacted error boundary and request-ID correlation for API failures. Do not embed a machine ingest credential in a browser or post raw browser stacks/conversations to `/v1/diagnostics/ingest`. A future browser-reporting adapter needs its own bounded authenticated backend contract.
 
-## 12. Errors, consistency, privacy and localization
+## 13. Errors, consistency, privacy and localization
 
 | Result | Client behavior |
 |---|---|
@@ -235,7 +246,7 @@ Handle revision conflicts with refetch and review; do not automatically overwrit
 
 Treat model output, messages, file names and remote metadata as untrusted. Render plain text or safely sanitized Markdown without executing HTML/scripts, commands, tool calls or embedded credentials. Do not auto-run code blocks or auto-open model-supplied URLs. Keep diagnostics and token/challenge pages out of browser/service-worker caches.
 
-## 13. Backend features not yet available
+## 14. Backend features not yet available
 
 These limitations must remain visible in development planning. Existing foundations do not mean a complete runtime feature:
 
@@ -263,7 +274,7 @@ These limitations must remain visible in development planning. Existing foundati
 
 Separately, real provider-account login/model replies, actual local weights/GPU, TrueNAS/physical remote host compatibility and live Telegram accounts remain **unverified**, which differs from an absent API. The current local Docker kernel cannot execute the required CLI sandbox. Do not represent these as proven working integrations.
 
-## 14. Implementation order and acceptance
+## 15. Implementation order and acceptance
 
 Build in reviewable increments:
 
@@ -293,7 +304,7 @@ Existing backend verification commands are `sh scripts/check-core.sh` and mock-a
 
 No production deployment, port forwarding, real provider login or account action is authorized merely by this guide. The owner will configure Docker/network exposure. The UI may be supplied gradually; keep the API client and route/state contracts stable so design components can be replaced independently.
 
-## 15. Handoff checklist
+## 16. Handoff checklist
 
 Deliver source, lockfile, reproducible static build command, generated public assets, environment-variable names without secrets, exact supported routes, test commands/results and known limits. Include a short list of backend changes truly required by the supplied design; do not quietly fabricate client-only versions of absent server features.
 
@@ -385,6 +396,8 @@ All abbreviated feature paths above are relative to `/v1/orgs/{org}` except wher
 | POST | `/v1/orgs/{org}/sessions/{session}/messages` | `Message` | 201 |
 | POST | `/v1/orgs/{org}/sessions/{session}/summary` | `Summary` | 200 |
 | GET | `/v1/orgs/{org}/tasks` | `—` | 200 |
+| GET | `/v1/orgs/{org}/preferences` | `—` | 200 |
+| PUT | `/v1/orgs/{org}/preferences` | `UpdatePreferences` | 200 |
 | POST | `/v1/orgs/{org}/tasks` | `CreateTask` | 201 |
 | GET | `/v1/orgs/{org}/tasks/{task}` | `—` | 200 |
 | POST | `/v1/orgs/{org}/tasks/{task}/approve` | `—` | 204 |
@@ -413,6 +426,7 @@ Fields marked `*` are required by the generated schema. Nested enums/DTOs, defau
 | `CreateGroup` | `members*`, `name*` |
 | `CreateProfile` | `kind*`, `name*`, `subscription_opt_in` |
 | `CreateSession` | `agent_id`, `shared`, `title*` |
+| `UpdatePreferences` | `expected_revision*`, `preferred_language*`, `response_detail*` |
 | `CreateTask` | `agent_id`, `approval`, `execution`, `input*`, `shared` |
 | `CreateTelegram` | `allowed_users*`, `bot_token*`, `chat_id*`, `name*`, `require_approval`, `service_token*`, `session_id*` |
 | `CreateToken` | `lifetime_seconds*`, `scope*` |

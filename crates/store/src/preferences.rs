@@ -76,3 +76,34 @@ impl OrgStore {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use botbook_core::Principal;
+
+    #[test]
+    fn preferences_default_update_audit_and_revision_conflict() {
+        let (_dir, store, org_id, token) = crate::tests::fixture();
+        let mut org = store.open(org_id).unwrap();
+        let actor: Principal = org.authenticate(&token).unwrap();
+
+        let initial = org.user_preferences(&actor).unwrap();
+        assert_eq!(initial.preferred_language, AnswerLanguage::Auto);
+        assert_eq!(initial.response_detail, ResponseDetail::Auto);
+        assert_eq!(initial.revision, 0);
+
+        let updated = org
+            .set_user_preferences(&actor, AnswerLanguage::Sl, ResponseDetail::Detailed, 0)
+            .unwrap();
+        assert_eq!(updated.preferred_language, AnswerLanguage::Sl);
+        assert_eq!(updated.response_detail, ResponseDetail::Detailed);
+        assert_eq!(updated.revision, 1);
+        assert_eq!(org.user_preferences(&actor).unwrap().revision, 1);
+        assert!(matches!(
+            org.set_user_preferences(&actor, AnswerLanguage::En, ResponseDetail::Brief, 0),
+            Err(Error::Conflict)
+        ));
+        assert_eq!(org.verify_audit().unwrap(), 2);
+    }
+}
