@@ -1,7 +1,17 @@
 //! Admin-managed observe-only token policy and rolling provider-reported usage.
 use super::{OrgStore, audit, now, storage, validate_actor};
-use botbook_core::{BudgetScope, Error, Principal, Result, budgets::*};
+use botbook_core::{
+    BudgetScope, Error, Principal, Result,
+    budgets::{
+        BudgetMode, ProfileUsagePattern, SevenDayTokenUsage, TokenBudgetPolicy,
+        UsagePlannerSuggestion, WeeklyUsagePlanner, WeeklyUsageWindow,
+    },
+};
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
+
+const WEEK_SECONDS: i64 = 7 * 24 * 60 * 60;
+const PLANNER_WINDOWS: usize = 4;
+const MAX_PLANNER_PROFILES: i64 = 64;
 
 fn scope_key(scope: BudgetScope) -> (&'static str, String) {
     match scope {
@@ -112,6 +122,160 @@ impl OrgStore {
         self.seven_day_token_usage_at(actor, scope, now()?)
     }
 
+    /// Read-only, bounded four-window summary. All usage and suggestions come from
+    /// provider-reported token counts and the explicit organization threshold.
+    pub fn weekly_usage_planner(&self, actor: &Principal) -> Result<WeeklyUsagePlanner> {
+        self.weekly_usage_planner_at(actor, now()?)
+    }
+
+    fn weekly_usage_planner_at(
+        &self,
+        actor: &Principal,
+        generated_at: i64,
+    ) -> Result<WeeklyUsagePlanner> {
+        actor.admin()?;
+        if generated_at <= 0 {
+            return Err(Error::InvalidInput);
+        }
+        let windows = (0..PLANNER_WINDOWS)
+            .map(|index| {
+                let end_at = generated_at.saturating_sub(
+                    WEEK_SECONDS.saturating_mul(i64::try_from(index).unwrap_or(i64::MAX)),
+                );
+                WeeklyUsageWindow {
+                    start_at: end_at.saturating_sub(WEEK_SECONDS),
+                    end_at,
+                    observed_tokens: None,
+                    measured_attempts: 0,
+                    unmeasured_attempts: 0,
+                }
+            })
+            .collect::<Vec<_>>();
+        let tx = self.conn.unchecked_transaction().map_err(storage)?;
+        validate_actor(&tx, actor)?;
+        let limit: Option<i64> = tx
+            .query_row(
+                "SELECT limit_tokens FROM token_budget_policies WHERE scope_kind='organization' AND scope_id='organization'",
+                [],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(storage)?
+            .flatten();
+
+        let mut profiles = Vec::new();
+        let mut statement = tx
+            .prepare(
+                "SELECT p.id,p.name,p.kind,
+                 SUM(CASE WHEN e.started_at>=?1 AND e.started_at<?2 AND e.measurement='provider_reported' THEN e.input_tokens+e.output_tokens END),
+                 COUNT(CASE WHEN e.started_at>=?1 AND e.started_at<?2 AND e.measurement='provider_reported' THEN e.id END),
+                 COUNT(CASE WHEN e.started_at>=?1 AND e.started_at<?2 AND e.driver_kind NOT IN ('mock','mechanical') AND e.measurement<>'provider_reported' THEN e.id END),
+                 SUM(CASE WHEN e.started_at>=?3 AND e.started_at<?4 AND e.measurement='provider_reported' THEN e.input_tokens+e.output_tokens END),
+                 COUNT(CASE WHEN e.started_at>=?3 AND e.started_at<?4 AND e.measurement='provider_reported' THEN e.id END),
+                 COUNT(CASE WHEN e.started_at>=?3 AND e.started_at<?4 AND e.driver_kind NOT IN ('mock','mechanical') AND e.measurement<>'provider_reported' THEN e.id END),
+                 SUM(CASE WHEN e.started_at>=?5 AND e.started_at<?6 AND e.measurement='provider_reported' THEN e.input_tokens+e.output_tokens END),
+                 COUNT(CASE WHEN e.started_at>=?5 AND e.started_at<?6 AND e.measurement='provider_reported' THEN e.id END),
+                 COUNT(CASE WHEN e.started_at>=?5 AND e.started_at<?6 AND e.driver_kind NOT IN ('mock','mechanical') AND e.measurement<>'provider_reported' THEN e.id END),
+                 SUM(CASE WHEN e.started_at>=?7 AND e.started_at<?8 AND e.measurement='provider_reported' THEN e.input_tokens+e.output_tokens END),
+                 COUNT(CASE WHEN e.started_at>=?7 AND e.started_at<?8 AND e.measurement='provider_reported' THEN e.id END),
+                 COUNT(CASE WHEN e.started_at>=?7 AND e.started_at<?8 AND e.driver_kind NOT IN ('mock','mechanical') AND e.measurement<>'provider_reported' THEN e.id END)
+                 FROM profiles p LEFT JOIN execution_attempts e ON e.profile_id=p.id AND e.started_at>=?7 AND e.started_at<?2
+                 GROUP BY p.id,p.name,p.kind ORDER BY p.name,p.id LIMIT ?9",
+            )
+            .map_err(storage)?;
+        let mut rows = statement
+            .query(params![
+                windows[0].start_at,
+                windows[0].end_at,
+                windows[1].start_at,
+                windows[1].end_at,
+                windows[2].start_at,
+                windows[2].end_at,
+                windows[3].start_at,
+                windows[3].end_at,
+                MAX_PLANNER_PROFILES + 1
+            ])
+            .map_err(storage)?;
+        while let Some(row) = rows.next().map_err(storage)? {
+            let profile_id: String = row.get(0).map_err(storage)?;
+            let mut profile_windows = Vec::with_capacity(PLANNER_WINDOWS);
+            for (index, window) in windows.iter().enumerate() {
+                let base = 3 + index * 3;
+                let tokens: Option<i64> = row.get(base).map_err(storage)?;
+                let measured: i64 = row.get(base + 1).map_err(storage)?;
+                let unmeasured: i64 = row.get(base + 2).map_err(storage)?;
+                profile_windows.push(WeeklyUsageWindow {
+                    start_at: window.start_at,
+                    end_at: window.end_at,
+                    observed_tokens: tokens.map(u64::try_from).transpose().map_err(storage)?,
+                    measured_attempts: u64::try_from(measured).map_err(storage)?,
+                    unmeasured_attempts: u64::try_from(unmeasured).map_err(storage)?,
+                });
+            }
+            profiles.push(ProfileUsagePattern {
+                profile_id: super::uuid(profile_id)?,
+                profile_name: row.get(1).map_err(storage)?,
+                driver_kind: row.get(2).map_err(storage)?,
+                windows: profile_windows,
+            });
+        }
+        drop(rows);
+        drop(statement);
+        let profiles_truncated =
+            profiles.len() > usize::try_from(MAX_PLANNER_PROFILES).unwrap_or(0);
+        profiles.truncate(usize::try_from(MAX_PLANNER_PROFILES).map_err(storage)?);
+
+        let current = &windows[0];
+        let (observed, measured, unmeasured): (Option<i64>, i64, i64) = tx
+            .query_row(
+                "SELECT SUM(CASE WHEN measurement='provider_reported' THEN input_tokens+output_tokens END),
+                 COUNT(CASE WHEN measurement='provider_reported' THEN 1 END),
+                 COUNT(CASE WHEN driver_kind NOT IN ('mock','mechanical') AND measurement<>'provider_reported' THEN 1 END)
+                 FROM execution_attempts WHERE started_at>=?1 AND started_at<?2",
+                params![current.start_at, current.end_at],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .map_err(storage)?;
+        tx.commit().map_err(storage)?;
+        let observed_tokens = observed.map(u64::try_from).transpose().map_err(storage)?;
+        let measured_attempts = u64::try_from(measured).map_err(storage)?;
+        let unmeasured_attempts = u64::try_from(unmeasured).map_err(storage)?;
+        let organization_window = WeeklyUsageWindow {
+            start_at: current.start_at,
+            end_at: current.end_at,
+            observed_tokens,
+            measured_attempts,
+            unmeasured_attempts,
+        };
+        let measurement_complete = measured_attempts > 0 && unmeasured_attempts == 0;
+        let organization_limit_tokens = limit.map(u64::try_from).transpose().map_err(storage)?;
+        let configured_threshold_remaining_tokens = organization_limit_tokens
+            .filter(|_| measurement_complete)
+            .zip(observed_tokens)
+            .map(|(limit, observed)| limit.saturating_sub(observed));
+        let threshold_exceeded = organization_limit_tokens
+            .filter(|_| measurement_complete)
+            .zip(observed_tokens)
+            .map(|(limit, observed)| observed > limit);
+        let suggestion = configured_threshold_remaining_tokens
+            .filter(|remaining| *remaining > 0)
+            .map(|_| UsagePlannerSuggestion::ConfiguredTokenBudgetHeadroom);
+        Ok(WeeklyUsagePlanner {
+            generated_at,
+            organization_limit_tokens,
+            organization_window,
+            configured_threshold_remaining_tokens,
+            threshold_exceeded,
+            suggestion,
+            provider_quota_remaining: None,
+            quota_percent: None,
+            cost_eur: None,
+            projected_need_tokens: None,
+            profiles,
+            profiles_truncated,
+        })
+    }
+
     fn seven_day_token_usage_at(
         &self,
         actor: &Principal,
@@ -190,6 +354,27 @@ mod tests {
         )
         .unwrap();
         agent.id
+    }
+
+    fn unmeasured_provider_task(db: &mut OrgStore, owner: &Principal, key: &str) {
+        let profile = db
+            .create_profile(owner, key, DriverKind::CodexCli, false)
+            .unwrap();
+        let agent = db.create_agent(owner, key, profile.id).unwrap();
+        let task = db
+            .enqueue(owner, "unmeasured fixture", false, false, key)
+            .unwrap();
+        db.conn
+            .execute(
+                "UPDATE tasks SET agent_id=?1,profile_id=?2 WHERE id=?3",
+                params![
+                    agent.id.to_string(),
+                    profile.id.to_string(),
+                    task.id.to_string()
+                ],
+            )
+            .unwrap();
+        db.claim().unwrap().unwrap();
     }
 
     #[test]
@@ -272,5 +457,104 @@ mod tests {
             0
         );
         db.verify_audit().unwrap();
+    }
+
+    #[test]
+    fn weekly_planner_reports_rolling_windows_and_only_suggests_measured_headroom() {
+        let (_dir, store, org_id, token) = crate::tests::fixture();
+        let mut db = store.open(org_id).unwrap();
+        let owner = db.authenticate(&token).unwrap();
+        let _agent = provider_task(&mut db, &owner, "planner-measured");
+        db.set_token_budget_policy(&owner, BudgetScope::Organization, Some(100), 0)
+            .unwrap();
+
+        let report = db
+            .weekly_usage_planner_at(&owner, now().unwrap() + 10)
+            .unwrap();
+        assert_eq!(report.organization_window.observed_tokens, Some(13));
+        assert_eq!(report.organization_window.measured_attempts, 1);
+        assert_eq!(report.organization_window.unmeasured_attempts, 0);
+        assert_eq!(report.organization_limit_tokens, Some(100));
+        assert_eq!(report.configured_threshold_remaining_tokens, Some(87));
+        assert_eq!(
+            report.suggestion,
+            Some(UsagePlannerSuggestion::ConfiguredTokenBudgetHeadroom)
+        );
+        assert!(report.provider_quota_remaining.is_none());
+        assert!(report.quota_percent.is_none());
+        assert!(report.cost_eur.is_none());
+        assert!(report.projected_need_tokens.is_none());
+        let profile = report
+            .profiles
+            .iter()
+            .find(|profile| profile.driver_kind == "codex_cli")
+            .unwrap();
+        assert_eq!(profile.windows.len(), PLANNER_WINDOWS);
+        assert_eq!(profile.windows[0].observed_tokens, Some(13));
+        assert_eq!(profile.windows[0].measured_attempts, 1);
+
+        db.set_token_budget_policy(&owner, BudgetScope::Organization, Some(10), 1)
+            .unwrap();
+        let exceeded = db
+            .weekly_usage_planner_at(&owner, now().unwrap() + 10)
+            .unwrap();
+        assert_eq!(exceeded.threshold_exceeded, Some(true));
+        assert_eq!(exceeded.configured_threshold_remaining_tokens, Some(0));
+        assert_eq!(exceeded.suggestion, None);
+
+        let shifted = db
+            .weekly_usage_planner_at(&owner, now().unwrap() + WEEK_SECONDS + 10)
+            .unwrap();
+        assert_eq!(shifted.organization_window.observed_tokens, None);
+        let shifted_profile = shifted
+            .profiles
+            .iter()
+            .find(|profile| profile.driver_kind == "codex_cli")
+            .unwrap();
+        assert_eq!(shifted_profile.windows[1].observed_tokens, Some(13));
+        assert_eq!(
+            shifted_profile.windows[1].start_at,
+            shifted_profile.windows[1].end_at - WEEK_SECONDS
+        );
+
+        unmeasured_provider_task(&mut db, &owner, "planner-unmeasured");
+        let incomplete = db
+            .weekly_usage_planner_at(&owner, now().unwrap() + 10)
+            .unwrap();
+        assert_eq!(incomplete.organization_window.observed_tokens, Some(13));
+        assert_eq!(incomplete.organization_window.unmeasured_attempts, 1);
+        assert_eq!(incomplete.configured_threshold_remaining_tokens, None);
+        assert_eq!(incomplete.threshold_exceeded, None);
+        assert_eq!(incomplete.suggestion, None);
+    }
+
+    #[test]
+    fn weekly_planner_no_data_stays_unknown_and_profile_output_is_bounded() {
+        let (_dir, store, org_id, token) = crate::tests::fixture();
+        let mut db = store.open(org_id).unwrap();
+        let owner = db.authenticate(&token).unwrap();
+        for index in 0..MAX_PLANNER_PROFILES {
+            db.create_profile(
+                &owner,
+                &format!("planner-profile-{index:03}"),
+                DriverKind::CodexCli,
+                false,
+            )
+            .unwrap();
+        }
+        let report = db.weekly_usage_planner(&owner).unwrap();
+        assert_eq!(report.profiles.len(), MAX_PLANNER_PROFILES as usize);
+        assert!(report.profiles_truncated);
+        assert!(report.organization_window.observed_tokens.is_none());
+        assert_eq!(report.organization_window.measured_attempts, 0);
+        assert_eq!(report.organization_window.unmeasured_attempts, 0);
+        assert!(report.configured_threshold_remaining_tokens.is_none());
+        assert!(report.suggestion.is_none());
+        assert!(report.provider_quota_remaining.is_none());
+        assert!(report.cost_eur.is_none());
+        assert!(matches!(
+            db.weekly_usage_planner_at(&owner, 0),
+            Err(Error::InvalidInput)
+        ));
     }
 }

@@ -11,7 +11,10 @@ pub mod preferences;
 pub mod routing;
 pub mod task_list;
 pub mod usage;
-pub use budgets::{BudgetScope, SevenDayTokenUsage, TokenBudgetPolicy};
+pub use budgets::{
+    BudgetScope, ProfileUsagePattern, SevenDayTokenUsage, TokenBudgetPolicy,
+    UsagePlannerSuggestion, WeeklyUsagePlanner, WeeklyUsageWindow,
+};
 pub use collaboration::{CollaborationTaskContext, OrganizationContext};
 /// Keep every configured agent's basic description in the bounded shared context.
 pub const MAX_ORGANIZATION_AGENTS: usize = 32;

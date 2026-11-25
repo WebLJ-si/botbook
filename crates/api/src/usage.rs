@@ -6,7 +6,7 @@ use axum::{
     http::HeaderMap,
     routing::get,
 };
-use botbook_core::{Error, Uuid, usage::UsagePage};
+use botbook_core::{Error, Uuid, budgets::WeeklyUsagePlanner, usage::UsagePage};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -45,10 +45,26 @@ pub(super) async fn agent(
         .await?,
     ))
 }
+
+#[utoipa::path(get,path="/v1/orgs/{org}/usage/planner",params(("org"=Uuid,Path)),responses((status=200,body=WeeklyUsagePlanner),(status=401),(status=403)),security(("bearer"=[])))]
+pub(super) async fn planner(
+    State(state): State<ApiState>,
+    Path(org): Path<Uuid>,
+    headers: HeaderMap,
+) -> Result<Json<WeeklyUsagePlanner>, ApiError> {
+    Ok(Json(
+        db(state.store, org, bearer(&headers)?, |db, actor| {
+            db.weekly_usage_planner(&actor)
+        })
+        .await?,
+    ))
+}
+
 pub(super) fn router() -> Router<ApiState> {
     Router::new()
         .route("/v1/orgs/{org}/profiles/{profile}/usage", get(profile))
         .route("/v1/orgs/{org}/agents/{agent}/usage", get(agent))
+        .route("/v1/orgs/{org}/usage/planner", get(planner))
 }
 
 #[cfg(test)]
@@ -153,5 +169,70 @@ mod tests {
         }
         let document = crate::openapi();
         assert!(document["paths"]["/v1/orgs/{org}/agents/{agent}/usage"]["get"].is_object());
+    }
+
+    #[tokio::test]
+    async fn weekly_planner_is_admin_only_and_keeps_unmeasured_values_unknown() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path()).unwrap();
+        let (org, token) = store
+            .bootstrap(
+                "Planner fixture",
+                "owner",
+                &Secret::new("fixture owner password".into()),
+            )
+            .unwrap();
+        let mut db = store.open(org).unwrap();
+        let owner = db.authenticate(&token).unwrap();
+        let reader = db
+            .create_user(
+                &owner,
+                "planner-reader",
+                &Secret::new("fixture reader password".into()),
+                Role::Reader,
+                Scope::Read,
+            )
+            .unwrap();
+        db.set_token_budget_policy(
+            &owner,
+            botbook_core::BudgetScope::Organization,
+            Some(100),
+            0,
+        )
+        .unwrap();
+        drop(db);
+
+        let app = crate::router(store);
+        let path = format!("/v1/orgs/{org}/usage/planner");
+        for (credential, expected) in [
+            (None, StatusCode::UNAUTHORIZED),
+            (Some(&reader), StatusCode::FORBIDDEN),
+            (Some(&token), StatusCode::OK),
+        ] {
+            let mut request = Request::builder().uri(&path);
+            if let Some(credential) = credential {
+                request =
+                    request.header("authorization", format!("Bearer {}", credential.expose()));
+            }
+            let response = app
+                .clone()
+                .oneshot(request.body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), expected);
+            if expected == StatusCode::OK {
+                let body = to_bytes(response.into_body(), 32768).await.unwrap();
+                let value: Value = serde_json::from_slice(&body).unwrap();
+                assert_eq!(value["organization_limit_tokens"], 100);
+                assert!(value["organization_window"]["observed_tokens"].is_null());
+                assert!(value["configured_threshold_remaining_tokens"].is_null());
+                assert!(value["suggestion"].is_null());
+                assert!(value["provider_quota_remaining"].is_null());
+                assert!(value["quota_percent"].is_null());
+                assert!(value["cost_eur"].is_null());
+                assert!(value["projected_need_tokens"].is_null());
+            }
+        }
+        assert!(crate::openapi()["paths"]["/v1/orgs/{org}/usage/planner"]["get"].is_object());
     }
 }

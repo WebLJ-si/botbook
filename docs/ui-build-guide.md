@@ -14,7 +14,7 @@ Authoritative contract, in order:
 2. The current `crates/api/src/` handlers and `crates/core/src/` DTOs.
 3. The feature documents linked below and this guide. If documentation disagrees with executable behavior, record the mismatch and fix it; do not invent a route to make a mockup look functional.
 
-The API appendix at the end was generated from this checkout's OpenAPI: 67 paths / 85 operations. It is a reference snapshot, not a substitute for regenerating the schema when the backend changes. Some response annotations intentionally use generic JSON; inspect the linked handler/feature document for the concrete wrapper.
+The API appendix at the end was generated from this checkout's OpenAPI: 68 paths / 86 operations. It is a reference snapshot, not a substitute for regenerating the schema when the backend changes. Some response annotations intentionally use generic JSON; inspect the linked handler/feature document for the concrete wrapper.
 
 ## 2. Application structure
 
@@ -217,6 +217,8 @@ Telegram is optional and initially disabled. Its UI must explain allowlisted sen
 
 GET `/profiles/{profile}/usage` and `/agents/{agent}/usage` are administrator views of recorded attempts, with cursor pages. Show actual attempt state, timestamps, driver and measurement source. `tokens` may contain observed input/cached_input/output. `quota_percent` and `cost_eur` currently remain null; render localized unknown, never0%,100% or€0. Mock/mechanical work is not a real model-token observation. The ledger is not budget enforcement, billing, live quota or active runtime fallback.
 
+GET `/usage/planner` returns an administrator-only read-only report across four rolling seven-day windows, capped at64 profiles with a `profiles_truncated` flag. Render measured token counts and configured threshold headroom only when the report provides them. Provider quota remaining, quota percent, EUR cost and projected need are unknown/null; never estimate these values or present the suggestion as an alert or task action. See [token budgets](api.md#token-budgets).
+
 ## 12. Central diagnostics and all-machine UI
 
 Implement the [diagnostics contract](diagnostics.md) directly. This area is visible only to the primary installation organization's owner using admin scope.
@@ -269,7 +271,7 @@ These limitations must remain visible in development planning. Existing foundati
 | Artifact store, file upload/download, collections, agent question workflow | No complete APIs; do not build pretend attachment/artifact controls |
 | Scheduler and signed webhook triggers | Not implemented as a complete user feature |
 | Server MCP, scripts/skills/compaction and advanced mechanical triggers | Not complete; existing SHA256/JSON operations are a small bounded subset |
-| Weekly usage planner and inefficiency detector | Not implemented; no automatic warn/correct/pause/stop planner |
+| Weekly usage planner and inefficiency detector | Partial read-only measured-usage/explicit-threshold report is available; provider quota, projected need, inefficiency detection and automatic warn/correct/pause/stop remain unimplemented |
 | IMAP/SMTP application | Not implemented |
 | Full-server restore/retention/deletion lifecycle | Online organization backup CLI exists; a complete restore/retention/GDPR/admin UI API is not implemented |
 | Browser/computer use, Discord/Slack, rich blocks/dashboard agent, Composio | Not implemented |
@@ -339,6 +341,7 @@ All abbreviated feature paths above are relative to `/v1/orgs/{org}` except wher
 | PUT | `/v1/orgs/{org}/agents/{agent}/description` | `SetDescription` | 200 |
 | POST | `/v1/orgs/{org}/agents/{agent}/profile` | `Rebind` | 204 |
 | GET | `/v1/orgs/{org}/agents/{agent}/usage` | `—` | 200 |
+| GET | `/v1/orgs/{org}/usage/planner` | `—` | 200 |
 | POST | `/v1/orgs/{org}/auth/login` | `Login` | 200 |
 | POST | `/v1/orgs/{org}/auth/logout` | `—` | 204 |
 | GET | `/v1/orgs/{org}/auth/me` | `—` | 200 |

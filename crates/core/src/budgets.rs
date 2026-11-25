@@ -32,6 +32,49 @@ pub struct SevenDayTokenUsage {
     pub observed_tokens: u64,
 }
 
+/// A bounded seven-day usage window. The token total stays null if no provider
+/// measurement was reported; unmeasured_attempts identifies incomplete observations.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct WeeklyUsageWindow {
+    pub start_at: i64,
+    pub end_at: i64,
+    pub observed_tokens: Option<u64>,
+    pub measured_attempts: u64,
+    pub unmeasured_attempts: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct ProfileUsagePattern {
+    pub profile_id: Uuid,
+    pub profile_name: String,
+    pub driver_kind: String,
+    pub windows: Vec<WeeklyUsageWindow>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum UsagePlannerSuggestion {
+    ConfiguredTokenBudgetHeadroom,
+}
+
+/// Read-only usage summary. Token headroom is based only on an explicit configured
+/// threshold and complete provider-reported measurements, never subscription quota or prices.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct WeeklyUsagePlanner {
+    pub generated_at: i64,
+    pub organization_limit_tokens: Option<u64>,
+    pub organization_window: WeeklyUsageWindow,
+    pub configured_threshold_remaining_tokens: Option<u64>,
+    pub threshold_exceeded: Option<bool>,
+    pub suggestion: Option<UsagePlannerSuggestion>,
+    pub provider_quota_remaining: Option<u64>,
+    pub quota_percent: Option<u8>,
+    pub cost_eur: Option<String>,
+    pub projected_need_tokens: Option<u64>,
+    pub profiles: Vec<ProfileUsagePattern>,
+    pub profiles_truncated: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

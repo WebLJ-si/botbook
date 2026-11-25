@@ -100,8 +100,9 @@ See [ui-integration.md](ui-integration.md) for orgless login, auth/me, explicit 
 - `GET` / `PUT /v1/orgs/{org}/budgets/organization`: administrator-only organization token budget. PUT accepts `{"limit_tokens":1000,"expected_revision":0}`; `limit_tokens` may be null to clear the threshold. Revisions prevent stale writes and changes are audited.
 - `GET` / `PUT /v1/orgs/{org}/agents/{agent}/budget`: the equivalent per-agent policy.
 - `GET /v1/orgs/{org}/budgets/organization/usage` and `GET /v1/orgs/{org}/agents/{agent}/budget/usage`: administrator-only total of complete provider-reported input plus output tokens in the preceding rolling seven days.
+- `GET /v1/orgs/{org}/usage/planner`: administrator-only, read-only report with four rolling seven-day windows and up to 64 profiles. `profiles_truncated` signals omitted profiles. It reports observed token counts from stored provider measurements and may suggest configured token-budget headroom only when current-window measurements are complete.
 
-Policies are explicitly `observe_only`; limits do not block tasks. Usage counts only provider-reported token observations and does not estimate price, EUR, or quota. Missing observations are excluded, never interpreted as zero provider cost or available quota. These endpoints do not yet provide the weekly usage planner or alerts.
+Policies are explicitly `observe_only`; limits do not block tasks. Usage counts only provider-reported token observations. The planner does not estimate future need or price and does not query provider subscriptions; provider quota remaining, quota percent, EUR cost, and projected need remain null. Missing or incomplete observations suppress threshold headroom and suggestions. No alert, task action, external call, or background write is performed.
 
 ## Organization collaboration and manual bridges
 
