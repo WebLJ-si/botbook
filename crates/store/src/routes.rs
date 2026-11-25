@@ -690,7 +690,7 @@ mod tests {
     }
 
     #[test]
-    fn migration_22_to_25_restores_route_attempt_indexes_and_new_task_columns() {
+    fn migration_22_to_26_restores_route_attempt_indexes_and_new_task_columns() {
         let (_dir, store, org_id, token) = crate::tests::fixture();
         let mut org = store.open(org_id).unwrap();
         let actor = org.authenticate(&token).unwrap();
@@ -705,7 +705,7 @@ mod tests {
         )
         .unwrap();
         org.conn
-            .execute_batch("DROP INDEX execution_attempt_profile_active; DROP INDEX tasks_created_at_id; ALTER TABLE tasks DROP COLUMN is_deferrable; ALTER TABLE tasks DROP COLUMN least_busy_deferrals; PRAGMA user_version=22;")
+            .execute_batch("DROP TRIGGER execution_attempt_pricing_immutable; DROP TRIGGER execution_attempt_priced_cost_immutable; DROP TABLE profile_token_prices; ALTER TABLE execution_attempts DROP COLUMN cost_eur; ALTER TABLE execution_attempts DROP COLUMN output_eur_micros_per_million; ALTER TABLE execution_attempts DROP COLUMN cached_input_eur_micros_per_million; ALTER TABLE execution_attempts DROP COLUMN input_eur_micros_per_million; ALTER TABLE execution_attempts DROP COLUMN pricing_revision; DROP INDEX execution_attempt_profile_active; DROP INDEX tasks_created_at_id; ALTER TABLE tasks DROP COLUMN is_deferrable; ALTER TABLE tasks DROP COLUMN least_busy_deferrals; PRAGMA user_version=22;")
             .unwrap();
         drop(org);
 
@@ -738,7 +738,7 @@ mod tests {
             .conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 25);
+        assert_eq!(version, 26);
         let date_index: String = migrated
             .conn
             .query_row(
@@ -819,6 +819,7 @@ mod tests {
         assert_eq!(org.route_for_running_task(first.id).unwrap().1, 0);
         assert_eq!(org.claim().unwrap().unwrap().id, second.id);
         assert_eq!(org.route_for_running_task(second.id).unwrap().1, 1);
+        let before_deferral = crate::now().unwrap();
         assert!(org.claim().unwrap().is_none());
         let waiting = org.task(&actor, deferred.id).unwrap();
         assert_eq!(waiting.state, "queued");
@@ -830,7 +831,7 @@ mod tests {
                 |row| row.get(0),
             )
             .unwrap();
-        assert!(not_before > crate::now().unwrap());
+        assert!(not_before > before_deferral);
         let persisted_wake_at = crate::now().unwrap().saturating_add(60);
         org.conn
             .execute(

@@ -32,7 +32,7 @@ mod telegram;
 mod telegram_delivery;
 mod usage;
 
-const SCHEMA_VERSION: i64 = 25;
+const SCHEMA_VERSION: i64 = 26;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -316,6 +316,10 @@ impl OrgStore {
             }
             if current < 25 {
                 tx.execute_batch(include_str!("../migrations/025-inefficiency-index.sql"))
+                    .map_err(storage)?;
+            }
+            if current < 26 {
+                tx.execute_batch(include_str!("../migrations/026-profile-token-pricing.sql"))
                     .map_err(storage)?;
             }
             tx.commit().map_err(storage)?;

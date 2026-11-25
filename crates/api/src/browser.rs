@@ -543,5 +543,21 @@ mod tests {
                 .get("ArtifactUpload")
                 .is_some()
         );
+        let pricing = &spec["paths"]["/v1/orgs/{org}/profiles/{profile}/pricing"];
+        assert_eq!(pricing["get"]["security"], json!([{"bearer": []}]));
+        assert_eq!(pricing["put"]["security"], json!([{"bearer": []}]));
+        for schema in [
+            "ProfileTokenPricing",
+            "TokenPriceRates",
+            "TokenPriceSnapshot",
+            "SetProfileTokenPricing",
+        ] {
+            assert!(spec["components"]["schemas"].get(schema).is_some());
+        }
+        assert!(
+            spec["components"]["schemas"]
+                .get("ArtifactUpload")
+                .is_some()
+        );
     }
 }

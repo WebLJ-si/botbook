@@ -10,6 +10,8 @@ cargo test -p botbook-store per_task_deferrable_uses_least_busy_selection_even_o
 cargo test -p botbook-store configured_route_wake_survives_reopen_without_recording_attempt
 cargo test -p botbook-daemon routing::tests
 cargo test -p botbook-api usage_routes_require_admin_and_expose_observations_without_conversation_content
+cargo test -p botbook-store profile_pricing_
+cargo test -p botbook-api profile_pricing_api_is_admin_only_and_uses_revisioned_decimal_rates
 
 # Run every mandatory format, lint, workspace test, dependency and process check.
 sh scripts/check-core.sh
@@ -18,6 +20,7 @@ python3 scripts/smoke-quota-fallback.py
 printf '%s\n' 'COULD NOT TEST: live Claude/Codex subscription quota signals and real account responses (no authorized model requests or provider expiry metadata).'
 printf '%s\n' 'COULD NOT TEST: local inference on destination hardware/GPU and physical TrueNAS resource limits.'
 printf '%s\n' 'PARTIAL: configured UTC route windows now persist the exact next opening as a durable wake time; there is no separate user-visible window-wake ping or cheapest-model selection.'
-printf '%s\n' 'NOT DONE: F2 still lacks local-model installation and enforced GPU/resource caps, cheapest-model defaults, percent/EUR usage observations, a demand-estimating weekly planner, login-expiry alerts, and optional bot containers.'
+printf '%s\n' 'PARTIAL: admin-supplied per-profile EUR/token rates now produce immutable per-attempt cost estimates when provider token counts are available; live provider billing truth and remaining subscription percentages are still unknown.'
+printf '%s\n' 'NOT DONE: F2 still lacks local-model installation and enforced GPU/resource caps, cheapest-model defaults, a demand-estimating weekly planner, login-expiry alerts, optional bot containers, and a user-visible window-wake ping.'
 printf '%s\n' 'NOT DONE: internal F2 requirements remain; this gate intentionally exits nonzero until they are implemented and verified.'
 exit 1

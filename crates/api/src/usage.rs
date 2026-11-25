@@ -10,12 +10,52 @@ use axum::{
     routing::{get, post},
 };
 use botbook_core::{
-    Error, Uuid, budgets::WeeklyUsagePlanner, inefficiency::InefficiencyReport, usage::UsagePage,
+    Error, Uuid,
+    budgets::WeeklyUsagePlanner,
+    inefficiency::InefficiencyReport,
+    usage::{ProfileTokenPricing, TokenPriceRates, UsagePage},
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 const MAX_ARTIFACT_BYTES: usize = botbook_store::artifacts::MAX_ARTIFACT_BYTES;
+
+#[derive(Deserialize, Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SetProfileTokenPricing {
+    expected_revision: i64,
+    rates: TokenPriceRates,
+}
+
+#[utoipa::path(get,path="/v1/orgs/{org}/profiles/{profile}/pricing",params(("org"=Uuid,Path),("profile"=Uuid,Path)),responses((status=200,body=ProfileTokenPricing),(status=401),(status=403),(status=404)),security(("bearer"=[])))]
+pub(super) async fn pricing(
+    State(state): State<ApiState>,
+    Path((org, profile)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+) -> Result<Json<ProfileTokenPricing>, ApiError> {
+    Ok(Json(
+        db(state.store, org, bearer(&headers)?, move |db, actor| {
+            db.profile_token_pricing(&actor, profile)
+        })
+        .await?,
+    ))
+}
+
+#[utoipa::path(put,path="/v1/orgs/{org}/profiles/{profile}/pricing",params(("org"=Uuid,Path),("profile"=Uuid,Path)),request_body=SetProfileTokenPricing,responses((status=200,body=ProfileTokenPricing),(status=400),(status=401),(status=403),(status=404),(status=409)),security(("bearer"=[])))]
+pub(super) async fn set_pricing(
+    State(state): State<ApiState>,
+    Path((org, profile)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+    body: Result<Json<SetProfileTokenPricing>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<ProfileTokenPricing>, ApiError> {
+    let Json(body) = body.map_err(|_| Error::InvalidInput)?;
+    Ok(Json(
+        db(state.store, org, bearer(&headers)?, move |db, actor| {
+            db.set_profile_token_pricing(&actor, profile, body.rates, body.expected_revision)
+        })
+        .await?,
+    ))
+}
 
 #[derive(serde::Serialize, ToSchema)]
 pub(super) struct ArtifactUpload {
@@ -173,6 +213,10 @@ pub(super) fn router() -> Router<ApiState> {
     Router::new()
         .route("/v1/orgs/{org}/artifacts", post(upload_artifact))
         .route("/v1/orgs/{org}/artifacts/{sha256}", get(download_artifact))
+        .route(
+            "/v1/orgs/{org}/profiles/{profile}/pricing",
+            get(pricing).put(set_pricing),
+        )
         .route("/v1/orgs/{org}/profiles/{profile}/usage", get(profile))
         .route("/v1/orgs/{org}/agents/{agent}/usage", get(agent))
         .route("/v1/orgs/{org}/usage/planner", get(planner))
@@ -189,6 +233,110 @@ mod tests {
     use botbook_store::Store;
     use serde_json::Value;
     use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn profile_pricing_api_is_admin_only_and_uses_revisioned_decimal_rates() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path()).unwrap();
+        let (org, token) = store
+            .bootstrap(
+                "Fixture",
+                "owner",
+                &Secret::new("fixture owner password".into()),
+            )
+            .unwrap();
+        let mut db = store.open(org).unwrap();
+        let owner = db.authenticate(&token).unwrap();
+        let profile = db
+            .create_profile(
+                &owner,
+                "price-api",
+                botbook_core::DriverKind::CodexCli,
+                false,
+            )
+            .unwrap();
+        let reader = db
+            .create_user(
+                &owner,
+                "price-api-reader",
+                &Secret::new("price api reader password".into()),
+                Role::Reader,
+                Scope::Read,
+            )
+            .unwrap();
+        drop(db);
+
+        let app = crate::router(store);
+        let path = format!("/v1/orgs/{org}/profiles/{}/pricing", profile.id);
+        let body = serde_json::json!({
+            "expected_revision": 0,
+            "rates": {
+                "input_eur_per_million": "0.15",
+                "cached_input_eur_per_million": "0.075",
+                "output_eur_per_million": "0.60"
+            }
+        });
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri(&path)
+                    .header("authorization", format!("Bearer {}", reader.expose()))
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri(&path)
+                    .header("authorization", format!("Bearer {}", token.expose()))
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let result: Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 2048).await.unwrap()).unwrap();
+        assert_eq!(result["revision"], 1);
+        assert_eq!(result["rates"]["input_eur_per_million"], "0.150000");
+
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri(&path)
+                    .header("authorization", format!("Bearer {}", token.expose()))
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri(&path)
+                    .header("authorization", format!("Bearer {}", token.expose()))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
 
     #[tokio::test]
     async fn usage_routes_require_admin_and_expose_observations_without_conversation_content() {

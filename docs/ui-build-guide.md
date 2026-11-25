@@ -14,7 +14,7 @@ Authoritative contract, in order:
 2. The current `crates/api/src/` handlers and `crates/core/src/` DTOs.
 3. The feature documents linked below and this guide. If documentation disagrees with executable behavior, record the mismatch and fix it; do not invent a route to make a mockup look functional.
 
-The API appendix at the end was generated from this checkout's OpenAPI: 71 paths / 89 operations. It is a reference snapshot, not a substitute for regenerating the schema when the backend changes. Some response annotations intentionally use generic JSON; inspect the linked handler/feature document for the concrete wrapper.
+The API appendix at the end was generated from this checkout's OpenAPI: 72 paths / 91 operations. It is a reference snapshot, not a substitute for regenerating the schema when the backend changes. Some response annotations intentionally use generic JSON; inspect the linked handler/feature document for the concrete wrapper.
 
 ## 2. Application structure
 
@@ -215,7 +215,7 @@ Bridge configuration and manual HTTPS messaging already have APIs, but there is 
 
 Telegram is optional and initially disabled. Its UI must explain allowlisted sender/chat/session mappings, service-token permissions, explicit activation and ambiguous delivery decisions. It must never reveal a stored bot token or claim that a fake transport test verified a real Telegram account. Use [channels.md](channels.md); do not create Discord/Slack settings against absent APIs.
 
-GET `/profiles/{profile}/usage` and `/agents/{agent}/usage` are administrator views of recorded attempts, with cursor pages. Show actual attempt state, timestamps, driver and measurement source. `tokens` may contain observed input/cached_input/output. `quota_percent` and `cost_eur` currently remain null; render localized unknown, never0%,100% or€0. Mock/mechanical work is not a real model-token observation. The ledger is not budget enforcement, billing, live quota or active runtime fallback.
+GET `/profiles/{profile}/usage` and `/agents/{agent}/usage` are administrator views of recorded attempts, with cursor pages. Show actual attempt state, timestamps, driver and measurement source. `tokens` may contain observed input/cached_input/output. `quota_percent` remains unknown. `cost_eur` is an estimate only when provider-reported token counts and an explicit administrator-configured rate snapshot exist; otherwise render localized unknown, never0%,100% or€0. Mock/mechanical work is not a real model-token observation. The ledger is not provider billing, live quota or active runtime fallback. Admins configure profile rates at `/profiles/{profile}/pricing`; rates are estimates, EUR per million tokens, revisioned and frozen per attempt.
 
 GET `/usage/planner` returns an administrator-only read-only report across four rolling seven-day windows, capped at64 profiles with a `profiles_truncated` flag. Render measured token counts and configured threshold headroom only when the report provides them. Provider quota remaining, quota percent, EUR cost and projected need are unknown/null; never estimate these values or present the suggestion as an alert or task action. See [token budgets](api.md#token-budgets).
 
@@ -261,7 +261,7 @@ These limitations must remain visible in development planning. Existing foundati
 | Planned feature | Current limitation / UI implication |
 |---|---|
 | Automatic fallback chains | Admin API stores immutable route snapshots; daemon applies verified login/configuration, UTC-window, consent and fail-closed usage filters, with quota fallback on explicit signals. No UI editor; live provider quota remains unknown |
-| Live provider quotas, price/currency accounting and budgets | Token ledger exists; real quota/EUR observations and hard budget enforcement are unfinished. Unknown stays unknown |
+| Live provider quotas, price/currency accounting and budgets | Token ledger and explicit admin-configured EUR-per-token estimates exist; provider billing truth, quota percentages and hard budget enforcement remain unknown/unfinished |
 | Cheapest-model selection, wake ping and cost/task-requirement routing | Not implemented; UTC hour-window routing now persists the next wake time, but there is no user-visible ping or per-task CLI model selection API |
 | ACP driver | Stable v1 stdio client, fixed sandboxed operator binary; real binary/model behavior COULD NOT TEST |
 | Model installation, downloads, GPU passthrough/power caps | Not implemented; endpoint configuration does not install a model |
@@ -401,6 +401,8 @@ All abbreviated feature paths above are relative to `/v1/orgs/{org}` except wher
 | PUT | `/v1/orgs/{org}/profiles/{profile}/endpoint` | `ConfigureEndpoint` | 200 |
 | GET | `/v1/orgs/{org}/profiles/{profile}/runtime` | `—` | 200 |
 | GET | `/v1/orgs/{org}/profiles/{profile}/usage` | `—` | 200 |
+| GET | `/v1/orgs/{org}/profiles/{profile}/pricing` | `—` | 200 |
+| PUT | `/v1/orgs/{org}/profiles/{profile}/pricing` | `SetProfileTokenPricing` | 200 |
 | GET | `/v1/orgs/{org}/runtime` | `—` | 200 |
 | GET | `/v1/orgs/{org}/sessions` | `—` | 200 |
 | POST | `/v1/orgs/{org}/sessions` | `CreateSession` | 201 |
@@ -464,6 +466,7 @@ Fields marked `*` are required by the generated schema. Nested enums/DTOs, defau
 | `SetCharter` | `expected_revision*`, `instructions*`, `purpose*` |
 | `SetDescription` | `description*`, `expected_revision*` |
 | `SetMembers` | `expected_revision*`, `members*` |
+| `SetProfileTokenPricing` | `expected_revision*`, `rates*` |
 | `SetPolicy` | `allow_unknown_subscription_quota`, `cooldown_seconds*`, `enabled*`, `expected_revision*`, `interval_seconds*`, `max_tasks_per_hour`, `max_turns*`, `min_budget_percent*` |
 | `SubmitCode` | `code*` |
 | `Summary` | `expected_revision*`, `summary*` |

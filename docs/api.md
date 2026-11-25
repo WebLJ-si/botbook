@@ -115,7 +115,9 @@ Policies are explicitly `observe_only`; limits do not block tasks. Usage counts 
 
 ## Per-profile and per-agent usage
 
-Administrators can read `/profiles/{profile}/usage` and `/agents/{agent}/usage` under the organization path, with an optional `before` sequence cursor. Pages contain at most100 execution attempts, their lifecycle states and optional provider-reported token counts. They contain no prompts or answers. Unknown token data, quota percent and EUR cost remain null. See [execution observations](usage.md) for lifecycle, authorization, pagination and accounting limits.
+Administrators can read `/profiles/{profile}/usage` and `/agents/{agent}/usage` under the organization path, with an optional `before` sequence cursor. Pages contain at most100 execution attempts, their lifecycle states, optional provider-reported token counts, and any explicit per-profile price snapshot. They contain no prompts or answers. Unknown token data and quota percent remain null; EUR cost is null unless measured tokens and a captured rate schedule are both available.
+
+Admins can GET or PUT `/profiles/{profile}/pricing`. PUT requires `expected_revision` and `rates` with decimal-string fields `input_eur_per_million`, `cached_input_eur_per_million`, and `output_eur_per_million` (up to six fractional digits). Rates are administrator estimates for that profile, not provider billing facts. Each execution attempt snapshots the current rate revision at start; only complete provider-reported token counts produce `cost_eur`. The estimate is rounded to six decimal EUR places. A missing price schedule or token observation stays null. See [execution observations](usage.md) for lifecycle, authorization, pagination and accounting limits.
 
 ## Binary artifacts
 
