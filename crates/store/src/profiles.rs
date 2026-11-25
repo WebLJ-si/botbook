@@ -144,7 +144,7 @@ impl OrgStore {
             .map_err(storage)?;
         let (user, profile): (String, String) = tx
             .query_row(
-                "SELECT created_by,profile_id FROM tasks WHERE id=?1 AND state='running'",
+                "SELECT t.created_by,e.profile_id FROM tasks t JOIN execution_attempts e ON e.task_id=t.id AND e.state='running' WHERE t.id=?1 AND t.state='running'",
                 [task.to_string()],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
@@ -391,6 +391,21 @@ impl OrgStore {
             != 1
         {
             return Err(Error::NotFound);
+        }
+        if tx
+            .execute(
+                "DELETE FROM agent_routes WHERE agent_id=?1",
+                [agent.to_string()],
+            )
+            .map_err(storage)?
+            > 0
+        {
+            audit(
+                &tx,
+                &actor.user_id.to_string(),
+                "agent.route_reset_after_rebind",
+                &agent.to_string(),
+            )?;
         }
         audit(
             &tx,

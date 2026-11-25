@@ -12,4 +12,5 @@ python3 scripts/smoke-wizard.py
 python3 scripts/smoke-collaboration.py
 python3 scripts/smoke-organization-bridges.py
 python3 scripts/smoke-endpoints.py
+python3 scripts/smoke-quota-fallback.py
 python3 scripts/smoke-diagnostics.py

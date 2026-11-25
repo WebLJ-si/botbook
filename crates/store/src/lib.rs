@@ -22,13 +22,14 @@ mod lifecycle;
 mod mfa;
 mod preferences;
 mod profiles;
+mod routes;
 mod sessions;
 mod task_list;
 mod telegram;
 mod telegram_delivery;
 mod usage;
 
-const SCHEMA_VERSION: i64 = 18;
+const SCHEMA_VERSION: i64 = 19;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -286,6 +287,10 @@ impl OrgStore {
                 tx.execute_batch(include_str!("../migrations/018-user-preferences.sql"))
                     .map_err(storage)?;
             }
+            if current < 19 {
+                tx.execute_batch(include_str!("../migrations/019-agent-route-snapshots.sql"))
+                    .map_err(storage)?;
+            }
             tx.commit().map_err(storage)?;
         }
         Ok(Self {
@@ -444,13 +449,29 @@ impl OrgStore {
         if !matches!(request.execution, Execution::Mechanical { .. }) {
             profiles::authorize_profile_use(&tx, actor.user_id, profile_id)?;
         }
+        let route_snapshot = if matches!(request.execution, Execution::Mechanical { .. }) {
+            botbook_core::routing::AgentRouteConfig::default()
+        } else {
+            let agent = agent_id;
+            routes::snapshot_for_agent(&tx, agent)?
+        };
+        let route_index = route_snapshot
+            .links
+            .iter()
+            .position(|link| link.mode != botbook_core::routing::LinkMode::Never)
+            .unwrap_or(0);
+        let route_approval = route_snapshot
+            .links
+            .get(route_index)
+            .is_some_and(|link| link.mode == botbook_core::routing::LinkMode::Ask);
+        let route_snapshot = serde_json::to_string(&route_snapshot).map_err(storage)?;
         let id = Uuid::new_v4();
-        let state = if approval {
+        let state = if approval || route_approval {
             "awaiting_approval"
         } else {
             "queued"
         };
-        tx.execute("INSERT INTO tasks(id,input,state,shared,created_by,idempotency_key,created_at,requires_approval,execution,agent_id,profile_id,session_id,context_summary,context_revision,enqueue_seq) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,(SELECT COALESCE(MAX(enqueue_seq),0)+1 FROM tasks))",params![id.to_string(),input,state,shared,actor.user_id.to_string(),key,now()?,approval,execution,agent_id.to_string(),profile_id.to_string(),session_id.map(|id|id.to_string()),summary,revision]).map_err(storage)?;
+        tx.execute("INSERT INTO tasks(id,input,state,shared,created_by,idempotency_key,created_at,requires_approval,execution,agent_id,profile_id,session_id,context_summary,context_revision,enqueue_seq,route_snapshot,route_index) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,(SELECT COALESCE(MAX(enqueue_seq),0)+1 FROM tasks),?15,?16)",params![id.to_string(),input,state,shared,actor.user_id.to_string(),key,now()?,approval,execution,agent_id.to_string(),profile_id.to_string(),session_id.map(|id|id.to_string()),summary,revision,route_snapshot,route_index as i64]).map_err(storage)?;
         collaboration::freeze_organization_context(&tx, id)?;
         audit(
             &tx,
@@ -586,7 +607,8 @@ impl OrgStore {
         event(&tx, id, "running", "")?;
         sessions::capture(&tx, id)?;
         collaboration::freeze_organization_context(&tx, id)?;
-        usage::start(&tx, id)?;
+        let (candidate_profile, _, _) = routes::current_candidate(&tx, id)?;
+        usage::start(&tx, id, candidate_profile)?;
         tx.commit().map_err(storage)?;
         Ok(Some(task))
     }

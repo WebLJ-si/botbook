@@ -168,7 +168,7 @@ impl OrgStore {
             .map_err(storage)?;
         let (profile, user): (String, String) = tx
             .query_row(
-                "SELECT profile_id,created_by FROM tasks WHERE id=?1 AND state='running'",
+                "SELECT e.profile_id,t.created_by FROM tasks t JOIN execution_attempts e ON e.task_id=t.id AND e.state='running' WHERE t.id=?1 AND t.state='running'",
                 [task.to_string()],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )

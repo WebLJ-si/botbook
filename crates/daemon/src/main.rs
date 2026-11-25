@@ -174,6 +174,16 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                 Err(error) => return Err(error),
                             }
                         }
+                        Err(Error::QuotaExhausted) => {
+                            store.diagnostics().record(
+                                DiagnosticKind::TaskFailure,
+                                Severity::Warning,
+                                Some(&Error::QuotaExhausted),
+                                Some(organization_id),
+                                Some(task.id),
+                            );
+                            org.advance_route_after_quota(task.id)?;
+                        }
                         Err(Error::ProfileBusy) => org.defer_busy_profile(task.id)?,
                         Err(error) => {
                             store.diagnostics().record(

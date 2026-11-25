@@ -12,6 +12,7 @@
   "storage_error": "Storage error",
   "audit_invalid": "Audit verification failed",
   "driver_unavailable": "Agent driver unavailable",
+  "quota_exhausted": "The selected profile has exhausted its available quota",
   "rate_limited": "Too many attempts; try later",
   "channel_unavailable": "Channel unavailable",
   "service_stopping": "The server is stopping",

@@ -1,0 +1,340 @@
+//! Durable per-agent routing preferences and enqueue-time route snapshots.
+use super::{OrgStore, audit, storage, validate_actor};
+use botbook_core::routing::{
+    AgentRouteConfig, BotPolicy, ChainLink, LinkMode, MAX_AGENT_ROUTE_LINKS, UsageFilter,
+};
+use botbook_core::{Error, Principal, Result, Uuid};
+use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
+
+pub(super) fn snapshot_for_agent(tx: &Transaction<'_>, agent: Uuid) -> Result<AgentRouteConfig> {
+    let row: Option<(String, String, i64)> = tx
+        .query_row(
+            "SELECT links_json,policy_json,revision FROM agent_routes WHERE agent_id=?1",
+            [agent.to_string()],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()
+        .map_err(storage)?;
+    match row {
+        None => Ok(AgentRouteConfig::default()),
+        Some((links, policy, revision)) => Ok(AgentRouteConfig {
+            links: serde_json::from_str(&links).map_err(storage)?,
+            policy: serde_json::from_str(&policy).map_err(storage)?,
+            revision,
+        }),
+    }
+}
+
+pub(super) fn current_candidate(
+    tx: &Transaction<'_>,
+    task: Uuid,
+) -> Result<(Uuid, i64, AgentRouteConfig)> {
+    let (primary, snapshot, index, state): (String, String, i64, String) = tx
+        .query_row(
+            "SELECT profile_id,route_snapshot,route_index,state FROM tasks WHERE id=?1",
+            [task.to_string()],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()
+        .map_err(storage)?
+        .ok_or(Error::NotFound)?;
+    if state != "running" {
+        return Err(Error::Conflict);
+    }
+    let config: AgentRouteConfig = serde_json::from_str(&snapshot).map_err(storage)?;
+    let candidate = if config.links.is_empty() {
+        if index != 0 {
+            return Err(Error::Conflict);
+        }
+        Uuid::parse_str(&primary).map_err(storage)?
+    } else {
+        let link = config.links.get(index as usize).ok_or(Error::NotFound)?;
+        if link.mode == LinkMode::Never {
+            return Err(Error::Conflict);
+        }
+        link.profile_id
+    };
+    // Access is rechecked by `profile_for_task` immediately before driver construction.
+    Ok((candidate, index, config))
+}
+
+impl OrgStore {
+    #[cfg(test)]
+    pub(crate) fn route_snapshot_for_task(&self, task: Uuid) -> Result<AgentRouteConfig> {
+        let value: String = self
+            .conn
+            .query_row(
+                "SELECT route_snapshot FROM tasks WHERE id=?1",
+                [task.to_string()],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(storage)?
+            .ok_or(Error::NotFound)?;
+        serde_json::from_str(&value).map_err(storage)
+    }
+
+    pub fn advance_route_after_quota(&mut self, task: Uuid) -> Result<bool> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        let (_, index, config) = current_candidate(&tx, task)?;
+        let next_index = config
+            .links
+            .iter()
+            .enumerate()
+            .skip(index as usize + 1)
+            .find(|(_, link)| link.mode != LinkMode::Never)
+            .map(|(position, _)| position);
+        let next = next_index.is_some();
+        if let Some(next_index) = next_index {
+            let next_state = if config.links[next_index].mode == LinkMode::Ask {
+                "awaiting_approval"
+            } else {
+                "queued"
+            };
+            tx.execute("UPDATE tasks SET state=?1,route_index=?2,not_before=0 WHERE id=?3 AND state='running'", params![next_state, next_index as i64, task.to_string()]).map_err(storage)?;
+            super::usage::finish(&tx, task, "failed")?;
+            audit(&tx, "daemon", "task.quota_fallback", &task.to_string())?;
+            super::event(
+                &tx,
+                task,
+                if next_state == "awaiting_approval" {
+                    "awaiting_approval"
+                } else {
+                    "waiting"
+                },
+                "quota_exhausted",
+            )?;
+        } else {
+            tx.execute("UPDATE tasks SET state='failed',error_key='quota_exhausted' WHERE id=?1 AND state='running'", [task.to_string()]).map_err(storage)?;
+            super::usage::finish(&tx, task, "failed")?;
+            audit(&tx, "daemon", "task.quota_exhausted", &task.to_string())?;
+            super::event(&tx, task, "failed", "quota_exhausted")?;
+        }
+        tx.commit().map_err(storage)?;
+        Ok(next)
+    }
+
+    pub fn agent_route(&self, actor: &Principal, agent: Uuid) -> Result<AgentRouteConfig> {
+        actor.read(false)?;
+        let tx = self.conn.unchecked_transaction().map_err(storage)?;
+        validate_actor(&tx, actor)?;
+        let exists: bool = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM agents WHERE id=?1)",
+                [agent.to_string()],
+                |r| r.get(0),
+            )
+            .map_err(storage)?;
+        if !exists {
+            return Err(Error::NotFound);
+        }
+        let row: Option<(String, String, i64)> = tx
+            .query_row(
+                "SELECT links_json,policy_json,revision FROM agent_routes WHERE agent_id=?1",
+                [agent.to_string()],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()
+            .map_err(storage)?;
+        match row {
+            None => Ok(AgentRouteConfig::default()),
+            Some((links, policy, revision)) => Ok(AgentRouteConfig {
+                links: serde_json::from_str(&links).map_err(storage)?,
+                policy: serde_json::from_str(&policy).map_err(storage)?,
+                revision,
+            }),
+        }
+    }
+
+    pub fn set_agent_route(
+        &mut self,
+        actor: &Principal,
+        agent: Uuid,
+        links: Vec<ChainLink>,
+        policy: BotPolicy,
+        expected_revision: i64,
+    ) -> Result<AgentRouteConfig> {
+        actor.write()?;
+        actor.admin()?;
+        if links.len() > MAX_AGENT_ROUTE_LINKS
+            || !(0..i64::MAX).contains(&expected_revision)
+            || (!links.is_empty() && links.iter().all(|link| link.mode == LinkMode::Never))
+            || links.iter().any(|link| {
+                link.profile_id.is_nil()
+                    || link.hours.is_some_and(|h| h.start > 23 || h.end > 23)
+                    || matches!(link.usage, Some(UsageFilter::AtMost(v) | UsageFilter::AtLeast(v)) if v > 100)
+            })
+        {
+            return Err(Error::InvalidInput);
+        }
+        let mut seen = std::collections::HashSet::new();
+        if links.iter().any(|link| !seen.insert(link.profile_id)) {
+            return Err(Error::InvalidInput);
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        validate_actor(&tx, actor)?;
+        let exists: bool = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM agents WHERE id=?1)",
+                [agent.to_string()],
+                |r| r.get(0),
+            )
+            .map_err(storage)?;
+        if !exists {
+            return Err(Error::NotFound);
+        }
+        let primary: String = tx
+            .query_row(
+                "SELECT profile_id FROM agents WHERE id=?1",
+                [agent.to_string()],
+                |r| r.get(0),
+            )
+            .map_err(storage)?;
+        if links
+            .first()
+            .is_some_and(|first| first.profile_id.to_string() != primary)
+        {
+            return Err(Error::InvalidInput);
+        }
+        for link in &links {
+            super::profiles::authorize_profile_use(&tx, actor.user_id, link.profile_id)?;
+        }
+        let current: i64 = tx
+            .query_row(
+                "SELECT COALESCE((SELECT revision FROM agent_routes WHERE agent_id=?1),0)",
+                [agent.to_string()],
+                |r| r.get(0),
+            )
+            .map_err(storage)?;
+        if current != expected_revision {
+            return Err(Error::Conflict);
+        }
+        let revision = current + 1;
+        let links_json = serde_json::to_string(&links).map_err(storage)?;
+        let policy_json = serde_json::to_string(&policy).map_err(storage)?;
+        tx.execute("INSERT INTO agent_routes(agent_id,links_json,policy_json,revision,updated_by) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(agent_id) DO UPDATE SET links_json=excluded.links_json,policy_json=excluded.policy_json,revision=excluded.revision,updated_by=excluded.updated_by", params![agent.to_string(), links_json, policy_json, revision, actor.user_id.to_string()]).map_err(storage)?;
+        audit(
+            &tx,
+            &actor.user_id.to_string(),
+            "agent.route_updated",
+            &agent.to_string(),
+        )?;
+        tx.commit().map_err(storage)?;
+        Ok(AgentRouteConfig {
+            links,
+            policy,
+            revision,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use botbook_core::routing::LinkMode;
+    use botbook_core::{DriverKind, EnqueueRequest, Execution};
+
+    #[test]
+    fn route_config_is_revision_checked_and_frozen_at_enqueue() {
+        let (_dir, store, org_id, token) = crate::tests::fixture();
+        let mut org = store.open(org_id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let agent = org.agents(&actor).unwrap()[0].id;
+        let primary = org.agents(&actor).unwrap()[0].profile_id;
+        let secondary = org
+            .create_profile(&actor, "fallback", DriverKind::Mock, false)
+            .unwrap()
+            .id;
+        let links = vec![
+            ChainLink::new(primary, LinkMode::Auto),
+            ChainLink::new(secondary, LinkMode::Auto),
+        ];
+        let config = org
+            .set_agent_route(&actor, agent, links.clone(), BotPolicy::default(), 0)
+            .unwrap();
+        assert_eq!(config.revision, 1);
+        assert!(matches!(
+            org.set_agent_route(&actor, agent, links.clone(), BotPolicy::default(), 0),
+            Err(Error::Conflict)
+        ));
+
+        let session = org
+            .create_session(&actor, Some(agent), "Fallback continuity", false)
+            .unwrap();
+        let task = org
+            .enqueue_request(
+                &actor,
+                &EnqueueRequest {
+                    input: "preserve this conversation",
+                    shared: false,
+                    approval: false,
+                    key: "route-snapshot",
+                    execution: &Execution::Mock,
+                    agent_id: Some(agent),
+                    session_id: Some(session.id),
+                    channel_id: None,
+                },
+            )
+            .unwrap();
+        assert_eq!(org.route_snapshot_for_task(task.id).unwrap().links, links);
+        assert_eq!(org.claim().unwrap().unwrap().profile_id, primary);
+        let first_context = org.context_for_worker(task.id).unwrap();
+        assert!(org.advance_route_after_quota(task.id).unwrap());
+        assert_eq!(org.messages(&actor, session.id, None).unwrap().len(), 1);
+        org.set_agent_route(
+            &actor,
+            agent,
+            vec![ChainLink::new(primary, LinkMode::Auto)],
+            BotPolicy::default(),
+            1,
+        )
+        .unwrap();
+        assert_eq!(org.route_snapshot_for_task(task.id).unwrap().links.len(), 2);
+        drop(org);
+
+        let mut org = store.open(org_id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let resumed = org.claim().unwrap().unwrap();
+        assert_eq!(resumed.id, task.id);
+        assert_eq!(resumed.session_id, Some(session.id));
+        assert_eq!(org.profile_for_task(task.id).unwrap().id, secondary);
+        assert_eq!(
+            serde_json::to_value(org.context_for_worker(task.id).unwrap()).unwrap(),
+            serde_json::to_value(first_context).unwrap()
+        );
+        assert_eq!(org.messages(&actor, session.id, None).unwrap().len(), 1);
+        org.complete(task.id, "fallback answer").unwrap();
+        let primary_attempt = org.profile_usage(&actor, primary, None).unwrap();
+        let secondary_attempt = org.profile_usage(&actor, secondary, None).unwrap();
+        assert_eq!(primary_attempt.attempts[0].state, "failed");
+        assert_eq!(secondary_attempt.attempts[0].state, "completed");
+        assert_eq!(org.messages(&actor, session.id, None).unwrap().len(), 2);
+        let terminal = org
+            .enqueue_request(
+                &actor,
+                &EnqueueRequest {
+                    input: "no fallback remains",
+                    shared: false,
+                    approval: false,
+                    key: "quota-terminal",
+                    execution: &Execution::Mock,
+                    agent_id: Some(agent),
+                    session_id: Some(session.id),
+                    channel_id: None,
+                },
+            )
+            .unwrap();
+        org.claim().unwrap().unwrap();
+        assert!(!org.advance_route_after_quota(terminal.id).unwrap());
+        let failed = org.task(&actor, terminal.id).unwrap();
+        assert_eq!(failed.state, "failed");
+        assert_eq!(failed.error.as_deref(), Some("quota_exhausted"));
+        assert!(org.verify_audit().unwrap() >= 4);
+    }
+}

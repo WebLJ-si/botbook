@@ -6,8 +6,8 @@ use botbook_core::{
 };
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 
-pub(super) fn start(tx: &Transaction<'_>, task: Uuid) -> Result<()> {
-    let changed=tx.execute("INSERT INTO execution_attempts(id,task_id,agent_id,profile_id,driver_kind,state,started_at,measurement) SELECT ?1,t.id,t.agent_id,t.profile_id,CASE WHEN json_extract(t.execution,'$.kind')='mechanical' THEN 'mechanical' ELSE p.kind END,'running',?2,CASE WHEN json_extract(t.execution,'$.kind')='mechanical' OR p.kind='mock' THEN 'not_applicable' ELSE 'unavailable' END FROM tasks t JOIN profiles p ON p.id=t.profile_id WHERE t.id=?3 AND t.state='running'",params![Uuid::new_v4().to_string(),now()?,task.to_string()]).map_err(storage)?;
+pub(super) fn start(tx: &Transaction<'_>, task: Uuid, profile: Uuid) -> Result<()> {
+    let changed=tx.execute("INSERT INTO execution_attempts(id,task_id,agent_id,profile_id,driver_kind,state,started_at,measurement) SELECT ?1,t.id,t.agent_id,p.id,CASE WHEN json_extract(t.execution,'$.kind')='mechanical' THEN 'mechanical' ELSE p.kind END,'running',?2,CASE WHEN json_extract(t.execution,'$.kind')='mechanical' OR p.kind='mock' THEN 'not_applicable' ELSE 'unavailable' END FROM tasks t JOIN profiles p ON p.id=?4 WHERE t.id=?3 AND t.state='running'",params![Uuid::new_v4().to_string(),now()?,task.to_string(),profile.to_string()]).map_err(storage)?;
     if changed != 1 {
         return Err(Error::Conflict);
     }

@@ -33,6 +33,7 @@ mod mfa;
 mod preferences;
 mod profile_runtime;
 mod profiles;
+mod routes;
 mod sessions;
 
 #[derive(Clone)]
@@ -56,7 +57,7 @@ impl IntoResponse for ApiError {
             Error::RateLimited => StatusCode::TOO_MANY_REQUESTS,
             Error::Forbidden => StatusCode::FORBIDDEN,
             Error::NotFound => StatusCode::NOT_FOUND,
-            Error::Conflict | Error::ProfileBusy => StatusCode::CONFLICT,
+            Error::Conflict | Error::ProfileBusy | Error::QuotaExhausted => StatusCode::CONFLICT,
             Error::InvalidInput => StatusCode::BAD_REQUEST,
             Error::SubscriptionRequired | Error::ProviderLoginRequired => StatusCode::CONFLICT,
             Error::DriverUnavailable
@@ -310,7 +311,7 @@ async fn spec(
     Ok(Json(openapi()))
 }
 #[derive(OpenApi)]
-#[openapi(paths(create_task,get_task,approve_task,task_events,health,spec,identity::login,identity::list_tokens,identity::create_token,identity::rotate,identity::revoke,identity::logout,mfa::begin,mfa::confirm,mfa::disable,profiles::profiles,profiles::create_profile,profiles::agents,profiles::create_agent,profiles::rebind,profiles::consent,sessions::list,sessions::create,sessions::session,sessions::messages,sessions::send,sessions::summary,sessions::context,sessions::task_context,channels::list,channels::create,channels::channel,channels::rotate,channels::enable,channels::deliveries,channels::resolve,approvals::reject,browser::me,browser::login,profile_runtime::capabilities,profile_runtime::status,connections::start,connections::view,connections::code,connections::cancel,collaboration::charter,collaboration::set_charter,collaboration::directory,collaboration::description,collaboration::rooms,collaboration::create_room,collaboration::members,collaboration::messages,collaboration::post_message,collaboration::policy,collaboration::set_policy,collaboration::node,collaboration::bind_node,collaboration::bridges,collaboration::create_bridge,collaboration::enable_bridge,collaboration::consent,bridges::grant,bridges::revoke,bridges::receive,bridges::inbox,bridges::review,bridges::target,bridges::prepare,bridges::outbox,bridges::retry,bridges::reconcile,bridges::send,usage::profile,usage::agent,endpoints::endpoint,endpoints::configure,task_list::list,diagnostics::list,diagnostics::issue,diagnostics::grants,diagnostics::revoke,diagnostics::configure,diagnostics::target,diagnostics::ingest,preferences::read,preferences::update),components(schemas(CreateTask,Task,browser::BrowserIdentity,browser::BrowserActor,browser::BrowserOrganization,profile_runtime::RuntimeCapabilities,profile_runtime::ProfileRuntime,connections::Connection,connections::SubmitCode)),modifiers(&Security))]
+#[openapi(paths(create_task,get_task,approve_task,task_events,health,spec,identity::login,identity::list_tokens,identity::create_token,identity::rotate,identity::revoke,identity::logout,mfa::begin,mfa::confirm,mfa::disable,profiles::profiles,profiles::create_profile,profiles::agents,profiles::create_agent,profiles::rebind,profiles::consent,routes::read,routes::update,sessions::list,sessions::create,sessions::session,sessions::messages,sessions::send,sessions::summary,sessions::context,sessions::task_context,channels::list,channels::create,channels::channel,channels::rotate,channels::enable,channels::deliveries,channels::resolve,approvals::reject,browser::me,browser::login,profile_runtime::capabilities,profile_runtime::status,connections::start,connections::view,connections::code,connections::cancel,collaboration::charter,collaboration::set_charter,collaboration::directory,collaboration::description,collaboration::rooms,collaboration::create_room,collaboration::members,collaboration::messages,collaboration::post_message,collaboration::policy,collaboration::set_policy,collaboration::node,collaboration::bind_node,collaboration::bridges,collaboration::create_bridge,collaboration::enable_bridge,collaboration::consent,bridges::grant,bridges::revoke,bridges::receive,bridges::inbox,bridges::review,bridges::target,bridges::prepare,bridges::outbox,bridges::retry,bridges::reconcile,bridges::send,usage::profile,usage::agent,endpoints::endpoint,endpoints::configure,task_list::list,diagnostics::list,diagnostics::issue,diagnostics::grants,diagnostics::revoke,diagnostics::configure,diagnostics::target,diagnostics::ingest,preferences::read,preferences::update),components(schemas(CreateTask,Task,browser::BrowserIdentity,browser::BrowserActor,browser::BrowserOrganization,profile_runtime::RuntimeCapabilities,profile_runtime::ProfileRuntime,connections::Connection,connections::SubmitCode)),modifiers(&Security))]
 struct ApiDoc;
 struct Security;
 impl utoipa::Modify for Security {
@@ -352,6 +353,7 @@ pub fn router_with_services(
         .merge(identity::router())
         .merge(mfa::router())
         .merge(profiles::router())
+        .merge(routes::router())
         .merge(sessions::router())
         .merge(channels::router())
         .merge(approvals::router())

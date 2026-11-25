@@ -4,20 +4,11 @@
 //! API paths are considered only after every non-API path: subscriptions therefore precede API
 //! keys without silently changing the caller's chosen order between subscription and local models.
 //! An eligible `Ask` link stops routing with `NeedsApproval`; it never authorizes execution.
+pub use botbook_core::routing::{
+    AgentRouteConfig, AvailabilityMode, BotPolicy, ChainLink, HourWindow, LinkMode,
+    MAX_AGENT_ROUTE_LINKS, UsageFilter,
+};
 use botbook_core::{DriverKind, Uuid};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LinkMode {
-    Auto,
-    Ask,
-    Never,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AvailabilityMode {
-    AlwaysWorks,
-    OnlyAvailable,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProfileSource {
@@ -62,73 +53,17 @@ impl ProfileRuntime {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct HourWindow {
-    /// Inclusive start, 0..=23. Overnight windows are supported.
-    pub start: u8,
-    /// Exclusive end, 0..=23. Equal bounds mean empty, never an accidental all-day grant.
-    pub end: u8,
-}
-
-impl HourWindow {
-    fn contains(self, hour: u8) -> Option<bool> {
-        if self.start > 23 || self.end > 23 {
-            return None;
-        }
-        Some(if self.start < self.end {
-            hour >= self.start && hour < self.end
-        } else if self.start > self.end {
-            hour >= self.start || hour < self.end
-        } else {
-            false
-        })
+fn hour_window_contains(window: HourWindow, hour: u8) -> Option<bool> {
+    if window.start > 23 || window.end > 23 {
+        return None;
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum UsageFilter {
-    /// Inclusive maximum. Missing usage cannot satisfy it.
-    AtMost(u8),
-    /// Inclusive minimum, for explicitly scheduled use of a busy/near-expiry profile.
-    AtLeast(u8),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ChainLink {
-    pub profile_id: Uuid,
-    pub mode: LinkMode,
-    /// None means no link-level policy; it does not itself grant API use.
-    pub api_key_opt_in: Option<bool>,
-    pub hours: Option<HourWindow>,
-    pub usage: Option<UsageFilter>,
-}
-
-impl ChainLink {
-    pub fn new(profile_id: Uuid, mode: LinkMode) -> Self {
-        Self {
-            profile_id,
-            mode,
-            api_key_opt_in: None,
-            hours: None,
-            usage: None,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BotPolicy {
-    pub availability: AvailabilityMode,
-    /// None means no bot-level API policy. If both policies exist, both must be true.
-    pub api_key_opt_in: Option<bool>,
-}
-
-impl Default for BotPolicy {
-    fn default() -> Self {
-        Self {
-            availability: AvailabilityMode::OnlyAvailable,
-            api_key_opt_in: None,
-        }
-    }
+    Some(if window.start < window.end {
+        hour >= window.start && hour < window.end
+    } else if window.start > window.end {
+        hour >= window.start || hour < window.end
+    } else {
+        false
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -247,7 +182,7 @@ fn blocked(
         _ => {}
     }
     if let Some(window) = link.hours {
-        match window.contains(hour) {
+        match hour_window_contains(window, hour) {
             None => return Some(SkipReason::InvalidHourWindow),
             Some(false) => return Some(SkipReason::OutsideHourWindow),
             Some(true) => {}

@@ -12,6 +12,7 @@
   "storage_error": "Napaka shrambe",
   "audit_invalid": "Preverjanje revizijske sledi ni uspelo",
   "driver_unavailable": "Gonilnik agenta ni na voljo",
+  "quota_exhausted": "Izbrani profil je porabil razpoložljivo kvoto",
   "rate_limited": "Preveč poskusov; poskusite pozneje",
   "channel_unavailable": "Kanal ni na voljo",
   "service_stopping": "Strežnik se ustavlja",

@@ -112,7 +112,28 @@ impl OpenAiEndpoint {
         }
         let response = request.send().map_err(|_| Error::DriverUnavailable)?;
         match response.status().as_u16() {
-            429 => return Err(Error::RateLimited),
+            429 => {
+                if response
+                    .content_length()
+                    .is_some_and(|n| n > MAX_RESPONSE as u64)
+                {
+                    return Err(Error::RateLimited);
+                }
+                let mut bytes = Vec::new();
+                if response
+                    .take(MAX_RESPONSE as u64 + 1)
+                    .read_to_end(&mut bytes)
+                    .is_err()
+                    || bytes.len() > MAX_RESPONSE
+                {
+                    return Err(Error::RateLimited);
+                }
+                return Err(if quota_exhausted_error(&bytes) {
+                    Error::QuotaExhausted
+                } else {
+                    Error::RateLimited
+                });
+            }
             401 | 403 => return Err(Error::ProviderLoginRequired),
             _ => {}
         }
@@ -205,6 +226,33 @@ fn bounded_json(value: &impl Serialize) -> Result<Vec<u8>> {
 struct Completion {
     choices: Vec<Choice>,
     usage: Option<Value>,
+}
+
+fn quota_exhausted_error(body: &[u8]) -> bool {
+    let Ok(value) = serde_json::from_slice::<Value>(body) else {
+        return false;
+    };
+    let Some(error) = value.get("error") else {
+        return false;
+    };
+    let code = error
+        .get("code")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let kind = error
+        .get("type")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    // Explicit billing/quota codes documented by OpenAI. Generic 429s, arbitrary messages,
+    // and undocumented provider shapes never trigger fallback. The body is never logged.
+    matches!(
+        code,
+        "insufficient_quota"
+            | "credit_balance_exhausted"
+            | "organization_usage_limit_exceeded"
+            | "organization_spend_limit_exceeded"
+            | "project_spend_limit_exceeded"
+    ) || kind == "insufficient_quota"
 }
 #[derive(Deserialize)]
 struct Choice {
@@ -553,6 +601,37 @@ mod tests {
                 .unwrap();
             assert_eq!(error.to_string(), expected);
             assert!(!format!("{error:?} {error}").contains(private));
+            worker.join().unwrap();
+        }
+    }
+    #[test]
+    fn only_explicit_quota_codes_trigger_fallback_classification() {
+        for (body, expected) in [
+            (
+                json!({"error":{"code":"insufficient_quota","message":"private"}}),
+                "quota_exhausted",
+            ),
+            (
+                json!({"error":{"code":"organization_spend_limit_exceeded"}}),
+                "quota_exhausted",
+            ),
+            (
+                json!({"error":{"code":"rate_limit_exceeded","message":"quota exceeded"}}),
+                "rate_limited",
+            ),
+            (
+                json!({"error":{"message":"quota exceeded"}}),
+                "rate_limited",
+            ),
+        ] {
+            let (origin, worker) =
+                serve(429, serde_json::to_vec(&body).unwrap(), String::new(), true);
+            let error = OpenAiEndpoint::new(config(origin))
+                .unwrap()
+                .answer("fixture input")
+                .unwrap_err();
+            assert_eq!(error.to_string(), expected);
+            assert!(!format!("{error:?} {error}").contains("private"));
             worker.join().unwrap();
         }
     }

@@ -7,6 +7,7 @@ pub mod collaboration;
 pub mod diagnostics;
 pub mod endpoint;
 pub mod preferences;
+pub mod routing;
 pub mod task_list;
 pub mod usage;
 pub use collaboration::{CollaborationTaskContext, OrganizationContext};
@@ -35,6 +36,8 @@ pub enum Error {
     ChannelUnavailable,
     #[error("driver_unavailable")]
     DriverUnavailable,
+    #[error("quota_exhausted")]
+    QuotaExhausted,
     #[error("service_stopping")]
     ServiceStopping,
     #[error("sandbox_unavailable")]

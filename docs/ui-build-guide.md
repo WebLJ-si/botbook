@@ -110,6 +110,12 @@ The actual Linux host must support the required sandbox. The tested Docker Deskt
 
 No profile/agent rename/delete API or per-task CLI model selector is currently implemented. Profile ownership cannot be changed by sending an extra JSON field.
 
+### Agent route configuration
+
+`GET /agents/{agent}/route` reads the configured ordered profile chain and bot policy. `PUT /agents/{agent}/route` replaces it with `{ "links": [...], "policy": { "availability": "only_available|always_works", "api_key_opt_in": null|true|false }, "revision": 0 }`. Each link has `profile_id`, `mode` (`auto`, `ask`, `never`), optional `api_key_opt_in`, optional `hours` (`start`, `end`), and optional `usage` (`{"kind":"at_most","value":80}` or `at_least`). The list is capped at16 links; duplicate profiles, invalid hours and percentages above100 are rejected. First link, when present, must match the agent's bound primary profile. Updates require admin authority and the current revision; stale revisions return409.
+
+The server freezes the selected route into each new task. On the explicitly recognized quota-exhaustion result, it closes that profile's attempt, advances the same task to the next non-`never` link, and retains its session/context and idempotency identity. An `ask` link pauses for approval. Generic HTTP429/rate-limit responses do not trigger fallback. Fixed local endpoint fixtures verify sequential fallback and per-profile usage. Runtime availability, hour and usage filters are not yet applied by the daemon; the F2 gate remains incomplete.
+
 ## 6. Personal response preferences
 
 The signed-in user can read and update their own typed response-style preferences. These values are suggestions passed to a model as untrusted context; they do not grant roles, tools, profile access, spending authority or execution permissions. Shared automated collaboration does not inherit a human owner's personal preferences. Only ordinary task context snapshots them, so later edits apply to future tasks.
@@ -327,6 +333,8 @@ All abbreviated feature paths above are relative to `/v1/orgs/{org}` except wher
 | GET | `/v1/orgs/{org}/agent-directory` | `—` | 200 |
 | GET | `/v1/orgs/{org}/agents` | `—` | 200 |
 | POST | `/v1/orgs/{org}/agents` | `CreateAgent` | 201 |
+| GET | `/v1/orgs/{org}/agents/{agent}/route` | `—` | 200 |
+| PUT | `/v1/orgs/{org}/agents/{agent}/route` | `AgentRouteConfig` | 200 |
 | PUT | `/v1/orgs/{org}/agents/{agent}/collaboration-consent` | `AgentConsent` | 204 |
 | PUT | `/v1/orgs/{org}/agents/{agent}/description` | `SetDescription` | 200 |
 | POST | `/v1/orgs/{org}/agents/{agent}/profile` | `Rebind` | 204 |
@@ -422,6 +430,7 @@ Fields marked `*` are required by the generated schema. Nested enums/DTOs, defau
 | `ConfigureEndpoint` | `api_key`, `api_key_opt_in`, `enabled`, `expected_revision*`, `model*`, `origin*`, `source*` |
 | `Consent` | `subscription_opt_in*` |
 | `CreateAgent` | `name*`, `profile_id*` |
+| `AgentRouteConfig` | `links*`, `policy*`, `revision*` |
 | `CreateBridge` | `capabilities*`, `destination_node_id*`, `destination_organization_id*` |
 | `CreateGroup` | `members*`, `name*` |
 | `CreateProfile` | `kind*`, `name*`, `subscription_opt_in` |
