@@ -6,7 +6,9 @@ use axum::{
     http::HeaderMap,
     routing::get,
 };
-use botbook_core::{Error, Uuid, budgets::WeeklyUsagePlanner, usage::UsagePage};
+use botbook_core::{
+    Error, Uuid, budgets::WeeklyUsagePlanner, inefficiency::InefficiencyReport, usage::UsagePage,
+};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -60,11 +62,26 @@ pub(super) async fn planner(
     ))
 }
 
+#[utoipa::path(get,path="/v1/orgs/{org}/inefficiency",params(("org"=Uuid,Path)),responses((status=200,body=InefficiencyReport),(status=401),(status=403)),security(("bearer"=[])))]
+pub(super) async fn inefficiency(
+    State(state): State<ApiState>,
+    Path(org): Path<Uuid>,
+    headers: HeaderMap,
+) -> Result<Json<InefficiencyReport>, ApiError> {
+    Ok(Json(
+        db(state.store, org, bearer(&headers)?, |db, actor| {
+            db.inefficiency_report(&actor)
+        })
+        .await?,
+    ))
+}
+
 pub(super) fn router() -> Router<ApiState> {
     Router::new()
         .route("/v1/orgs/{org}/profiles/{profile}/usage", get(profile))
         .route("/v1/orgs/{org}/agents/{agent}/usage", get(agent))
         .route("/v1/orgs/{org}/usage/planner", get(planner))
+        .route("/v1/orgs/{org}/inefficiency", get(inefficiency))
 }
 
 #[cfg(test)]
@@ -234,5 +251,74 @@ mod tests {
             }
         }
         assert!(crate::openapi()["paths"]["/v1/orgs/{org}/usage/planner"]["get"].is_object());
+    }
+
+    #[tokio::test]
+    async fn inefficiency_report_is_admin_only_and_never_exposes_task_content() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path()).unwrap();
+        let (org, token) = store
+            .bootstrap(
+                "Detector fixture",
+                "owner",
+                &Secret::new("fixture owner password".into()),
+            )
+            .unwrap();
+        let mut db = store.open(org).unwrap();
+        let owner = db.authenticate(&token).unwrap();
+        let reader = db
+            .create_user(
+                &owner,
+                "detector-reader",
+                &Secret::new("fixture reader password".into()),
+                Role::Reader,
+                Scope::Read,
+            )
+            .unwrap();
+        db.enqueue(&owner, "private repeated input", false, false, "detector")
+            .unwrap();
+        db.enqueue(
+            &owner,
+            " PRIVATE   repeated input ",
+            false,
+            false,
+            "detector-2",
+        )
+        .unwrap();
+        drop(db);
+
+        let app = crate::router(store);
+        let path = format!("/v1/orgs/{org}/inefficiency");
+        for (credential, expected) in [
+            (None, StatusCode::UNAUTHORIZED),
+            (Some(&reader), StatusCode::FORBIDDEN),
+            (Some(&token), StatusCode::OK),
+        ] {
+            let mut request = Request::builder().uri(&path);
+            if let Some(credential) = credential {
+                request =
+                    request.header("authorization", format!("Bearer {}", credential.expose()));
+            }
+            let response = app
+                .clone()
+                .oneshot(request.body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), expected);
+            if expected == StatusCode::OK {
+                let body = to_bytes(response.into_body(), 32768).await.unwrap();
+                let json: Value = serde_json::from_slice(&body).unwrap();
+                let serialized = json.to_string();
+                assert!(!serialized.contains("private repeated input"));
+                assert!(
+                    json["signals"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|signal| signal["kind"] == "repeated_input" && signal["count"] == 2)
+                );
+            }
+        }
+        assert!(crate::openapi()["paths"]["/v1/orgs/{org}/inefficiency"]["get"].is_object());
     }
 }

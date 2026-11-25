@@ -11,6 +11,7 @@ use std::{
 };
 
 mod approvals;
+pub mod artifacts;
 pub mod bridges;
 mod budgets;
 mod collaboration;
@@ -18,6 +19,7 @@ pub mod diagnostic_forwarding;
 pub mod diagnostics;
 pub mod endpoints;
 mod identity;
+mod inefficiency;
 mod keystore;
 mod lifecycle;
 mod mfa;
@@ -30,7 +32,7 @@ mod telegram;
 mod telegram_delivery;
 mod usage;
 
-const SCHEMA_VERSION: i64 = 23;
+const SCHEMA_VERSION: i64 = 25;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -308,6 +310,14 @@ impl OrgStore {
                 tx.execute_batch(include_str!("../migrations/023-deferrable-least-busy.sql"))
                     .map_err(storage)?;
             }
+            if current < 24 {
+                tx.execute_batch(include_str!("../migrations/024-task-deferrable.sql"))
+                    .map_err(storage)?;
+            }
+            if current < 25 {
+                tx.execute_batch(include_str!("../migrations/025-inefficiency-index.sql"))
+                    .map_err(storage)?;
+            }
             tx.commit().map_err(storage)?;
         }
         Ok(Self {
@@ -394,6 +404,14 @@ impl OrgStore {
         actor: &Principal,
         request: &EnqueueRequest<'_>,
     ) -> Result<Task> {
+        self.enqueue_request_with_deferrable(actor, request, false)
+    }
+    pub fn enqueue_request_with_deferrable(
+        &mut self,
+        actor: &Principal,
+        request: &EnqueueRequest<'_>,
+        deferrable: bool,
+    ) -> Result<Task> {
         let EnqueueRequest {
             input,
             shared,
@@ -448,14 +466,16 @@ impl OrgStore {
             let (agent, profile) = profiles::resolve_agent(&tx, agent_id)?;
             (agent, profile, shared)
         };
-        let old=tx.query_row("SELECT id,input,shared,requires_approval,execution,agent_id,session_id FROM tasks WHERE created_by=?1 AND idempotency_key=?2",params![actor.user_id.to_string(),key],|r|Ok(StoredTaskRequest{id:r.get(0)?,input:r.get(1)?,shared:r.get(2)?,approval:r.get(3)?,execution:r.get(4)?,agent:r.get(5)?,session:r.get(6)?})).optional().map_err(storage)?;
+        let old=tx.query_row("SELECT id,input,shared,requires_approval,execution,agent_id,session_id,is_deferrable FROM tasks WHERE created_by=?1 AND idempotency_key=?2",params![actor.user_id.to_string(),key],|r|Ok((StoredTaskRequest{id:r.get(0)?,input:r.get(1)?,shared:r.get(2)?,approval:r.get(3)?,execution:r.get(4)?,agent:r.get(5)?,session:r.get(6)?},r.get::<_,bool>(7)?))).optional().map_err(storage)?;
         if let Some(old) = old {
+            let (old, old_deferrable) = old;
             if old.input != input
                 || old.shared != shared
                 || old.approval != approval
                 || old.execution != execution
                 || old.agent != agent_id.to_string()
                 || old.session != session_id.map(|id| id.to_string())
+                || old_deferrable != deferrable
             {
                 return Err(Error::Conflict);
             }
@@ -488,7 +508,7 @@ impl OrgStore {
         } else {
             "queued"
         };
-        tx.execute("INSERT INTO tasks(id,input,state,shared,created_by,idempotency_key,created_at,requires_approval,execution,agent_id,profile_id,session_id,context_summary,context_revision,enqueue_seq,route_snapshot,route_index) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,(SELECT COALESCE(MAX(enqueue_seq),0)+1 FROM tasks),?15,?16)",params![id.to_string(),input,state,shared,actor.user_id.to_string(),key,now()?,approval,execution,agent_id.to_string(),profile_id.to_string(),session_id.map(|id|id.to_string()),summary,revision,route_snapshot,route_index as i64]).map_err(storage)?;
+        tx.execute("INSERT INTO tasks(id,input,state,shared,created_by,idempotency_key,created_at,requires_approval,execution,agent_id,profile_id,session_id,context_summary,context_revision,enqueue_seq,route_snapshot,route_index,is_deferrable) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,(SELECT COALESCE(MAX(enqueue_seq),0)+1 FROM tasks),?15,?16,?17)",params![id.to_string(),input,state,shared,actor.user_id.to_string(),key,now()?,approval,execution,agent_id.to_string(),profile_id.to_string(),session_id.map(|id|id.to_string()),summary,revision,route_snapshot,route_index as i64,deferrable]).map_err(storage)?;
         collaboration::freeze_organization_context(&tx, id)?;
         audit(
             &tx,
@@ -515,7 +535,7 @@ impl OrgStore {
         self.task(actor, id)
     }
     pub fn task(&self, actor: &Principal, id: Uuid) -> Result<Task> {
-        let (input,state,output,shared,execution,error,agent,profile,session)=self.conn.query_row("SELECT input,state,output,shared,execution,error_key,agent_id,profile_id,session_id FROM tasks WHERE id=?1",[id.to_string()],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,Option<String>>(2)?,r.get::<_,bool>(3)?,r.get::<_,String>(4)?,r.get::<_,Option<String>>(5)?,r.get::<_,String>(6)?,r.get::<_,String>(7)?,r.get::<_,Option<String>>(8)?))).optional().map_err(storage)?.ok_or(Error::NotFound)?;
+        let (input,state,output,shared,execution,error,agent,profile,session,deferrable)=self.conn.query_row("SELECT input,state,output,shared,execution,error_key,agent_id,profile_id,session_id,is_deferrable FROM tasks WHERE id=?1",[id.to_string()],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,Option<String>>(2)?,r.get::<_,bool>(3)?,r.get::<_,String>(4)?,r.get::<_,Option<String>>(5)?,r.get::<_,String>(6)?,r.get::<_,String>(7)?,r.get::<_,Option<String>>(8)?,r.get::<_,bool>(9)?))).optional().map_err(storage)?.ok_or(Error::NotFound)?;
         let task = Task {
             id,
             input,
@@ -527,6 +547,7 @@ impl OrgStore {
             agent_id: uuid(agent)?,
             profile_id: uuid(profile)?,
             session_id: session.map(uuid).transpose()?,
+            deferrable,
         };
         actor.read(task.shared)?;
         self.authorize_collaboration_task_read(actor, id)?;
@@ -598,7 +619,7 @@ impl OrgStore {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage)?;
-        let row=tx.query_row("SELECT t.id,t.input,t.shared,t.execution,t.agent_id,t.profile_id,t.session_id,t.route_snapshot,t.route_selection_applied FROM tasks t WHERE t.state='queued' AND t.not_before<=?1 AND (t.session_id IS NULL OR NOT EXISTS(SELECT 1 FROM tasks earlier WHERE earlier.session_id=t.session_id AND earlier.enqueue_seq<t.enqueue_seq AND earlier.state IN ('awaiting_approval','queued','running'))) ORDER BY t.enqueue_seq LIMIT 1",[now()?],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,bool>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?,r.get::<_,Option<String>>(6)?,r.get::<_,String>(7)?,r.get::<_,bool>(8)?))).optional().map_err(storage)?;
+        let row=tx.query_row("SELECT t.id,t.input,t.shared,t.execution,t.agent_id,t.profile_id,t.session_id,t.route_snapshot,t.route_selection_applied,t.is_deferrable FROM tasks t WHERE t.state='queued' AND t.not_before<=?1 AND (t.session_id IS NULL OR NOT EXISTS(SELECT 1 FROM tasks earlier WHERE earlier.session_id=t.session_id AND earlier.enqueue_seq<t.enqueue_seq AND earlier.state IN ('awaiting_approval','queued','running'))) ORDER BY t.enqueue_seq LIMIT 1",[now()?],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,bool>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?,r.get::<_,Option<String>>(6)?,r.get::<_,String>(7)?,r.get::<_,bool>(8)?,r.get::<_,bool>(9)?))).optional().map_err(storage)?;
         let Some((
             id,
             input,
@@ -609,6 +630,7 @@ impl OrgStore {
             session,
             route_snapshot,
             selection_applied,
+            deferrable,
         )) = row
         else {
             return Ok(None);
@@ -617,8 +639,12 @@ impl OrgStore {
         let route: botbook_core::routing::AgentRouteConfig =
             serde_json::from_str(&route_snapshot).map_err(storage)?;
         let primary_profile = uuid(profile.clone())?;
-        if route.selection == botbook_core::routing::RouteSelection::LeastUsed && !selection_applied
-        {
+        let selection = if deferrable {
+            botbook_core::routing::RouteSelection::LeastBusy
+        } else {
+            route.selection
+        };
+        if selection == botbook_core::routing::RouteSelection::LeastUsed && !selection_applied {
             let index = routes::least_used_route_index(&tx, &route)?.unwrap_or(0);
             let chosen = route.links.get(index);
             let needs_approval =
@@ -645,8 +671,7 @@ impl OrgStore {
             )
             .map_err(storage)?;
         }
-        if route.selection == botbook_core::routing::RouteSelection::LeastBusy && !selection_applied
-        {
+        if selection == botbook_core::routing::RouteSelection::LeastBusy && !selection_applied {
             match routes::least_busy_route_index(&tx, &route, primary_profile)? {
                 routes::LeastBusyChoice::Ready(index) => {
                     let needs_approval = route
@@ -725,6 +750,7 @@ impl OrgStore {
             agent_id: uuid(agent)?,
             profile_id: uuid(profile)?,
             session_id: session.map(uuid).transpose()?,
+            deferrable,
         };
         tx.execute(
             "UPDATE tasks SET state='running' WHERE id=?1",

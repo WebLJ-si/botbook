@@ -26,6 +26,9 @@ pub struct Message {
     content: String,
     #[serde(default = "super::approval_default")]
     approval: bool,
+    /// Wait for an idle profile and select the least-busy eligible route link.
+    #[serde(default)]
+    deferrable: bool,
 }
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -113,7 +116,7 @@ pub(super) async fn send(
         .ok_or(Error::InvalidInput)?
         .to_owned();
     let task = db(state.store, org, bearer(&headers)?, move |db, actor| {
-        db.enqueue_request(
+        db.enqueue_request_with_deferrable(
             &actor,
             &EnqueueRequest {
                 input: &body.content,
@@ -125,6 +128,7 @@ pub(super) async fn send(
                 session_id: Some(session),
                 channel_id: None,
             },
+            body.deferrable,
         )
     })
     .await?;

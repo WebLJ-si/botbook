@@ -359,9 +359,11 @@ version = "0.1.0"
 dependencies = [
  "botbook-auth",
  "botbook-core",
+ "hmac",
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "totp-rs",
  "url",

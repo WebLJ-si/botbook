@@ -164,6 +164,9 @@ pub struct CreateTask {
     execution: Execution,
     #[serde(default)]
     agent_id: Option<Uuid>,
+    /// Wait for an idle profile and select the least-busy eligible route link.
+    #[serde(default)]
+    deferrable: bool,
 }
 fn approval_default() -> bool {
     true
@@ -184,7 +187,7 @@ async fn create_task(
         .ok_or(Error::InvalidInput)?
         .to_owned();
     let task = db(state.store, org, token, move |db, actor| {
-        db.enqueue_request(
+        db.enqueue_request_with_deferrable(
             &actor,
             &EnqueueRequest {
                 input: &body.input,
@@ -196,6 +199,7 @@ async fn create_task(
                 session_id: None,
                 channel_id: None,
             },
+            body.deferrable,
         )
     })
     .await?;
@@ -312,7 +316,7 @@ async fn spec(
     Ok(Json(openapi()))
 }
 #[derive(OpenApi)]
-#[openapi(paths(create_task,get_task,approve_task,task_events,health,spec,identity::login,identity::list_tokens,identity::create_token,identity::rotate,identity::revoke,identity::logout,mfa::begin,mfa::confirm,mfa::disable,profiles::profiles,profiles::create_profile,profiles::agents,profiles::create_agent,profiles::rebind,profiles::consent,routes::read,routes::update,sessions::list,sessions::create,sessions::session,sessions::messages,sessions::send,sessions::summary,sessions::context,sessions::task_context,channels::list,channels::create,channels::channel,channels::rotate,channels::enable,channels::deliveries,channels::resolve,approvals::reject,browser::me,browser::login,profile_runtime::capabilities,profile_runtime::status,connections::start,connections::view,connections::code,connections::cancel,collaboration::charter,collaboration::set_charter,collaboration::directory,collaboration::description,collaboration::rooms,collaboration::create_room,collaboration::members,collaboration::messages,collaboration::post_message,collaboration::policy,collaboration::set_policy,collaboration::node,collaboration::bind_node,collaboration::bridges,collaboration::create_bridge,collaboration::enable_bridge,collaboration::consent,bridges::grant,bridges::revoke,bridges::receive,bridges::inbox,bridges::review,bridges::target,bridges::prepare,bridges::outbox,bridges::retry,bridges::reconcile,bridges::send,usage::profile,usage::agent,usage::planner,budgets::organization,budgets::update_organization,budgets::agent,budgets::update_agent,budgets::organization_usage,budgets::agent_usage,endpoints::endpoint,endpoints::configure,task_list::list,diagnostics::list,diagnostics::issue,diagnostics::grants,diagnostics::revoke,diagnostics::configure,diagnostics::target,diagnostics::ingest,preferences::read,preferences::update),components(schemas(CreateTask,Task,browser::BrowserIdentity,browser::BrowserActor,browser::BrowserOrganization,profile_runtime::RuntimeCapabilities,profile_runtime::ProfileRuntime,connections::Connection,connections::SubmitCode,botbook_core::budgets::TokenBudgetPolicy,botbook_core::budgets::SevenDayTokenUsage,botbook_core::budgets::WeeklyUsagePlanner,botbook_core::budgets::WeeklyUsageWindow,botbook_core::budgets::ProfileUsagePattern,botbook_core::budgets::UsagePlannerSuggestion)),modifiers(&Security))]
+#[openapi(paths(create_task,get_task,approve_task,task_events,health,spec,identity::login,identity::list_tokens,identity::create_token,identity::rotate,identity::revoke,identity::logout,mfa::begin,mfa::confirm,mfa::disable,profiles::profiles,profiles::create_profile,profiles::agents,profiles::create_agent,profiles::rebind,profiles::consent,routes::read,routes::update,sessions::list,sessions::create,sessions::session,sessions::messages,sessions::send,sessions::summary,sessions::context,sessions::task_context,channels::list,channels::create,channels::channel,channels::rotate,channels::enable,channels::deliveries,channels::resolve,approvals::reject,browser::me,browser::login,profile_runtime::capabilities,profile_runtime::status,connections::start,connections::view,connections::code,connections::cancel,collaboration::charter,collaboration::set_charter,collaboration::directory,collaboration::description,collaboration::rooms,collaboration::create_room,collaboration::members,collaboration::messages,collaboration::post_message,collaboration::policy,collaboration::set_policy,collaboration::node,collaboration::bind_node,collaboration::bridges,collaboration::create_bridge,collaboration::enable_bridge,collaboration::consent,bridges::grant,bridges::revoke,bridges::receive,bridges::inbox,bridges::review,bridges::target,bridges::prepare,bridges::outbox,bridges::retry,bridges::reconcile,bridges::send,usage::profile,usage::agent,usage::planner,usage::inefficiency,budgets::organization,budgets::update_organization,budgets::agent,budgets::update_agent,budgets::organization_usage,budgets::agent_usage,endpoints::endpoint,endpoints::configure,task_list::list,diagnostics::list,diagnostics::issue,diagnostics::grants,diagnostics::revoke,diagnostics::configure,diagnostics::target,diagnostics::ingest,preferences::read,preferences::update),components(schemas(CreateTask,Task,browser::BrowserIdentity,browser::BrowserActor,browser::BrowserOrganization,profile_runtime::RuntimeCapabilities,profile_runtime::ProfileRuntime,connections::Connection,connections::SubmitCode,botbook_core::budgets::TokenBudgetPolicy,botbook_core::budgets::SevenDayTokenUsage,botbook_core::budgets::WeeklyUsagePlanner,botbook_core::budgets::WeeklyUsageWindow,botbook_core::budgets::ProfileUsagePattern,botbook_core::budgets::UsagePlannerSuggestion,botbook_core::inefficiency::InefficiencyReport,botbook_core::inefficiency::InefficiencySignal)),modifiers(&Security))]
 struct ApiDoc;
 struct Security;
 impl utoipa::Modify for Security {

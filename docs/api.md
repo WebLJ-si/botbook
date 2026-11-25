@@ -10,8 +10,9 @@ All tenant routes require `Authorization: Bearer <token>` and operate on the dat
 | GET | `/v1/orgs/{org}/tasks/{task}` | Reader/member/admin/owner, or guest for a shared task |
 | POST | `/v1/orgs/{org}/tasks/{task}/approve` | Admin/owner with admin scope |
 | GET | `/v1/orgs/{org}/tasks/{task}/events` | Same visibility as task; SSE with persistent sequence IDs |
+| GET | `/v1/orgs/{org}/inefficiency` | Admin-only, bounded, observe-only signal report |
 
-POST tasks requires an `Idempotency-Key` header (1–200 bytes) and JSON `{"input":"hello","approval":false,"shared":false}`. Approval defaults to true, sharing to false. Input is limited to 32 KiB; request bodies to 40 KiB. Reusing a key with different content is a conflict. All writes append audit rows in the same SQLite transaction; audit records deliberately contain identifiers/actions, not prompts or secrets.
+POST tasks requires an `Idempotency-Key` header (1–200 bytes) and JSON `{"input":"hello","approval":false,"shared":false}`. Approval defaults to true, sharing and `deferrable` default to false. A deferrable task uses least-busy route selection for that task, waiting with a durable retry if every eligible profile is active. Input is limited to 32 KiB; request bodies to 40 KiB. Reusing a key with different content or deferrable setting is a conflict. All writes append audit rows in the same SQLite transaction; audit records deliberately contain identifiers/actions, not prompts or secrets.
 
 SSE sends queued/running/answer/completed events (or awaiting_approval). Pass `Last-Event-ID` to replay later events. Authorization is checked every polling batch. The current mock produces one answer event, not token-level provider streaming. Streams close on completion or lost authorization.
 
@@ -74,7 +75,7 @@ Profile directories are generated solely from UUIDs under the organization's pro
 - `GET/POST /v1/orgs/{org}/sessions`: list visible sessions or create with title, optional agent_id and shared (default false). Sharing requires admin; ordinary session creation requires write scope/role.
 - `GET /sessions/{session}`: metadata, summary and revision. Guests see only shared sessions.
 - `GET /sessions/{session}/messages?before=<id>`: latest 100 messages, chronological publication order, with a cursor for older history.
-- `POST /sessions/{session}/messages`: content, optional approval (default true), and Idempotency-Key header. Atomically appends the user message and enqueues an agent task; repeats do not duplicate history. Server assigns roles; a supplied role field is rejected.
+- `POST /sessions/{session}/messages`: content, optional approval (default true), optional `deferrable` (default false), and Idempotency-Key header. A deferrable task uses least-busy route selection and waits durably while all eligible profiles are active. Atomically appends the user message and enqueues an agent task; repeats do not duplicate history. Server assigns roles; a supplied role field is rejected.
 - `POST /sessions/{session}/summary`: summary (up to 8 KiB), expected_revision; stale updates return 409. Summary is user-authored data, never server instructions.
 - `GET /sessions/{session}/context`: bounded latest history/summary preview, trust=untrusted_data and frozen=false.
 - `GET /tasks/{task}/context`: context for that task, or 404 for non-session work. On first claim it is persisted with frozen=true; retry/recovery reuses it.
@@ -103,6 +104,8 @@ See [ui-integration.md](ui-integration.md) for orgless login, auth/me, explicit 
 - `GET /v1/orgs/{org}/usage/planner`: administrator-only, read-only report with four rolling seven-day windows and up to 64 profiles. `profiles_truncated` signals omitted profiles. It reports observed token counts from stored provider measurements and may suggest configured token-budget headroom only when current-window measurements are complete.
 
 Policies are explicitly `observe_only`; limits do not block tasks. Usage counts only provider-reported token observations. The planner does not estimate future need or price and does not query provider subscriptions; provider quota remaining, quota percent, EUR cost, and projected need remain null. Missing or incomplete observations suppress threshold headroom and suggestions. No alert, task action, external call, or background write is performed.
+
+`GET /v1/orgs/{org}/inefficiency` reports repeated normalized inputs and repeated fixed failure keys over a rolling seven-day window. It scans at most 200 tasks, skips inputs larger than 2 KiB, and returns counts with at most eight task IDs per signal. Content is fingerprinted in memory with a keyed HMAC and the fingerprints are discarded; prompts, outputs, and fingerprints are never returned or stored. This endpoint is admin-only and does not mutate task state or trigger corrective actions. Near-duplicate detection, no-progress/ping-pong/usage-to-progress signals, and graded actions remain F4 work.
 
 ## Organization collaboration and manual bridges
 

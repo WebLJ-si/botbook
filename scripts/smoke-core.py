@@ -59,14 +59,18 @@ with tempfile.TemporaryDirectory(prefix="botbook-smoke-") as directory:
         global daemon
         daemon = subprocess.Popen([str(BIN / "botbookd")], env=env,
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        for _ in range(100):
-            assert daemon.poll() is None, "daemon exited"
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            exit_code = daemon.poll()
+            if exit_code is not None:
+                daemon.wait()
+                raise AssertionError(f"daemon exited during startup (exit code {exit_code})")
             try:
                 request("/health", extra={"X-Organization-ID": org})
                 return
             except (urllib.error.URLError, ConnectionError):
-                time.sleep(0.03)
-        raise AssertionError("health deadline exceeded")
+                time.sleep(0.05)
+        raise AssertionError("health readiness deadline exceeded (10 seconds)")
 
     def stop():
         global daemon

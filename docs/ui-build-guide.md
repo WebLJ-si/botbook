@@ -271,7 +271,7 @@ These limitations must remain visible in development planning. Existing foundati
 | Artifact store, file upload/download, collections, agent question workflow | No complete APIs; do not build pretend attachment/artifact controls |
 | Scheduler and signed webhook triggers | Not implemented as a complete user feature |
 | Server MCP, scripts/skills/compaction and advanced mechanical triggers | Not complete; existing SHA256/JSON operations are a small bounded subset |
-| Weekly usage planner and inefficiency detector | Partial read-only measured-usage/explicit-threshold report is available; provider quota, projected need, inefficiency detection and automatic warn/correct/pause/stop remain unimplemented |
+| Weekly usage planner and inefficiency detector | Partial measured-usage/explicit-threshold report and bounded admin-only F2 repeated-input/failure observations are available; provider quota, projected need, near-duplicate/no-progress/ping-pong signals, and graded actions remain unimplemented |
 | IMAP/SMTP application | Not implemented |
 | Full-server restore/retention/deletion lifecycle | Online organization backup CLI exists; a complete restore/retention/GDPR/admin UI API is not implemented |
 | Browser/computer use, Discord/Slack, rich blocks/dashboard agent, Composio | Not implemented |
@@ -341,6 +341,7 @@ All abbreviated feature paths above are relative to `/v1/orgs/{org}` except wher
 | PUT | `/v1/orgs/{org}/agents/{agent}/description` | `SetDescription` | 200 |
 | POST | `/v1/orgs/{org}/agents/{agent}/profile` | `Rebind` | 204 |
 | GET | `/v1/orgs/{org}/agents/{agent}/usage` | `—` | 200 |
+| GET | `/v1/orgs/{org}/inefficiency` | `—` | 200 |
 | GET | `/v1/orgs/{org}/usage/planner` | `—` | 200 |
 | POST | `/v1/orgs/{org}/auth/login` | `Login` | 200 |
 | POST | `/v1/orgs/{org}/auth/logout` | `—` | 204 |
@@ -439,7 +440,7 @@ Fields marked `*` are required by the generated schema. Nested enums/DTOs, defau
 | `CreateProfile` | `kind*`, `name*`, `subscription_opt_in` |
 | `CreateSession` | `agent_id`, `shared`, `title*` |
 | `UpdatePreferences` | `expected_revision*`, `preferred_language*`, `response_detail*` |
-| `CreateTask` | `agent_id`, `approval`, `execution`, `input*`, `shared` |
+| `CreateTask` | `agent_id`, `approval`, `deferrable`, `execution`, `input*`, `shared` |
 | `CreateTelegram` | `allowed_users*`, `bot_token*`, `chat_id*`, `name*`, `require_approval`, `service_token*`, `session_id*` |
 | `CreateToken` | `lifetime_seconds*`, `scope*` |
 | `DiagnosticBatch` | `events*`, `id*`, `source_node_id*`, `source_organization_id*` |
@@ -447,8 +448,10 @@ Fields marked `*` are required by the generated schema. Nested enums/DTOs, defau
 | `FactorProof` | `code*`, `password*` |
 | `Grant` | `lifetime_seconds*`, `source_node_id*`, `source_organization_id*` |
 | `HumanMessage` | `content*`, `reply_to` |
+| `InefficiencyReport` | `oversized_inputs_skipped*`, `sample_truncated*`, `sampled_tasks*`, `signals*`, `window_end*`, `window_start*` |
+| `InefficiencySignal` | `count*`, `kind*`, `task_ids*` |
 | `Login` | `code`, `password*`, `username*` |
-| `Message` | `approval`, `content*` |
+| `Message` | `approval`, `content*`, `deferrable` |
 | `PasswordProof` | `password*` |
 | `Prepare` | `content*`, `ttl_seconds*` |
 | `Rebind` | `profile_id*` |

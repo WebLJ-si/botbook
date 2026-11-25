@@ -7,6 +7,7 @@ pub mod budgets;
 pub mod collaboration;
 pub mod diagnostics;
 pub mod endpoint;
+pub mod inefficiency;
 pub mod preferences;
 pub mod routing;
 pub mod task_list;
@@ -187,6 +188,8 @@ pub struct Task {
     pub agent_id: Uuid,
     pub profile_id: Uuid,
     pub session_id: Option<Uuid>,
+    /// When true, execution waits until a route profile is available and selects the least busy link.
+    pub deferrable: bool,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct Event {

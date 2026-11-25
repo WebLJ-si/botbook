@@ -637,7 +637,7 @@ mod tests {
     }
 
     #[test]
-    fn migration_22_to_23_restores_route_attempt_indexes() {
+    fn migration_22_to_25_restores_route_attempt_indexes_and_new_task_columns() {
         let (_dir, store, org_id, token) = crate::tests::fixture();
         let mut org = store.open(org_id).unwrap();
         let actor = org.authenticate(&token).unwrap();
@@ -652,7 +652,7 @@ mod tests {
         )
         .unwrap();
         org.conn
-            .execute_batch("DROP INDEX execution_attempt_profile_active; ALTER TABLE tasks DROP COLUMN least_busy_deferrals; PRAGMA user_version=22;")
+            .execute_batch("DROP INDEX execution_attempt_profile_active; DROP INDEX tasks_created_at_id; ALTER TABLE tasks DROP COLUMN is_deferrable; ALTER TABLE tasks DROP COLUMN least_busy_deferrals; PRAGMA user_version=22;")
             .unwrap();
         drop(org);
 
@@ -685,7 +685,16 @@ mod tests {
             .conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 23);
+        assert_eq!(version, 25);
+        let date_index: String = migrated
+            .conn
+            .query_row(
+                "EXPLAIN QUERY PLAN SELECT id FROM tasks WHERE created_at>=?1 AND created_at<=?2 ORDER BY created_at DESC,id DESC LIMIT ?3",
+                params![1_i64, 2_i64, 201_i64],
+                |row| row.get(3),
+            )
+            .unwrap();
+        assert!(date_index.contains("tasks_created_at_id"));
         let actor = migrated.authenticate(&token).unwrap();
         assert_eq!(
             migrated.agent_route(&actor, agent).unwrap().selection,
@@ -927,6 +936,102 @@ mod tests {
         assert_eq!(org.claim().unwrap().unwrap().id, second.id);
         assert_eq!(org.profile_for_task(second.id).unwrap().id, approval);
         assert_ne!(org.profile_for_task(second.id).unwrap().id, never);
+    }
+
+    #[test]
+    fn per_task_deferrable_uses_least_busy_selection_even_on_fixed_agent_route() {
+        let (_dir, store, org_id, token) = crate::tests::fixture();
+        let mut org = store.open(org_id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let agent = org.agents(&actor).unwrap()[0].id;
+        let primary = org.agents(&actor).unwrap()[0].profile_id;
+        let secondary = org
+            .create_profile(&actor, "deferrable-secondary", DriverKind::Mock, false)
+            .unwrap()
+            .id;
+        org.set_agent_route_selection(
+            &actor,
+            agent,
+            vec![
+                ChainLink::new(primary, LinkMode::Auto),
+                ChainLink::new(secondary, LinkMode::Auto),
+            ],
+            BotPolicy::default(),
+            RouteSelection::Fixed,
+            0,
+        )
+        .unwrap();
+        let active = org
+            .enqueue(
+                &actor,
+                "occupy the primary profile",
+                false,
+                false,
+                "deferrable-active",
+            )
+            .unwrap();
+        assert_eq!(org.claim().unwrap().unwrap().id, active.id);
+        assert_eq!(org.route_for_running_task(active.id).unwrap().1, 0);
+
+        let request = EnqueueRequest {
+            input: "choose an idle profile",
+            shared: false,
+            approval: false,
+            key: "deferrable-task",
+            execution: &Execution::Mock,
+            agent_id: Some(agent),
+            session_id: None,
+            channel_id: None,
+        };
+        let waiting = org
+            .enqueue_request_with_deferrable(&actor, &request, true)
+            .unwrap();
+        assert!(waiting.deferrable);
+        assert!(matches!(
+            org.enqueue_request_with_deferrable(&actor, &request, false),
+            Err(crate::Error::Conflict)
+        ));
+        assert_eq!(org.claim().unwrap().unwrap().id, waiting.id);
+        assert_eq!(org.route_for_running_task(waiting.id).unwrap().1, 1);
+        assert_eq!(org.profile_for_task(waiting.id).unwrap().id, secondary);
+        assert!(!org.task(&actor, active.id).unwrap().deferrable);
+
+        let queued_request = EnqueueRequest {
+            input: "wait until a profile is idle",
+            shared: false,
+            approval: false,
+            key: "deferrable-wait",
+            execution: &Execution::Mock,
+            agent_id: Some(agent),
+            session_id: None,
+            channel_id: None,
+        };
+        let queued = org
+            .enqueue_request_with_deferrable(&actor, &queued_request, true)
+            .unwrap();
+        assert!(org.claim().unwrap().is_none());
+        assert_eq!(org.task(&actor, queued.id).unwrap().state, "queued");
+        let attempt_count: i64 = org
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM execution_attempts WHERE task_id=?1",
+                [queued.id.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            attempt_count, 0,
+            "a deferrable wait must not create an attempt"
+        );
+        org.complete(active.id, "primary is idle").unwrap();
+        org.conn
+            .execute(
+                "UPDATE tasks SET not_before=0 WHERE id=?1",
+                [queued.id.to_string()],
+            )
+            .unwrap();
+        assert_eq!(org.claim().unwrap().unwrap().id, queued.id);
+        assert_eq!(org.route_for_running_task(queued.id).unwrap().1, 0);
     }
 
     #[test]

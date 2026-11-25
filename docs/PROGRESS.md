@@ -37,14 +37,15 @@ Status vocabulary: DONE only with evidence; PARTIAL; NOT DONE; COULD NOT TEST (e
 - [x] Durable per-attempt token observations and administrator per-profile/per-agent usage API; unknown quota/EUR values remain null. This is recorded execution data, not budget enforcement or runtime fallback.
 - [x] Administrator organization/agent token thresholds and rolling seven-day provider-reported token totals. Optimistic revisions and audit are transactional; mode is observe-only and no EUR/quota is inferred. API/store tests pass. This does not implement the weekly planner or login alerts.
 - [x] Read-only administrator weekly usage report: four rolling seven-day windows, up to 64 profiles, observed provider-reported token totals, and configured-threshold headroom only with complete measured current-window usage. API/docs/tests cover null quota, price and projected need. This is partial F2/F4 groundwork; it does not estimate demand, inspect subscriptions or finish either phase.
+- [x] Optional per-task `deferrable` flag, default false, persisted in migration024 and covered by idempotency. A flagged task uses least-busy selection even when its agent route uses another selection policy; it waits durably while eligible profiles are busy.
+- [x] Basic observe-only inefficiency report at `GET /v1/orgs/{org}/inefficiency`: admin-only, tenant-local, seven-day window, bounded 200-task sample, repeated normalized inputs and fixed failure keys. Fingerprints are keyed, computed in memory, never persisted or returned; response contains only signal counts and bounded task IDs. It does not change tasks or run corrective actions. This is F2 groundwork, not the full F4 detector.
 - [x] Multiple isolated profiles, router/fallbacks, context/handoff, endpoint driver and fixed-binary sandboxed ACP v1 client. Local ACP SDK/protocol fixture passes; the operator-provisioned ACP executable and real model/account behavior remain COULD NOT TEST.
 - [x] Typed per-user response language/detail preferences with authenticated API, revision checks, audit and frozen untrusted task context; store defaults/revision/audit test and UI/API handoff docs are complete on branch `codex/user-response-preferences`.
-- [ ] A per-task deferrable scheduling option. `least_busy` is an administrator-selected route policy for every task on that agent; it waits only while all eligible links are active and then selects an idle link. It does not let callers mark individual tasks deferrable.
-- [ ] Local model installation/GPU caps, cheapest-model defaults/window wake pings, complete weekly usage/budget planning, login-expiry alerts, observe-only inefficiency protection, optional containers, and remaining F2 checklist items.
-- [ ] scripts/gate-f2.sh.
+- [ ] Local model installation/GPU caps, cheapest-model defaults/window wake pings, complete weekly usage/budget planning, proactive login-expiry alerts, optional containers, and remaining F2 checklist items. Current runtime status can report `provider_login_required` when checked, but providers expose no expiry timestamp for proactive alerts.
+- [ ] `scripts/gate-f2.sh` exercises known local acceptance and fails while internal F2 gaps remain; live provider accounts/signals and destination GPU/TrueNAS behavior are reported as COULD NOT TEST.
 
 ## F3 — collaboration
-- [ ] Durable idempotent bus, structured results, ownership, delegation/departments, artifact store, chat questions, collections.
+- [ ] Durable idempotent bus, structured results, ownership, delegation/departments, artifact transfer API/recipient ACL and end-to-end checksum acceptance, chat questions, collections. Organization-scoped SHA-256 blob storage with bounded writes and verified reads is implemented as groundwork.
 - [ ] scripts/gate-f3.sh.
 
 ## F4 — automation
@@ -59,7 +60,15 @@ Status vocabulary: DONE only with evidence; PARTIAL; NOT DONE; COULD NOT TEST (e
 No web UI, voice, 3D or business-specific bots are in scope.
 
 ## Latest verification
-Latest distributed-diagnostics integration:213 Rust tests pass, fmt/clippy -D warnings, cargo-deny, binary build and all seven actual-process smokes pass. Fresh ARM64 image `sha256:5f9665e7981537e656a9745baaa6b8b8a4e34ee78d5caa87656045e792a96899` passes all seven Docker/Compose/UI/collaboration/organization/endpoint/diagnostic smokes. No real provider/model calls or public deployment.
+Latest combined F2/F3 groundwork: `sh scripts/gate-f2.sh` passed its four focused acceptance tests, fmt, clippy `-D warnings`, all 251 workspace tests, `cargo deny check`, workspace build, all eight actual-process smokes, and `scripts/smoke-quota-fallback.py`. The gate then exited 1 intentionally after reporting internal F2 items still NOT DONE and real provider accounts/quota signals plus destination GPU/TrueNAS behavior COULD NOT TEST. The original three-second core-smoke readiness deadline caused two timeouts while the daemon stayed alive; `scripts/smoke-core.py` now waits up to 10 seconds and its standalone smoke passes. F2/F3 are still incomplete; no live model calls or deployment.
+
+### F2 deferrable tasks, observe-only signals, and F3 artifact storage — 2026-11-25
+- Added a default-false per-task `deferrable` flag, persisted by migration024 and honored through API/session enqueue, idempotency, and least-busy routing. Store/API tests cover default and explicit behavior, durable deferral, and replay conflicts.
+- Added admin-only `GET /v1/orgs/{org}/inefficiency`: bounded seven-day/200-task sample, repeated normalized inputs and fixed failure keys, temporary keyed HMAC fingerprints, max 10 groups and eight IDs each, no content returned or stored, no task changes. Migration025 adds and tests the `(created_at,id)` index. This is F2 observation only; near-duplicates, ping-pong, usage-to-progress and graded actions remain F4.
+- Added an organization-local SHA-256 artifact blob primitive, 32 MiB limit, private directories, atomic publication, verified reads, and audited same-organization handoff references. Blob reads are admin-only until recipient ACLs exist. There is no artifact API, persisted recipient grant, task attachment, or actual bot-to-bot transfer yet, so F3 acceptance remains NOT DONE.
+- `sh scripts/gate-f2.sh`: all 251 workspace tests, fmt, clippy, `cargo deny`, build, eight process smokes and local quota-fallback smoke passed; it exited1 deliberately after stating internal F2 gaps remain. Standalone core smoke output: `PASS: mock HTTP/SSE, restart queue, approvals, roles, tenant store, backup, audit tampering and exclusive daemon lock`.
+- Sources consulted while implementing/reviewing SQLite and artifact behavior: AI vault `Library/Programming/SQL/SQLite Docs/lang_select.md` and Rust Cookbook SHA-256 guidance. No API secrets or model calls were used.
+- Next: commit and push the verified combined slice to PR #2, confirm post-push CI, then continue F2 before F3–F5. No merge/deploy; PR #2 remains draft for review.
 
 ## Actual-process evidence
 `sh scripts/check-core.sh` uses temporary DATA_DIR values and synthetic credentials. It checks mock HTTP/SSE, durable restart, approvals/rejection, roles, scoped identity/MFA, sessions/context, mechanical tasks, unavailable CLI behavior, backups, audit tampering, exclusive lock and localized first-run setup.
