@@ -12,6 +12,7 @@ use std::{
 
 mod approvals;
 pub mod bridges;
+mod budgets;
 mod collaboration;
 pub mod diagnostic_forwarding;
 pub mod diagnostics;
@@ -29,7 +30,7 @@ mod telegram;
 mod telegram_delivery;
 mod usage;
 
-const SCHEMA_VERSION: i64 = 19;
+const SCHEMA_VERSION: i64 = 20;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -289,6 +290,10 @@ impl OrgStore {
             }
             if current < 19 {
                 tx.execute_batch(include_str!("../migrations/019-agent-route-snapshots.sql"))
+                    .map_err(storage)?;
+            }
+            if current < 20 {
+                tx.execute_batch(include_str!("../migrations/020-token-budgets.sql"))
                     .map_err(storage)?;
             }
             tx.commit().map_err(storage)?;

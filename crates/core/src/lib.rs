@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 use thiserror::Error;
 pub use uuid::Uuid;
+pub mod budgets;
 pub mod collaboration;
 pub mod diagnostics;
 pub mod endpoint;
@@ -10,6 +11,7 @@ pub mod preferences;
 pub mod routing;
 pub mod task_list;
 pub mod usage;
+pub use budgets::{BudgetScope, SevenDayTokenUsage, TokenBudgetPolicy};
 pub use collaboration::{CollaborationTaskContext, OrganizationContext};
 /// Keep every configured agent's basic description in the bounded shared context.
 pub const MAX_ORGANIZATION_AGENTS: usize = 32;

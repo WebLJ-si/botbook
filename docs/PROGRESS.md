@@ -34,9 +34,10 @@ Status vocabulary: DONE only with evidence; PARTIAL; NOT DONE; COULD NOT TEST (e
 - [x] Default-off, owner-configured OpenAI-compatible text endpoint driver, verified with fixed loopback HTTP fixtures. Actual local model installation/GPU and live provider responses remain COULD NOT TEST.
 - [x] Admin route-chain API with revision/audit checks, frozen enqueue snapshots (including collaboration tasks), runtime availability/login checks, UTC hour windows, endpoint/bot/link API-key consent, fail-closed unknown usage filters, explicit quota fallback, per-profile attempts and session continuity (local daemon fixture passes). Actual CLI quota percentages/signals remain COULD NOT TEST.
 - [x] Durable per-attempt token observations and administrator per-profile/per-agent usage API; unknown quota/EUR values remain null. This is recorded execution data, not budget enforcement or runtime fallback.
+- [x] Administrator organization/agent token thresholds and rolling seven-day provider-reported token totals. Optimistic revisions and audit are transactional; mode is observe-only and no EUR/quota is inferred. API/store tests pass. This does not implement the weekly planner or login alerts.
 - [ ] Multiple isolated profiles, router/fallbacks, context/handoff, endpoint and ACP drivers.
 - [x] Typed per-user response language/detail preferences with authenticated API, revision checks, audit and frozen untrusted task context; store defaults/revision/audit test and UI/API handoff docs are complete on branch `codex/user-response-preferences`.
-- [ ] Deferrable least-used scheduling, ACP, local model installation/GPU caps, usage/budget planning, login-expiry alerts, observe-only protection, optional containers, and remaining F2 checklist items.
+- [ ] Deferrable least-used scheduling, ACP, local model installation/GPU caps, weekly usage/budget planning, login-expiry alerts, observe-only inefficiency protection, optional containers, and remaining F2 checklist items.
 - [ ] scripts/gate-f2.sh.
 
 ## F3 — collaboration

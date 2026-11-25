@@ -95,6 +95,14 @@ Telegram activation/delivery resolution endpoints are documented in [channels.md
 
 See [ui-integration.md](ui-integration.md) for orgless login, auth/me, explicit CORS, observed runtime capabilities, immutable human-owned profiles/consent and short-lived provider onboarding sessions. Connection URLs/codes are intentional owner-only authorization challenges with no-store responses; raw CLI output is never returned. Actual provider account verification requires a user login on a supported sandbox host. Profile list execution_available is null for an unobserved CLI profile; query its runtime endpoint.
 
+## Token budgets
+
+- `GET` / `PUT /v1/orgs/{org}/budgets/organization`: administrator-only organization token budget. PUT accepts `{"limit_tokens":1000,"expected_revision":0}`; `limit_tokens` may be null to clear the threshold. Revisions prevent stale writes and changes are audited.
+- `GET` / `PUT /v1/orgs/{org}/agents/{agent}/budget`: the equivalent per-agent policy.
+- `GET /v1/orgs/{org}/budgets/organization/usage` and `GET /v1/orgs/{org}/agents/{agent}/budget/usage`: administrator-only total of complete provider-reported input plus output tokens in the preceding rolling seven days.
+
+Policies are explicitly `observe_only`; limits do not block tasks. Usage counts only provider-reported token observations and does not estimate price, EUR, or quota. Missing observations are excluded, never interpreted as zero provider cost or available quota. These endpoints do not yet provide the weekly usage planner or alerts.
+
 ## Organization collaboration and manual bridges
 
 [Organization collaboration](collaboration.md) documents shared purpose/instructions, the bounded agent directory, organization/group rooms, immutable node binding and explicitly enabled proactive queue dispatch. Private-room task details and SSE follow current room membership.
