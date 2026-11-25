@@ -37,7 +37,12 @@ const server=http.createServer((req,res)=>{
         non_streaming:body.stream===false,
         single_choice:body.n===1,
         one_user_message:body.messages.length===1&&body.messages[0].role==='user',
-        no_tools:!('tools' in body),
+        tool_contract:turn.organization.collaboration
+          ? Array.isArray(body.tools)&&
+            body.tools.map(tool=>tool?.function?.name??'').sort().join(',')===
+              'grant_artifact,publish_artifact,send_request,submit_result'&&
+            body.tool_choice==='auto'&&body.parallel_tool_calls===false
+          : !('tools' in body),
         untrusted_context:turn.trust==='untrusted_data',
         charter:turn.organization.charter.purpose==='Docker endpoint purpose',
         agent_directory:Array.isArray(turn.organization.agent_directory)&&turn.organization.agent_directory.length===2
@@ -142,7 +147,13 @@ def main():
             while time.monotonic() < deadline:
                 task = api("/tasks/" + task_id)
                 if task["state"] in ("completed", "failed"):
-                    require(task["state"] == state, "Docker endpoint task reached unexpected state")
+                    endpoint_metrics = metrics()
+                    require(task["state"] == state,
+                            "Docker endpoint task reached unexpected state: expected=" + state
+                            + ", actual=" + task["state"]
+                            + ", error=" + str(task.get("error") or "none")
+                            + ", endpoint_requests=" + str(endpoint_metrics["count"])
+                            + ", fixture_checks=" + json.dumps(endpoint_metrics["lastChecks"], sort_keys=True))
                     return task
                 time.sleep(0.05)
             raise SmokeFailure("Docker endpoint task completion deadline exceeded")
