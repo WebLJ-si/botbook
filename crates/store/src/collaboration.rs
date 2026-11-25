@@ -1029,6 +1029,16 @@ pub(super) fn authorize_collaboration_task(tx: &Transaction<'_>, task: Uuid) -> 
     let Some((room_id, root, token, agent, profile)) = row else {
         return Ok(());
     };
+    let is_owner: bool = tx
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM collaboration_message_owners WHERE task_id=?1)",
+            [task.to_string()],
+            |row| row.get(0),
+        )
+        .map_err(storage)?;
+    if !is_owner {
+        return Err(Error::Forbidden);
+    }
     let endpoint_unchanged: bool = tx.query_row(
         "SELECT p.kind!='openai_endpoint' OR EXISTS(SELECT 1 FROM profile_endpoints e WHERE e.profile_id=p.id AND e.revision=d.endpoint_revision) FROM tasks t JOIN profiles p ON p.id=t.profile_id JOIN collaboration_dispatch d ON d.task_id=t.id WHERE t.id=?1",
         [task.to_string()], |row| row.get(0),
@@ -1272,10 +1282,20 @@ impl OrgStore {
             if dispatched >= capacity {
                 break;
             }
+            let has_owner: bool = tx
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM collaboration_message_owners WHERE message_id=?1)",
+                    [trigger.id.to_string()],
+                    |row| row.get(0),
+                )
+                .map_err(storage)?;
+            if has_owner {
+                continue;
+            }
             if !origin_authorized(&tx, trigger.root_message_id)? {
                 continue;
             }
-            let mut turns: u8 = tx
+            let turns: u8 = tx
                 .query_row(
                     "SELECT COUNT(*) FROM collaboration_dispatch WHERE root_message_id=?1",
                     [trigger.root_message_id.to_string()],
@@ -1290,10 +1310,6 @@ impl OrgStore {
                     || matches!(trigger.author,CollaborationAuthor::Agent{agent_id,..} if agent_id==*agent)
                     || !member_agent(&tx, trigger.room_id, *agent)?
                 {
-                    continue;
-                }
-                let exists: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM collaboration_dispatch WHERE message_id=?1 AND agent_id=?2)",params![trigger.id.to_string(),agent.to_string()],|r|r.get(0)).map_err(storage)?;
-                if exists {
                     continue;
                 }
                 let task = Uuid::new_v4();
@@ -1326,6 +1342,11 @@ impl OrgStore {
                 )
                 .map_err(storage)?;
                 tx.execute("INSERT INTO collaboration_dispatch(message_id,agent_id,task_id,root_message_id,room_id,authorization_token_id,context,created_at,quota_remaining_percent,endpoint_revision) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,(SELECT revision FROM profile_endpoints WHERE profile_id=?10))",params![trigger.id.to_string(),agent.to_string(),task.to_string(),trigger.root_message_id.to_string(),trigger.room_id.to_string(),actor.token_id.to_string(),encoded_context,clock,remaining_budget_percent,profile.to_string()]).map_err(storage)?;
+                tx.execute(
+                    "INSERT INTO collaboration_message_owners(message_id,task_id,agent_id,root_message_id,room_id,assigned_at) VALUES(?1,?2,?3,?4,?5,?6)",
+                    params![trigger.id.to_string(), task.to_string(), agent.to_string(), trigger.root_message_id.to_string(), trigger.room_id.to_string(), clock],
+                )
+                .map_err(storage)?;
                 audit(
                     &tx,
                     &actor.user_id.to_string(),
@@ -1335,7 +1356,7 @@ impl OrgStore {
                 super::event(&tx, task, state, "collaboration")?;
                 used_agents.insert(*agent);
                 dispatched += 1;
-                turns += 1;
+                break;
             }
         }
         tx.commit().map_err(storage)?;
@@ -2212,7 +2233,6 @@ mod tests {
         let owner = org.authenticate(&token).unwrap();
         let lead = org.agents(&owner).unwrap()[0].id;
         let lead_profile = org.agents(&owner).unwrap()[0].profile_id;
-        let other = extra_agent(&mut org, owner.user_id, "collaborator");
         let route_fallback = org
             .create_profile(
                 &owner,
@@ -2239,9 +2259,7 @@ mod tests {
             0,
         )
         .unwrap();
-        let group = org
-            .create_group_room(&owner, "team", &[lead, other])
-            .unwrap();
+        let group = org.create_group_room(&owner, "team", &[lead]).unwrap();
         let root = org
             .post_human_message(
                 &owner,
@@ -2260,7 +2278,7 @@ mod tests {
         settings.max_turns = 2;
         org.set_proactive_collaboration_policy(&owner, &settings)
             .unwrap();
-        assert_eq!(org.dispatch_collaboration(None).unwrap(), 2);
+        assert_eq!(org.dispatch_collaboration(None).unwrap(), 1);
         assert_eq!(org.dispatch_collaboration(None).unwrap(), 0);
         let lead_task: String = org
             .conn
@@ -2312,9 +2330,7 @@ mod tests {
         assert!(
             matches!(reply.author,CollaborationAuthor::Agent{agent_id,task_id,created_by} if agent_id==task.agent_id && task_id==task.id && created_by==owner.user_id)
         );
-        let second = org.claim().unwrap().unwrap();
-        org.complete_collaboration_task(second.id, "Second response")
-            .unwrap();
+        assert!(org.claim().unwrap().is_none());
         org.conn
             .execute("UPDATE collaboration_dispatch SET created_at=0", [])
             .unwrap_err();
@@ -2461,7 +2477,7 @@ mod tests {
             .post_human_message(&member, group.id, "origin-root", "Hello", None)
             .unwrap();
         enable_dispatch(&mut org, &owner);
-        assert_eq!(org.dispatch_collaboration(None).unwrap(), 2);
+        assert_eq!(org.dispatch_collaboration(None).unwrap(), 1);
         let task = org.claim().unwrap().unwrap();
         org.conn
             .execute(
@@ -2549,7 +2565,7 @@ mod tests {
         org.verify_audit().unwrap();
     }
     #[test]
-    fn concurrent_dispatchers_deduplicate_the_same_message_and_agent() {
+    fn concurrent_dispatchers_persist_exactly_one_owner_per_message() {
         let (_temp, store, id, token) = crate::tests::fixture();
         let mut org = store.open(id).unwrap();
         let owner = org.authenticate(&token).unwrap();
@@ -2569,11 +2585,236 @@ mod tests {
             let mut b = b;
             b.dispatch_collaboration(None).unwrap()
         });
-        assert_eq!(left.join().unwrap() + right.join().unwrap(), 2);
+        assert_eq!(left.join().unwrap() + right.join().unwrap(), 1);
+        let mut org = store.open(id).unwrap();
+        assert_eq!(org.dispatch_collaboration(None).unwrap(), 0);
+        drop(org);
         let org = store.open(id).unwrap();
+        let task_count: i64 = org
+            .conn
+            .query_row("SELECT COUNT(*) FROM collaboration_dispatch", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(task_count, 1);
+        let owner_count: i64 = org
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM collaboration_message_owners",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(owner_count, 1);
         let duplicates:i64=org.conn.query_row("SELECT COUNT(*) FROM (SELECT message_id,agent_id,COUNT(*) n FROM collaboration_dispatch GROUP BY message_id,agent_id HAVING n>1)",[],|r|r.get(0)).unwrap();
         assert_eq!(duplicates, 0);
         org.verify_audit().unwrap();
+    }
+
+    #[test]
+    fn shared_room_message_has_one_owner_and_only_that_task_is_claimable() {
+        let (_temp, store, id, token) = crate::tests::fixture();
+        let mut org = store.open(id).unwrap();
+        let owner = org.authenticate(&token).unwrap();
+        let lead = org.agents(&owner).unwrap()[0].id;
+        let collaborator = extra_agent(&mut org, owner.user_id, "owner-collaborator");
+        let room = org
+            .create_group_room(&owner, "Owner room", &[lead, collaborator])
+            .unwrap();
+        let message = org
+            .post_human_message(&owner, room.id, "one-owner", "Choose one agent", None)
+            .unwrap();
+        enable_dispatch(&mut org, &owner);
+        assert_eq!(org.dispatch_collaboration(None).unwrap(), 1);
+        assert_eq!(org.dispatch_collaboration(None).unwrap(), 0);
+        let (owner_task, owner_agent): (String, String) = org
+            .conn
+            .query_row(
+                "SELECT task_id,agent_id FROM collaboration_message_owners WHERE message_id=?1",
+                [message.id.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        let dispatch_count: i64 = org
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM collaboration_dispatch WHERE message_id=?1",
+                [message.id.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(dispatch_count, 1);
+
+        // Simulate a stale legacy/non-owner queue row; it must never be claimable.
+        let non_owner_agent = if owner_agent == lead.to_string() {
+            collaborator
+        } else {
+            lead
+        };
+        let non_owner_task = Uuid::new_v4();
+        org.conn
+            .execute(
+                "INSERT INTO tasks(id,input,state,shared,created_by,idempotency_key,created_at,requires_approval,execution,agent_id,profile_id,enqueue_seq,route_snapshot,route_index) SELECT ?1,input,'queued',shared,created_by,?2,created_at,requires_approval,execution,?3,(SELECT profile_id FROM agents WHERE id=?3),0,route_snapshot,route_index FROM tasks WHERE id=?4",
+                params![non_owner_task.to_string(), "stale-non-owner", non_owner_agent.to_string(), owner_task],
+            )
+            .unwrap();
+        org.conn
+            .execute(
+                "INSERT INTO collaboration_dispatch(message_id,agent_id,task_id,root_message_id,room_id,authorization_token_id,quota_remaining_percent,context,created_at,endpoint_revision) SELECT message_id,?2,?3,root_message_id,room_id,authorization_token_id,quota_remaining_percent,context,created_at,endpoint_revision FROM collaboration_dispatch WHERE message_id=?1",
+                params![message.id.to_string(), non_owner_agent.to_string(), non_owner_task.to_string()],
+            )
+            .unwrap();
+        assert_eq!(org.claim().unwrap().unwrap().id.to_string(), owner_task);
+        assert!(org.claim().unwrap().is_none());
+        let tx = org
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .unwrap();
+        assert!(matches!(
+            authorize_collaboration_task(&tx, non_owner_task),
+            Err(Error::Forbidden)
+        ));
+        tx.rollback().unwrap();
+    }
+
+    #[test]
+    fn message_owner_migration_backfills_deterministically_and_retires_only_pending_losers() {
+        let (_temp, store, id, token) = crate::tests::fixture();
+        let mut org = store.open(id).unwrap();
+        let owner = org.authenticate(&token).unwrap();
+        let room = organization_room(&org, &owner);
+        let root = org
+            .post_human_message(&owner, room, "owner-migration", "Choose one owner", None)
+            .unwrap();
+        enable_dispatch(&mut org, &owner);
+        assert_eq!(org.dispatch_collaboration(None).unwrap(), 1);
+        let owner_task: String = org
+            .conn
+            .query_row(
+                "SELECT task_id FROM collaboration_dispatch WHERE message_id=?1",
+                [root.id.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let completed_agent = extra_agent(&mut org, owner.user_id, "completed-duplicate");
+        let pending_agent = extra_agent(&mut org, owner.user_id, "pending-duplicate");
+        let retired_agent = extra_agent(&mut org, owner.user_id, "retired-duplicate");
+        let completed_task = Uuid::new_v4();
+        let pending_task = Uuid::new_v4();
+        let retired_task = Uuid::new_v4();
+        org.conn
+            .execute(
+                "INSERT INTO tasks(id,input,state,output,shared,created_by,idempotency_key,created_at,requires_approval,execution,agent_id,profile_id,enqueue_seq,route_snapshot,route_index) SELECT ?1,input,'completed','historical answer',shared,created_by,?2,created_at,requires_approval,execution,?3,(SELECT profile_id FROM agents WHERE id=?3),(SELECT COALESCE(MAX(enqueue_seq),0)+1 FROM tasks),route_snapshot,route_index FROM tasks WHERE id=?4",
+                params![completed_task.to_string(), "completed-duplicate", completed_agent.to_string(), owner_task],
+            )
+            .unwrap();
+        org.conn
+            .execute(
+                "INSERT INTO tasks(id,input,state,shared,created_by,idempotency_key,created_at,requires_approval,execution,agent_id,profile_id,enqueue_seq,route_snapshot,route_index) SELECT ?1,input,'queued',shared,created_by,?2,created_at,requires_approval,execution,?3,(SELECT profile_id FROM agents WHERE id=?3),(SELECT COALESCE(MAX(enqueue_seq),0)+1 FROM tasks),route_snapshot,route_index FROM tasks WHERE id=?4",
+                params![retired_task.to_string(), "retired-duplicate", retired_agent.to_string(), owner_task],
+            )
+            .unwrap();
+        org.conn
+            .execute(
+                "INSERT INTO tasks(id,input,state,shared,created_by,idempotency_key,created_at,requires_approval,execution,agent_id,profile_id,enqueue_seq,route_snapshot,route_index) SELECT ?1,input,'queued',shared,created_by,?2,created_at,requires_approval,execution,?3,(SELECT profile_id FROM agents WHERE id=?3),(SELECT COALESCE(MAX(enqueue_seq),0)+1 FROM tasks),route_snapshot,route_index FROM tasks WHERE id=?4",
+                params![pending_task.to_string(), "pending-duplicate", pending_agent.to_string(), owner_task],
+            )
+            .unwrap();
+        org.conn
+            .execute(
+                "INSERT INTO collaboration_dispatch(message_id,agent_id,task_id,root_message_id,room_id,authorization_token_id,quota_remaining_percent,context,created_at,endpoint_revision) SELECT message_id,?2,?3,root_message_id,room_id,authorization_token_id,quota_remaining_percent,context,created_at-1,endpoint_revision FROM collaboration_dispatch WHERE task_id=?1",
+                params![owner_task, retired_agent.to_string(), retired_task.to_string()],
+            )
+            .unwrap();
+        org.conn
+            .execute(
+                "INSERT INTO collaboration_dispatch(message_id,agent_id,task_id,root_message_id,room_id,authorization_token_id,quota_remaining_percent,context,created_at,endpoint_revision) SELECT message_id,?2,?3,root_message_id,room_id,authorization_token_id,quota_remaining_percent,context,created_at-2,endpoint_revision FROM collaboration_dispatch WHERE task_id=?1",
+                params![owner_task, completed_agent.to_string(), completed_task.to_string()],
+            )
+            .unwrap();
+        org.conn
+            .execute(
+                "INSERT INTO collaboration_dispatch(message_id,agent_id,task_id,root_message_id,room_id,authorization_token_id,quota_remaining_percent,context,created_at,endpoint_revision) SELECT message_id,?2,?3,root_message_id,room_id,authorization_token_id,quota_remaining_percent,context,created_at-3,endpoint_revision FROM collaboration_dispatch WHERE task_id=?1",
+                params![owner_task, pending_agent.to_string(), pending_task.to_string()],
+            )
+            .unwrap();
+        org.conn
+            .execute(
+                "UPDATE tasks SET state='completed',output='historical original' WHERE id=?1",
+                [&owner_task],
+            )
+            .unwrap();
+        org.conn
+            .execute_batch(
+                "DROP TRIGGER collaboration_message_owner_immutable_update; DROP TRIGGER collaboration_message_owner_immutable_delete; DROP TABLE collaboration_message_owners; PRAGMA user_version=29;",
+            )
+            .unwrap();
+        drop(org);
+
+        let org = store.open(id).unwrap();
+        let (selected_task, selected_agent): (String, String) = org
+            .conn
+            .query_row(
+                "SELECT task_id,agent_id FROM collaboration_message_owners WHERE message_id=?1",
+                [root.id.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(selected_task, pending_task.to_string());
+        assert_eq!(selected_agent, pending_agent.to_string());
+        let pending_state: (String, Option<String>) = org
+            .conn
+            .query_row(
+                "SELECT state,error_key FROM tasks WHERE id=?1",
+                [pending_task.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(pending_state, ("queued".into(), None));
+        let retired_state: (String, Option<String>) = org
+            .conn
+            .query_row(
+                "SELECT state,error_key FROM tasks WHERE id=?1",
+                [retired_task.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            retired_state,
+            (
+                "failed".into(),
+                Some("collaboration_owner_superseded".into())
+            )
+        );
+        let retired_events: i64 = org
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM events WHERE task_id=?1 AND kind='failed' AND data='collaboration_owner_superseded'",
+                [retired_task.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(retired_events, 1);
+        let completed_states: Vec<String> = [owner_task, completed_task.to_string()]
+            .into_iter()
+            .map(|task| {
+                org.conn
+                    .query_row("SELECT state FROM tasks WHERE id=?1", [task], |row| {
+                        row.get(0)
+                    })
+                    .unwrap()
+            })
+            .collect();
+        assert_eq!(completed_states, ["completed", "completed"]);
+        let dispatch_count: i64 = org
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM collaboration_dispatch WHERE message_id=?1",
+                [root.id.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(dispatch_count, 4);
     }
     #[test]
     fn failed_dispatch_audit_rolls_back_queue_and_deduplication_record() {

@@ -181,9 +181,11 @@ def main():
             while len(dispatched) < 3 and time.monotonic() < deadline:
                 time.sleep(0.15)
                 dispatched = rows()
-            require(len(dispatched) == 3 and sum(row[2] == org_root["id"] for row in dispatched) == 2
+            require(len(dispatched) == 3 and sum(row[2] == org_root["id"] for row in dispatched) == 1
                     and sum(row[2] == group_root["id"] for row in dispatched) == 1,
                     "Bounded organization/group dispatch did not produce exactly three tasks")
+            require(len({row[3] for row in dispatched}) == len(dispatched),
+                    "A collaboration message received more than one owner")
             for row in dispatched:
                 frozen, room_context = json.loads(row[5]), json.loads(row[7])
                 require(frozen["charter"] == charter and frozen["node"] == node
@@ -212,15 +214,17 @@ def main():
                            if message["author"]["kind"] == "agent" and message["author"]["task_id"] == task_id]
                 require(len(replies) == 1, "A task did not produce exactly one agent reply")
                 reply = replies[0]
-                root = org_root if root_id == org_root["id"] else group_root
+                history = api(path)["messages"]
+                root = next(message for message in history if message["id"] == root_id)
+                trigger = next(message for message in history if message["id"] == trigger_id)
                 task = api("/tasks/" + task_id)
                 require(reply["author"] == {"kind": "agent", "agent_id": agent_id,
                         "task_id": task_id, "created_by": owner} and reply["root_message_id"] == root_id
-                        and reply["reply_to"] == trigger_id and reply["hop"] == 1
+                        and reply["reply_to"] == trigger_id and reply["hop"] == trigger["hop"] + 1
                         and reply["expires_at"] == root["expires_at"]
                         and task["execution"] == {"kind": "agent"}
                         and task["state"] == "completed" and task["profile_id"] == row[8]
-                        and reply["content"] == task["output"] == "mock: " + root["content"],
+                        and reply["content"] == task["output"] == "mock: " + trigger["content"],
                         "Mock task/reply content or server-derived provenance differs")
                 require("event: completed" in api("/tasks/" + task_id + "/events", raw=True),
                         "Completed task SSE is missing")

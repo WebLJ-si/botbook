@@ -32,7 +32,7 @@ mod telegram;
 mod telegram_delivery;
 mod usage;
 
-const SCHEMA_VERSION: i64 = 29;
+const SCHEMA_VERSION: i64 = 30;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -333,6 +333,12 @@ impl OrgStore {
             if current < 29 {
                 tx.execute_batch(include_str!(
                     "../migrations/029-new-agent-cost-aware-default.sql"
+                ))
+                .map_err(storage)?;
+            }
+            if current < 30 {
+                tx.execute_batch(include_str!(
+                    "../migrations/030-collaboration-message-owner.sql"
                 ))
                 .map_err(storage)?;
             }
@@ -637,7 +643,7 @@ impl OrgStore {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage)?;
-        let row=tx.query_row("SELECT t.id,t.input,t.shared,t.execution,t.agent_id,t.profile_id,t.session_id,t.route_snapshot,t.route_selection_applied,t.is_deferrable,t.wake_reason FROM tasks t WHERE t.state='queued' AND t.not_before<=?1 AND (t.session_id IS NULL OR NOT EXISTS(SELECT 1 FROM tasks earlier WHERE earlier.session_id=t.session_id AND earlier.enqueue_seq<t.enqueue_seq AND earlier.state IN ('awaiting_approval','queued','running'))) ORDER BY t.enqueue_seq LIMIT 1",[now()?],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,bool>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?,r.get::<_,Option<String>>(6)?,r.get::<_,String>(7)?,r.get::<_,bool>(8)?,r.get::<_,bool>(9)?,r.get::<_,String>(10)?))).optional().map_err(storage)?;
+        let row=tx.query_row("SELECT t.id,t.input,t.shared,t.execution,t.agent_id,t.profile_id,t.session_id,t.route_snapshot,t.route_selection_applied,t.is_deferrable,t.wake_reason FROM tasks t WHERE t.state='queued' AND t.not_before<=?1 AND (NOT EXISTS(SELECT 1 FROM collaboration_dispatch d WHERE d.task_id=t.id) OR EXISTS(SELECT 1 FROM collaboration_message_owners o WHERE o.task_id=t.id)) AND (t.session_id IS NULL OR NOT EXISTS(SELECT 1 FROM tasks earlier WHERE earlier.session_id=t.session_id AND earlier.enqueue_seq<t.enqueue_seq AND earlier.state IN ('awaiting_approval','queued','running'))) ORDER BY t.enqueue_seq LIMIT 1",[now()?],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,bool>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?,r.get::<_,Option<String>>(6)?,r.get::<_,String>(7)?,r.get::<_,bool>(8)?,r.get::<_,bool>(9)?,r.get::<_,String>(10)?))).optional().map_err(storage)?;
         let Some((
             id,
             input,

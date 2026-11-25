@@ -48,7 +48,8 @@ Status vocabulary: DONE only with evidence; PARTIAL; NOT DONE; COULD NOT TEST (e
 - [ ] `scripts/gate-f2.sh` exercises known local acceptance and fails while internal F2 gaps remain; live provider accounts/signals and destination GPU/TrueNAS behavior are reported as COULD NOT TEST.
 
 ## F3 — collaboration
-- [ ] Durable idempotent bus, structured results, ownership, delegation/departments, artifact recipient ACL/agent transfer and end-to-end agent checksum acceptance, chat questions, collections. Admin-only bounded binary upload/download API is now implemented over the organization-scoped SHA-256 store; it does not grant recipient access or attach artifacts to tasks.
+- [x] Exactly one persisted task owner per shared-room message, with owner-only task claiming and runtime authority checks. Migration030 backfills historical dispatch rows by `created_at,agent_id,task_id`, fails only superseded pending duplicates, and preserves completed/running history; tests cover multiple eligible agents, repeated/concurrent dispatch, restart, owner-only claim, and migration behavior.
+- [ ] Durable idempotent request/response bus, structured results, delegation/departments, artifact recipient ACL/agent transfer and end-to-end agent checksum acceptance, chat questions, collections. Admin-only bounded binary upload/download API is now implemented over the organization-scoped SHA-256 store; it does not grant recipient access or attach artifacts to tasks.
 - [ ] scripts/gate-f3.sh.
 
 ## F4 — automation

@@ -203,9 +203,11 @@ def main():
                          if message["content"] == '{"kind":"scheduled_organization_collaboration"}']
             require(len(scheduled) == 1 and scheduled[0]["reply_to"] is None,
                     "initial due proactive root was not generated exactly once")
-            require(sum(row[2] == org_root["id"] for row in dispatched) == 2
+            require(sum(row[2] == org_root["id"] for row in dispatched) == 1
                     and sum(row[2] == group_root["id"] for row in dispatched) == 1,
                     "human root turn budget or group dispatch failed")
+            require(len({row[3] for row in dispatched}) == len(dispatched),
+                    "a collaboration message received more than one owner")
             for row in dispatched:
                 frozen = json.loads(row[5])
                 room_context = json.loads(row[7])
@@ -236,16 +238,18 @@ def main():
                            if message["author"]["kind"] == "agent" and message["author"]["task_id"] == task_id]
                 require(len(replies) == 1, "completed task did not publish exactly one agent reply")
                 reply = replies[0]
-                root = org_root if root_id == org_root["id"] else group_root
+                history = api(message_path)["messages"]
+                root = next(message for message in history if message["id"] == root_id)
+                trigger = next(message for message in history if message["id"] == trigger_id)
                 require(reply["author"] == {"kind": "agent", "agent_id": agent_id,
                         "task_id": task_id, "created_by": owner}
                         and reply["root_message_id"] == root_id and reply["reply_to"] == trigger_id
-                        and reply["hop"] == 1 and reply["expires_at"] == root["expires_at"],
+                        and reply["hop"] == trigger["hop"] + 1 and reply["expires_at"] == root["expires_at"],
                         "agent reply provenance was not derived from its task")
                 task = api("/tasks/" + task_id)
                 require(task["state"] == "completed" and task["agent_id"] == agent_id
                         and task["profile_id"] == row[8] and task["execution"] == {"kind": "agent"}
-                        and task["output"] == reply["content"] == "mock: " + root["content"],
+                        and task["output"] == reply["content"] == "mock: " + trigger["content"],
                         "collaboration task did not use the ordinary agent execution path")
                 stream = api("/tasks/" + task_id + "/events", raw=True)
                 require("event: completed" in stream and "data: mock: " in stream,
