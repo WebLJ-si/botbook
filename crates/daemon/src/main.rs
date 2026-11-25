@@ -140,7 +140,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                             observed_at,
                                         )
                                     {
-                                        org.defer_unavailable_route_until(task.id, wake_at)?;
+                                        org.defer_route_until_window_open(task.id, wake_at)?;
                                     } else {
                                         org.defer_unavailable_route(task.id)?;
                                     }

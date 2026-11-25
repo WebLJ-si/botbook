@@ -180,6 +180,7 @@ SSE parser requirements:
 2. Parse lines/blank-line event boundaries across chunks; handle CRLF, comments/keepalives, named events and multiple `data:` lines. Join data lines with newline.
 3. Treat event IDs as ordered cursors and deduplicate replay. Backend event data is text, not universally JSON. Do not blindly JSON.parse model answers.
 4. On `completed` or `failed`, stop the stream and refresh task detail/history/usage. An endpoint currently returns a final non-streaming model completion through this stream; do not fabricate token-by-token generation.
+   On `route_window_opened`, render the localized “route window opened; task resumed” status. This event is replayable and is emitted once before `running`; it is not an OS push or out-of-band alert.
 5. On an unexpected stream close, inspect task state. If still nonterminal and authentication is valid, reconnect with bounded backoff. On401/403, stop; do not reconnect indefinitely.
 6. Abort/unsubscribe on task selection change, route departure, logout and teardown. Bound buffered event size and release readers; do not accumulate unlimited stream history in memory.
 
@@ -262,7 +263,7 @@ These limitations must remain visible in development planning. Existing foundati
 |---|---|
 | Automatic fallback chains | Admin API stores immutable route snapshots; daemon applies verified login/configuration, UTC-window, consent and fail-closed usage filters, with quota fallback on explicit signals. No UI editor; live provider quota remains unknown |
 | Live provider quotas, price/currency accounting and budgets | Token ledger and explicit admin-configured EUR-per-token estimates exist; provider billing truth, quota percentages and hard budget enforcement remain unknown/unfinished |
-| Cheapest-model selection, wake ping and cost/task-requirement routing | Not implemented; UTC hour-window routing now persists the next wake time, but there is no user-visible ping or per-task CLI model selection API |
+| Cheapest-model selection, wake ping and cost/task-requirement routing | Cost-aware selection is opt-in and uses configured estimated rates plus measured token mix; it cannot guarantee provider billing cost. UTC window openings emit a replayable task event, not an OS push. No per-task CLI model selection API |
 | ACP driver | Stable v1 stdio client, fixed sandboxed operator binary; real binary/model behavior COULD NOT TEST |
 | Model installation, downloads, GPU passthrough/power caps | Not implemented; endpoint configuration does not install a model |
 | Optional per-bot container orchestration | Not implemented; do not expose Docker socket or claim container lifecycle controls |

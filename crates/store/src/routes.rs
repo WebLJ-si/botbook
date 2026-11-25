@@ -605,7 +605,7 @@ mod tests {
     }
 
     #[test]
-    fn configured_route_wake_survives_reopen_without_recording_attempt() {
+    fn configured_route_wake_replays_one_opened_event_after_restart_without_attempt() {
         let (_dir, store, org_id, token) = crate::tests::fixture();
         let mut org = store.open(org_id).unwrap();
         let actor = org.authenticate(&token).unwrap();
@@ -623,7 +623,7 @@ mod tests {
                 |row| row.get(0),
             )
             .unwrap();
-        org.defer_unavailable_route_until(task.id, wake_at).unwrap();
+        org.defer_route_until_window_open(task.id, wake_at).unwrap();
         let persisted_wake_at: i64 = org
             .conn
             .query_row(
@@ -655,6 +655,73 @@ mod tests {
             .unwrap();
         assert_eq!(reopened_wake_at, wake_at);
         assert!(reopened.claim().unwrap().is_none());
+        reopened
+            .conn
+            .execute(
+                "UPDATE tasks SET not_before=0 WHERE id=?1",
+                [task.id.to_string()],
+            )
+            .unwrap();
+        assert_eq!(reopened.claim().unwrap().unwrap().id, task.id);
+        let events = reopened
+            .conn
+            .prepare("SELECT kind,data FROM events WHERE task_id=?1 ORDER BY id")
+            .unwrap()
+            .query_map([task.id.to_string()], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .unwrap()
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .unwrap();
+        let opened = events
+            .iter()
+            .position(|event| event.0 == "route_window_opened")
+            .unwrap();
+        let running = events
+            .iter()
+            .enumerate()
+            .skip(opened + 1)
+            .find(|(_, event)| event.0 == "running")
+            .map(|(index, _)| index)
+            .unwrap();
+        assert_eq!(events[opened].1, "utc_hour_window");
+        assert!(opened < running, "the wake notice must precede running");
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| event.0 == "route_window_opened")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn generic_route_retry_does_not_emit_window_opened_event() {
+        let (_dir, store, org_id, token) = crate::tests::fixture();
+        let mut org = store.open(org_id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let task = org
+            .enqueue(&actor, "generic retry", false, false, "generic-retry")
+            .unwrap();
+        assert_eq!(org.claim().unwrap().unwrap().id, task.id);
+        org.defer_unavailable_route_until(task.id, crate::now().unwrap() + 3600)
+            .unwrap();
+        org.conn
+            .execute(
+                "UPDATE tasks SET not_before=0 WHERE id=?1",
+                [task.id.to_string()],
+            )
+            .unwrap();
+        assert_eq!(org.claim().unwrap().unwrap().id, task.id);
+        let opened: i64 = org
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM events WHERE task_id=?1 AND kind='route_window_opened'",
+                [task.id.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(opened, 0);
     }
 
     #[test]
@@ -1009,7 +1076,7 @@ mod tests {
     }
 
     #[test]
-    fn migration_22_to_27_restores_route_attempt_indexes_and_new_task_columns() {
+    fn migration_22_to_28_restores_route_attempt_indexes_and_new_task_columns() {
         let (_dir, store, org_id, token) = crate::tests::fixture();
         let mut org = store.open(org_id).unwrap();
         let actor = org.authenticate(&token).unwrap();
@@ -1024,7 +1091,7 @@ mod tests {
         )
         .unwrap();
         org.conn
-            .execute_batch("DROP TRIGGER execution_attempt_pricing_immutable; DROP TRIGGER execution_attempt_priced_cost_immutable; DROP TABLE profile_token_prices; ALTER TABLE execution_attempts DROP COLUMN cost_eur; ALTER TABLE execution_attempts DROP COLUMN output_eur_micros_per_million; ALTER TABLE execution_attempts DROP COLUMN cached_input_eur_micros_per_million; ALTER TABLE execution_attempts DROP COLUMN input_eur_micros_per_million; ALTER TABLE execution_attempts DROP COLUMN pricing_revision; DROP INDEX execution_attempt_profile_active; DROP INDEX execution_attempt_agent_measured_started; DROP INDEX tasks_created_at_id; ALTER TABLE tasks DROP COLUMN is_deferrable; ALTER TABLE tasks DROP COLUMN least_busy_deferrals; PRAGMA user_version=22;")
+            .execute_batch("DROP TRIGGER execution_attempt_pricing_immutable; DROP TRIGGER execution_attempt_priced_cost_immutable; DROP TABLE profile_token_prices; ALTER TABLE execution_attempts DROP COLUMN cost_eur; ALTER TABLE execution_attempts DROP COLUMN output_eur_micros_per_million; ALTER TABLE execution_attempts DROP COLUMN cached_input_eur_micros_per_million; ALTER TABLE execution_attempts DROP COLUMN input_eur_micros_per_million; ALTER TABLE execution_attempts DROP COLUMN pricing_revision; DROP INDEX execution_attempt_profile_active; DROP INDEX execution_attempt_agent_measured_started; DROP INDEX tasks_created_at_id; ALTER TABLE tasks DROP COLUMN wake_reason; ALTER TABLE tasks DROP COLUMN is_deferrable; ALTER TABLE tasks DROP COLUMN least_busy_deferrals; PRAGMA user_version=22;")
             .unwrap();
         drop(org);
 
@@ -1057,7 +1124,7 @@ mod tests {
             .conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 27);
+        assert_eq!(version, 28);
         let measured_plan: String = migrated
             .conn
             .query_row(
