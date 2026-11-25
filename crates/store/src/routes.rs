@@ -59,6 +59,14 @@ pub(super) fn current_candidate(
 }
 
 impl OrgStore {
+    /// Returns the immutable route snapshot and active link index for a running task.
+    pub fn route_for_running_task(&self, task: Uuid) -> Result<(AgentRouteConfig, usize)> {
+        let tx = self.conn.unchecked_transaction().map_err(storage)?;
+        let (_, index, config) = current_candidate(&tx, task)?;
+        let index = usize::try_from(index).map_err(storage)?;
+        Ok((config, index))
+    }
+
     #[cfg(test)]
     pub(crate) fn route_snapshot_for_task(&self, task: Uuid) -> Result<AgentRouteConfig> {
         let value: String = self
@@ -115,6 +123,54 @@ impl OrgStore {
         }
         tx.commit().map_err(storage)?;
         Ok(next)
+    }
+
+    /// Move a running task to a later route link selected by the daemon policy.
+    /// The target must be in the frozen snapshot and cannot be a `never` link.
+    pub fn advance_route_to(&mut self, task: Uuid, next_index: usize) -> Result<()> {
+        let next_index = i64::try_from(next_index).map_err(|_| Error::InvalidInput)?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        let (_, current_index, config) = current_candidate(&tx, task)?;
+        if next_index <= current_index {
+            return Err(Error::InvalidInput);
+        }
+        let target = config
+            .links
+            .get(usize::try_from(next_index).map_err(storage)?)
+            .ok_or(Error::InvalidInput)?;
+        if target.mode == LinkMode::Never {
+            return Err(Error::InvalidInput);
+        }
+        let next_state = if target.mode == LinkMode::Ask {
+            "awaiting_approval"
+        } else {
+            "queued"
+        };
+        let changed = tx
+            .execute(
+                "UPDATE tasks SET state=?1,route_index=?2,not_before=0 WHERE id=?3 AND state='running'",
+                params![next_state, next_index, task.to_string()],
+            )
+            .map_err(storage)?;
+        if changed != 1 {
+            return Err(Error::Conflict);
+        }
+        super::usage::finish(&tx, task, "deferred")?;
+        audit(&tx, "daemon", "task.route_selected", &task.to_string())?;
+        super::event(
+            &tx,
+            task,
+            if next_state == "awaiting_approval" {
+                "awaiting_approval"
+            } else {
+                "waiting"
+            },
+            "policy_route",
+        )?;
+        tx.commit().map_err(storage)
     }
 
     pub fn agent_route(&self, actor: &Principal, agent: Uuid) -> Result<AgentRouteConfig> {
@@ -382,5 +438,137 @@ mod tests {
             org.task(&actor, task.id).unwrap().output.as_deref(),
             Some("approved fallback answer")
         );
+    }
+
+    #[test]
+    fn policy_route_advance_is_atomic_and_preserves_task_identity() {
+        let (_dir, store, org_id, token) = crate::tests::fixture();
+        let mut org = store.open(org_id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let agent = org.agents(&actor).unwrap()[0].id;
+        let primary = org.agents(&actor).unwrap()[0].profile_id;
+        let skipped = org
+            .create_profile(&actor, "policy-skipped", DriverKind::Mock, false)
+            .unwrap()
+            .id;
+        let never = org
+            .create_profile(&actor, "never-link", DriverKind::Mock, false)
+            .unwrap()
+            .id;
+        let ask = org
+            .create_profile(&actor, "policy-ask", DriverKind::Mock, false)
+            .unwrap()
+            .id;
+        org.set_agent_route(
+            &actor,
+            agent,
+            vec![
+                ChainLink::new(primary, LinkMode::Auto),
+                ChainLink::new(skipped, LinkMode::Auto),
+                ChainLink::new(never, LinkMode::Never),
+                ChainLink::new(ask, LinkMode::Ask),
+            ],
+            BotPolicy::default(),
+            0,
+        )
+        .unwrap();
+        let session = org
+            .create_session(&actor, Some(agent), "Policy route identity", false)
+            .unwrap();
+        let task = org
+            .enqueue_request(
+                &actor,
+                &EnqueueRequest {
+                    input: "keep this turn stable",
+                    shared: false,
+                    approval: false,
+                    key: "policy-route-advance",
+                    execution: &Execution::Mock,
+                    agent_id: Some(agent),
+                    session_id: Some(session.id),
+                    channel_id: None,
+                },
+            )
+            .unwrap();
+        org.claim().unwrap().unwrap();
+
+        let identity_before: (String, String, String, Option<String>, String) = org
+            .conn
+            .query_row(
+                "SELECT id,agent_id,profile_id,session_id,route_snapshot FROM tasks WHERE id=?1",
+                [task.id.to_string()],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                    ))
+                },
+            )
+            .unwrap();
+        let (snapshot, current_index) = org.route_for_running_task(task.id).unwrap();
+        assert_eq!(current_index, 0);
+        assert_eq!(snapshot.links.len(), 4);
+        assert!(matches!(
+            org.advance_route_to(task.id, 0),
+            Err(Error::InvalidInput)
+        ));
+        assert!(matches!(
+            org.advance_route_to(task.id, 2),
+            Err(Error::InvalidInput)
+        ));
+        assert!(matches!(
+            org.advance_route_to(task.id, 4),
+            Err(Error::InvalidInput)
+        ));
+        assert_eq!(org.route_for_running_task(task.id).unwrap().1, 0);
+
+        org.advance_route_to(task.id, 3).unwrap();
+        let waiting = org.task(&actor, task.id).unwrap();
+        assert_eq!(waiting.state, "awaiting_approval");
+        let deferred_state: String = org
+            .conn
+            .query_row(
+                "SELECT state FROM execution_attempts WHERE task_id=?1",
+                [task.id.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(deferred_state, "deferred");
+        assert_eq!(org.messages(&actor, session.id, None).unwrap().len(), 1);
+        let identity_after: (String, String, String, Option<String>, String) = org
+            .conn
+            .query_row(
+                "SELECT id,agent_id,profile_id,session_id,route_snapshot FROM tasks WHERE id=?1",
+                [task.id.to_string()],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                    ))
+                },
+            )
+            .unwrap();
+        assert_eq!(identity_after, identity_before);
+
+        org.approve(&actor, task.id).unwrap();
+        org.claim().unwrap().unwrap();
+        assert_eq!(org.route_for_running_task(task.id).unwrap().1, 3);
+        assert_eq!(org.profile_for_task(task.id).unwrap().id, ask);
+        assert_eq!(org.messages(&actor, session.id, None).unwrap().len(), 1);
+        let route_events: i64 = org
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM events WHERE task_id=?1 AND data='policy_route'",
+                [task.id.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(route_events, 1);
     }
 }

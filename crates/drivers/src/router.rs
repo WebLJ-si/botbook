@@ -17,7 +17,9 @@ pub enum ProfileSource {
     Local,
 }
 
-/// Available is an explicit positive signal, not an inference from missing usage data.
+/// Subscription headroom is never inferred from token counts or missing usage. Unknown allows a
+/// configured link to be attempted when it has no numeric usage filter; the provider may still
+/// reject it and return the distinct quota-exhausted signal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QuotaState {
     Available,
@@ -36,6 +38,8 @@ pub struct ProfileRuntime {
     pub usage_percent: Option<u8>,
     /// The project requires explicit per-profile Claude subscription consent, off by default.
     pub claude_subscription_opt_in: bool,
+    /// An endpoint's own API-key opt-in is required in addition to bot and link policy.
+    pub api_key_profile_opt_in: bool,
 }
 
 impl ProfileRuntime {
@@ -49,6 +53,7 @@ impl ProfileRuntime {
             quota: QuotaState::Unknown,
             usage_percent: None,
             claude_subscription_opt_in: false,
+            api_key_profile_opt_in: false,
         }
     }
 }
@@ -103,6 +108,7 @@ pub enum SkipReason {
     InvalidSubscriptionDriver,
     ClaudeSubscriptionOptInRequired,
     ApiOptInRequired,
+    ProfileApiDisabled,
     BotApiDisabled,
     LinkApiDisabled,
     InvalidHourWindow,
@@ -175,6 +181,9 @@ fn blocked(
             return Some(SkipReason::ClaudeSubscriptionOptInRequired);
         }
         ProfileSource::ApiKey => {
+            if !profile.api_key_profile_opt_in {
+                return Some(SkipReason::ProfileApiDisabled);
+            }
             if let Some(reason) = api_consent(bot.api_key_opt_in, link.api_key_opt_in) {
                 return Some(reason);
             }
@@ -199,9 +208,6 @@ fn blocked(
     }
     if profile.quota == QuotaState::Exhausted || profile.usage_percent == Some(100) {
         return Some(SkipReason::QuotaExhausted);
-    }
-    if profile.quota == QuotaState::Unknown {
-        return Some(SkipReason::QuotaUnknown);
     }
     if let Some(filter) = link.usage {
         let threshold = match filter {
@@ -315,6 +321,7 @@ mod tests {
             quota: QuotaState::Available,
             usage_percent: Some(10),
             claude_subscription_opt_in: true,
+            api_key_profile_opt_in: true,
         }
     }
     fn automatic(profile: &ProfileRuntime) -> ChainLink {
@@ -386,6 +393,21 @@ mod tests {
     #[test]
     fn api_consent_truth_table_requires_every_existing_policy_to_agree() {
         let profile = ready(1, ProfileSource::ApiKey);
+        let mut profile_disabled = profile.clone();
+        profile_disabled.api_key_profile_opt_in = false;
+        let blocked = decide(
+            BotPolicy {
+                availability: AvailabilityMode::AlwaysWorks,
+                api_key_opt_in: Some(true),
+            },
+            &[ChainLink {
+                api_key_opt_in: Some(true),
+                ..automatic(&profile)
+            }],
+            &[profile_disabled],
+            12,
+        );
+        assert_eq!(blocked.skipped[0].reason, SkipReason::ProfileApiDisabled);
         for (bot, link, permitted) in [
             (None, None, false),
             (Some(false), None, false),
@@ -470,19 +492,11 @@ mod tests {
     }
 
     #[test]
-    fn unknown_quota_and_unknown_usage_are_not_treated_as_spare_quota() {
+    fn unknown_quota_can_be_attempted_but_cannot_satisfy_usage_filters() {
         let mut profile = ready(1, ProfileSource::SubscriptionCli(DriverKind::CodexCli));
         profile.quota = QuotaState::Unknown;
         profile.usage_percent = None;
         let mut link = automatic(&profile);
-        let decision = decide(
-            BotPolicy::default(),
-            std::slice::from_ref(&link),
-            std::slice::from_ref(&profile),
-            12,
-        );
-        assert_eq!(decision.skipped[0].reason, SkipReason::QuotaUnknown);
-        profile.quota = QuotaState::Available; // An independent observer explicitly confirmed availability.
         assert!(matches!(
             decide(
                 BotPolicy::default(),

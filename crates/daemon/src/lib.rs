@@ -31,6 +31,7 @@ pub fn primary_org(store: &Store) -> Result<Uuid> {
     serde_json::from_slice(&data).map_err(|_| Error::Storage)
 }
 
+pub mod routing;
 pub mod telegram;
 
 /// Local first-run initialization; publish non-secret metadata atomically while holding daemon lock.

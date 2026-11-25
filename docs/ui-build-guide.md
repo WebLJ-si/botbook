@@ -114,7 +114,7 @@ No profile/agent rename/delete API or per-task CLI model selector is currently i
 
 `GET /agents/{agent}/route` reads the configured ordered profile chain and bot policy. `PUT /agents/{agent}/route` replaces it with `{ "links": [...], "policy": { "availability": "only_available|always_works", "api_key_opt_in": null|true|false }, "revision": 0 }`. Each link has `profile_id`, `mode` (`auto`, `ask`, `never`), optional `api_key_opt_in`, optional `hours` (`start`, `end`), and optional `usage` (`{"kind":"at_most","value":80}` or `at_least`). The list is capped at16 links; duplicate profiles, invalid hours and percentages above100 are rejected. First link, when present, must match the agent's bound primary profile. Updates require admin authority and the current revision; stale revisions return409.
 
-The server freezes the selected route into each new task. On the explicitly recognized quota-exhaustion result, it closes that profile's attempt, advances the same task to the next non-`never` link, and retains its session/context and idempotency identity. An `ask` link pauses for approval. Generic HTTP429/rate-limit responses do not trigger fallback. Fixed local endpoint fixtures verify sequential fallback and per-profile usage. Runtime availability, hour and usage filters are not yet applied by the daemon; the F2 gate remains incomplete.
+The server freezes the selected route into each new task. Before execution, the daemon applies profile availability/login, UTC hour windows, API-key consent and usage filters to the frozen route suffix. Unknown provider usage fails closed for numeric filters; if no alternate candidate qualifies, the task fails instead of being retried forever. Unknown quota alone does not claim headroom and does not prevent an explicitly configured link from being attempted. On a structured quota-exhaustion result, it advances the same task and retains its session/context and idempotency identity. An `ask` link pauses for approval. Generic HTTP429/rate-limit responses do not trigger fallback. The local daemon fixture verifies sequential fallback, per-profile usage, UTC-window skipping and unknown-usage filtering. The F2 gate remains incomplete because quota observers, ACP, usage/budget planning and other phase items remain.
 
 ## 6. Personal response preferences
 
@@ -258,9 +258,9 @@ These limitations must remain visible in development planning. Existing foundati
 
 | Planned feature | Current limitation / UI implication |
 |---|---|
-| Automatic fallback chains | Pure routing policy groundwork exists; no complete stored/runtime profile switching/deferred scheduling. No working fallback editor |
+| Automatic fallback chains | Admin API stores immutable route snapshots; daemon applies verified login/configuration, UTC-window, consent and fail-closed usage filters, with quota fallback on explicit signals. No UI editor; live provider quota remains unknown |
 | Live provider quotas, price/currency accounting and budgets | Token ledger exists; real quota/EUR observations and hard budget enforcement are unfinished. Unknown stays unknown |
-| Cheapest-model selection, wake ping and time/task/cost routing | Not a completed runtime feature; no per-task CLI model selection API |
+| Cheapest-model selection, wake ping and cost/task-requirement routing | Not implemented; UTC hour-window routing is available, and no per-task CLI model selection API exists |
 | ACP driver | Not implemented |
 | Model installation, downloads, GPU passthrough/power caps | Not implemented; endpoint configuration does not install a model |
 | Optional per-bot container orchestration | Not implemented; do not expose Docker socket or claim container lifecycle controls |

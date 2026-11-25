@@ -94,6 +94,56 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                 let organization_id = org;
                 let mut org = store.open(org)?;
                 if let Some(task) = org.claim()? {
+                    if matches!(task.execution, Execution::Mock | Execution::Agent) {
+                        let (frozen_route, current_index) = org.route_for_running_task(task.id)?;
+                        let mut policy_route = frozen_route.clone();
+                        if policy_route.links.is_empty() {
+                            policy_route
+                                .links
+                                .push(botbook_core::routing::ChainLink::new(
+                                    task.profile_id,
+                                    botbook_core::routing::LinkMode::Auto,
+                                ));
+                        } else {
+                            policy_route.links =
+                                policy_route.links.into_iter().skip(current_index).collect();
+                        }
+                        let observations = botbook_daemon::routing::observe_route_profiles(
+                            &mut org,
+                            task.id,
+                            &frozen_route,
+                            task.profile_id,
+                            &runtime,
+                            store.root(),
+                        )?;
+                        let decision = botbook_daemon::routing::select_agent_route(
+                            &policy_route,
+                            &observations,
+                            botbook_daemon::routing::current_utc_hour()?,
+                        );
+                        match decision.action {
+                            botbook_drivers::router::RoutingAction::Execute(route)
+                            | botbook_drivers::router::RoutingAction::NeedsApproval(route) => {
+                                let selected_index = current_index + route.chain_index;
+                                if selected_index != current_index {
+                                    org.advance_route_to(task.id, selected_index)?;
+                                    return Ok(());
+                                }
+                            }
+                            botbook_drivers::router::RoutingAction::Defer(_) => {
+                                if botbook_daemon::routing::should_defer_route(&decision) {
+                                    org.defer_unavailable_route(task.id)?;
+                                } else {
+                                    org.fail(task.id, &Error::DriverUnavailable)?;
+                                }
+                                return Ok(());
+                            }
+                            botbook_drivers::router::RoutingAction::Unavailable(_) => {
+                                org.fail(task.id, &Error::DriverUnavailable)?;
+                                return Ok(());
+                            }
+                        }
+                    }
                     let context = org.context_for_worker(task.id)?;
                     let result = match &task.execution {
                         Execution::Mock | Execution::Agent => (|| {

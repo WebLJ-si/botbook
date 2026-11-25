@@ -656,6 +656,27 @@ impl OrgStore {
         event(&tx, task, "waiting", "profile_busy")?;
         tx.commit().map_err(storage)
     }
+    /// Keep a route with no currently eligible profile queued for a later recheck.
+    pub fn defer_unavailable_route(&mut self, task: Uuid) -> Result<()> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        if tx
+            .execute(
+                "UPDATE tasks SET state='queued',not_before=?1 WHERE id=?2 AND state='running'",
+                params![now()? + 30, task.to_string()],
+            )
+            .map_err(storage)?
+            != 1
+        {
+            return Err(Error::Conflict);
+        }
+        audit(&tx, "daemon", "task.route_deferred", &task.to_string())?;
+        usage::finish(&tx, task, "deferred")?;
+        event(&tx, task, "waiting", "route_unavailable")?;
+        tx.commit().map_err(storage)
+    }
     pub fn fail(&mut self, task: Uuid, error: &Error) -> Result<()> {
         let tx = self
             .conn

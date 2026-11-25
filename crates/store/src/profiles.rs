@@ -283,6 +283,49 @@ impl OrgStore {
         let profile = self.profile_for_task(task)?;
         self.materialize_profile_paths(profile.id)
     }
+    /// Inspect a route candidate only after confirming that the running task's frozen snapshot
+    /// names it and that the task creator still has authority to use it. No credential is read.
+    pub fn route_profile_for_task(&mut self, task: Uuid, profile: Uuid) -> Result<Profile> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        let (user, primary, snapshot, state): (String, String, String, String) = tx
+            .query_row(
+                "SELECT created_by,profile_id,route_snapshot,state FROM tasks WHERE id=?1",
+                [task.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .optional()
+            .map_err(storage)?
+            .ok_or(Error::NotFound)?;
+        if state != "running" {
+            return Err(Error::Conflict);
+        }
+        let route: botbook_core::routing::AgentRouteConfig =
+            serde_json::from_str(&snapshot).map_err(storage)?;
+        let is_candidate = if route.links.is_empty() {
+            primary == profile.to_string()
+        } else {
+            route.links.iter().any(|link| link.profile_id == profile)
+        };
+        if !is_candidate {
+            return Err(Error::Forbidden);
+        }
+        super::collaboration::authorize_collaboration_task(&tx, task)?;
+        authorize_profile_use(&tx, uuid(user)?, profile)?;
+        tx.commit().map_err(storage)?;
+        self.profile_for_worker(profile)
+    }
+    /// Materialize paths for an authorized frozen route candidate beneath this organization.
+    pub fn route_profile_paths_for_task(
+        &mut self,
+        task: Uuid,
+        profile: Uuid,
+    ) -> Result<ProfilePaths> {
+        self.route_profile_for_task(task, profile)?;
+        self.materialize_profile_paths(profile)
+    }
     fn materialize_profile_paths(&self, id: Uuid) -> Result<ProfilePaths> {
         self.profile_for_worker(id)?;
         let root = self.folder.join("profiles");

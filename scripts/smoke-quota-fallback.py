@@ -221,9 +221,45 @@ def main():
                     and backup_usage[0]["state"] == "completed"
                     and primary_usage[0]["task_id"] == backup_usage[0]["task_id"] == task["id"],
                     "fallback attempt usage was attributed to the wrong profile")
+
+            # Runtime policy skips a profile outside its configured window, while retaining the
+            # same queued task and choosing the next eligible link.
+            windowed_links = [
+                {"profile_id": primary, "mode": "auto", "hours": {"start": 0, "end": 0}},
+                links[1],
+            ]
+            route = api(route_path, "PUT", {"links": windowed_links, "policy": route["policy"],
+                               "revision": 2})
+            window_session = api("/sessions", "POST", {"title": "Window policy", "agent_id": agent}, 201)
+            window_task = api(f"/sessions/{window_session['id']}/messages", "POST",
+                              {"content": "Skip the profile with an empty UTC window", "approval": True},
+                              201, "route-window-filter")
+            api(f"/tasks/{window_task['id']}/approve", "POST", expected=204)
+            window_result = wait_task(window_task["id"])
+            require(window_result["output"] == ANSWER,
+                    "runtime hour policy did not select the eligible fallback profile")
+
+            # A numeric usage filter fails closed when the provider has not reported a percentage.
+            usage_links = [
+                {"profile_id": primary, "mode": "auto", "usage": {"kind": "at_most", "value": 80}},
+                links[1],
+            ]
+            api(route_path, "PUT", {"links": usage_links, "policy": route["policy"], "revision": 3})
+            usage_session = api("/sessions", "POST", {"title": "Unknown usage policy", "agent_id": agent}, 201)
+            usage_task = api(f"/sessions/{usage_session['id']}/messages", "POST",
+                             {"content": "Skip the profile with unknown usage", "approval": True},
+                             201, "route-unknown-usage-filter")
+            api(f"/tasks/{usage_task['id']}/approve", "POST", expected=204)
+            usage_result = wait_task(usage_task["id"])
+            require(usage_result["output"] == ANSWER,
+                    "unknown usage was treated as satisfying an at-most filter")
+            with lock:
+                policy_labels = [entry["label"] for entry in requests]
+            require(policy_labels == ["primary", "backup", "backup", "backup"],
+                    f"runtime policy selected unexpected fixture profiles: {policy_labels!r}")
             require("audit_ok" in command(["verify-audit"]), "fallback transition broke the audit chain")
             stop()
-            print("PASS: daemon quota classification, frozen route snapshot, sequential fallback, session continuity, and per-profile usage")
+            print("PASS: daemon quota classification, frozen route snapshot, sequential fallback, session continuity, per-profile usage, UTC hours, and unknown-usage filtering")
         finally:
             if daemon is not None and daemon.poll() is None:
                 daemon.send_signal(signal.SIGINT)

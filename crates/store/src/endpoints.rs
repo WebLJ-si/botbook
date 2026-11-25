@@ -28,6 +28,14 @@ pub struct EndpointConnection {
     pub api_key_opt_in: bool,
 }
 
+/// Non-secret route observation used by the daemon's eligibility check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EndpointRouteStatus {
+    pub source: EndpointSource,
+    pub enabled: bool,
+    pub api_key_opt_in: bool,
+}
+
 fn source_key(source: EndpointSource) -> &'static str {
     match source {
         EndpointSource::Local => "local",
@@ -85,6 +93,42 @@ fn view(tx: &Transaction<'_>, profile: Uuid) -> Result<Option<EndpointView>> {
     }))
 }
 impl OrgStore {
+    /// Read only routing status for a profile named in this running task's frozen snapshot.
+    /// This does not expose its origin, model or credential.
+    pub fn endpoint_route_status_for_task(
+        &mut self,
+        task: Uuid,
+        profile: Uuid,
+    ) -> Result<Option<EndpointRouteStatus>> {
+        let profile_view = self.route_profile_for_task(task, profile)?;
+        if profile_view.kind != botbook_core::DriverKind::OpenAiEndpoint {
+            return Ok(None);
+        }
+        let status = self
+            .conn
+            .query_row(
+                "SELECT source,enabled,api_key_opt_in FROM profile_endpoints WHERE profile_id=?1 AND owner_user_id=?2",
+                params![profile.to_string(), profile_view.owner_user_id.to_string()],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, bool>(1)?,
+                        row.get::<_, bool>(2)?,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(storage)?;
+        status
+            .map(|(source, enabled, api_key_opt_in)| {
+                Ok(EndpointRouteStatus {
+                    source: decode_source(&source)?,
+                    enabled,
+                    api_key_opt_in,
+                })
+            })
+            .transpose()
+    }
     pub fn endpoint(&self, actor: &Principal, profile: Uuid) -> Result<Option<EndpointView>> {
         actor.read(false)?;
         let tx = self.conn.unchecked_transaction().map_err(storage)?;
@@ -195,6 +239,28 @@ impl OrgStore {
         if !metadata.enabled {
             return Err(Error::DriverUnavailable);
         }
+        if metadata.source == EndpointSource::ApiKey {
+            let snapshot: String = tx
+                .query_row(
+                    "SELECT route_snapshot FROM tasks WHERE id=?1 AND state='running'",
+                    [task.to_string()],
+                    |row| row.get(0),
+                )
+                .map_err(storage)?;
+            let route: botbook_core::routing::AgentRouteConfig =
+                serde_json::from_str(&snapshot).map_err(storage)?;
+            let link_opt_in = route
+                .links
+                .iter()
+                .find(|link| link.profile_id == profile)
+                .and_then(|link| link.api_key_opt_in);
+            if !metadata.api_key_opt_in
+                || route.policy.api_key_opt_in != Some(true)
+                || link_opt_in != Some(true)
+            {
+                return Err(Error::Forbidden);
+            }
+        }
         let (configured_owner, encrypted): (String, Option<Vec<u8>>) = tx
             .query_row(
                 "SELECT owner_user_id,api_key_encrypted FROM profile_endpoints WHERE profile_id=?1",
@@ -272,6 +338,23 @@ mod tests {
     }
     fn task(db: &mut OrgStore, actor: &Principal, profile: Uuid, name: &str) -> Uuid {
         let agent = db.create_agent(actor, name, profile).unwrap();
+        db.set_agent_route(
+            actor,
+            agent.id,
+            vec![botbook_core::routing::ChainLink {
+                profile_id: profile,
+                mode: botbook_core::routing::LinkMode::Auto,
+                api_key_opt_in: Some(true),
+                hours: None,
+                usage: None,
+            }],
+            botbook_core::routing::BotPolicy {
+                availability: botbook_core::routing::AvailabilityMode::OnlyAvailable,
+                api_key_opt_in: Some(true),
+            },
+            0,
+        )
+        .unwrap();
         db.enqueue_request(
             actor,
             &EnqueueRequest {
@@ -402,6 +485,31 @@ mod tests {
                 .expose(),
             "synthetic-endpoint-key-DO-NOT-EXPOSE"
         );
+        let no_consent_agent = db
+            .create_agent(&owner, "missing-api-route-consent", profile)
+            .unwrap();
+        let no_consent_task = db
+            .enqueue_request(
+                &owner,
+                &EnqueueRequest {
+                    input: "synthetic input",
+                    shared: false,
+                    approval: false,
+                    key: "missing-api-route-consent",
+                    execution: &Execution::Agent,
+                    agent_id: Some(no_consent_agent.id),
+                    session_id: None,
+                    channel_id: None,
+                },
+            )
+            .unwrap()
+            .id;
+        assert_eq!(db.claim().unwrap().unwrap().id, no_consent_task);
+        assert!(matches!(
+            db.endpoint_for_task(no_consent_task),
+            Err(Error::Forbidden)
+        ));
+        db.fail(no_consent_task, &Error::Forbidden).unwrap();
         let mut cleared = update(EndpointSource::ApiKey, false);
         cleared.expected_revision = 2;
         let view = db.set_endpoint(&owner, profile, &cleared).unwrap();
