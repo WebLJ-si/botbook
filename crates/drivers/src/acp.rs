@@ -716,14 +716,67 @@ mod tests {
     fn successful_cleanup_preserves_leader_status_and_kills_descendants() {
         use std::os::unix::process::CommandExt;
 
+        fn assert_group_stopped(group: i32) {
+            let start = Instant::now();
+            loop {
+                #[cfg(target_os = "linux")]
+                let has_running_member = {
+                    let processes = fs::read_dir("/proc").unwrap();
+                    processes.flatten().any(|entry| {
+                        let Ok(pid) = entry.file_name().to_string_lossy().parse::<i32>() else {
+                            return false;
+                        };
+                        let Ok(stat) = fs::read_to_string(format!("/proc/{pid}/stat")) else {
+                            return false;
+                        };
+                        let Some((_, fields)) = stat.rsplit_once(") ") else {
+                            return false;
+                        };
+                        let mut fields = fields.split_whitespace();
+                        let Some(state) = fields.next() else {
+                            return false;
+                        };
+                        let _parent = fields.next();
+                        let Some(process_group) =
+                            fields.next().and_then(|value| value.parse::<i32>().ok())
+                        else {
+                            return false;
+                        };
+                        process_group == group && !matches!(state, "Z" | "X")
+                    })
+                };
+                #[cfg(not(target_os = "linux"))]
+                let has_running_member =
+                    nix::sys::signal::killpg(nix::unistd::Pid::from_raw(group), None).is_ok();
+
+                if !has_running_member {
+                    return;
+                }
+                assert!(
+                    start.elapsed() < Duration::from_secs(2),
+                    "fixture process group still has a live member"
+                );
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+
         let mut child = Command::new("/bin/sh")
-            .args(["-c", "sleep 30 & exit 0"])
+            .args(["-c", "sleep 30 & echo $!; exit 0"])
             .stdout(Stdio::piped())
             .process_group(0)
             .spawn()
             .unwrap();
         let pid = i32::try_from(child.id()).unwrap();
         let stdout = child.stdout.take().unwrap();
+        let mut stdout = std::io::BufReader::new(stdout);
+        let mut descendant_pid = String::new();
+        std::io::BufRead::read_line(&mut stdout, &mut descendant_pid).unwrap();
+        let descendant_pid = descendant_pid.trim().parse::<i32>().unwrap();
+        assert!(
+            nix::sys::signal::kill(nix::unistd::Pid::from_raw(descendant_pid), None).is_ok(),
+            "fixture descendant must be alive before cleanup"
+        );
+        let stdout = stdout.into_inner();
         let reader = thread::spawn(move || {
             let mut stream = stdout;
             let mut remaining = Vec::new();
@@ -742,6 +795,6 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(natural_status.success());
-        assert!(nix::sys::signal::killpg(nix::unistd::Pid::from_raw(pid), None).is_err());
+        assert_group_stopped(pid);
     }
 }
