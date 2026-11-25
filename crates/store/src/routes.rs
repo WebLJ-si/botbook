@@ -17,7 +17,7 @@ pub(super) fn snapshot_for_agent(tx: &Transaction<'_>, agent: Uuid) -> Result<Ag
         .optional()
         .map_err(storage)?;
     match row {
-        None => Ok(AgentRouteConfig::default()),
+        None => default_route_config(tx, agent),
         Some((links, policy, selection, revision)) => Ok(AgentRouteConfig {
             links: serde_json::from_str(&links).map_err(storage)?,
             policy: serde_json::from_str(&policy).map_err(storage)?,
@@ -25,6 +25,24 @@ pub(super) fn snapshot_for_agent(tx: &Transaction<'_>, agent: Uuid) -> Result<Ag
             revision,
         }),
     }
+}
+
+fn default_route_config(tx: &Transaction<'_>, agent: Uuid) -> Result<AgentRouteConfig> {
+    let selection: String = tx
+        .query_row(
+            "SELECT default_route_selection FROM agents WHERE id=?1",
+            [agent.to_string()],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(storage)?
+        .ok_or(Error::NotFound)?;
+    let selection =
+        serde_json::from_value(serde_json::Value::String(selection)).map_err(storage)?;
+    Ok(AgentRouteConfig {
+        selection,
+        ..AgentRouteConfig::default()
+    })
 }
 
 pub(super) fn current_candidate(
@@ -382,7 +400,7 @@ impl OrgStore {
             .optional()
             .map_err(storage)?;
         match row {
-            None => Ok(AgentRouteConfig::default()),
+            None => default_route_config(&tx, agent),
             Some((links, policy, selection, revision)) => Ok(AgentRouteConfig {
                 links: serde_json::from_str(&links).map_err(storage)?,
                 policy: serde_json::from_str(&policy).map_err(storage)?,
@@ -505,6 +523,93 @@ mod tests {
     use botbook_core::routing::LinkMode;
     use botbook_core::usage::{TokenPriceRates, TokenUsage};
     use botbook_core::{DriverKind, EnqueueRequest, Execution};
+
+    #[test]
+    fn only_new_agents_default_to_cost_aware_and_frozen_routes_survive_overrides() {
+        let (_dir, store, org_id, token) = crate::tests::fixture();
+        let mut org = store.open(org_id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let existing = org.agents(&actor).unwrap()[0].id;
+        org.conn
+            .execute(
+                "UPDATE agents SET default_route_selection='fixed' WHERE id=?1",
+                [existing.to_string()],
+            )
+            .unwrap();
+        assert_eq!(
+            org.agent_route(&actor, existing).unwrap().selection,
+            RouteSelection::Fixed
+        );
+
+        let primary = org
+            .create_profile(&actor, "cost-default-primary", DriverKind::Mock, false)
+            .unwrap()
+            .id;
+        let new_agent = org
+            .create_agent(&actor, "cost-default-new", primary)
+            .unwrap()
+            .id;
+        assert_eq!(
+            org.agent_route(&actor, new_agent).unwrap().selection,
+            RouteSelection::CostAware
+        );
+        let first = org
+            .enqueue_request(
+                &actor,
+                &EnqueueRequest {
+                    input: "snapshot cost-aware default",
+                    shared: false,
+                    approval: false,
+                    key: "cost-default-before-override",
+                    execution: &Execution::Mock,
+                    agent_id: Some(new_agent),
+                    session_id: None,
+                    channel_id: None,
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            org.route_snapshot_for_task(first.id).unwrap().selection,
+            RouteSelection::CostAware
+        );
+
+        org.set_agent_route_selection(
+            &actor,
+            new_agent,
+            Vec::new(),
+            BotPolicy::default(),
+            RouteSelection::Fixed,
+            0,
+        )
+        .unwrap();
+        assert_eq!(
+            org.agent_route(&actor, new_agent).unwrap().selection,
+            RouteSelection::Fixed
+        );
+        let second = org
+            .enqueue_request(
+                &actor,
+                &EnqueueRequest {
+                    input: "snapshot fixed override",
+                    shared: false,
+                    approval: false,
+                    key: "cost-default-after-override",
+                    execution: &Execution::Mock,
+                    agent_id: Some(new_agent),
+                    session_id: None,
+                    channel_id: None,
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            org.route_snapshot_for_task(second.id).unwrap().selection,
+            RouteSelection::Fixed
+        );
+        assert_eq!(
+            org.route_snapshot_for_task(first.id).unwrap().selection,
+            RouteSelection::CostAware
+        );
+    }
 
     #[test]
     fn route_config_is_revision_checked_and_frozen_at_enqueue() {
@@ -1076,7 +1181,7 @@ mod tests {
     }
 
     #[test]
-    fn migration_22_to_28_restores_route_attempt_indexes_and_new_task_columns() {
+    fn migration_22_to_29_restores_route_attempt_indexes_and_new_task_columns() {
         let (_dir, store, org_id, token) = crate::tests::fixture();
         let mut org = store.open(org_id).unwrap();
         let actor = org.authenticate(&token).unwrap();
@@ -1090,8 +1195,13 @@ mod tests {
             0,
         )
         .unwrap();
+        let primary = org.agents(&actor).unwrap()[0].profile_id;
+        let legacy_agent = org
+            .create_agent(&actor, "legacy-default-agent", primary)
+            .unwrap()
+            .id;
         org.conn
-            .execute_batch("DROP TRIGGER execution_attempt_pricing_immutable; DROP TRIGGER execution_attempt_priced_cost_immutable; DROP TABLE profile_token_prices; ALTER TABLE execution_attempts DROP COLUMN cost_eur; ALTER TABLE execution_attempts DROP COLUMN output_eur_micros_per_million; ALTER TABLE execution_attempts DROP COLUMN cached_input_eur_micros_per_million; ALTER TABLE execution_attempts DROP COLUMN input_eur_micros_per_million; ALTER TABLE execution_attempts DROP COLUMN pricing_revision; DROP INDEX execution_attempt_profile_active; DROP INDEX execution_attempt_agent_measured_started; DROP INDEX tasks_created_at_id; ALTER TABLE tasks DROP COLUMN wake_reason; ALTER TABLE tasks DROP COLUMN is_deferrable; ALTER TABLE tasks DROP COLUMN least_busy_deferrals; PRAGMA user_version=22;")
+            .execute_batch("DROP TRIGGER execution_attempt_pricing_immutable; DROP TRIGGER execution_attempt_priced_cost_immutable; DROP TABLE profile_token_prices; ALTER TABLE execution_attempts DROP COLUMN cost_eur; ALTER TABLE execution_attempts DROP COLUMN output_eur_micros_per_million; ALTER TABLE execution_attempts DROP COLUMN cached_input_eur_micros_per_million; ALTER TABLE execution_attempts DROP COLUMN input_eur_micros_per_million; ALTER TABLE execution_attempts DROP COLUMN pricing_revision; DROP INDEX execution_attempt_profile_active; DROP INDEX execution_attempt_agent_measured_started; DROP INDEX tasks_created_at_id; ALTER TABLE agents DROP COLUMN default_route_selection; ALTER TABLE tasks DROP COLUMN wake_reason; ALTER TABLE tasks DROP COLUMN is_deferrable; ALTER TABLE tasks DROP COLUMN least_busy_deferrals; PRAGMA user_version=22;")
             .unwrap();
         drop(org);
 
@@ -1124,7 +1234,7 @@ mod tests {
             .conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 28);
+        assert_eq!(version, 29);
         let measured_plan: String = migrated
             .conn
             .query_row(
@@ -1151,6 +1261,14 @@ mod tests {
             migrated.agent_route(&actor, agent).unwrap().selection,
             RouteSelection::LeastUsed,
             "migration should preserve existing route selection"
+        );
+        assert_eq!(
+            migrated
+                .agent_route(&actor, legacy_agent)
+                .unwrap()
+                .selection,
+            RouteSelection::Fixed,
+            "agents existing before migration keep the historical fixed default"
         );
         assert_eq!(
             migrated

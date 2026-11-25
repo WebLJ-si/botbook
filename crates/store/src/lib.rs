@@ -32,7 +32,7 @@ mod telegram;
 mod telegram_delivery;
 mod usage;
 
-const SCHEMA_VERSION: i64 = 28;
+const SCHEMA_VERSION: i64 = 29;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -149,7 +149,7 @@ impl Store {
         )
         .map_err(storage)?;
         tx.execute(
-            "INSERT INTO agents VALUES (?1,?2,'lead')",
+            "INSERT INTO agents(id,profile_id,name,default_route_selection) VALUES (?1,?2,'lead','cost_aware')",
             params![Uuid::new_v4().to_string(), profile.to_string()],
         )
         .map_err(storage)?;
@@ -329,6 +329,12 @@ impl OrgStore {
             if current < 28 {
                 tx.execute_batch(include_str!("../migrations/028-window-wake-event.sql"))
                     .map_err(storage)?;
+            }
+            if current < 29 {
+                tx.execute_batch(include_str!(
+                    "../migrations/029-new-agent-cost-aware-default.sql"
+                ))
+                .map_err(storage)?;
             }
             tx.commit().map_err(storage)?;
         }

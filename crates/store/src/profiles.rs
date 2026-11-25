@@ -401,7 +401,7 @@ impl OrgStore {
         }
         let id = Uuid::new_v4();
         tx.execute(
-            "INSERT INTO agents(id,name,profile_id) VALUES (?1,?2,?3)",
+            "INSERT INTO agents(id,name,profile_id,default_route_selection) VALUES (?1,?2,?3,'cost_aware')",
             params![id.to_string(), name, profile_id.to_string()],
         )
         .map_err(storage)?;

@@ -1501,7 +1501,7 @@ mod tests {
         org.conn.execute("INSERT INTO profiles(id,kind,subscription_opt_in,name,owner_user_id) VALUES(?1,'mock',0,?2,?3)",params![profile.to_string(),format!("profile-{name}"),owner.to_string()]).unwrap();
         org.conn
             .execute(
-                "INSERT INTO agents(id,profile_id,name) VALUES(?1,?2,?3)",
+                "INSERT INTO agents(id,profile_id,name,default_route_selection) VALUES(?1,?2,?3,'cost_aware')",
                 params![agent.to_string(), profile.to_string(), name],
             )
             .unwrap();
