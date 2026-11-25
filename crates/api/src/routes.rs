@@ -163,20 +163,20 @@ mod tests {
             serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap();
         assert_eq!(value["revision"], 1);
         assert_eq!(value["selection"], "least_used");
-        let busy = serde_json::json!({
+        let cost_aware = serde_json::json!({
             "links": [],
             "policy": {"availability": "only_available", "api_key_opt_in": null},
-            "selection": "least_busy",
+            "selection": "cost_aware",
             "revision": 1
         })
         .to_string();
         let response = app
-            .oneshot(request("PUT", Some(&owner_token), Some(busy)))
+            .oneshot(request("PUT", Some(&owner_token), Some(cost_aware)))
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         let value: serde_json::Value =
             serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap();
-        assert_eq!(value["selection"], "least_busy");
+        assert_eq!(value["selection"], "cost_aware");
     }
 }

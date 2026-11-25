@@ -87,6 +87,120 @@ pub(super) fn least_used_route_index(
     Ok(best.map(|(index, _)| index))
 }
 
+pub(super) enum CostAwareChoice {
+    Ranked(usize),
+    Manual(usize, &'static str),
+}
+
+/// Rank frozen eligible links from explicit profile prices and this agent's observed mix.
+/// The latest 1000 complete provider-reported observations bound work in the rolling window.
+pub(super) fn cost_aware_route_index(
+    tx: &Transaction<'_>,
+    agent: Uuid,
+    config: &AgentRouteConfig,
+) -> Result<CostAwareChoice> {
+    let candidates = config
+        .links
+        .iter()
+        .enumerate()
+        .filter(|(_, link)| link.mode != LinkMode::Never)
+        .collect::<Vec<_>>();
+    if candidates.is_empty() {
+        return Ok(CostAwareChoice::Manual(0, "no_eligible_links"));
+    }
+    let manual_index = candidates[0].0;
+    let upper = super::now()?;
+    let cutoff = upper.saturating_sub(7 * 24 * 60 * 60);
+    let mut statement = tx
+        .prepare(
+            "SELECT input_tokens,cached_input_tokens,output_tokens FROM execution_attempts \
+             WHERE agent_id=?1 AND started_at>=?2 AND started_at<=?3 \
+             AND measurement='provider_reported' AND input_tokens IS NOT NULL \
+             AND cached_input_tokens IS NOT NULL AND output_tokens IS NOT NULL \
+             ORDER BY started_at DESC,id DESC LIMIT 1000",
+        )
+        .map_err(storage)?;
+    let rows = statement
+        .query_map(params![agent.to_string(), cutoff, upper], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, i64>(2)?,
+            ))
+        })
+        .map_err(storage)?;
+    let mut mix = [0_u128; 3];
+    let mut observations = 0_u64;
+    for row in rows {
+        let (input, cached, output) = row.map_err(storage)?;
+        if input < 0 || cached < 0 || output < 0 || cached > input {
+            continue;
+        }
+        let Some(next_input) = mix[0].checked_add((input - cached) as u128) else {
+            return Ok(CostAwareChoice::Manual(manual_index, "mix_overflow"));
+        };
+        let Some(next_cached) = mix[1].checked_add(cached as u128) else {
+            return Ok(CostAwareChoice::Manual(manual_index, "mix_overflow"));
+        };
+        let Some(next_output) = mix[2].checked_add(output as u128) else {
+            return Ok(CostAwareChoice::Manual(manual_index, "mix_overflow"));
+        };
+        mix = [next_input, next_cached, next_output];
+        observations = observations.saturating_add(1);
+    }
+    if observations == 0 {
+        return Ok(CostAwareChoice::Manual(manual_index, "no_measured_mix"));
+    }
+    let mut best: Option<(usize, u128)> = None;
+    for (index, link) in candidates {
+        let rates: Option<(i64, i64, i64)> = tx
+            .query_row(
+                "SELECT input_eur_micros_per_million,cached_input_eur_micros_per_million,output_eur_micros_per_million FROM profile_token_prices WHERE profile_id=?1",
+                [link.profile_id.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()
+            .map_err(storage)?;
+        let Some((input_rate, cached_rate, output_rate)) = rates else {
+            return Ok(CostAwareChoice::Manual(
+                manual_index,
+                "missing_explicit_rates",
+            ));
+        };
+        let (Ok(input_rate), Ok(cached_rate), Ok(output_rate)) = (
+            u128::try_from(input_rate),
+            u128::try_from(cached_rate),
+            u128::try_from(output_rate),
+        ) else {
+            return Ok(CostAwareChoice::Manual(
+                manual_index,
+                "invalid_explicit_rates",
+            ));
+        };
+        let Some(score) = mix[0]
+            .checked_mul(input_rate)
+            .and_then(|value| {
+                mix[1]
+                    .checked_mul(cached_rate)
+                    .and_then(|cached| value.checked_add(cached))
+            })
+            .and_then(|value| {
+                mix[2]
+                    .checked_mul(output_rate)
+                    .and_then(|output| value.checked_add(output))
+            })
+        else {
+            return Ok(CostAwareChoice::Manual(manual_index, "cost_overflow"));
+        };
+        if best.is_none_or(|(_, best_score)| score < best_score) {
+            best = Some((index, score));
+        }
+    }
+    Ok(best
+        .map(|(index, _)| CostAwareChoice::Ranked(index))
+        .unwrap_or(CostAwareChoice::Manual(manual_index, "no_eligible_links")))
+}
+
 pub(super) enum LeastBusyChoice {
     Ready(usize),
     Busy,
@@ -389,6 +503,7 @@ impl OrgStore {
 mod tests {
     use super::*;
     use botbook_core::routing::LinkMode;
+    use botbook_core::usage::{TokenPriceRates, TokenUsage};
     use botbook_core::{DriverKind, EnqueueRequest, Execution};
 
     #[test]
@@ -690,7 +805,211 @@ mod tests {
     }
 
     #[test]
-    fn migration_22_to_26_restores_route_attempt_indexes_and_new_task_columns() {
+    fn cost_aware_uses_measured_agent_mix_and_unknowns_keep_manual_order() {
+        let (_dir, store, org_id, token) = crate::tests::fixture();
+        let mut org = store.open(org_id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let primary = org
+            .create_profile(&actor, "cost-primary", DriverKind::CodexCli, false)
+            .unwrap()
+            .id;
+        let secondary = org
+            .create_profile(&actor, "cost-secondary", DriverKind::ClaudeCli, false)
+            .unwrap()
+            .id;
+        let agent = org.create_agent(&actor, "cost-agent", primary).unwrap();
+        let seed = org
+            .enqueue_request(
+                &actor,
+                &EnqueueRequest {
+                    input: "synthetic measured mix",
+                    shared: false,
+                    approval: false,
+                    key: "cost-seed",
+                    execution: &Execution::Agent,
+                    agent_id: Some(agent.id),
+                    session_id: None,
+                    channel_id: None,
+                },
+            )
+            .unwrap();
+        org.claim().unwrap().unwrap();
+        org.record_task_tokens(
+            seed.id,
+            TokenUsage {
+                input: 100,
+                cached_input: 80,
+                output: 50,
+            },
+        )
+        .unwrap();
+        org.complete(seed.id, "measured").unwrap();
+        let expensive = TokenPriceRates {
+            input_eur_per_million: "10".into(),
+            cached_input_eur_per_million: "10".into(),
+            output_eur_per_million: "10".into(),
+        };
+        org.set_profile_token_pricing(&actor, primary, expensive, 0)
+            .unwrap();
+        org.set_profile_token_pricing(
+            &actor,
+            secondary,
+            TokenPriceRates {
+                input_eur_per_million: "1".into(),
+                cached_input_eur_per_million: "1".into(),
+                output_eur_per_million: "1".into(),
+            },
+            0,
+        )
+        .unwrap();
+        org.set_agent_route_selection(
+            &actor,
+            agent.id,
+            vec![
+                ChainLink::new(primary, LinkMode::Auto),
+                ChainLink::new(secondary, LinkMode::Auto),
+            ],
+            BotPolicy::default(),
+            RouteSelection::CostAware,
+            0,
+        )
+        .unwrap();
+        let ranked = org
+            .enqueue_request(
+                &actor,
+                &EnqueueRequest {
+                    input: "rank from observed mix",
+                    shared: false,
+                    approval: false,
+                    key: "cost-ranked",
+                    execution: &Execution::Agent,
+                    agent_id: Some(agent.id),
+                    session_id: None,
+                    channel_id: None,
+                },
+            )
+            .unwrap();
+        org.claim().unwrap().unwrap();
+        assert_eq!(org.route_for_running_task(ranked.id).unwrap().1, 1);
+        org.complete(ranked.id, "selected").unwrap();
+
+        // A missing explicit rate for any eligible link leaves the frozen order intact.
+        let unknown = org
+            .create_profile(&actor, "cost-unknown", DriverKind::CodexCli, false)
+            .unwrap()
+            .id;
+        org.set_agent_route_selection(
+            &actor,
+            agent.id,
+            vec![
+                ChainLink::new(primary, LinkMode::Auto),
+                ChainLink::new(unknown, LinkMode::Auto),
+                ChainLink::new(secondary, LinkMode::Auto),
+            ],
+            BotPolicy::default(),
+            RouteSelection::CostAware,
+            1,
+        )
+        .unwrap();
+        let manual = org
+            .enqueue_request(
+                &actor,
+                &EnqueueRequest {
+                    input: "unknown rate uses manual route",
+                    shared: false,
+                    approval: false,
+                    key: "cost-manual",
+                    execution: &Execution::Agent,
+                    agent_id: Some(agent.id),
+                    session_id: None,
+                    channel_id: None,
+                },
+            )
+            .unwrap();
+        org.claim().unwrap().unwrap();
+        assert_eq!(org.route_for_running_task(manual.id).unwrap().1, 0);
+        let unranked: i64 = org
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM events WHERE task_id=?1 AND kind='route_selection_unranked'",
+                [manual.id.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(unranked, 1);
+    }
+
+    #[test]
+    fn cost_aware_without_measured_mix_keeps_manual_order_and_records_once() {
+        let (_dir, store, org_id, token) = crate::tests::fixture();
+        let mut org = store.open(org_id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let primary = org
+            .create_profile(&actor, "cost-no-mix-primary", DriverKind::CodexCli, false)
+            .unwrap()
+            .id;
+        let cheaper = org
+            .create_profile(&actor, "cost-no-mix-cheaper", DriverKind::ClaudeCli, false)
+            .unwrap()
+            .id;
+        let agent = org
+            .create_agent(&actor, "cost-no-mix-agent", primary)
+            .unwrap();
+        for (profile, rate) in [(primary, "10"), (cheaper, "1")] {
+            org.set_profile_token_pricing(
+                &actor,
+                profile,
+                TokenPriceRates {
+                    input_eur_per_million: rate.into(),
+                    cached_input_eur_per_million: rate.into(),
+                    output_eur_per_million: rate.into(),
+                },
+                0,
+            )
+            .unwrap();
+        }
+        org.set_agent_route_selection(
+            &actor,
+            agent.id,
+            vec![
+                ChainLink::new(primary, LinkMode::Auto),
+                ChainLink::new(cheaper, LinkMode::Auto),
+            ],
+            BotPolicy::default(),
+            RouteSelection::CostAware,
+            0,
+        )
+        .unwrap();
+        let task = org
+            .enqueue_request(
+                &actor,
+                &EnqueueRequest {
+                    input: "no measured mix",
+                    shared: false,
+                    approval: false,
+                    key: "cost-no-mix",
+                    execution: &Execution::Agent,
+                    agent_id: Some(agent.id),
+                    session_id: None,
+                    channel_id: None,
+                },
+            )
+            .unwrap();
+        org.claim().unwrap().unwrap();
+        assert_eq!(org.route_for_running_task(task.id).unwrap().1, 0);
+        let unranked: i64 = org
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM events WHERE task_id=?1 AND kind='route_selection_unranked'",
+                [task.id.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(unranked, 1);
+    }
+
+    #[test]
+    fn migration_22_to_27_restores_route_attempt_indexes_and_new_task_columns() {
         let (_dir, store, org_id, token) = crate::tests::fixture();
         let mut org = store.open(org_id).unwrap();
         let actor = org.authenticate(&token).unwrap();
@@ -705,7 +1024,7 @@ mod tests {
         )
         .unwrap();
         org.conn
-            .execute_batch("DROP TRIGGER execution_attempt_pricing_immutable; DROP TRIGGER execution_attempt_priced_cost_immutable; DROP TABLE profile_token_prices; ALTER TABLE execution_attempts DROP COLUMN cost_eur; ALTER TABLE execution_attempts DROP COLUMN output_eur_micros_per_million; ALTER TABLE execution_attempts DROP COLUMN cached_input_eur_micros_per_million; ALTER TABLE execution_attempts DROP COLUMN input_eur_micros_per_million; ALTER TABLE execution_attempts DROP COLUMN pricing_revision; DROP INDEX execution_attempt_profile_active; DROP INDEX tasks_created_at_id; ALTER TABLE tasks DROP COLUMN is_deferrable; ALTER TABLE tasks DROP COLUMN least_busy_deferrals; PRAGMA user_version=22;")
+            .execute_batch("DROP TRIGGER execution_attempt_pricing_immutable; DROP TRIGGER execution_attempt_priced_cost_immutable; DROP TABLE profile_token_prices; ALTER TABLE execution_attempts DROP COLUMN cost_eur; ALTER TABLE execution_attempts DROP COLUMN output_eur_micros_per_million; ALTER TABLE execution_attempts DROP COLUMN cached_input_eur_micros_per_million; ALTER TABLE execution_attempts DROP COLUMN input_eur_micros_per_million; ALTER TABLE execution_attempts DROP COLUMN pricing_revision; DROP INDEX execution_attempt_profile_active; DROP INDEX execution_attempt_agent_measured_started; DROP INDEX tasks_created_at_id; ALTER TABLE tasks DROP COLUMN is_deferrable; ALTER TABLE tasks DROP COLUMN least_busy_deferrals; PRAGMA user_version=22;")
             .unwrap();
         drop(org);
 
@@ -738,7 +1057,19 @@ mod tests {
             .conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 26);
+        assert_eq!(version, 27);
+        let measured_plan: String = migrated
+            .conn
+            .query_row(
+                "EXPLAIN QUERY PLAN SELECT input_tokens,cached_input_tokens,output_tokens FROM execution_attempts WHERE agent_id=?1 AND started_at>=?2 AND started_at<=?3 AND measurement='provider_reported' AND input_tokens IS NOT NULL AND cached_input_tokens IS NOT NULL AND output_tokens IS NOT NULL ORDER BY started_at DESC,id DESC LIMIT 1000",
+                params![Uuid::new_v4().to_string(), 1_i64, 2_i64],
+                |row| row.get(3),
+            )
+            .unwrap();
+        assert!(
+            measured_plan.contains("execution_attempt_agent_measured_started"),
+            "cost-aware history query should use the bounded partial index; plan: {measured_plan}"
+        );
         let date_index: String = migrated
             .conn
             .query_row(

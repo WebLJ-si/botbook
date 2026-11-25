@@ -12,6 +12,9 @@ cargo test -p botbook-daemon routing::tests
 cargo test -p botbook-api usage_routes_require_admin_and_expose_observations_without_conversation_content
 cargo test -p botbook-store profile_pricing_
 cargo test -p botbook-api profile_pricing_api_is_admin_only_and_uses_revisioned_decimal_rates
+cargo test -p botbook-store cost_aware_uses_measured_agent_mix_and_unknowns_keep_manual_order
+cargo test -p botbook-store cost_aware_without_measured_mix_keeps_manual_order_and_records_once
+cargo test -p botbook-api route_settings_require_admin_and_use_optimistic_revision
 
 # Run every mandatory format, lint, workspace test, dependency and process check.
 sh scripts/check-core.sh
@@ -20,7 +23,7 @@ python3 scripts/smoke-quota-fallback.py
 printf '%s\n' 'COULD NOT TEST: live Claude/Codex subscription quota signals and real account responses (no authorized model requests or provider expiry metadata).'
 printf '%s\n' 'COULD NOT TEST: local inference on destination hardware/GPU and physical TrueNAS resource limits.'
 printf '%s\n' 'PARTIAL: configured UTC route windows now persist the exact next opening as a durable wake time; there is no separate user-visible window-wake ping or cheapest-model selection.'
-printf '%s\n' 'PARTIAL: admin-supplied per-profile EUR/token rates now produce immutable per-attempt cost estimates when provider token counts are available; live provider billing truth and remaining subscription percentages are still unknown.'
-printf '%s\n' 'NOT DONE: F2 still lacks local-model installation and enforced GPU/resource caps, cheapest-model defaults, a demand-estimating weekly planner, login-expiry alerts, optional bot containers, and a user-visible window-wake ping.'
+printf '%s\n' 'PARTIAL: admin-supplied per-profile EUR/token rates produce immutable per-attempt cost estimates; opt-in cost-aware route ranking uses only explicit rates and the target agent measured mix. Live provider billing truth and remaining subscription percentages are unknown.'
+printf '%s\n' 'NOT DONE: F2 still lacks local-model installation and enforced GPU/resource caps, a cheapest-model default policy, a demand-estimating weekly planner, login-expiry alerts, optional bot containers, and a user-visible window-wake ping.'
 printf '%s\n' 'NOT DONE: internal F2 requirements remain; this gate intentionally exits nonzero until they are implemented and verified.'
 exit 1

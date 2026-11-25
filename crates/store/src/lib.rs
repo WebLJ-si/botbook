@@ -32,7 +32,7 @@ mod telegram;
 mod telegram_delivery;
 mod usage;
 
-const SCHEMA_VERSION: i64 = 26;
+const SCHEMA_VERSION: i64 = 27;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -320,6 +320,10 @@ impl OrgStore {
             }
             if current < 26 {
                 tx.execute_batch(include_str!("../migrations/026-profile-token-pricing.sql"))
+                    .map_err(storage)?;
+            }
+            if current < 27 {
+                tx.execute_batch(include_str!("../migrations/027-cost-aware-routing.sql"))
                     .map_err(storage)?;
             }
             tx.commit().map_err(storage)?;
@@ -742,6 +746,42 @@ impl OrgStore {
                     return Ok(None);
                 }
             }
+        }
+        if selection == botbook_core::routing::RouteSelection::CostAware && !selection_applied {
+            let choice = routes::cost_aware_route_index(&tx, uuid(agent.clone())?, &route)?;
+            let (index, reason) = match choice {
+                routes::CostAwareChoice::Ranked(index) => (index, None),
+                routes::CostAwareChoice::Manual(index, reason) => (index, Some(reason)),
+            };
+            if let Some(reason) = reason {
+                audit(&tx, "daemon", "task.route_cost_unranked", &id.to_string())?;
+                event(&tx, id, "route_selection_unranked", reason)?;
+            }
+            let needs_approval = route
+                .links
+                .get(index)
+                .is_some_and(|link| link.mode == botbook_core::routing::LinkMode::Ask);
+            if needs_approval {
+                tx.execute(
+                    "UPDATE tasks SET route_index=?1,route_selection_applied=1,state='awaiting_approval' WHERE id=?2 AND state='queued'",
+                    params![i64::try_from(index).map_err(storage)?, id.to_string()],
+                )
+                .map_err(storage)?;
+                audit(
+                    &tx,
+                    "daemon",
+                    "task.route_approval_requested",
+                    &id.to_string(),
+                )?;
+                event(&tx, id, "awaiting_approval", "route_selection")?;
+                tx.commit().map_err(storage)?;
+                return Ok(None);
+            }
+            tx.execute(
+                "UPDATE tasks SET route_index=?1,route_selection_applied=1 WHERE id=?2 AND state='queued'",
+                params![i64::try_from(index).map_err(storage)?, id.to_string()],
+            )
+            .map_err(storage)?;
         }
         let task = Task {
             id,

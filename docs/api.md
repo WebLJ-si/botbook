@@ -39,6 +39,10 @@ Token delivery is the sole intentional credential output from authentication ope
 
 Migration 002 assigns identifiers to existing hashed tokens without invalidating their credentials. A migration test verifies a version-one database remains usable. Token issue/revoke/rotate and login results are audited transactionally. Self-service token operations are available to readers/guests for their own identity, while data-write policy remains unchanged.
 
+## Agent route selection
+
+`PUT /v1/orgs/{org}/agents/{agent}/route` accepts `selection` values `fixed`, `least_used`, `least_busy`, and opt-in `cost_aware`. Cost-aware selection ranks only links with explicit configured profile prices, using the target agent's complete provider-reported input/cached/output token totals from the rolling seven-day window (latest 1000 observations). Frozen link order breaks ties. Missing observations, any missing eligible profile rate, or arithmetic overflow preserves the first eligible frozen link and records a `route_selection_unranked` task event; this is not a cheapest-provider guarantee. `never` links are excluded, `ask` still waits for approval, and runtime login, consent, availability, quota and UTC-window checks continue to apply.
+
 ## TOTP MFA
 
 Authenticated self-service, with password reauthentication and the same bounded Argon2 execution:

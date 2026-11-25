@@ -17,6 +17,8 @@ pub enum RouteSelection {
     LeastUsed,
     /// Wait until at least one route profile has no active execution, then select the least busy.
     LeastBusy,
+    /// Rank eligible route links by configured prices and this agent's measured token mix.
+    CostAware,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
