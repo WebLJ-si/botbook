@@ -1299,8 +1299,24 @@ impl OrgStore {
                 let task = Uuid::new_v4();
                 let room_context = dispatch_context(&tx, &trigger)?;
                 let encoded_context = serde_json::to_string(&room_context).map_err(storage)?;
+                let route_snapshot = super::routes::snapshot_for_agent(&tx, *agent)?;
+                let route_index = route_snapshot
+                    .links
+                    .iter()
+                    .position(|link| link.mode != botbook_core::routing::LinkMode::Never)
+                    .unwrap_or(0);
+                let route_approval = route_snapshot
+                    .links
+                    .get(route_index)
+                    .is_some_and(|link| link.mode == botbook_core::routing::LinkMode::Ask);
+                let route_json = serde_json::to_string(&route_snapshot).map_err(storage)?;
+                let state = if route_approval {
+                    "awaiting_approval"
+                } else {
+                    "queued"
+                };
                 let key = format!("collaboration:{}:{}", trigger.id, agent);
-                tx.execute("INSERT INTO tasks(id,input,state,shared,created_by,idempotency_key,created_at,requires_approval,execution,agent_id,profile_id,context_summary,enqueue_seq) VALUES(?1,?2,'queued',0,?3,?4,?5,0,'{\"kind\":\"agent\"}',?6,?7,'',(SELECT COALESCE(MAX(enqueue_seq),0)+1 FROM tasks))",params![task.to_string(),trigger.content,actor.user_id.to_string(),key,clock,agent.to_string(),profile.to_string()]).map_err(storage)?;
+                tx.execute("INSERT INTO tasks(id,input,state,shared,created_by,idempotency_key,created_at,requires_approval,execution,agent_id,profile_id,context_summary,enqueue_seq,route_snapshot,route_index) VALUES(?1,?2,?3,0,?4,?5,?6,0,'{\"kind\":\"agent\"}',?7,?8,'',(SELECT COALESCE(MAX(enqueue_seq),0)+1 FROM tasks),?9,?10)",params![task.to_string(),trigger.content,state,actor.user_id.to_string(),key,clock,agent.to_string(),profile.to_string(),route_json,route_index as i64]).map_err(storage)?;
                 let mut organization_context = context(&tx, Some(*agent))?;
                 organization_context.collaboration = Some(room_context);
                 let snapshot = serde_json::to_string(&organization_context).map_err(storage)?;
@@ -1316,7 +1332,7 @@ impl OrgStore {
                     "collaboration.task_dispatched",
                     &task.to_string(),
                 )?;
-                super::event(&tx, task, "queued", "")?;
+                super::event(&tx, task, state, "collaboration")?;
                 used_agents.insert(*agent);
                 dispatched += 1;
                 turns += 1;
@@ -2195,7 +2211,34 @@ mod tests {
         let mut org = store.open(id).unwrap();
         let owner = org.authenticate(&token).unwrap();
         let lead = org.agents(&owner).unwrap()[0].id;
+        let lead_profile = org.agents(&owner).unwrap()[0].profile_id;
         let other = extra_agent(&mut org, owner.user_id, "collaborator");
+        let route_fallback = org
+            .create_profile(
+                &owner,
+                "collaboration-fallback",
+                botbook_core::DriverKind::Mock,
+                false,
+            )
+            .unwrap()
+            .id;
+        org.set_agent_route(
+            &owner,
+            lead,
+            vec![
+                botbook_core::routing::ChainLink::new(
+                    lead_profile,
+                    botbook_core::routing::LinkMode::Auto,
+                ),
+                botbook_core::routing::ChainLink::new(
+                    route_fallback,
+                    botbook_core::routing::LinkMode::Auto,
+                ),
+            ],
+            botbook_core::routing::BotPolicy::default(),
+            0,
+        )
+        .unwrap();
         let group = org
             .create_group_room(&owner, "team", &[lead, other])
             .unwrap();
@@ -2219,6 +2262,21 @@ mod tests {
             .unwrap();
         assert_eq!(org.dispatch_collaboration(None).unwrap(), 2);
         assert_eq!(org.dispatch_collaboration(None).unwrap(), 0);
+        let lead_task: String = org
+            .conn
+            .query_row(
+                "SELECT task_id FROM collaboration_dispatch WHERE agent_id=?1",
+                [lead.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            org.route_snapshot_for_task(uuid(lead_task).unwrap())
+                .unwrap()
+                .links
+                .len(),
+            2
+        );
         let task = org.claim().unwrap().unwrap();
         let context = org
             .collaboration_context_for_task(task.id)

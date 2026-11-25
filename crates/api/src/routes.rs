@@ -60,6 +60,11 @@ mod tests {
 
     #[tokio::test]
     async fn route_settings_require_admin_and_use_optimistic_revision() {
+        assert!(
+            crate::openapi()["paths"]
+                .get("/v1/orgs/{org}/agents/{agent}/route")
+                .is_some()
+        );
         let directory = tempfile::tempdir().unwrap();
         let store = Store::new(directory.path()).unwrap();
         let (org, owner_token) = store
@@ -132,6 +137,15 @@ mod tests {
                 .unwrap()
                 .status(),
             StatusCode::CONFLICT
+        );
+        let unknown = serde_json::json!({"links":[],"policy":{"availability":"only_available","api_key_opt_in":null},"revision":1,"unexpected":true}).to_string();
+        assert_eq!(
+            app.clone()
+                .oneshot(request("PUT", Some(&owner_token), Some(unknown)))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::BAD_REQUEST
         );
         let response = app
             .oneshot(request("GET", Some(&owner_token), None))

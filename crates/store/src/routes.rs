@@ -337,4 +337,50 @@ mod tests {
         assert_eq!(failed.error.as_deref(), Some("quota_exhausted"));
         assert!(org.verify_audit().unwrap() >= 4);
     }
+
+    #[test]
+    fn never_links_are_skipped_and_ask_links_wait_for_approval() {
+        let (_dir, store, org_id, token) = crate::tests::fixture();
+        let mut org = store.open(org_id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let agent = org.agents(&actor).unwrap()[0].id;
+        let primary = org.agents(&actor).unwrap()[0].profile_id;
+        let backup = org
+            .create_profile(&actor, "ask-fallback", DriverKind::Mock, false)
+            .unwrap()
+            .id;
+        org.set_agent_route(
+            &actor,
+            agent,
+            vec![
+                ChainLink::new(primary, LinkMode::Never),
+                ChainLink::new(backup, LinkMode::Ask),
+            ],
+            BotPolicy::default(),
+            0,
+        )
+        .unwrap();
+        let task = org
+            .enqueue(
+                &actor,
+                "approval before fallback",
+                false,
+                false,
+                "ask-fallback",
+            )
+            .unwrap();
+        assert_eq!(task.state, "awaiting_approval");
+        org.approve(&actor, task.id).unwrap();
+        let claimed = org.claim().unwrap().unwrap();
+        assert_eq!(
+            claimed.profile_id, primary,
+            "task keeps the original agent profile identity"
+        );
+        assert_eq!(org.profile_for_task(task.id).unwrap().id, backup);
+        org.complete(task.id, "approved fallback answer").unwrap();
+        assert_eq!(
+            org.task(&actor, task.id).unwrap().output.as_deref(),
+            Some("approved fallback answer")
+        );
+    }
 }
