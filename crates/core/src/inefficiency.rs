@@ -8,6 +8,9 @@ use utoipa::ToSchema;
 pub enum InefficiencySignalKind {
     RepeatedInput,
     RepeatedFailure,
+    NearIdenticalMessage,
+    PingPong,
+    PoorUsageToProgress,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -24,5 +27,6 @@ pub struct InefficiencyReport {
     pub sampled_tasks: u32,
     pub sample_truncated: bool,
     pub oversized_inputs_skipped: u32,
+    pub oversized_messages_skipped: u32,
     pub signals: Vec<InefficiencySignal>,
 }

@@ -13,6 +13,7 @@ pub mod inefficiency;
 pub mod preferences;
 pub mod results;
 pub mod routing;
+pub mod schedules;
 pub mod task_list;
 pub mod usage;
 pub use budgets::{
@@ -28,6 +29,7 @@ pub use results::{
     AgentResultSchemaAssignment, ResultDocument, ResultFieldDefinition, ResultFieldType,
     ResultSchema, ResultSchemaDefinition,
 };
+pub use schedules::{CreateScheduledAgentTask, ScheduledAgentTask, SetScheduledAgentTaskEnabled};
 /// Keep every configured agent's basic description in the bounded shared context.
 pub const MAX_ORGANIZATION_AGENTS: usize = 32;
 /// Maximum host tool turns exposed by the task runtime.

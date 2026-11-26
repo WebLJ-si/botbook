@@ -30,6 +30,7 @@ mod preferences;
 mod profiles;
 mod results;
 mod routes;
+mod schedules;
 mod sessions;
 mod task_list;
 mod telegram;
@@ -39,7 +40,7 @@ mod usage;
 
 pub use tools::TaskToolCheckpoint;
 
-const SCHEMA_VERSION: i64 = 39;
+const SCHEMA_VERSION: i64 = 40;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -543,6 +544,10 @@ impl OrgStore {
                     "../migrations/039-task-chat-question-tools.sql"
                 ))
                 .map_err(storage)?;
+            }
+            if current < 40 {
+                tx.execute_batch(include_str!("../migrations/040-scheduled-agent-tasks.sql"))
+                    .map_err(storage)?;
             }
             tx.commit().map_err(storage)?;
         }
@@ -1442,7 +1447,7 @@ mod tests {
             {
                 let org = store.open(id).unwrap();
                 org.conn.execute_batch(
-                    "DROP TRIGGER task_chat_question_provenance_immutable_delete; DROP TRIGGER task_chat_question_provenance_immutable_update; DROP INDEX task_chat_question_suspensions_question; DROP TABLE task_chat_question_suspensions; DROP INDEX task_chat_questions_task; DROP TABLE task_chat_questions; DROP TRIGGER collaboration_chat_question_answer_immutable; DROP TRIGGER collaboration_chat_question_definition_immutable; DROP INDEX collaboration_chat_questions_expiry; DROP INDEX collaboration_chat_questions_room_message; DROP TABLE collaboration_chat_questions; DROP INDEX lead_delegation_children_active; DROP TABLE lead_delegation_children; DROP TABLE lead_delegation_permissions; DROP INDEX agent_result_schema_links_schema; DROP TABLE agent_result_schema_links; DROP TABLE agent_result_schema_assignments;",
+                    "DROP INDEX scheduled_agent_occurrences_hourly; DROP TABLE scheduled_agent_occurrences; DROP INDEX scheduled_agent_tasks_due; DROP TABLE scheduled_agent_tasks; DROP TRIGGER task_chat_question_provenance_immutable_delete; DROP TRIGGER task_chat_question_provenance_immutable_update; DROP INDEX task_chat_question_suspensions_question; DROP TABLE task_chat_question_suspensions; DROP INDEX task_chat_questions_task; DROP TABLE task_chat_questions; DROP TRIGGER collaboration_chat_question_answer_immutable; DROP TRIGGER collaboration_chat_question_definition_immutable; DROP INDEX collaboration_chat_questions_expiry; DROP INDEX collaboration_chat_questions_room_message; DROP TABLE collaboration_chat_questions; DROP INDEX lead_delegation_children_active; DROP TABLE lead_delegation_children; DROP TABLE lead_delegation_permissions; DROP INDEX agent_result_schema_links_schema; DROP TABLE agent_result_schema_links; DROP TABLE agent_result_schema_assignments;",
                 ).unwrap();
                 for migration in migrations {
                     org.conn.execute_batch(migration).unwrap();

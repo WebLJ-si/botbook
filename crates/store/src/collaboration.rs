@@ -111,7 +111,10 @@ fn node(tx: &Transaction<'_>) -> Result<Option<OrganizationNodeBinding>> {
     })
     .transpose()
 }
-fn context(tx: &Transaction<'_>, preferred: Option<Uuid>) -> Result<OrganizationContext> {
+pub(super) fn context(
+    tx: &Transaction<'_>,
+    preferred: Option<Uuid>,
+) -> Result<OrganizationContext> {
     let (agent_directory, directory_truncated) = directory(tx, preferred)?;
     Ok(OrganizationContext {
         charter: charter(tx)?,
@@ -1078,7 +1081,7 @@ pub(super) fn execution_authority(
 pub(super) fn member_agent(tx: &Transaction<'_>, room_id: Uuid, agent: Uuid) -> Result<bool> {
     tx.query_row("SELECT EXISTS(SELECT 1 FROM collaboration_rooms r WHERE r.id=?1 AND (r.kind='organization' OR EXISTS(SELECT 1 FROM collaboration_room_members m WHERE m.room_id=r.id AND m.agent_id=?2)))",params![room_id.to_string(),agent.to_string()],|r|r.get(0)).map_err(storage)
 }
-fn origin_authorized(tx: &Transaction<'_>, root: Uuid) -> Result<bool> {
+pub(super) fn origin_authorized(tx: &Transaction<'_>, root: Uuid) -> Result<bool> {
     let row: Option<(Option<String>,String)> = tx.query_row(
         "SELECT authorization_token_id,room_id FROM collaboration_messages WHERE id=?1 AND expires_at>?2",
         params![root.to_string(),now()?], |r|Ok((r.get(0)?,r.get(1)?)),
@@ -1100,6 +1103,9 @@ fn origin_authorized(tx: &Transaction<'_>, root: Uuid) -> Result<bool> {
 }
 /// Rechecked before executing and before publishing a reply, including after queue recovery.
 pub(super) fn authorize_collaboration_task(tx: &Transaction<'_>, task: Uuid) -> Result<()> {
+    if super::schedules::authorize_scheduled_task(tx, task)? {
+        return Ok(());
+    }
     let removed_child: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM tasks t JOIN lead_delegation_children c ON c.child_agent_id=t.agent_id WHERE t.id=?1 AND c.active=0)",
         [task.to_string()], |row| row.get(0),
@@ -1164,7 +1170,7 @@ pub(super) fn authorize_collaboration_task(tx: &Transaction<'_>, task: Uuid) -> 
     }
     Ok(())
 }
-fn dispatch_context(
+pub(super) fn dispatch_context(
     tx: &Transaction<'_>,
     trigger: &CollaborationMessage,
 ) -> Result<CollaborationTaskContext> {
@@ -2830,7 +2836,7 @@ mod tests {
             )
             .unwrap();
         org.conn
-            .execute_batch("DROP TRIGGER task_chat_question_provenance_immutable_delete; DROP TRIGGER task_chat_question_provenance_immutable_update; DROP INDEX task_chat_question_suspensions_question; DROP TABLE task_chat_question_suspensions; DROP INDEX task_chat_questions_task; DROP TABLE task_chat_questions; DROP TRIGGER collaboration_chat_question_answer_immutable; DROP TRIGGER collaboration_chat_question_definition_immutable; DROP INDEX collaboration_chat_questions_expiry; DROP INDEX collaboration_chat_questions_room_message; DROP TABLE collaboration_chat_questions; DROP INDEX lead_delegation_children_active; DROP TABLE lead_delegation_children; DROP TABLE lead_delegation_permissions; DROP INDEX organization_department_members_agent; DROP TABLE organization_department_members; DROP TABLE organization_departments; DROP INDEX task_tool_calls_pending; DROP TABLE task_tool_calls; DROP TABLE agent_bus_suspensions; DROP INDEX agent_result_schema_links_schema; DROP TABLE agent_result_schema_links; DROP TABLE agent_result_schema_assignments; DROP INDEX result_collection_documents_task; DROP INDEX task_result_submissions_schema; DROP TABLE result_collection_documents; DROP TABLE task_result_submissions; DROP TABLE task_result_schemas; DROP TRIGGER artifact_task_transfer_immutable_delete; DROP TRIGGER artifact_task_transfer_immutable_update; DROP INDEX artifact_task_transfers_recipient; DROP TABLE artifact_task_transfers; DROP TRIGGER agent_bus_request_immutable_delete; DROP TRIGGER agent_bus_request_response_immutable; DROP TRIGGER agent_bus_request_identity_immutable; DROP INDEX agent_bus_requests_pending_deadline; DROP INDEX agent_bus_requests_task_state; DROP TABLE agent_bus_requests; DROP TRIGGER collaboration_message_owner_immutable_update; DROP TRIGGER collaboration_message_owner_immutable_delete; DROP TABLE collaboration_message_owners; PRAGMA user_version=29; ",
+            .execute_batch("DROP TRIGGER task_chat_question_provenance_immutable_delete; DROP TRIGGER task_chat_question_provenance_immutable_update; DROP INDEX task_chat_question_suspensions_question; DROP TABLE task_chat_question_suspensions; DROP INDEX task_chat_questions_task; DROP TABLE task_chat_questions; DROP TRIGGER collaboration_chat_question_answer_immutable; DROP TRIGGER collaboration_chat_question_definition_immutable; DROP INDEX collaboration_chat_questions_expiry; DROP INDEX collaboration_chat_questions_room_message; DROP TABLE collaboration_chat_questions; DROP INDEX lead_delegation_children_active; DROP TABLE lead_delegation_children; DROP TABLE lead_delegation_permissions; DROP INDEX organization_department_members_agent; DROP TABLE organization_department_members; DROP TABLE organization_departments; DROP INDEX task_tool_calls_pending; DROP TABLE task_tool_calls; DROP TABLE agent_bus_suspensions; DROP INDEX agent_result_schema_links_schema; DROP TABLE agent_result_schema_links; DROP TABLE agent_result_schema_assignments; DROP INDEX result_collection_documents_task; DROP INDEX task_result_submissions_schema; DROP TABLE result_collection_documents; DROP TABLE task_result_submissions; DROP TABLE task_result_schemas; DROP TRIGGER artifact_task_transfer_immutable_delete; DROP TRIGGER artifact_task_transfer_immutable_update; DROP INDEX artifact_task_transfers_recipient; DROP TABLE artifact_task_transfers; DROP TRIGGER agent_bus_request_immutable_delete; DROP TRIGGER agent_bus_request_response_immutable; DROP TRIGGER agent_bus_request_identity_immutable; DROP INDEX agent_bus_requests_pending_deadline; DROP INDEX agent_bus_requests_task_state; DROP TABLE agent_bus_requests; DROP TRIGGER collaboration_message_owner_immutable_update; DROP TRIGGER collaboration_message_owner_immutable_delete; DROP TABLE collaboration_message_owners; DROP INDEX scheduled_agent_occurrences_hourly; DROP TABLE scheduled_agent_occurrences; DROP INDEX scheduled_agent_tasks_due; DROP TABLE scheduled_agent_tasks; DROP INDEX collaboration_messages_task_created; PRAGMA user_version=29; ",
             )
             .unwrap();
         drop(org);

@@ -11,6 +11,7 @@ use axum::{
 };
 use botbook_core::departments::Department;
 use botbook_core::{ChatQuestion, ChatQuestionAnswer, ChatQuestionPage, ChatQuestionSpec};
+use botbook_core::{CreateScheduledAgentTask, ScheduledAgentTask, SetScheduledAgentTaskEnabled};
 use botbook_core::{Error, Uuid, collaboration::*};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -78,6 +79,51 @@ pub struct SetLeadPermissions {
 #[serde(deny_unknown_fields)]
 pub struct RevokeLeadPermissions {
     revision: i64,
+}
+
+#[utoipa::path(get,path="/v1/orgs/{org}/scheduled-agent-tasks",params(("org"=Uuid,Path)),responses((status=200,body=Vec<ScheduledAgentTask>),(status=401),(status=403)),security(("bearer"=[])))]
+pub(super) async fn scheduled_tasks(
+    State(state): State<ApiState>,
+    Path(org): Path<Uuid>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<ScheduledAgentTask>>, ApiError> {
+    Ok(Json(
+        db(state.store, org, bearer(&headers)?, |db, actor| {
+            db.scheduled_agent_tasks(&actor)
+        })
+        .await?,
+    ))
+}
+
+#[utoipa::path(post,path="/v1/orgs/{org}/scheduled-agent-tasks",params(("org"=Uuid,Path)),request_body=CreateScheduledAgentTask,responses((status=201,body=ScheduledAgentTask),(status=400),(status=401),(status=403),(status=404)),security(("bearer"=[])))]
+pub(super) async fn create_scheduled_task(
+    State(state): State<ApiState>,
+    Path(org): Path<Uuid>,
+    headers: HeaderMap,
+    body: Result<Json<CreateScheduledAgentTask>, JsonRejection>,
+) -> Result<(StatusCode, Json<ScheduledAgentTask>), ApiError> {
+    let Json(body) = body.map_err(|_| Error::InvalidInput)?;
+    let value = db(state.store, org, bearer(&headers)?, move |db, actor| {
+        db.create_scheduled_agent_task(&actor, &body)
+    })
+    .await?;
+    Ok((StatusCode::CREATED, Json(value)))
+}
+
+#[utoipa::path(put,path="/v1/orgs/{org}/scheduled-agent-tasks/{schedule}/enabled",params(("org"=Uuid,Path),("schedule"=Uuid,Path)),request_body=SetScheduledAgentTaskEnabled,responses((status=200,body=ScheduledAgentTask),(status=400),(status=401),(status=403),(status=404),(status=409)),security(("bearer"=[])))]
+pub(super) async fn set_scheduled_task_enabled(
+    State(state): State<ApiState>,
+    Path((org, schedule)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+    body: Result<Json<SetScheduledAgentTaskEnabled>, JsonRejection>,
+) -> Result<Json<ScheduledAgentTask>, ApiError> {
+    let Json(body) = body.map_err(|_| Error::InvalidInput)?;
+    Ok(Json(
+        db(state.store, org, bearer(&headers)?, move |db, actor| {
+            db.set_scheduled_agent_task_enabled(&actor, schedule, body)
+        })
+        .await?,
+    ))
 }
 
 #[utoipa::path(get,path="/v1/orgs/{org}/agents/{agent}/delegation",params(("org"=Uuid,Path),("agent"=Uuid,Path)),responses((status=200,body=botbook_core::collaboration::LeadDelegationPermissions),(status=401),(status=403),(status=404)),security(("bearer"=[])))]
@@ -657,6 +703,14 @@ pub(super) async fn enable_bridge(
 pub(super) fn router() -> Router<ApiState> {
     Router::new()
         .route(
+            "/v1/orgs/{org}/scheduled-agent-tasks",
+            get(scheduled_tasks).post(create_scheduled_task),
+        )
+        .route(
+            "/v1/orgs/{org}/scheduled-agent-tasks/{schedule}/enabled",
+            put(set_scheduled_task_enabled),
+        )
+        .route(
             "/v1/orgs/{org}/agents/{agent}/delegation",
             get(lead_permissions)
                 .put(set_lead_permissions)
@@ -1052,6 +1106,60 @@ mod tests {
         assert_eq!(revoked["allow_create"], false);
         let wrong_org = format!("/v1/orgs/{}/agents/{agent}/delegation", Uuid::new_v4());
         assert_eq!(call(&app,"PUT",&wrong_org,Some(&fixture.owner),Some(json!({"allow_create":true,"allow_remove":false,"allow_call":false,"max_children":1,"revision":2})),None).await.0,StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn scheduled_agent_tasks_are_admin_managed_and_default_off() {
+        let fixture = Fixture::new();
+        let db = fixture.store.open(fixture.org).unwrap();
+        let owner = db.authenticate(&fixture.owner).unwrap();
+        let agent = db.agents(&owner).unwrap()[0].clone();
+        let room = db.collaboration_rooms(&owner).unwrap()[0].id;
+        let app = crate::router(fixture.store.clone());
+        let path = fixture.path("/scheduled-agent-tasks");
+        assert_eq!(
+            call(&app, "GET", &path, Some(&fixture.member), None, None)
+                .await
+                .0,
+            StatusCode::FORBIDDEN
+        );
+        let body = json!({"room_id":room,"agent_id":agent.id,"profile_id":agent.profile_id,"prompt":"daily report","interval_seconds":86400,"max_runs_per_hour":1,"allow_unknown_budget":false});
+        assert_eq!(
+            call(
+                &app,
+                "POST",
+                &path,
+                Some(&fixture.member),
+                Some(body.clone()),
+                None
+            )
+            .await
+            .0,
+            StatusCode::FORBIDDEN
+        );
+        let (status, created) =
+            call(&app, "POST", &path, Some(&fixture.owner), Some(body), None).await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(created["enabled"], false);
+        let toggle = fixture.path(&format!(
+            "/scheduled-agent-tasks/{}/enabled",
+            created["id"].as_str().unwrap()
+        ));
+        let (status, enabled) = call(
+            &app,
+            "PUT",
+            &toggle,
+            Some(&fixture.owner),
+            Some(json!({"enabled":true,"expected_revision":0})),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(enabled["enabled"], true);
+        assert_eq!(enabled["revision"], 1);
+        let (status, listing) = call(&app, "GET", &path, Some(&fixture.owner), None, None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(listing[0]["id"], created["id"]);
     }
 
     #[tokio::test]
