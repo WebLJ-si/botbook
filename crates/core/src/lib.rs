@@ -13,6 +13,7 @@ pub mod inefficiency;
 pub mod preferences;
 pub mod results;
 pub mod routing;
+pub mod runner_lease;
 pub mod task_list;
 pub mod usage;
 pub use budgets::{

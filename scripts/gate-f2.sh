@@ -21,6 +21,7 @@ cargo test -p botbook-store cost_aware_uses_measured_agent_mix_and_unknowns_keep
 cargo test -p botbook-store cost_aware_without_measured_mix_keeps_manual_order_and_records_once
 cargo test -p botbook-store only_new_agents_default_to_cost_aware_and_frozen_routes_survive_overrides
 cargo test -p botbook-api route_settings_require_admin_and_use_optimistic_revision
+cargo test -p botbook-core runner_lease::tests
 
 # Run every mandatory format, lint, workspace test, dependency and process check.
 sh scripts/check-core.sh
@@ -32,5 +33,7 @@ printf '%s\n' 'PARTIAL: configured UTC route windows persist and emit a replayab
 printf '%s\n' 'PARTIAL: admin-supplied per-profile EUR/token rates produce immutable per-attempt cost estimates; opt-in cost-aware route ranking uses only explicit rates and the target agent measured mix. Live provider billing truth and remaining subscription percentages are unknown.'
 printf '%s\n' 'COULD NOT TEST: verified provider subscription expiry metadata/alerts, local model installation and GPU caps on destination hardware, and physical TrueNAS resource limits.'
 printf '%s\n' 'NOT DONE: no safe narrow optional bot-container runner was selected; the server must not gain Docker socket/privileged host access.'
+printf '%s\n' 'NOT DONE: runner coverage includes a pure lease reducer and Ed25519 capability verification contract only; no independent tenant authorization, durable idempotency/revocation ledger, broker, workload runtime or enforcement exists.'
+printf '%s\n' 'PARTIAL: the pure runner lease reducer validates transitions and same-key claim-fingerprint replay in memory; it has no durable ledger, authorization boundary, broker or runtime.'
 printf '%s\n' 'NOT DONE: internal F2 requirements remain; this gate intentionally exits nonzero until they are implemented and verified.'
 exit 1
