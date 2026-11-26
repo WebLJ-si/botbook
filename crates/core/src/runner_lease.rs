@@ -206,6 +206,159 @@ impl SignedRunnerCapability {
     }
 }
 
+/// Operations that may use an operation grant. Start capabilities are a
+/// separate type and cannot authorize Status or Stop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunnerLeaseOperation {
+    Status,
+    Stop,
+}
+
+/// Exact lease identity expected by a future broker operation handler.
+/// This is supplied by trusted broker/store state, never by the grant itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunnerLeaseOperationContext {
+    pub audience: Uuid,
+    pub organization_id: Uuid,
+    pub task_id: Uuid,
+    pub attempt_id: Uuid,
+    pub profile_id: Uuid,
+    pub lease_id: Uuid,
+    pub operation: RunnerLeaseOperation,
+    pub expected_revision: u64,
+}
+
+/// Strict claims for one Status or Stop authorization. These claims do not
+/// establish that the signer is trusted or that the lease is still active.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RunnerLeaseOperationClaims {
+    pub version: u16,
+    pub audience: Uuid,
+    pub jti: Uuid,
+    pub organization_id: Uuid,
+    pub task_id: Uuid,
+    pub attempt_id: Uuid,
+    pub profile_id: Uuid,
+    pub lease_id: Uuid,
+    pub operation: RunnerLeaseOperation,
+    pub expected_revision: u64,
+    pub issued_at_unix_seconds: u64,
+    pub expires_at_unix_seconds: u64,
+}
+
+impl std::fmt::Debug for RunnerLeaseOperationClaims {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("RunnerLeaseOperationClaims")
+            .field("claims", &"[REDACTED]")
+            .finish()
+    }
+}
+
+impl RunnerLeaseOperationClaims {
+    fn validate_for(
+        &self,
+        expected: &RunnerLeaseOperationContext,
+        now_unix_seconds: u64,
+    ) -> Result<()> {
+        if self.version != 1
+            || self.audience.is_nil()
+            || self.jti.is_nil()
+            || self.organization_id.is_nil()
+            || self.task_id.is_nil()
+            || self.attempt_id.is_nil()
+            || self.profile_id.is_nil()
+            || self.lease_id.is_nil()
+            || self.expires_at_unix_seconds <= self.issued_at_unix_seconds
+            || self
+                .expires_at_unix_seconds
+                .checked_sub(self.issued_at_unix_seconds)
+                .is_none_or(|ttl| ttl > MAX_RUNNER_LEASE_TTL_SECONDS)
+            || self.issued_at_unix_seconds > now_unix_seconds
+            || self.expires_at_unix_seconds <= now_unix_seconds
+        {
+            return Err(Error::InvalidInput);
+        }
+        if expected.audience.is_nil()
+            || expected.organization_id.is_nil()
+            || expected.task_id.is_nil()
+            || expected.attempt_id.is_nil()
+            || expected.profile_id.is_nil()
+            || expected.lease_id.is_nil()
+        {
+            return Err(Error::InvalidInput);
+        }
+        if self.audience != expected.audience
+            || self.organization_id != expected.organization_id
+            || self.task_id != expected.task_id
+            || self.attempt_id != expected.attempt_id
+            || self.profile_id != expected.profile_id
+            || self.lease_id != expected.lease_id
+            || self.operation != expected.operation
+            || self.expected_revision != expected.expected_revision
+        {
+            return Err(Error::Unauthorized);
+        }
+        Ok(())
+    }
+}
+
+const RUNNER_OPERATION_GRANT_DOMAIN: &[u8] = b"botbook-runner-operation-grant-v1\0";
+
+fn operation_grant_message(key_id: Uuid, claims: &RunnerLeaseOperationClaims) -> Result<Vec<u8>> {
+    let claims_json = serde_json::to_vec(claims).map_err(|_| Error::InvalidInput)?;
+    let mut message = Vec::with_capacity(
+        RUNNER_OPERATION_GRANT_DOMAIN.len() + key_id.as_bytes().len() + claims_json.len(),
+    );
+    message.extend_from_slice(RUNNER_OPERATION_GRANT_DOMAIN);
+    message.extend_from_slice(key_id.as_bytes());
+    message.extend_from_slice(&claims_json);
+    Ok(message)
+}
+
+/// Detached operation grant. The caller supplies the already pinned key and
+/// exact current lease context; this type installs neither trust nor policy.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SignedRunnerLeaseOperationGrant {
+    pub key_id: Uuid,
+    pub claims: RunnerLeaseOperationClaims,
+    pub signature: RunnerCapabilitySignature,
+}
+
+impl std::fmt::Debug for SignedRunnerLeaseOperationGrant {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("SignedRunnerLeaseOperationGrant")
+            .field("key_id", &self.key_id)
+            .field("claims", &"[REDACTED]")
+            .field("signature", &"[REDACTED]")
+            .finish()
+    }
+}
+
+impl SignedRunnerLeaseOperationGrant {
+    pub fn verify_for(
+        &self,
+        expected_key_id: Uuid,
+        pinned_public_key: &[u8; 32],
+        expected: &RunnerLeaseOperationContext,
+        now_unix_seconds: u64,
+    ) -> Result<&RunnerLeaseOperationClaims> {
+        self.claims.validate_for(expected, now_unix_seconds)?;
+        if expected_key_id.is_nil() || self.key_id != expected_key_id {
+            return Err(Error::Unauthorized);
+        }
+        let message = operation_grant_message(self.key_id, &self.claims)?;
+        ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, pinned_public_key)
+            .verify(&message, &self.signature.decode()?)
+            .map_err(|_| Error::Unauthorized)?;
+        Ok(&self.claims)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RunnerLeaseStartRequest {
@@ -491,6 +644,95 @@ mod tests {
         )
     }
 
+    fn operation_context() -> RunnerLeaseOperationContext {
+        RunnerLeaseOperationContext {
+            audience: Uuid::new_v4(),
+            organization_id: Uuid::new_v4(),
+            task_id: Uuid::new_v4(),
+            attempt_id: Uuid::new_v4(),
+            profile_id: Uuid::new_v4(),
+            lease_id: Uuid::new_v4(),
+            operation: RunnerLeaseOperation::Status,
+            expected_revision: 3,
+        }
+    }
+
+    fn operation_claims(context: &RunnerLeaseOperationContext) -> RunnerLeaseOperationClaims {
+        RunnerLeaseOperationClaims {
+            version: 1,
+            audience: context.audience,
+            jti: Uuid::new_v4(),
+            organization_id: context.organization_id,
+            task_id: context.task_id,
+            attempt_id: context.attempt_id,
+            profile_id: context.profile_id,
+            lease_id: context.lease_id,
+            operation: context.operation,
+            expected_revision: context.expected_revision,
+            issued_at_unix_seconds: 100,
+            expires_at_unix_seconds: 400,
+        }
+    }
+
+    #[test]
+    fn operation_grant_signing_bytes_are_stable_and_domain_separated() {
+        let key_id = Uuid::from_u128(8);
+        let claims = RunnerLeaseOperationClaims {
+            version: 1,
+            audience: Uuid::from_u128(1),
+            jti: Uuid::from_u128(2),
+            organization_id: Uuid::from_u128(3),
+            task_id: Uuid::from_u128(4),
+            attempt_id: Uuid::from_u128(5),
+            profile_id: Uuid::from_u128(6),
+            lease_id: Uuid::from_u128(7),
+            operation: RunnerLeaseOperation::Stop,
+            expected_revision: 0,
+            issued_at_unix_seconds: 100,
+            expires_at_unix_seconds: 400,
+        };
+        let message = operation_grant_message(key_id, &claims).expect("operation message");
+
+        let mut expected = b"botbook-runner-operation-grant-v1\0".to_vec();
+        expected.extend_from_slice(key_id.as_bytes());
+        expected.extend_from_slice(
+            br#"{"version":1,"audience":"00000000-0000-0000-0000-000000000001","jti":"00000000-0000-0000-0000-000000000002","organization_id":"00000000-0000-0000-0000-000000000003","task_id":"00000000-0000-0000-0000-000000000004","attempt_id":"00000000-0000-0000-0000-000000000005","profile_id":"00000000-0000-0000-0000-000000000006","lease_id":"00000000-0000-0000-0000-000000000007","operation":"stop","expected_revision":0,"issued_at_unix_seconds":100,"expires_at_unix_seconds":400}"#,
+        );
+        assert_eq!(message, expected);
+
+        let start_claims = capability_claims(fingerprint('a'));
+        let start_message = capability_message(key_id, &start_claims).expect("start message");
+        assert_ne!(message, start_message);
+        assert!(message.starts_with(RUNNER_OPERATION_GRANT_DOMAIN));
+        assert!(start_message.starts_with(RUNNER_CAPABILITY_DOMAIN));
+    }
+
+    fn signed_operation_grant(
+        seed: &[u8; 32],
+        claims: RunnerLeaseOperationClaims,
+    ) -> (SignedRunnerLeaseOperationGrant, [u8; 32]) {
+        let signer = Ed25519KeyPair::from_seed_unchecked(seed).expect("test Ed25519 seed");
+        let key_id = Uuid::new_v4();
+        let signature =
+            signer.sign(&operation_grant_message(key_id, &claims).expect("operation claim bytes"));
+        let mut public_key = [0_u8; 32];
+        public_key.copy_from_slice(signer.public_key().as_ref());
+        let signature_hex = signature
+            .as_ref()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        (
+            SignedRunnerLeaseOperationGrant {
+                key_id,
+                claims,
+                signature: RunnerCapabilitySignature::parse(&signature_hex)
+                    .expect("canonical test signature"),
+            },
+            public_key,
+        )
+    }
+
     fn created(request: &RunnerLeaseStartRequest) -> RunnerLease {
         RunnerLease::start_at(None, request, Uuid::new_v4(), 100)
             .expect("lease start")
@@ -667,6 +909,233 @@ mod tests {
         ));
         assert!(RunnerCapabilitySignature::parse(&"a".repeat(127)).is_err());
         assert!(RunnerCapabilitySignature::parse(&"A".repeat(128)).is_err());
+    }
+
+    #[test]
+    fn operation_grant_checks_exact_status_stop_scope_and_pinned_key() {
+        let expected = operation_context();
+        let claims = operation_claims(&expected);
+        let (grant, public_key) = signed_operation_grant(&[31_u8; 32], claims);
+        assert!(
+            grant
+                .verify_for(grant.key_id, &public_key, &expected, 399)
+                .is_ok()
+        );
+
+        let wrong_key =
+            Ed25519KeyPair::from_seed_unchecked(&[32_u8; 32]).expect("test Ed25519 seed");
+        let mut wrong_public_key = [0_u8; 32];
+        wrong_public_key.copy_from_slice(wrong_key.public_key().as_ref());
+        let verification_error = grant
+            .verify_for(grant.key_id, &wrong_public_key, &expected, 399)
+            .expect_err("wrong pinned key must fail");
+        let diagnostic = format!("{verification_error:?} {verification_error}");
+        assert!(!diagnostic.contains(&grant.claims.jti.to_string()));
+        assert!(!diagnostic.contains(grant.signature.0.as_str()));
+
+        let mut tampered_jti = grant.clone();
+        tampered_jti.claims.jti = Uuid::new_v4();
+        assert!(
+            tampered_jti
+                .verify_for(grant.key_id, &public_key, &expected, 399)
+                .is_err()
+        );
+
+        assert!(
+            grant
+                .verify_for(Uuid::new_v4(), &public_key, &expected, 399)
+                .is_err()
+        );
+
+        let mut wrong_audience = expected.clone();
+        wrong_audience.audience = Uuid::new_v4();
+        let mut wrong_org = expected.clone();
+        wrong_org.organization_id = Uuid::new_v4();
+        let mut wrong_task = expected.clone();
+        wrong_task.task_id = Uuid::new_v4();
+        let mut wrong_attempt = expected.clone();
+        wrong_attempt.attempt_id = Uuid::new_v4();
+        let mut wrong_profile = expected.clone();
+        wrong_profile.profile_id = Uuid::new_v4();
+        let mut wrong_lease = expected.clone();
+        wrong_lease.lease_id = Uuid::new_v4();
+        let mut wrong_operation = expected.clone();
+        wrong_operation.operation = RunnerLeaseOperation::Stop;
+        let mut wrong_revision = expected.clone();
+        wrong_revision.expected_revision += 1;
+
+        for mismatched in [
+            wrong_audience,
+            wrong_org,
+            wrong_task,
+            wrong_attempt,
+            wrong_profile,
+            wrong_lease,
+            wrong_operation,
+            wrong_revision,
+        ] {
+            assert!(
+                grant
+                    .verify_for(grant.key_id, &public_key, &mismatched, 399)
+                    .is_err()
+            );
+        }
+
+        assert!(
+            grant
+                .verify_for(grant.key_id, &public_key, &expected, 400)
+                .is_err()
+        );
+
+        let mut stop_context = expected.clone();
+        stop_context.operation = RunnerLeaseOperation::Stop;
+        let (stop_grant, stop_public_key) =
+            signed_operation_grant(&[33_u8; 32], operation_claims(&stop_context));
+        assert!(
+            stop_grant
+                .verify_for(stop_grant.key_id, &stop_public_key, &stop_context, 399)
+                .is_ok()
+        );
+
+        let mut initial_revision_context = expected.clone();
+        initial_revision_context.expected_revision = 0;
+        let (initial_revision_grant, initial_revision_key) =
+            signed_operation_grant(&[36_u8; 32], operation_claims(&initial_revision_context));
+        assert!(
+            initial_revision_grant
+                .verify_for(
+                    initial_revision_grant.key_id,
+                    &initial_revision_key,
+                    &initial_revision_context,
+                    399
+                )
+                .is_ok()
+        );
+
+        let mut max_ttl_claims = operation_claims(&expected);
+        max_ttl_claims.expires_at_unix_seconds = 700;
+        let (max_ttl, max_ttl_key) = signed_operation_grant(&[38_u8; 32], max_ttl_claims);
+        assert!(
+            max_ttl
+                .verify_for(max_ttl.key_id, &max_ttl_key, &expected, 100)
+                .is_ok()
+        );
+
+        let mut future_claims = operation_claims(&expected);
+        future_claims.issued_at_unix_seconds = 401;
+        future_claims.expires_at_unix_seconds = 500;
+        let (future_grant, future_key) = signed_operation_grant(&[34_u8; 32], future_claims);
+        assert!(
+            future_grant
+                .verify_for(future_grant.key_id, &future_key, &expected, 400)
+                .is_err()
+        );
+
+        let mut long_lived_claims = operation_claims(&expected);
+        long_lived_claims.expires_at_unix_seconds = 701;
+        let (long_lived, long_lived_key) = signed_operation_grant(&[35_u8; 32], long_lived_claims);
+        assert!(
+            long_lived
+                .verify_for(long_lived.key_id, &long_lived_key, &expected, 399)
+                .is_err()
+        );
+
+        let mut nil_jti_claims = operation_claims(&expected);
+        nil_jti_claims.jti = Uuid::nil();
+        let (nil_jti, nil_jti_key) = signed_operation_grant(&[37_u8; 32], nil_jti_claims);
+        assert!(
+            nil_jti
+                .verify_for(nil_jti.key_id, &nil_jti_key, &expected, 399)
+                .is_err()
+        );
+
+        for (issued, expires) in [(100, 100), (101, 100)] {
+            let mut invalid_window = operation_claims(&expected);
+            invalid_window.issued_at_unix_seconds = issued;
+            invalid_window.expires_at_unix_seconds = expires;
+            let (invalid_grant, invalid_key) = signed_operation_grant(&[39_u8; 32], invalid_window);
+            assert!(
+                invalid_grant
+                    .verify_for(invalid_grant.key_id, &invalid_key, &expected, 100)
+                    .is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn operation_grant_schema_is_strict_and_start_capability_cannot_be_reused() {
+        let expected = operation_context();
+        let (grant, _) = signed_operation_grant(&[41_u8; 32], operation_claims(&expected));
+        let value = serde_json::to_value(&grant).expect("serialize test grant");
+        let mut envelope = value.as_object().expect("object envelope").clone();
+        let mut claims = envelope
+            .get("claims")
+            .and_then(serde_json::Value::as_object)
+            .expect("claims object")
+            .clone();
+        claims.insert("command".to_owned(), json!("sh -c id"));
+        claims.insert("secret".to_owned(), json!("not-a-grant-field"));
+        envelope.insert("claims".to_owned(), json!(claims));
+        assert!(
+            serde_json::from_value::<SignedRunnerLeaseOperationGrant>(json!(envelope)).is_err()
+        );
+
+        let mut unknown_envelope = value.as_object().expect("object envelope").clone();
+        unknown_envelope.insert("docker_socket".to_owned(), json!("/var/run/docker.sock"));
+        assert!(
+            serde_json::from_value::<SignedRunnerLeaseOperationGrant>(json!(unknown_envelope))
+                .is_err()
+        );
+
+        let serialized = serde_json::to_string(&value).expect("serialize test grant");
+        let duplicate = serialized.replace("\"version\":1", "\"version\":1,\"version\":1");
+        assert!(serde_json::from_str::<SignedRunnerLeaseOperationGrant>(&duplicate).is_err());
+
+        let key_field = format!(
+            "\"key_id\":{}",
+            serde_json::to_string(&grant.key_id).expect("serialize grant key id")
+        );
+        let duplicate_envelope =
+            serialized.replacen(&key_field, &format!("{key_field},{key_field}"), 1);
+        assert!(
+            serde_json::from_str::<SignedRunnerLeaseOperationGrant>(&duplicate_envelope).is_err()
+        );
+
+        let mut invalid_operation = value.clone();
+        invalid_operation["claims"]["operation"] = json!("start");
+        assert!(
+            serde_json::from_value::<SignedRunnerLeaseOperationGrant>(invalid_operation).is_err()
+        );
+
+        let mut start_claims = capability_claims(fingerprint('f'));
+        start_claims.audience = expected.audience;
+        start_claims.organization_id = expected.organization_id;
+        start_claims.task_id = expected.task_id;
+        start_claims.profile_id = expected.profile_id;
+        let (start, start_public_key) = signed_capability(&[42_u8; 32], start_claims);
+        let start_value = serde_json::to_value(&start).expect("serialize start capability");
+        assert!(serde_json::from_value::<SignedRunnerLeaseOperationGrant>(start_value).is_err());
+
+        let reused_start_signature = SignedRunnerLeaseOperationGrant {
+            key_id: start.key_id,
+            claims: operation_claims(&expected),
+            signature: start.signature.clone(),
+        };
+        assert!(
+            reused_start_signature
+                .verify_for(start.key_id, &start_public_key, &expected, 399)
+                .is_err()
+        );
+
+        assert!(RunnerCapabilitySignature::parse(&"z".repeat(128)).is_err());
+
+        let formatted = format!("{grant:?}");
+        assert!(!formatted.contains(&grant.claims.jti.to_string()));
+        assert!(!formatted.contains(grant.signature.0.as_str()));
+        assert!(formatted.contains("[REDACTED]"));
+        let formatted_claims = format!("{:?}", grant.claims);
+        assert!(!formatted_claims.contains(&grant.claims.jti.to_string()));
+        assert!(formatted_claims.contains("[REDACTED]"));
     }
 
     #[test]

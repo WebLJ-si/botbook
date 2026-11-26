@@ -6,6 +6,10 @@ cd "$(dirname "$0")/.."
 # direct container authority into API/daemon process-launch surfaces.
 sh scripts/check-f2-runner-default-off.sh --check
 sh scripts/test-check-f2-runner-default-off.sh
+sh scripts/check-f2-operation-grant-wiring.sh --check
+sh scripts/test-check-f2-operation-grant-wiring.sh
+sh scripts/check-f2-operation-grant-selectors.sh --check
+sh scripts/test-f2-operation-grant-selectors.sh
 
 # These focused checks map to the F2 mock/local acceptance: four isolated vendor
 # profiles, durable conversation handoff, and a local OpenAI-compatible fallback.
@@ -22,6 +26,9 @@ cargo test -p botbook-store weekly_planner_no_data_stays_unknown_and_profile_out
 cargo test -p botbook-api weekly_planner_is_admin_only_and_keeps_unmeasured_values_unknown
 cargo test -p botbook-store profile_pricing_
 cargo test -p botbook-api profile_pricing_api_is_admin_only_and_uses_revisioned_decimal_rates
+cargo test -p botbook-core operation_grant_signing_bytes_are_stable_and_domain_separated
+cargo test -p botbook-core operation_grant_checks_exact_status_stop_scope_and_pinned_key
+cargo test -p botbook-core operation_grant_schema_is_strict_and_start_capability_cannot_be_reused
 cargo test -p botbook-store cost_aware_uses_measured_agent_mix_and_unknowns_keep_manual_order
 cargo test -p botbook-store cost_aware_without_measured_mix_keeps_manual_order_and_records_once
 cargo test -p botbook-store only_new_agents_default_to_cost_aware_and_frozen_routes_survive_overrides
