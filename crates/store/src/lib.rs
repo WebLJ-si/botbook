@@ -30,6 +30,7 @@ mod preferences;
 mod profiles;
 mod results;
 mod routes;
+pub mod runner_lease_ledger;
 mod sessions;
 mod task_list;
 mod telegram;
@@ -39,7 +40,7 @@ mod usage;
 
 pub use tools::TaskToolCheckpoint;
 
-const SCHEMA_VERSION: i64 = 39;
+const SCHEMA_VERSION: i64 = 40;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -543,6 +544,10 @@ impl OrgStore {
                     "../migrations/039-task-chat-question-tools.sql"
                 ))
                 .map_err(storage)?;
+            }
+            if current < 40 {
+                tx.execute_batch(include_str!("../migrations/040-runner-lease-ledger.sql"))
+                    .map_err(storage)?;
             }
             tx.commit().map_err(storage)?;
         }
