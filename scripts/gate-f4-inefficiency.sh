@@ -34,6 +34,8 @@ check_selectors() {
         ping_pong_thread_is_reported_without_changing_task_state
     require_selector crates/store/src/inefficiency.rs \
         poor_usage_to_progress_flags_only_relative_provider_reported_outliers
+    require_selector crates/store/src/inefficiency.rs \
+        no_progress_flags_repeated_identical_failed_attempts_without_content_or_actions
     require_selector crates/api/src/usage.rs \
         inefficiency_report_is_admin_only_and_never_exposes_task_content
     printf '%s\n' 'PASS: bounded observe-only detector and API selectors are present.'
@@ -52,4 +54,5 @@ cargo test -p botbook-store inefficiency_flags_synthetic_repeating_agent_without
 cargo test -p botbook-store near_identical_agent_messages_are_reported_without_content
 cargo test -p botbook-store ping_pong_thread_is_reported_without_changing_task_state
 cargo test -p botbook-store poor_usage_to_progress_flags_only_relative_provider_reported_outliers
+cargo test -p botbook-store no_progress_flags_repeated_identical_failed_attempts_without_content_or_actions
 cargo test -p botbook-api inefficiency_report_is_admin_only_and_never_exposes_task_content

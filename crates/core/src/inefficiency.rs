@@ -11,6 +11,7 @@ pub enum InefficiencySignalKind {
     NearIdenticalMessage,
     PingPong,
     PoorUsageToProgress,
+    NoProgress,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]

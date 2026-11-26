@@ -81,6 +81,7 @@ impl OrgStore {
         let (messages, oversized_messages, message_truncated) =
             sampled_agent_messages(&tx, start, end)?;
         let usage_progress = sampled_usage_progress(&tx, start, end)?;
+        let repeated_failed_attempts = repeated_failed_attempt_no_progress(&tx, start, end)?;
         tx.commit().map_err(storage)?;
 
         let mut repeated_inputs: BTreeMap<Vec<u8>, Vec<botbook_core::Uuid>> = BTreeMap::new();
@@ -119,6 +120,7 @@ impl OrgStore {
         signals.extend(near_identical_message_signals(&messages));
         signals.extend(ping_pong_signals(&messages));
         signals.extend(poor_usage_to_progress_signals(usage_progress));
+        signals.extend(repeated_failed_attempts);
         signals.sort_by(|a, b| {
             b.count
                 .cmp(&a.count)
@@ -272,6 +274,45 @@ fn sampled_usage_progress(
         });
     }
     Ok(samples)
+}
+
+fn repeated_failed_attempt_no_progress(
+    tx: &Transaction<'_>,
+    start: i64,
+    end: i64,
+) -> Result<Vec<InefficiencySignal>> {
+    let mut statement = tx
+        .prepare(
+            "WITH sampled_tasks AS (
+                 SELECT id,agent_id FROM tasks
+                 WHERE created_at>=?1 AND created_at<=?2 AND state='failed'
+                   AND agent_id IS NOT NULL AND (output IS NULL OR length(CAST(output AS BLOB))=0)
+                 ORDER BY created_at DESC,id DESC LIMIT ?3
+             )
+             SELECT t.agent_id,t.id
+             FROM sampled_tasks t JOIN execution_attempts e ON e.task_id=t.id
+             WHERE e.state='failed' AND e.measurement='provider_reported'
+             GROUP BY t.agent_id,t.id,e.driver_kind,e.input_tokens,e.cached_input_tokens,e.output_tokens
+             HAVING COUNT(*)>=3
+                AND COUNT(*)=(SELECT COUNT(*) FROM execution_attempts all_attempts
+                              WHERE all_attempts.task_id=t.id)
+             ORDER BY t.agent_id,t.id",
+        )
+        .map_err(storage)?;
+    let rows = statement
+        .query_map(params![start, end, MAX_SAMPLE], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
+        .map_err(storage)?;
+    let mut by_agent: BTreeMap<String, Vec<botbook_core::Uuid>> = BTreeMap::new();
+    for row in rows {
+        let (agent_id, task_id) = row.map_err(storage)?;
+        by_agent.entry(agent_id).or_default().push(uuid(task_id)?);
+    }
+    Ok(by_agent
+        .into_values()
+        .map(|task_ids| signal(InefficiencySignalKind::NoProgress, task_ids))
+        .collect())
 }
 
 fn normalized_message(content: &str) -> String {
@@ -543,6 +584,54 @@ mod tests {
         task.id
     }
 
+    fn failed_attempt_task(
+        db: &mut OrgStore,
+        actor: &Principal,
+        agent_id: Uuid,
+        profile_id: Uuid,
+        key: &str,
+        usage: &[(i64, i64)],
+    ) -> Uuid {
+        let task = db
+            .enqueue(
+                actor,
+                &format!("private no-progress prompt {key}"),
+                false,
+                false,
+                key,
+            )
+            .unwrap();
+        db.conn
+            .execute(
+                "UPDATE tasks SET agent_id=?1,profile_id=?2,state='failed',error_key='driver_unavailable' WHERE id=?3",
+                params![agent_id.to_string(), profile_id.to_string(), task.id.to_string()],
+            )
+            .unwrap();
+        let started = now().unwrap();
+        for (index, (input_tokens, output_tokens)) in usage.iter().enumerate() {
+            let attempt_started = started + i64::try_from(index).unwrap() * 2;
+            db.conn
+                .execute(
+                    "INSERT INTO execution_attempts(
+                         id,task_id,agent_id,profile_id,driver_kind,state,started_at,finished_at,
+                         measurement,input_tokens,cached_input_tokens,output_tokens
+                     ) VALUES(?1,?2,?3,?4,'codex_cli','failed',?5,?6,'provider_reported',?7,0,?8)",
+                    params![
+                        Uuid::new_v4().to_string(),
+                        task.id.to_string(),
+                        agent_id.to_string(),
+                        profile_id.to_string(),
+                        attempt_started,
+                        attempt_started + 1,
+                        input_tokens,
+                        output_tokens
+                    ],
+                )
+                .unwrap();
+        }
+        task.id
+    }
+
     #[test]
     fn repeated_failures_and_oversized_inputs_are_metadata_only_and_observe_only() {
         let directory = tempfile::tempdir().unwrap();
@@ -590,6 +679,85 @@ mod tests {
             |row| row.get(3),
         ).unwrap();
         assert!(plan.contains("tasks_created_at_id"));
+    }
+
+    #[test]
+    fn no_progress_flags_repeated_identical_failed_attempts_without_content_or_actions() {
+        let (_dir, store, org_id, token) = crate::tests::fixture();
+        let mut db = store.open(org_id).unwrap();
+        let actor = db.authenticate(&token).unwrap();
+        let agent = db.agents(&actor).unwrap()[0].clone();
+        let stable = failed_attempt_task(
+            &mut db,
+            &actor,
+            agent.id,
+            agent.profile_id,
+            "same-failed-fingerprint",
+            &[(80, 12), (80, 12), (80, 12)],
+        );
+        let changing = failed_attempt_task(
+            &mut db,
+            &actor,
+            agent.id,
+            agent.profile_id,
+            "changing-failed-fingerprint",
+            &[(80, 12), (90, 12), (100, 12)],
+        );
+        let too_few = failed_attempt_task(
+            &mut db,
+            &actor,
+            agent.id,
+            agent.profile_id,
+            "two-failed-attempts",
+            &[(80, 12), (80, 12)],
+        );
+
+        let states_before: Vec<String> = [stable, changing, too_few]
+            .iter()
+            .map(|task| {
+                db.conn
+                    .query_row(
+                        "SELECT state FROM tasks WHERE id=?1",
+                        [task.to_string()],
+                        |row| row.get(0),
+                    )
+                    .unwrap()
+            })
+            .collect();
+        let event_count_before: i64 = db
+            .conn
+            .query_row("SELECT COUNT(*) FROM events", [], |row| row.get(0))
+            .unwrap();
+        let audit_before = db.verify_audit().unwrap();
+        let report = db.inefficiency_report(&actor).unwrap();
+        let no_progress = report
+            .signals
+            .iter()
+            .find(|signal| signal.kind == InefficiencySignalKind::NoProgress)
+            .expect("stable repeated failed attempts should be reported");
+        assert_eq!(no_progress.count, 1);
+        assert_eq!(no_progress.task_ids, vec![stable]);
+        let serialized = serde_json::to_string(&report).unwrap();
+        assert!(!serialized.contains("private no-progress prompt"));
+        let states_after: Vec<String> = [stable, changing, too_few]
+            .iter()
+            .map(|task| {
+                db.conn
+                    .query_row(
+                        "SELECT state FROM tasks WHERE id=?1",
+                        [task.to_string()],
+                        |row| row.get(0),
+                    )
+                    .unwrap()
+            })
+            .collect();
+        assert_eq!(states_after, states_before);
+        let event_count_after: i64 = db
+            .conn
+            .query_row("SELECT COUNT(*) FROM events", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(event_count_after, event_count_before);
+        assert_eq!(db.verify_audit().unwrap(), audit_before);
     }
 
     #[test]

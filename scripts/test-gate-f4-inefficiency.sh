@@ -17,6 +17,7 @@ fn inefficiency_flags_synthetic_repeating_agent_without_stopping() {}
 fn near_identical_agent_messages_are_reported_without_content() {}
 fn ping_pong_thread_is_reported_without_changing_task_state() {}
 fn poor_usage_to_progress_flags_only_relative_provider_reported_outliers() {}
+fn no_progress_flags_repeated_identical_failed_attempts_without_content_or_actions() {}
 EOF
 cat >"$temporary/crates/api/src/usage.rs" <<'EOF'
 fn inefficiency_report_is_admin_only_and_never_exposes_task_content() {}
@@ -38,10 +39,11 @@ fn repeated_failures_and_oversized_inputs_are_metadata_only_and_observe_only() {
 fn inefficiency_flags_synthetic_repeating_agent_without_stopping() {}
 fn near_identical_agent_messages_are_reported_without_content() {}
 fn ping_pong_thread_is_reported_without_changing_task_state() {}
+fn poor_usage_to_progress_flags_only_relative_provider_reported_outliers() {}
 EOF
 if BOTBOOK_ROOT="$temporary" CARGO_CALLED_MARKER="$marker" PATH="$temporary/bin:$PATH" \
     sh "$temporary/scripts/gate-f4-inefficiency.sh" --check-selectors >/dev/null 2>&1; then
-    printf '%s\n' 'FAIL: missing usage-ratio selector was accepted.' >&2
+    printf '%s\n' 'FAIL: missing no-progress selector was accepted.' >&2
     exit 1
 fi
 if [ -e "$marker" ]; then

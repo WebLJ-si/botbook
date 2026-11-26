@@ -35,6 +35,8 @@ check_selectors() {
     require_selector crates/store/migrations/040-scheduled-agent-tasks.sql 'PRAGMA user_version=40;'
     require_selector crates/store/migrations/040-scheduled-agent-tasks.sql \
         'CREATE INDEX collaboration_messages_task_created'
+    require_selector crates/store/migrations/040-scheduled-agent-tasks.sql \
+        'CREATE INDEX execution_attempt_task_state'
     require_selector crates/store/src/lib.rs 'const SCHEMA_VERSION: i64 = 40;'
     require_selector crates/store/src/schedules.rs \
         schedule_is_default_off_durable_idempotent_and_posts_completion_to_room
@@ -62,6 +64,8 @@ check_selectors() {
         ping_pong_thread_is_reported_without_changing_task_state
     require_selector crates/store/src/inefficiency.rs \
         poor_usage_to_progress_flags_only_relative_provider_reported_outliers
+    require_selector crates/store/src/inefficiency.rs \
+        no_progress_flags_repeated_identical_failed_attempts_without_content_or_actions
     require_selector crates/api/src/usage.rs \
         inefficiency_report_is_admin_only_and_never_exposes_task_content
 
@@ -79,7 +83,7 @@ report_missing_acceptance() {
         printf '%s\n' 'NOT DONE: IMAP mail application, mechanical rule, test-server fixture, and selector imap_test_server_fires_mechanical_rule are absent.'
         printf '%s\n' 'COULD NOT TEST: live IMAP/SMTP service behavior and credentials were not supplied or exercised.'
     fi
-    printf '%s\n' 'NOT DONE: full inefficiency protection still lacks no-progress signals and graded warn/correct/pause/stop actions. Available near-identical-message, ping-pong and poor-usage-to-progress reports are bounded relative heuristics and do not take action.'
+    printf '%s\n' 'NOT DONE: full inefficiency protection remains incomplete. This branch reports only repeated failed attempts with identical provider-reported token metadata and no output; it cannot establish semantic progress. Graded warn/correct/pause/stop actions and broader no-progress detection remain absent. Other reports are bounded heuristics and take no action.'
     printf '%s\n' 'NOT DONE: remaining F4 guide scope is not complete: agent-created bounded triggers, MCP tool server, script CLI, context compaction, skills, triggered mechanical-operation library, bounded agent loops, full-server backup/retention/deletion, complete observability, and dashboard/widget SSE refresh.'
     printf '%s\n' 'COULD NOT TEST: provider-reported remaining subscription quota is unavailable; weekly planner acceptance is limited to suggestions derived from persisted measurements and configured budget headroom.'
 }

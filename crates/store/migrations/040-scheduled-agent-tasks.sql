@@ -26,4 +26,5 @@ CREATE TABLE scheduled_agent_occurrences (
 CREATE INDEX scheduled_agent_occurrences_hourly ON scheduled_agent_occurrences(schedule_id,created_at);
 CREATE INDEX collaboration_messages_task_created
     ON collaboration_messages(task_id,created_at DESC,sequence DESC);
+CREATE INDEX execution_attempt_task_state ON execution_attempts(task_id,state);
 PRAGMA user_version=40;

@@ -19,6 +19,7 @@ touch "${CORE_CALLED_MARKER:?}"
 EOF
 cat >"$temporary/crates/store/migrations/040-scheduled-agent-tasks.sql" <<'EOF'
 CREATE INDEX collaboration_messages_task_created ON collaboration_messages(task_id,created_at DESC,sequence DESC);
+CREATE INDEX execution_attempt_task_state ON execution_attempts(task_id,state);
 PRAGMA user_version=40;
 EOF
 cat >"$temporary/crates/store/src/lib.rs" <<'EOF'
@@ -51,6 +52,7 @@ fn inefficiency_flags_synthetic_repeating_agent_without_stopping() {}
 fn near_identical_agent_messages_are_reported_without_content() {}
 fn ping_pong_thread_is_reported_without_changing_task_state() {}
 fn poor_usage_to_progress_flags_only_relative_provider_reported_outliers() {}
+fn no_progress_flags_repeated_identical_failed_attempts_without_content_or_actions() {}
 EOF
 
 marker="$temporary/cargo-called"
@@ -66,7 +68,7 @@ fi
 for expected in \
     'NOT DONE: signed webhook intake (HMAC, TTL, rate limits), webhook-to-room task/result delivery' \
     'NOT DONE: IMAP mail application, mechanical rule, test-server fixture' \
-    'NOT DONE: full inefficiency protection still lacks no-progress signals and graded warn/correct/pause/stop actions' \
+    'NOT DONE: full inefficiency protection remains incomplete. This branch reports only repeated failed attempts' \
     'COULD NOT TEST: provider-reported remaining subscription quota is unavailable'; do
     if ! grep -Fq "$expected" "$temporary/preflight.out"; then
         printf 'FAIL: preflight omitted expected gap: %s\n' "$expected" >&2
@@ -91,6 +93,7 @@ fn repeated_failures_and_oversized_inputs_are_metadata_only_and_observe_only() {
 fn near_identical_agent_messages_are_reported_without_content() {}
 fn ping_pong_thread_is_reported_without_changing_task_state() {}
 fn poor_usage_to_progress_flags_only_relative_provider_reported_outliers() {}
+fn no_progress_flags_repeated_identical_failed_attempts_without_content_or_actions() {}
 EOF
 if BOTBOOK_ROOT="$temporary" CARGO_CALLED_MARKER="$marker" PATH="$temporary/bin:$PATH" \
     sh "$temporary/scripts/gate-f4.sh" --check-selectors >/dev/null 2>&1; then
@@ -107,6 +110,7 @@ fn inefficiency_flags_synthetic_repeating_agent_without_stopping() {}
 fn near_identical_agent_messages_are_reported_without_content() {}
 fn ping_pong_thread_is_reported_without_changing_task_state() {}
 fn poor_usage_to_progress_flags_only_relative_provider_reported_outliers() {}
+fn no_progress_flags_repeated_identical_failed_attempts_without_content_or_actions() {}
 EOF
 core_marker="$temporary/core-called"
 if BOTBOOK_ROOT="$temporary" CARGO_CALLED_MARKER="$marker" \
