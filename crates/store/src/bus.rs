@@ -1076,6 +1076,11 @@ mod tests {
                 ],
             )
             .unwrap();
+        org.conn
+            .execute_batch(
+                "CREATE TRIGGER collaboration_chat_question_definition_immutable BEFORE UPDATE OF id,room_id,message_id,created_by,idempotency_key,request_hash,prompt,kind,choices_json,created_at,expires_at ON collaboration_chat_questions BEGIN SELECT RAISE(ABORT,'immutable_chat_question'); END;",
+            )
+            .unwrap();
         drop(org);
 
         let mut org = store.open(id).unwrap();

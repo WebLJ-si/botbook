@@ -1,5 +1,6 @@
 [advisories]
 version = 2
+ignore = [{ id = "RUSTSEC-2026-0543", reason = "chrono 0.4.45 is already reachable in the F3 baseline via agent-client-protocol-schema/serde_with; RustSec reports every version unmaintained and no patched release. Keep this advisory-only exception narrow to current direct dependents and revisit by 2027-02-28 or when the protocol stack migrates.", expiry = "2027-02-28", allow = ["serde_with@3.25.0", "io-imap@0.12.0", "imap-codec@2.0.0-alpha.10", "imap-types@2.0.0-alpha.8"] }]
 [licenses]
 version = 2
 allow = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Unicode-3.0", "Zlib", "CC0-1.0"]

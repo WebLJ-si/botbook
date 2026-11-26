@@ -25,6 +25,7 @@ mod identity;
 mod inefficiency;
 mod keystore;
 mod lifecycle;
+mod mail;
 mod mfa;
 mod preferences;
 mod profiles;
@@ -37,9 +38,10 @@ mod telegram_delivery;
 mod tools;
 mod usage;
 
+pub use mail::MailReceiptWrite;
 pub use tools::TaskToolCheckpoint;
 
-const SCHEMA_VERSION: i64 = 39;
+const SCHEMA_VERSION: i64 = 40;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -54,10 +56,10 @@ fn now() -> Result<i64> {
 fn uuid(value: String) -> Result<Uuid> {
     Uuid::parse_str(&value).map_err(storage)
 }
-/// Fail closed when the user_version collides with a known standalone F3 branch.
+/// Fail closed when the user_version collides with known standalone phase migration branches.
 /// Fingerprints use table columns plus named migration indexes/triggers rather than SQL text formatting.
 fn validate_f3_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
-    if !(36..=38).contains(&version) {
+    if !(36..=38).contains(&version) && version != 40 {
         return Ok(());
     }
     fn columns(conn: &Connection, table: &str, expected: &[&str]) -> Result<bool> {
@@ -160,6 +162,61 @@ fn validate_f3_migration_lineage(conn: &Connection, version: i64) -> Result<()> 
             "removed_at",
         ],
     )? && named_objects(conn, &[("index", "lead_delegation_children_active")])?;
+    let mail = table(
+        conn,
+        "mailbox_rules",
+        &[
+            "id",
+            "host",
+            "port",
+            "transport",
+            "mailbox",
+            "username",
+            "credential_ciphertext",
+            "room_id",
+            "agent_id",
+            "authorization_token_id",
+            "created_by",
+            "enabled",
+            "uidvalidity",
+            "last_uid",
+            "revision",
+            "created_at",
+            "updated_at",
+        ],
+    )? && table(
+        conn,
+        "mailbox_rule_receipts",
+        &[
+            "rule_id",
+            "uidvalidity",
+            "uid",
+            "body_sha256",
+            "message_size_bytes",
+            "reason",
+            "outcome",
+            "message_id",
+            "task_id",
+            "received_at",
+        ],
+    )? && table(
+        conn,
+        "mailbox_rule_uidvalidity_history",
+        &[
+            "rule_id",
+            "uidvalidity",
+            "created_by",
+            "reason",
+            "created_at",
+        ],
+    )? && named_objects(
+        conn,
+        &[
+            ("index", "mailbox_rules_room"),
+            ("index", "mailbox_rules_source"),
+            ("index", "mailbox_rule_uidvalidity_history_rule"),
+        ],
+    )?;
     let chat_marker = object(conn, "table", "collaboration_chat_questions")?
         || object(conn, "index", "collaboration_chat_questions_room_message")?
         || object(conn, "index", "collaboration_chat_questions_expiry")?
@@ -195,6 +252,7 @@ fn validate_f3_migration_lineage(conn: &Connection, version: i64) -> Result<()> 
         36 => result && !chat_marker && !delegation_marker && !task_questions,
         37 => result && chat && !delegation_marker && !task_questions,
         38 => result && chat && delegation && !task_questions,
+        40 => result && chat && delegation && task_questions && mail,
         _ => true,
     };
     if compatible {
@@ -362,6 +420,7 @@ impl OrgStore {
         let version: i64 = conn
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .map_err(storage)?;
+        validate_f3_migration_lineage(&conn, version)?;
         if version > SCHEMA_VERSION {
             return Err(Error::MigrationCompatibility);
         }
@@ -543,6 +602,10 @@ impl OrgStore {
                     "../migrations/039-task-chat-question-tools.sql"
                 ))
                 .map_err(storage)?;
+            }
+            if current < 40 {
+                tx.execute_batch(include_str!("../migrations/040-mailbox-rules.sql"))
+                    .map_err(storage)?;
             }
             tx.commit().map_err(storage)?;
         }
@@ -1489,6 +1552,32 @@ mod tests {
             ],
             "task_chat_questions",
         );
+
+        let (_dir, store, id, _token) = fixture();
+        let path = store
+            .root
+            .join("organizations")
+            .join(id.to_string())
+            .join("store.sqlite");
+        {
+            let org = store.open(id).unwrap();
+            org.conn
+                .execute_batch("DROP INDEX mailbox_rules_source; DROP INDEX mailbox_rules_room; DROP TABLE mailbox_rule_receipts; DROP TABLE mailbox_rules; PRAGMA user_version=40;")
+                .unwrap();
+        }
+        assert!(matches!(store.open(id), Err(Error::MigrationCompatibility)));
+        let conn = Connection::open(path).unwrap();
+        let current: i64 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(current, 40);
+        assert!(!conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='mailbox_rules')",
+                [],
+                |row| row.get::<_, bool>(0),
+            )
+            .unwrap());
     }
 
     #[test]
@@ -1547,6 +1636,9 @@ mod tests {
         fn question_tools_schema(conn: &Connection) {
             conn.execute_batch("CREATE TABLE task_chat_questions(question_id,task_id,room_id,agent_id,authorization_token_id,call_sequence,created_at); CREATE TABLE task_chat_question_suspensions(task_id,question_id,created_at);").unwrap();
         }
+        fn mailbox_schema(conn: &Connection) {
+            conn.execute_batch("CREATE TABLE mailbox_rules(id,host,port,transport,mailbox,username,credential_ciphertext,room_id,agent_id,authorization_token_id,created_by,enabled,uidvalidity,last_uid,revision,created_at,updated_at); CREATE INDEX mailbox_rules_room ON mailbox_rules(room_id,created_at,id); CREATE UNIQUE INDEX mailbox_rules_source ON mailbox_rules(host,port,mailbox,username); CREATE TABLE mailbox_rule_uidvalidity_history(rule_id,uidvalidity,created_by,reason,created_at); CREATE INDEX mailbox_rule_uidvalidity_history_rule ON mailbox_rule_uidvalidity_history(rule_id,created_at); CREATE TABLE mailbox_rule_receipts(rule_id,uidvalidity,uid,body_sha256,message_size_bytes,reason,outcome,message_id,task_id,received_at);").unwrap();
+        }
 
         let v35 = base();
         assert!(validate_f3_migration_lineage(&v35, 35).is_ok());
@@ -1587,6 +1679,18 @@ mod tests {
         chat_schema(&result38);
         delegation_schema(&result38);
         assert!(validate_f3_migration_lineage(&result38, 38).is_ok());
+
+        let schedule40 = base();
+        result_schema(&schedule40);
+        chat_schema(&schedule40);
+        delegation_schema(&schedule40);
+        question_tools_schema(&schedule40);
+        assert!(matches!(
+            validate_f3_migration_lineage(&schedule40, 40),
+            Err(Error::MigrationCompatibility)
+        ));
+        mailbox_schema(&schedule40);
+        assert!(validate_f3_migration_lineage(&schedule40, 40).is_ok());
 
         let wrong = base();
         wrong.execute_batch("CREATE TABLE agent_result_schema_assignments(agent_id,revision,updated_by); CREATE TABLE agent_result_schema_links(agent_id,schema_id); CREATE INDEX agent_result_schema_links_schema ON agent_result_schema_links(schema_id,agent_id);").unwrap();

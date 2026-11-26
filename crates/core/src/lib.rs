@@ -10,6 +10,7 @@ pub mod departments;
 pub mod diagnostics;
 pub mod endpoint;
 pub mod inefficiency;
+pub mod mail;
 pub mod preferences;
 pub mod results;
 pub mod routing;
@@ -24,6 +25,11 @@ pub use chat_questions::{
     ChatQuestionStatus,
 };
 pub use collaboration::{CollaborationTaskContext, OrganizationContext};
+pub use mail::{
+    MailCredentialRotation, MailCursorReset, MailHeaderMetadata, MailParseError, MailReceiptInput,
+    MailReceiptOutcome, MailReceiptReason, MailRuleCreate, MailRuleView, MailTransport,
+    ParsedMailMessage, UntrustedMailText, parse_bounded_mail,
+};
 pub use results::{
     AgentResultSchemaAssignment, ResultDocument, ResultFieldDefinition, ResultFieldType,
     ResultSchema, ResultSchemaDefinition,
