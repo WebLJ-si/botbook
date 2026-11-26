@@ -30,6 +30,8 @@ cargo test -p botbook-core runner_lease::tests
 cargo test -p botbook-store runner_lease_ledger::tests
 cargo test -p botbook-store worker_claim_attempt_is_internal_and_replaced_after_recovery
 cargo test -p botbook-daemon stale_worker_attempt_is_rejected_before_driver_call_after_restart
+cargo test -p botbook-store repeated_failures_and_oversized_inputs_are_metadata_only_and_observe_only
+cargo test -p botbook-api inefficiency_report_is_admin_only_and_never_exposes_task_content
 
 # Run every mandatory format, lint, workspace test, dependency and process check.
 sh scripts/check-core.sh
