@@ -36,10 +36,12 @@ mod telegram;
 mod telegram_delivery;
 mod tools;
 mod usage;
+mod webhooks;
 
 pub use tools::TaskToolCheckpoint;
+pub use webhooks::{InboundWebhook, InboundWebhookSetup, WebhookAccepted};
 
-const SCHEMA_VERSION: i64 = 37;
+const SCHEMA_VERSION: i64 = 38;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -382,6 +384,10 @@ impl OrgStore {
                     "../migrations/037-task-chat-question-tools.sql"
                 ))
                 .map_err(storage)?;
+            }
+            if current < 38 {
+                tx.execute_batch(include_str!("../migrations/038-inbound-webhooks.sql"))
+                    .map_err(storage)?;
             }
             tx.commit().map_err(storage)?;
         }

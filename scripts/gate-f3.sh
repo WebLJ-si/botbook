@@ -11,7 +11,7 @@ cargo test -p botbook-store history_idempotency_pagination_and_restart_preserve_
 cargo test -p botbook-store concurrent_dispatchers_persist_exactly_one_owner_per_message
 cargo test -p botbook-store shared_room_message_has_one_owner_and_only_that_task_is_claimable
 cargo test -p botbook-store message_owner_migration_backfills_deterministically_and_retires_only_pending_losers
-cargo test -p botbook-store migration_22_to_37_restores_route_indexes_and_task_results
+cargo test -p botbook-store migration_22_to_38_restores_route_indexes_and_task_results
 cargo test -p botbook-store chat_questions
 cargo test -p botbook-store task_question_intent_replays_after_restart_and_expiry_wakes_same_task
 cargo test -p botbook-api chat_questions_are_authenticated_bounded_and_one_time
