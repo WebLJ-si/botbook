@@ -7,6 +7,7 @@
 
 use crate::{Error, Result, Uuid};
 use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
+use std::fmt;
 
 pub const MAX_RUNNER_LEASE_TTL_SECONDS: u64 = 600;
 
@@ -60,6 +61,7 @@ impl<'de> Deserialize<'de> for RunnerClaimsFingerprint {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RunnerCapabilityClaims {
+    /// Version 2 adds the execution-attempt binding to the signed scope.
     pub version: u16,
     /// Stable identifier of the one intended broker instance.
     pub audience: Uuid,
@@ -67,6 +69,8 @@ pub struct RunnerCapabilityClaims {
     pub jti: Uuid,
     pub organization_id: Uuid,
     pub task_id: Uuid,
+    /// Exact durable execution attempt started for this task/profile.
+    pub attempt_id: Uuid,
     pub profile_id: Uuid,
     pub request_fingerprint: RunnerClaimsFingerprint,
     pub policy_id: RunnerPolicyId,
@@ -83,11 +87,12 @@ impl RunnerCapabilityClaims {
         expected_request_fingerprint: &RunnerClaimsFingerprint,
         now_unix_seconds: u64,
     ) -> Result<()> {
-        if self.version != 1
+        if self.version != 2
             || self.audience.is_nil()
             || self.jti.is_nil()
             || self.organization_id.is_nil()
             || self.task_id.is_nil()
+            || self.attempt_id.is_nil()
             || self.profile_id.is_nil()
             || self.expires_at_unix_seconds <= self.issued_at_unix_seconds
             || self
@@ -108,12 +113,20 @@ impl RunnerCapabilityClaims {
     }
 }
 
-const RUNNER_CAPABILITY_DOMAIN: &[u8] = b"botbook-runner-capability-v1\0";
+const RUNNER_CAPABILITY_DOMAIN: &[u8] = b"botbook-runner-capability-v2\0";
 
 /// Canonical lower-case hexadecimal Ed25519 signature (64 bytes / 128 hex chars).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Clone, PartialEq, Eq, Serialize)]
 #[serde(transparent)]
 pub struct RunnerCapabilitySignature(String);
+
+impl fmt::Debug for RunnerCapabilitySignature {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("RunnerCapabilitySignature")
+            .field(&"[REDACTED]")
+            .finish()
+    }
+}
 
 impl RunnerCapabilitySignature {
     pub fn parse(value: &str) -> Result<Self> {
@@ -168,12 +181,20 @@ fn capability_message(key_id: Uuid, claims: &RunnerCapabilityClaims) -> Result<V
 
 /// Detached signature envelope. The key ID is checked against the operator's
 /// pinned key selection; the envelope cannot select its own verification key.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SignedRunnerCapability {
     pub key_id: Uuid,
     pub claims: RunnerCapabilityClaims,
     pub signature: RunnerCapabilitySignature,
+}
+
+impl fmt::Debug for SignedRunnerCapability {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SignedRunnerCapability")
+            .field("contents", &"[REDACTED]")
+            .finish()
+    }
 }
 
 impl SignedRunnerCapability {
@@ -453,11 +474,12 @@ mod tests {
 
     fn capability_claims(fingerprint: RunnerClaimsFingerprint) -> RunnerCapabilityClaims {
         RunnerCapabilityClaims {
-            version: 1,
+            version: 2,
             audience: Uuid::new_v4(),
             jti: Uuid::new_v4(),
             organization_id: Uuid::new_v4(),
             task_id: Uuid::new_v4(),
+            attempt_id: Uuid::new_v4(),
             profile_id: Uuid::new_v4(),
             request_fingerprint: fingerprint,
             policy_id: RunnerPolicyId::BotTaskV1,
@@ -488,6 +510,26 @@ mod tests {
                     .expect("canonical test signature"),
             },
             public_key,
+        )
+    }
+
+    fn assert_tampered_claim_rejected(
+        mut signed: SignedRunnerCapability,
+        public_key: &[u8; 32],
+        mutate: impl FnOnce(&mut RunnerCapabilityClaims),
+    ) -> bool {
+        mutate(&mut signed.claims);
+        let audience = signed.claims.audience;
+        let expected_fingerprint = signed.claims.request_fingerprint.clone();
+        matches!(
+            signed.verify_for(
+                signed.key_id,
+                public_key,
+                audience,
+                &expected_fingerprint,
+                399
+            ),
+            Err(Error::Unauthorized)
         )
     }
 
@@ -539,13 +581,16 @@ mod tests {
     fn capability_claim_schema_rejects_unknown_and_duplicate_fields() {
         let claims = capability_claims(fingerprint('b'));
         let value = serde_json::to_value(&claims).unwrap();
+        let mut legacy_shape = value.clone();
+        legacy_shape.as_object_mut().unwrap().remove("attempt_id");
+        assert!(serde_json::from_value::<RunnerCapabilityClaims>(legacy_shape).is_err());
         let mut extra = value.as_object().unwrap().clone();
         extra.insert("command".to_owned(), json!("sh -c id"));
         extra.insert("secret".to_owned(), json!("not-a-capability-field"));
         assert!(serde_json::from_value::<RunnerCapabilityClaims>(json!(extra)).is_err());
 
         let text = serde_json::to_string(&value).unwrap();
-        let duplicate = text.replace("\"version\":1", "\"version\":1,\"version\":1");
+        let duplicate = text.replace("\"version\":2", "\"version\":2,\"version\":2");
         assert!(serde_json::from_str::<RunnerCapabilityClaims>(&duplicate).is_err());
         assert!(
             serde_json::from_value::<RunnerCapabilityClaims>(json!({
@@ -562,6 +607,10 @@ mod tests {
             }))
             .is_err()
         );
+
+        let mut unknown_policy = value.as_object().unwrap().clone();
+        unknown_policy.insert("policy_id".to_owned(), json!("unlisted_policy"));
+        assert!(serde_json::from_value::<RunnerCapabilityClaims>(json!(unknown_policy)).is_err());
     }
 
     #[test]
@@ -616,6 +665,19 @@ mod tests {
             Err(Error::Unauthorized)
         ));
 
+        let mut changed_attempt = signed.clone();
+        changed_attempt.claims.attempt_id = Uuid::new_v4();
+        assert!(matches!(
+            changed_attempt.verify_for(
+                signed.key_id,
+                &public_key,
+                audience,
+                &expected_fingerprint,
+                399
+            ),
+            Err(Error::Unauthorized)
+        ));
+
         let mut invalid_signature = signed.clone();
         let mut hex = invalid_signature.signature.0.clone();
         let replacement = if hex.ends_with('0') { '1' } else { '0' };
@@ -632,6 +694,91 @@ mod tests {
             ),
             Err(Error::Unauthorized)
         ));
+    }
+
+    #[test]
+    fn signed_capability_rejects_tampering_for_each_signed_claim() {
+        let expected_fingerprint = fingerprint('d');
+        let claims = capability_claims(expected_fingerprint);
+        let (signed, public_key) = signed_capability(&[13_u8; 32], claims);
+        struct ClaimMutation {
+            field: &'static str,
+            apply: fn(&mut RunnerCapabilityClaims),
+        }
+        let mutations = [
+            ClaimMutation {
+                field: "audience",
+                apply: |claims| claims.audience = Uuid::new_v4(),
+            },
+            ClaimMutation {
+                field: "organization_id",
+                apply: |claims| claims.organization_id = Uuid::new_v4(),
+            },
+            ClaimMutation {
+                field: "task_id",
+                apply: |claims| claims.task_id = Uuid::new_v4(),
+            },
+            ClaimMutation {
+                field: "attempt_id",
+                apply: |claims| claims.attempt_id = Uuid::new_v4(),
+            },
+            ClaimMutation {
+                field: "profile_id",
+                apply: |claims| claims.profile_id = Uuid::new_v4(),
+            },
+            ClaimMutation {
+                field: "jti",
+                apply: |claims| claims.jti = Uuid::new_v4(),
+            },
+            ClaimMutation {
+                field: "request_fingerprint",
+                apply: |claims| claims.request_fingerprint = fingerprint('f'),
+            },
+            ClaimMutation {
+                field: "issued_at_unix_seconds",
+                apply: |claims| claims.issued_at_unix_seconds += 1,
+            },
+            ClaimMutation {
+                field: "expires_at_unix_seconds",
+                apply: |claims| claims.expires_at_unix_seconds += 1,
+            },
+        ];
+
+        for mutation in mutations {
+            assert!(
+                assert_tampered_claim_rejected(signed.clone(), &public_key, mutation.apply),
+                "tampered claim was accepted: {}",
+                mutation.field
+            );
+        }
+    }
+
+    #[test]
+    fn signed_capability_debug_redacts_signature_and_claim_identifiers() {
+        let expected_fingerprint = fingerprint('a');
+        let claims = capability_claims(expected_fingerprint.clone());
+        let identifiers = [
+            claims.audience,
+            claims.jti,
+            claims.organization_id,
+            claims.task_id,
+            claims.attempt_id,
+            claims.profile_id,
+        ];
+        let (signed, _) = signed_capability(&[21_u8; 32], claims);
+        let key_id = signed.key_id;
+        let signature = signed.signature.0.clone();
+
+        let signature_debug = format!("{:?}", signed.signature);
+        let capability_debug = format!("{signed:?}");
+        assert!(!signature_debug.contains(&signature));
+        assert!(!capability_debug.contains(&signature));
+        assert!(!capability_debug.contains(&key_id.to_string()));
+        assert!(!capability_debug.contains(expected_fingerprint.as_str()));
+        for identifier in identifiers {
+            assert!(!capability_debug.contains(&identifier.to_string()));
+        }
+        assert!(capability_debug.contains("REDACTED"));
     }
 
     #[test]

@@ -9,8 +9,9 @@ use botbook_core::{
     },
 };
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
+use std::fmt;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct RunnerLeaseLedgerEntry {
     pub lease: RunnerLease,
     pub organization_id: Uuid,
@@ -20,6 +21,15 @@ pub struct RunnerLeaseLedgerEntry {
     pub profile_id: Uuid,
     pub jti: Uuid,
     pub policy_id: RunnerPolicyId,
+}
+
+impl fmt::Debug for RunnerLeaseLedgerEntry {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RunnerLeaseLedgerEntry")
+            .field("state", &self.lease.state)
+            .field("revision", &self.lease.revision)
+            .finish_non_exhaustive()
+    }
 }
 
 fn state_key(state: RunnerLeaseState) -> &'static str {
@@ -173,7 +183,11 @@ fn scope_for_task(tx: &Transaction<'_>, claims: &RunnerCapabilityClaims) -> Resu
         )
         .optional()
         .map_err(storage)?;
-    attempt.map(uuid).transpose()?.ok_or(Error::Conflict)
+    let attempt_id = attempt.map(uuid).transpose()?.ok_or(Error::Conflict)?;
+    if attempt_id != claims.attempt_id {
+        return Err(Error::Forbidden);
+    }
+    Ok(attempt_id)
 }
 
 fn ensure_actor(tx: &Transaction<'_>, actor: &Principal) -> Result<()> {
@@ -488,11 +502,12 @@ fn validate_request_shape(request: &RunnerLeaseStartRequest) -> Result<()> {
 }
 
 fn validate_claim_shape(claims: &RunnerCapabilityClaims, now: u64) -> Result<()> {
-    if claims.version != 1
+    if claims.version != 2
         || claims.audience.is_nil()
         || claims.jti.is_nil()
         || claims.organization_id.is_nil()
         || claims.task_id.is_nil()
+        || claims.attempt_id.is_nil()
         || claims.profile_id.is_nil()
         || claims.expires_at_unix_seconds <= claims.issued_at_unix_seconds
         || claims
@@ -547,6 +562,15 @@ mod tests {
             .unwrap();
         let claimed = db.claim().unwrap().unwrap();
         assert_eq!(claimed.id, task.id);
+        let active_attempt: String = db
+            .conn
+            .query_row(
+                "SELECT id FROM execution_attempts WHERE task_id=?1 AND state='running'",
+                [task.id.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let attempt_id = Uuid::parse_str(&active_attempt).unwrap();
         let now = now().unwrap();
         let issued_at = u64::try_from(now).unwrap();
         let fingerprint =
@@ -559,11 +583,12 @@ mod tests {
             expires_at_unix_seconds: issued_at + 60,
         };
         let claims = RunnerCapabilityClaims {
-            version: 1,
+            version: 2,
             audience: Uuid::new_v4(),
             jti: Uuid::new_v4(),
             organization_id: org_id,
             task_id: task.id,
+            attempt_id,
             profile_id: task.profile_id,
             request_fingerprint: fingerprint,
             policy_id: RunnerPolicyId::BotTaskV1,
@@ -622,6 +647,13 @@ mod tests {
         db.start_runner_lease_at(&f.actor, &f.request, &f.claims, f.now)
             .unwrap();
 
+        let mut attempt_replay = f.claims.clone();
+        attempt_replay.attempt_id = Uuid::new_v4();
+        assert!(matches!(
+            db.start_runner_lease_at(&f.actor, &f.request, &attempt_replay, f.now + 1),
+            Err(Error::Forbidden)
+        ));
+
         let mut changed = f.claims.clone();
         let new_fingerprint =
             RunnerClaimsFingerprint::parse(&format!("sha256:{}", "b".repeat(64))).unwrap();
@@ -654,6 +686,13 @@ mod tests {
     fn scope_and_live_actor_are_revalidated_inside_write() {
         let f = fixture();
         let mut db = f.store.open(f.org_id).unwrap();
+        let mut wrong_attempt = f.claims.clone();
+        wrong_attempt.attempt_id = Uuid::new_v4();
+        assert!(matches!(
+            db.start_runner_lease_at(&f.actor, &f.request, &wrong_attempt, f.now),
+            Err(Error::Forbidden)
+        ));
+
         let mut wrong_profile = f.claims.clone();
         wrong_profile.profile_id = Uuid::new_v4();
         assert!(matches!(
@@ -676,6 +715,67 @@ mod tests {
             .query_row("SELECT count(*) FROM runner_lease_ledger", [], |r| r.get(0))
             .unwrap();
         assert_eq!(count, 0);
+    }
+
+    #[test]
+    fn stale_attempt_after_recovery_is_rejected() {
+        let f = fixture();
+        let mut db = f.store.open(f.org_id).unwrap();
+
+        assert_eq!(db.recover().unwrap(), 1);
+        let reclaimed = db.claim().unwrap().unwrap();
+        assert_eq!(reclaimed.id, f.task_id);
+
+        let active_attempt: String = db
+            .conn
+            .query_row(
+                "SELECT id FROM execution_attempts WHERE task_id=?1 AND state='running'",
+                [f.task_id.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_ne!(
+            Uuid::parse_str(&active_attempt).unwrap(),
+            f.claims.attempt_id
+        );
+
+        assert!(matches!(
+            db.start_runner_lease_at(&f.actor, &f.request, &f.claims, f.now),
+            Err(Error::Forbidden)
+        ));
+        let leases: i64 = db
+            .conn
+            .query_row("SELECT count(*) FROM runner_lease_ledger", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(leases, 0);
+    }
+
+    #[test]
+    fn ledger_entry_debug_omits_attempt_and_capability_identifiers() {
+        let f = fixture();
+        let mut db = f.store.open(f.org_id).unwrap();
+        let (entry, _) = db
+            .start_runner_lease_at(&f.actor, &f.request, &f.claims, f.now)
+            .unwrap();
+
+        let rendered = format!("{entry:?}");
+        for sensitive in [
+            entry.lease.lease_id,
+            entry.lease.idempotency_key,
+            entry.organization_id,
+            entry.audience_id,
+            entry.task_id,
+            entry.attempt_id,
+            entry.profile_id,
+            entry.jti,
+        ] {
+            assert!(!rendered.contains(&sensitive.to_string()));
+        }
+        assert!(!rendered.contains(f.request.claims_fingerprint.as_str()));
+        assert!(rendered.contains("state"));
+        assert!(rendered.contains("revision"));
     }
 
     #[test]
