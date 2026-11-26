@@ -9,12 +9,13 @@ use botbook_core::{
 };
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 
-pub(super) fn start(tx: &Transaction<'_>, task: Uuid, profile: Uuid) -> Result<()> {
-    let changed=tx.execute("INSERT INTO execution_attempts(id,task_id,agent_id,profile_id,driver_kind,state,started_at,measurement,pricing_revision,input_eur_micros_per_million,cached_input_eur_micros_per_million,output_eur_micros_per_million) SELECT ?1,t.id,t.agent_id,p.id,CASE WHEN json_extract(t.execution,'$.kind')='mechanical' THEN 'mechanical' ELSE p.kind END,'running',?2,CASE WHEN json_extract(t.execution,'$.kind')='mechanical' OR p.kind='mock' THEN 'not_applicable' ELSE 'unavailable' END,rate.revision,rate.input_eur_micros_per_million,rate.cached_input_eur_micros_per_million,rate.output_eur_micros_per_million FROM tasks t JOIN profiles p ON p.id=?4 LEFT JOIN profile_token_prices rate ON rate.profile_id=p.id WHERE t.id=?3 AND t.state='running'",params![Uuid::new_v4().to_string(),now()?,task.to_string(),profile.to_string()]).map_err(storage)?;
+pub(super) fn start(tx: &Transaction<'_>, task: Uuid, profile: Uuid) -> Result<Uuid> {
+    let attempt_id = Uuid::new_v4();
+    let changed=tx.execute("INSERT INTO execution_attempts(id,task_id,agent_id,profile_id,driver_kind,state,started_at,measurement,pricing_revision,input_eur_micros_per_million,cached_input_eur_micros_per_million,output_eur_micros_per_million) SELECT ?1,t.id,t.agent_id,p.id,CASE WHEN json_extract(t.execution,'$.kind')='mechanical' THEN 'mechanical' ELSE p.kind END,'running',?2,CASE WHEN json_extract(t.execution,'$.kind')='mechanical' OR p.kind='mock' THEN 'not_applicable' ELSE 'unavailable' END,rate.revision,rate.input_eur_micros_per_million,rate.cached_input_eur_micros_per_million,rate.output_eur_micros_per_million FROM tasks t JOIN profiles p ON p.id=?4 LEFT JOIN profile_token_prices rate ON rate.profile_id=p.id WHERE t.id=?3 AND t.state='running'",params![attempt_id.to_string(),now()?,task.to_string(),profile.to_string()]).map_err(storage)?;
     if changed != 1 {
         return Err(Error::Conflict);
     }
-    Ok(())
+    Ok(attempt_id)
 }
 
 const MAX_RATE_MICROS_PER_MILLION: u64 = 1_000_000_000_000;

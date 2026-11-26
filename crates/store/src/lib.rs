@@ -337,6 +337,28 @@ pub struct OrgStore {
     folder: PathBuf,
     key: std::sync::Arc<botbook_auth::crypto::VaultKey>,
 }
+
+/// Internal queue handoff carrying the durable execution-attempt identity.
+/// It is deliberately not serializable and is not part of the API/model task.
+#[derive(Debug)]
+pub struct WorkerTaskClaim {
+    task: Task,
+    attempt_id: Uuid,
+}
+
+impl WorkerTaskClaim {
+    pub fn into_parts(self) -> (Task, Uuid) {
+        (self.task, self.attempt_id)
+    }
+
+    pub fn task(&self) -> &Task {
+        &self.task
+    }
+
+    pub fn attempt_id(&self) -> Uuid {
+        self.attempt_id
+    }
+}
 impl OrgStore {
     pub fn organization(&self, actor: &Principal) -> Result<(Uuid, String)> {
         actor.read(true)?;
@@ -847,7 +869,16 @@ impl OrgStore {
         tx.commit().map_err(storage)?;
         Ok(n)
     }
+    /// Compatibility task-only claim. Daemon workers should use
+    /// `claim_for_worker` to retain the private attempt identity.
     pub fn claim(&mut self) -> Result<Option<Task>> {
+        self.claim_for_worker()
+            .map(|claim| claim.map(|claim| claim.task))
+    }
+
+    /// Claim work with its non-serialized execution-attempt identity for the
+    /// internal daemon worker. The attempt is created in the same transaction.
+    pub fn claim_for_worker(&mut self) -> Result<Option<WorkerTaskClaim>> {
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -1041,10 +1072,31 @@ impl OrgStore {
         sessions::capture(&tx, id)?;
         collaboration::freeze_organization_context(&tx, id)?;
         let (candidate_profile, _, _) = routes::current_candidate(&tx, id)?;
-        usage::start(&tx, id, candidate_profile)?;
+        let attempt_id = usage::start(&tx, id, candidate_profile)?;
         tx.commit().map_err(storage)?;
-        Ok(Some(task))
+        Ok(Some(WorkerTaskClaim { task, attempt_id }))
     }
+    /// Fail closed if an internal worker context no longer names the active
+    /// attempt for a running task. This is consistency validation, not actor auth.
+    pub fn validate_worker_attempt(&self, task_id: Uuid, attempt_id: Uuid) -> Result<()> {
+        let current: bool = self
+            .conn
+            .query_row(
+                "SELECT EXISTS(
+                    SELECT 1 FROM tasks t JOIN execution_attempts a ON a.task_id=t.id
+                    WHERE t.id=?1 AND t.state='running' AND a.id=?2 AND a.state='running'
+                )",
+                params![task_id.to_string(), attempt_id.to_string()],
+                |row| row.get(0),
+            )
+            .map_err(storage)?;
+        if current {
+            Ok(())
+        } else {
+            Err(Error::Conflict)
+        }
+    }
+
     pub fn complete(&mut self, task: Uuid, output: &str) -> Result<()> {
         let tx = self
             .conn
@@ -1338,6 +1390,36 @@ mod tests {
             .execute("UPDATE audit SET action='tampered' WHERE seq=2", [])
             .unwrap();
         assert!(matches!(org.verify_audit(), Err(Error::AuditInvalid)));
+    }
+
+    #[test]
+    fn worker_claim_attempt_is_internal_and_replaced_after_recovery() {
+        let (_dir, store, id, token) = fixture();
+        let mut org = store.open(id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let task = org
+            .enqueue(&actor, "internal attempt", false, false, "attempt-key")
+            .unwrap();
+        let first = org.claim_for_worker().unwrap().unwrap();
+        let (claimed_task, first_attempt) = first.into_parts();
+        assert_eq!(claimed_task.id, task.id);
+        org.validate_worker_attempt(task.id, first_attempt).unwrap();
+        let serialized = serde_json::to_value(&claimed_task).unwrap();
+        assert!(serialized.get("attempt_id").is_none());
+        drop(org);
+
+        let mut org = store.open(id).unwrap();
+        assert_eq!(org.recover().unwrap(), 1);
+        let second = org.claim_for_worker().unwrap().unwrap();
+        let (reclaimed_task, second_attempt) = second.into_parts();
+        assert_eq!(reclaimed_task.id, task.id);
+        assert_ne!(first_attempt, second_attempt);
+        assert!(matches!(
+            org.validate_worker_attempt(task.id, first_attempt),
+            Err(Error::Conflict)
+        ));
+        org.validate_worker_attempt(task.id, second_attempt)
+            .unwrap();
     }
     #[test]
     fn tenant_roles_scopes_and_approvals() {

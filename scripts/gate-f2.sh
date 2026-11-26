@@ -2,6 +2,11 @@
 set -eu
 cd "$(dirname "$0")/.."
 
+# Static safety guard only: this checkout must not wire runner controls or
+# direct container authority into API/daemon process-launch surfaces.
+sh scripts/check-f2-runner-default-off.sh --check
+sh scripts/test-check-f2-runner-default-off.sh
+
 # These focused checks map to the F2 mock/local acceptance: four isolated vendor
 # profiles, durable conversation handoff, and a local OpenAI-compatible fallback.
 cargo test -p botbook-store codex_and_claude_profiles_have_isolated_paths_and_owner_scope
@@ -23,6 +28,8 @@ cargo test -p botbook-store only_new_agents_default_to_cost_aware_and_frozen_rou
 cargo test -p botbook-api route_settings_require_admin_and_use_optimistic_revision
 cargo test -p botbook-core runner_lease::tests
 cargo test -p botbook-store runner_lease_ledger::tests
+cargo test -p botbook-store worker_claim_attempt_is_internal_and_replaced_after_recovery
+cargo test -p botbook-daemon stale_worker_attempt_is_rejected_before_driver_call_after_restart
 
 # Run every mandatory format, lint, workspace test, dependency and process check.
 sh scripts/check-core.sh
@@ -36,5 +43,6 @@ printf '%s\n' 'COULD NOT TEST: verified provider subscription expiry metadata/al
 printf '%s\n' 'NOT DONE: no safe narrow optional bot-container runner was selected; the server must not gain Docker socket/privileged host access.'
 printf '%s\n' 'PARTIAL: the tenant-local metadata lease ledger has nine focused passing tests and workspace checks; it is not an independent broker authorization boundary or workload runtime.'
 printf '%s\n' 'PARTIAL: core reducer/capability contracts and the store metadata ledger model bounded transitions and replay; no trusted issuer setup, independent tenant authorization, broker transport, workload start/stop, runtime revocation, reconciliation, or host enforcement exists.'
+printf '%s\n' 'PARTIAL: daemon carries the persisted attempt ID internally and rejects stale worker contexts; no authenticated task cancellation or atomic lease revocation/cleanup transaction exists.'
 printf '%s\n' 'NOT DONE: internal F2 requirements remain; this gate intentionally exits nonzero until they are implemented and verified.'
 exit 1
