@@ -1,5 +1,11 @@
--- Provisional standalone F2 migration. Renumber to 044 when stacking
--- schedules040, webhooks041, mail042, and remote-desktop043.
+-- Provisional standalone F2 migration (local schema version 40 only).
+-- COLLISION WARNING: Migration number 040 collides with F4 (migrations
+-- 040-049: schedules, webhooks, mail, etc.) and F5 (migrations 040-*:
+-- remote-desktop, channels, etc.). Do NOT apply or stack these branch-local
+-- 040+ migration sequences together as-is on a shared database. During final
+-- cross-phase integration, renumber this runner-lease-ledger migration after
+-- the reconciled F4/F5 migration sequence and update PRAGMA user_version and
+-- crates/store/src/lib.rs accordingly.
 CREATE TABLE runner_lease_ledger (
     lease_id TEXT PRIMARY KEY,
     organization_id TEXT NOT NULL REFERENCES organization(id),

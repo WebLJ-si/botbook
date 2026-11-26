@@ -7,6 +7,7 @@
 
 use crate::{Error, Result, Uuid};
 use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
+use std::fmt;
 
 pub const MAX_RUNNER_LEASE_TTL_SECONDS: u64 = 600;
 
@@ -106,8 +107,11 @@ impl RunnerStaticPolicy {
 
 /// Strict, data-only workload request. Runtime image selection is intentionally
 /// absent; a future broker resolves it from independently trusted static policy.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+///
+/// This public type intentionally does not implement `Deserialize`: decoding
+/// must go through [`RunnerStartRequest::parse_json_frame`] so the frame limit
+/// is applied before Serde allocates strings or nested values.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RunnerStartRequest {
     pub version: u16,
     pub idempotency_key: Uuid,
@@ -125,6 +129,49 @@ pub struct RunnerStartRequest {
     pub expires_at_unix_seconds: u64,
 }
 
+/// Serde representation used only after the public parser has checked the
+/// complete frame size. Keeping this type private prevents callers from
+/// bypassing that pre-allocation bound with `serde_json::from_slice`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BoundedRunnerStartRequestWire {
+    version: u16,
+    idempotency_key: Uuid,
+    organization_id: Uuid,
+    task_id: Uuid,
+    attempt_id: Uuid,
+    profile_id: Uuid,
+    policy_id: RunnerPolicyId,
+    resource_class: RunnerResourceClass,
+    network_policy: RunnerNetworkPolicy,
+    input_digest: RunnerSha256Digest,
+    input_size_bytes: u64,
+    max_output_bytes: u64,
+    issued_at_unix_seconds: u64,
+    expires_at_unix_seconds: u64,
+}
+
+impl From<BoundedRunnerStartRequestWire> for RunnerStartRequest {
+    fn from(wire: BoundedRunnerStartRequestWire) -> Self {
+        Self {
+            version: wire.version,
+            idempotency_key: wire.idempotency_key,
+            organization_id: wire.organization_id,
+            task_id: wire.task_id,
+            attempt_id: wire.attempt_id,
+            profile_id: wire.profile_id,
+            policy_id: wire.policy_id,
+            resource_class: wire.resource_class,
+            network_policy: wire.network_policy,
+            input_digest: wire.input_digest,
+            input_size_bytes: wire.input_size_bytes,
+            max_output_bytes: wire.max_output_bytes,
+            issued_at_unix_seconds: wire.issued_at_unix_seconds,
+            expires_at_unix_seconds: wire.expires_at_unix_seconds,
+        }
+    }
+}
+
 /// Match to code-owned static policy only; not an authorization result, image
 /// pull instruction, or evidence of enforcement. It cannot be deserialized.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -138,12 +185,39 @@ pub struct RunnerPolicyBinding {
     pub max_output_bytes: u64,
 }
 
+/// A request whose stable claim shape and declared input digest/size were
+/// checked against one supplied byte slice. It does not retain those bytes or
+/// prove a later runtime consumes the same slice.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValidatedRunnerStartRequest {
+    request: RunnerStartRequest,
+}
+
+impl ValidatedRunnerStartRequest {
+    /// Resolve only against a core-owned immutable policy catalog. No approved
+    /// production image is provisioned yet, so this currently fails closed.
+    pub fn resolve_static_policy(&self, now_unix_seconds: u64) -> Result<RunnerPolicyBinding> {
+        resolve_request_with_static_policies(
+            &self.request,
+            trusted_static_policy_catalog(),
+            now_unix_seconds,
+        )
+    }
+}
+
 impl RunnerStartRequest {
     /// Parse a bounded JSON request frame. Oversized input is rejected before
-    /// JSON deserialization; parser errors are reduced to a non-content error.
+    /// JSON deserialization; parser errors and invalid stable claim shapes are
+    /// reduced to a non-content error.
     pub fn parse_json_frame(frame: &[u8]) -> Result<Self> {
         parse_bounded_runner_start_frame_with(frame, |bounded| {
-            serde_json::from_slice(bounded).map_err(|_| Error::InvalidInput)
+            serde_json::from_slice::<BoundedRunnerStartRequestWire>(bounded)
+                .map(Into::into)
+                .map_err(|_| Error::InvalidInput)
+                .and_then(|request| {
+                    validate_runner_start_request_shape(&request)?;
+                    Ok(request)
+                })
         })
     }
 
@@ -172,15 +246,14 @@ impl RunnerStartRequest {
         Ok(())
     }
 
-    /// Resolve only against a core-owned immutable policy catalog. No approved
-    /// production image is provisioned yet, so the catalog is currently empty
-    /// and this method fails closed for every request.
-    pub fn resolve_static_policy(&self, now_unix_seconds: u64) -> Result<RunnerPolicyBinding> {
-        resolve_request_with_static_policies(
-            self,
-            trusted_static_policy_catalog(),
-            now_unix_seconds,
-        )
+    /// Return an opaque receipt only after stable claim shape and the exact
+    /// supplied input byte length/SHA-256 have both been checked.
+    pub fn validate_input_bundle(&self, input: &[u8]) -> Result<ValidatedRunnerStartRequest> {
+        validate_runner_start_request_shape(self)?;
+        self.validate_input_bytes(input)?;
+        Ok(ValidatedRunnerStartRequest {
+            request: self.clone(),
+        })
     }
 }
 
@@ -206,22 +279,8 @@ fn resolve_request_with_static_policies(
     static_policies: &[RunnerStaticPolicy],
     now_unix_seconds: u64,
 ) -> Result<RunnerPolicyBinding> {
-    if request.version != 1
-        || request.idempotency_key.is_nil()
-        || request.organization_id.is_nil()
-        || request.task_id.is_nil()
-        || request.attempt_id.is_nil()
-        || request.profile_id.is_nil()
-        || request.input_size_bytes == 0
-        || request.input_size_bytes > MAX_RUNNER_START_INPUT_BYTES
-        || request.max_output_bytes == 0
-        || request.max_output_bytes > MAX_RUNNER_START_OUTPUT_BYTES
-        || request.expires_at_unix_seconds <= request.issued_at_unix_seconds
-        || request
-            .expires_at_unix_seconds
-            .checked_sub(request.issued_at_unix_seconds)
-            .is_none_or(|ttl| ttl > MAX_RUNNER_LEASE_TTL_SECONDS)
-        || request.issued_at_unix_seconds > now_unix_seconds
+    validate_runner_start_request_shape(request)?;
+    if request.issued_at_unix_seconds > now_unix_seconds
         || request.expires_at_unix_seconds <= now_unix_seconds
         || static_policies.len() > MAX_STATIC_RUNNER_POLICIES
     {
@@ -259,6 +318,31 @@ fn resolve_request_with_static_policies(
         input_size_bytes: request.input_size_bytes,
         max_output_bytes: request.max_output_bytes,
     })
+}
+
+/// Reject stable contract violations before a parsed request can be handed to
+/// a future transport or broker. Freshness against wall-clock time and policy
+/// authorization remain separate checks in the resolver.
+fn validate_runner_start_request_shape(request: &RunnerStartRequest) -> Result<()> {
+    if request.version != 1
+        || request.idempotency_key.is_nil()
+        || request.organization_id.is_nil()
+        || request.task_id.is_nil()
+        || request.attempt_id.is_nil()
+        || request.profile_id.is_nil()
+        || request.input_size_bytes == 0
+        || request.input_size_bytes > MAX_RUNNER_START_INPUT_BYTES
+        || request.max_output_bytes == 0
+        || request.max_output_bytes > MAX_RUNNER_START_OUTPUT_BYTES
+        || request.expires_at_unix_seconds <= request.issued_at_unix_seconds
+        || request
+            .expires_at_unix_seconds
+            .checked_sub(request.issued_at_unix_seconds)
+            .is_none_or(|ttl| ttl > MAX_RUNNER_LEASE_TTL_SECONDS)
+    {
+        return Err(Error::InvalidInput);
+    }
+    Ok(())
 }
 
 /*
@@ -319,6 +403,7 @@ impl<'de> Deserialize<'de> for RunnerClaimsFingerprint {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RunnerCapabilityClaims {
+    /// Version 2 adds the execution-attempt binding to the signed scope.
     pub version: u16,
     /// Stable identifier of the one intended broker instance.
     pub audience: Uuid,
@@ -326,6 +411,8 @@ pub struct RunnerCapabilityClaims {
     pub jti: Uuid,
     pub organization_id: Uuid,
     pub task_id: Uuid,
+    /// Exact durable execution attempt started for this task/profile.
+    pub attempt_id: Uuid,
     pub profile_id: Uuid,
     pub request_fingerprint: RunnerClaimsFingerprint,
     pub policy_id: RunnerPolicyId,
@@ -342,11 +429,12 @@ impl RunnerCapabilityClaims {
         expected_request_fingerprint: &RunnerClaimsFingerprint,
         now_unix_seconds: u64,
     ) -> Result<()> {
-        if self.version != 1
+        if self.version != 2
             || self.audience.is_nil()
             || self.jti.is_nil()
             || self.organization_id.is_nil()
             || self.task_id.is_nil()
+            || self.attempt_id.is_nil()
             || self.profile_id.is_nil()
             || self.expires_at_unix_seconds <= self.issued_at_unix_seconds
             || self
@@ -367,12 +455,20 @@ impl RunnerCapabilityClaims {
     }
 }
 
-const RUNNER_CAPABILITY_DOMAIN: &[u8] = b"botbook-runner-capability-v1\0";
+const RUNNER_CAPABILITY_DOMAIN: &[u8] = b"botbook-runner-capability-v2\0";
 
 /// Canonical lower-case hexadecimal Ed25519 signature (64 bytes / 128 hex chars).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Clone, PartialEq, Eq, Serialize)]
 #[serde(transparent)]
 pub struct RunnerCapabilitySignature(String);
+
+impl fmt::Debug for RunnerCapabilitySignature {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("RunnerCapabilitySignature")
+            .field(&"[REDACTED]")
+            .finish()
+    }
+}
 
 impl RunnerCapabilitySignature {
     pub fn parse(value: &str) -> Result<Self> {
@@ -427,12 +523,20 @@ fn capability_message(key_id: Uuid, claims: &RunnerCapabilityClaims) -> Result<V
 
 /// Detached signature envelope. The key ID is checked against the operator's
 /// pinned key selection; the envelope cannot select its own verification key.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SignedRunnerCapability {
     pub key_id: Uuid,
     pub claims: RunnerCapabilityClaims,
     pub signature: RunnerCapabilitySignature,
+}
+
+impl fmt::Debug for SignedRunnerCapability {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SignedRunnerCapability")
+            .field("contents", &"[REDACTED]")
+            .finish()
+    }
 }
 
 impl SignedRunnerCapability {
@@ -828,6 +932,11 @@ mod tests {
     use serde_json::json;
     use std::collections::HashMap;
 
+    fn start_frame_rejects(value: &impl serde::Serialize) -> bool {
+        serde_json::to_vec(value)
+            .is_ok_and(|frame| RunnerStartRequest::parse_json_frame(&frame).is_err())
+    }
+
     #[derive(Default)]
     struct FakeBroker {
         leases: HashMap<Uuid, RunnerLease>,
@@ -899,11 +1008,12 @@ mod tests {
 
     fn capability_claims(fingerprint: RunnerClaimsFingerprint) -> RunnerCapabilityClaims {
         RunnerCapabilityClaims {
-            version: 1,
+            version: 2,
             audience: Uuid::new_v4(),
             jti: Uuid::new_v4(),
             organization_id: Uuid::new_v4(),
             task_id: Uuid::new_v4(),
+            attempt_id: Uuid::new_v4(),
             profile_id: Uuid::new_v4(),
             request_fingerprint: fingerprint,
             policy_id: RunnerPolicyId::BotTaskV1,
@@ -969,12 +1079,19 @@ mod tests {
 
     #[test]
     fn runner_start_request_resolves_image_only_from_static_policy() {
-        let request = start_request();
+        let mut request = start_request();
+        request.input_digest = RunnerSha256Digest::parse(
+            "sha256:2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881",
+        )
+        .expect("known SHA-256 digest for test byte");
         let policy = static_policy(RunnerPolicyId::BotTaskV1, RunnerResourceClass::Small, 'b');
         let serialized = serde_json::to_value(&request).expect("serialize request");
         assert!(serialized.get("image_digest").is_none());
+        let validated = request
+            .validate_input_bundle(b"x")
+            .expect("input-bound validation receipt");
         assert!(matches!(
-            request.resolve_static_policy(100),
+            validated.resolve_static_policy(100),
             Err(Error::DriverUnavailable)
         ));
         let resolved = request
@@ -990,7 +1107,7 @@ mod tests {
             "image_digest".to_owned(),
             json!(format!("sha256:{}", "c".repeat(64))),
         );
-        assert!(serde_json::from_value::<RunnerStartRequest>(json!(with_image_selection)).is_err());
+        assert!(start_frame_rejects(&json!(with_image_selection)));
 
         let alternate_resource = static_policy(
             RunnerPolicyId::BotTaskV1,
@@ -1060,6 +1177,57 @@ mod tests {
     }
 
     #[test]
+    fn runner_start_parser_rejects_invalid_claim_shape_before_policy_resolution() {
+        let request = start_request();
+        let mut invalid_requests = Vec::new();
+
+        let mut invalid = request.clone();
+        invalid.version = 2;
+        invalid_requests.push(invalid);
+        for field in 0..5 {
+            let mut invalid = request.clone();
+            match field {
+                0 => invalid.idempotency_key = Uuid::nil(),
+                1 => invalid.organization_id = Uuid::nil(),
+                2 => invalid.task_id = Uuid::nil(),
+                3 => invalid.attempt_id = Uuid::nil(),
+                _ => invalid.profile_id = Uuid::nil(),
+            }
+            invalid_requests.push(invalid);
+        }
+
+        for size in [0, MAX_RUNNER_START_INPUT_BYTES + 1] {
+            let mut invalid = request.clone();
+            invalid.input_size_bytes = size;
+            invalid_requests.push(invalid);
+        }
+        for size in [0, MAX_RUNNER_START_OUTPUT_BYTES + 1] {
+            let mut invalid = request.clone();
+            invalid.max_output_bytes = size;
+            invalid_requests.push(invalid);
+        }
+        for (issued, expires) in [(100, 100), (100, 100 + MAX_RUNNER_LEASE_TTL_SECONDS + 1)] {
+            let mut invalid = request.clone();
+            invalid.issued_at_unix_seconds = issued;
+            invalid.expires_at_unix_seconds = expires;
+            invalid_requests.push(invalid);
+        }
+
+        for invalid in invalid_requests {
+            let frame = serde_json::to_vec(&invalid).expect("serialize invalid request");
+            assert!(RunnerStartRequest::parse_json_frame(&frame).is_err());
+        }
+
+        // A structurally valid but stale request remains parseable; only the
+        // resolver can judge freshness because it receives the current time.
+        let mut stale = request;
+        stale.issued_at_unix_seconds = 1;
+        stale.expires_at_unix_seconds = 2;
+        let frame = serde_json::to_vec(&stale).expect("serialize stale request");
+        assert!(RunnerStartRequest::parse_json_frame(&frame).is_ok());
+    }
+
+    #[test]
     fn runner_start_input_bytes_require_exact_sha256_and_size() {
         let mut request = start_request();
         request.input_digest = RunnerSha256Digest::parse(
@@ -1090,6 +1258,33 @@ mod tests {
     }
 
     #[test]
+    fn runner_start_input_bundle_receipt_requires_matching_shape_digest_and_size() {
+        let mut request = start_request();
+        request.input_digest = RunnerSha256Digest::parse(
+            "sha256:2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881",
+        )
+        .expect("known SHA-256 digest for test byte");
+        assert!(request.validate_input_bundle(b"x").is_ok());
+        assert!(matches!(
+            request.validate_input_bundle(b"y"),
+            Err(Error::InvalidInput)
+        ));
+
+        request.input_size_bytes = 2;
+        assert!(matches!(
+            request.validate_input_bundle(b"x"),
+            Err(Error::InvalidInput)
+        ));
+
+        request.input_size_bytes = 1;
+        request.task_id = Uuid::nil();
+        assert!(matches!(
+            request.validate_input_bundle(b"x"),
+            Err(Error::InvalidInput)
+        ));
+    }
+
+    #[test]
     fn runner_start_json_rejects_execution_fields_unknown_enums_and_duplicates() {
         let request = start_request();
         let value = serde_json::to_value(&request).expect("serialize request");
@@ -1114,12 +1309,12 @@ mod tests {
         ] {
             let mut extra = object.clone();
             extra.insert(field.to_owned(), field_value);
-            assert!(serde_json::from_value::<RunnerStartRequest>(json!(extra)).is_err());
+            assert!(start_frame_rejects(&json!(extra)));
         }
 
         let text = serde_json::to_string(&value).expect("serialize request JSON");
         let duplicate_version = text.replace("\"version\":1", "\"version\":1,\"version\":1");
-        assert!(serde_json::from_str::<RunnerStartRequest>(&duplicate_version).is_err());
+        assert!(RunnerStartRequest::parse_json_frame(duplicate_version.as_bytes()).is_err());
         let resource_field = format!(
             "\"resource_class\":{}",
             serde_json::to_string(&RunnerResourceClass::Small).expect("resource JSON")
@@ -1129,17 +1324,17 @@ mod tests {
             &format!("{resource_field},{resource_field}"),
             1,
         );
-        assert!(serde_json::from_str::<RunnerStartRequest>(&duplicate_resource).is_err());
+        assert!(RunnerStartRequest::parse_json_frame(duplicate_resource.as_bytes()).is_err());
 
         let mut invalid_policy = value.clone();
         invalid_policy["policy_id"] = json!("arbitrary");
-        assert!(serde_json::from_value::<RunnerStartRequest>(invalid_policy).is_err());
+        assert!(start_frame_rejects(&invalid_policy));
         let mut invalid_resource = value.clone();
         invalid_resource["resource_class"] = json!("unbounded");
-        assert!(serde_json::from_value::<RunnerStartRequest>(invalid_resource).is_err());
+        assert!(start_frame_rejects(&invalid_resource));
         let mut enabled_network = value;
         enabled_network["network_policy"] = json!("host");
-        assert!(serde_json::from_value::<RunnerStartRequest>(enabled_network).is_err());
+        assert!(start_frame_rejects(&enabled_network));
 
         for digest in [
             "ollama:latest".to_owned(),
@@ -1281,6 +1476,26 @@ mod tests {
         )
     }
 
+    fn assert_tampered_claim_rejected(
+        mut signed: SignedRunnerCapability,
+        public_key: &[u8; 32],
+        mutate: impl FnOnce(&mut RunnerCapabilityClaims),
+    ) -> bool {
+        mutate(&mut signed.claims);
+        let audience = signed.claims.audience;
+        let expected_fingerprint = signed.claims.request_fingerprint.clone();
+        matches!(
+            signed.verify_for(
+                signed.key_id,
+                public_key,
+                audience,
+                &expected_fingerprint,
+                399
+            ),
+            Err(Error::Unauthorized)
+        )
+    }
+
     fn created(request: &RunnerLeaseStartRequest) -> RunnerLease {
         RunnerLease::start_at(None, request, Uuid::new_v4(), 100)
             .expect("lease start")
@@ -1329,13 +1544,16 @@ mod tests {
     fn capability_claim_schema_rejects_unknown_and_duplicate_fields() {
         let claims = capability_claims(fingerprint('b'));
         let value = serde_json::to_value(&claims).unwrap();
+        let mut legacy_shape = value.clone();
+        legacy_shape.as_object_mut().unwrap().remove("attempt_id");
+        assert!(serde_json::from_value::<RunnerCapabilityClaims>(legacy_shape).is_err());
         let mut extra = value.as_object().unwrap().clone();
         extra.insert("command".to_owned(), json!("sh -c id"));
         extra.insert("secret".to_owned(), json!("not-a-capability-field"));
         assert!(serde_json::from_value::<RunnerCapabilityClaims>(json!(extra)).is_err());
 
         let text = serde_json::to_string(&value).unwrap();
-        let duplicate = text.replace("\"version\":1", "\"version\":1,\"version\":1");
+        let duplicate = text.replace("\"version\":2", "\"version\":2,\"version\":2");
         assert!(serde_json::from_str::<RunnerCapabilityClaims>(&duplicate).is_err());
         assert!(
             serde_json::from_value::<RunnerCapabilityClaims>(json!({
@@ -1352,6 +1570,10 @@ mod tests {
             }))
             .is_err()
         );
+
+        let mut unknown_policy = value.as_object().unwrap().clone();
+        unknown_policy.insert("policy_id".to_owned(), json!("unlisted_policy"));
+        assert!(serde_json::from_value::<RunnerCapabilityClaims>(json!(unknown_policy)).is_err());
     }
 
     #[test]
@@ -1406,6 +1628,19 @@ mod tests {
             Err(Error::Unauthorized)
         ));
 
+        let mut changed_attempt = signed.clone();
+        changed_attempt.claims.attempt_id = Uuid::new_v4();
+        assert!(matches!(
+            changed_attempt.verify_for(
+                signed.key_id,
+                &public_key,
+                audience,
+                &expected_fingerprint,
+                399
+            ),
+            Err(Error::Unauthorized)
+        ));
+
         let mut invalid_signature = signed.clone();
         let mut hex = invalid_signature.signature.0.clone();
         let replacement = if hex.ends_with('0') { '1' } else { '0' };
@@ -1422,6 +1657,91 @@ mod tests {
             ),
             Err(Error::Unauthorized)
         ));
+    }
+
+    #[test]
+    fn signed_capability_rejects_tampering_for_each_signed_claim() {
+        let expected_fingerprint = fingerprint('d');
+        let claims = capability_claims(expected_fingerprint);
+        let (signed, public_key) = signed_capability(&[13_u8; 32], claims);
+        struct ClaimMutation {
+            field: &'static str,
+            apply: fn(&mut RunnerCapabilityClaims),
+        }
+        let mutations = [
+            ClaimMutation {
+                field: "audience",
+                apply: |claims| claims.audience = Uuid::new_v4(),
+            },
+            ClaimMutation {
+                field: "organization_id",
+                apply: |claims| claims.organization_id = Uuid::new_v4(),
+            },
+            ClaimMutation {
+                field: "task_id",
+                apply: |claims| claims.task_id = Uuid::new_v4(),
+            },
+            ClaimMutation {
+                field: "attempt_id",
+                apply: |claims| claims.attempt_id = Uuid::new_v4(),
+            },
+            ClaimMutation {
+                field: "profile_id",
+                apply: |claims| claims.profile_id = Uuid::new_v4(),
+            },
+            ClaimMutation {
+                field: "jti",
+                apply: |claims| claims.jti = Uuid::new_v4(),
+            },
+            ClaimMutation {
+                field: "request_fingerprint",
+                apply: |claims| claims.request_fingerprint = fingerprint('f'),
+            },
+            ClaimMutation {
+                field: "issued_at_unix_seconds",
+                apply: |claims| claims.issued_at_unix_seconds += 1,
+            },
+            ClaimMutation {
+                field: "expires_at_unix_seconds",
+                apply: |claims| claims.expires_at_unix_seconds += 1,
+            },
+        ];
+
+        for mutation in mutations {
+            assert!(
+                assert_tampered_claim_rejected(signed.clone(), &public_key, mutation.apply),
+                "tampered claim was accepted: {}",
+                mutation.field
+            );
+        }
+    }
+
+    #[test]
+    fn signed_capability_debug_redacts_signature_and_claim_identifiers() {
+        let expected_fingerprint = fingerprint('a');
+        let claims = capability_claims(expected_fingerprint.clone());
+        let identifiers = [
+            claims.audience,
+            claims.jti,
+            claims.organization_id,
+            claims.task_id,
+            claims.attempt_id,
+            claims.profile_id,
+        ];
+        let (signed, _) = signed_capability(&[21_u8; 32], claims);
+        let key_id = signed.key_id;
+        let signature = signed.signature.0.clone();
+
+        let signature_debug = format!("{:?}", signed.signature);
+        let capability_debug = format!("{signed:?}");
+        assert!(!signature_debug.contains(&signature));
+        assert!(!capability_debug.contains(&signature));
+        assert!(!capability_debug.contains(&key_id.to_string()));
+        assert!(!capability_debug.contains(expected_fingerprint.as_str()));
+        for identifier in identifiers {
+            assert!(!capability_debug.contains(&identifier.to_string()));
+        }
+        assert!(capability_debug.contains("REDACTED"));
     }
 
     #[test]

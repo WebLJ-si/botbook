@@ -11,7 +11,7 @@ Both worktrees are based on `d63611d` and independently track `origin/codex/f2-r
 | `/private/tmp/botbook-f2-runner-attempt-scope` / `codex/f2-runner-attempt-scope` | v2 attempt-bound Ed25519 capability verifier, attempt-aware ledger checks, stale-attempt-after-recovery denial, redacted Debug, tests/docs | Verified and pushed as `07bcbf2`: focused selectors, fmt, workspace Clippy/tests, cargo deny passed; F2 gate exited 1 at the documented phase-gap report. |
 | `/private/tmp/botbook-f2-runner-context` / `codex/f2-runner-context` | Internal worker-only attempt context and recovery guard, default-off static source checker/fixtures, F2 gate wiring and docs | Focused tests, fmt, workspace Clippy/tests, cargo deny and process smokes passed; `gate-f2.sh` exited 1 at its documented final phase-gap report. |
 
-The runner-ledger migration040 is provisional on this branch base; the coordinated integration target is schedules040, webhooks041, mail042, remote-desktop043, then runner-ledger044. Do not apply sibling branch-local migration numbers together as-is.
+The runner-ledger migration040 is provisional on this branch base and collides with F4 (`040–049`) and F5 (`040-*`) migrations; renumber it after the reconciled F4/F5 schema during cross-phase integration. Do not apply sibling branch-local migration numbers together as-is.
 
 The copies of `docs/PROGRESS.md`, `docs/QUESTIONS.md` and `docs/spikes/runner-lease-lifecycle.md` are branch-local and intentionally describe different code. Do not copy one branch's status into the other or infer that either contains the other's changes.
 

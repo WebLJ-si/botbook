@@ -42,6 +42,28 @@ for relative in $required_files; do
     fi
 done
 
+runner_core_source="$source_root/crates/core/src/runner_lease.rs"
+if ! rg -Uq '#\[derive\(Debug, Clone, PartialEq, Eq, Serialize\)\]\n(?:///[^\n]*\n)*pub struct RunnerStartRequest\b' "$runner_core_source"; then
+    printf '%s\n' 'FORBIDDEN: bounded runner request must not expose a direct Deserialize implementation.' >&2
+    exit 1
+fi
+if rg -n -U 'impl[\s\S]{0,300}(?:serde::)?Deserialize(?:<[^>]+>)?[\s\S]{0,120}for\s+(?:[A-Za-z_][A-Za-z0-9_]*::)*RunnerStartRequest\b' "$source_root/crates/core/src"; then
+    printf '%s\n' 'FORBIDDEN: RunnerStartRequest has a manual Deserialize implementation in core source.' >&2
+    exit 1
+fi
+if ! rg -Uq '#\[derive\(Debug, Deserialize\)\]\n#\[serde\(deny_unknown_fields\)\]\nstruct BoundedRunnerStartRequestWire\b' "$runner_core_source"; then
+    printf '%s\n' 'MISSING: private strict wire type for bounded runner request parsing.' >&2
+    exit 1
+fi
+if ! rg -Uq '(?s:pub fn parse_json_frame\(frame: &\[u8\]\)[^{]*\{\s*parse_bounded_runner_start_frame_with\(frame,\s*\|bounded\|\s*\{\s*serde_json::from_slice::<BoundedRunnerStartRequestWire>)' "$runner_core_source"; then
+    printf '%s\n' 'MISSING: public parser must decode the private wire type through the bounded frame helper.' >&2
+    exit 1
+fi
+if ! rg -Uq '(?s:fn parse_bounded_runner_start_frame_with\([^{}]*\)\s*->[^{}]+\{\s*if frame\.len\(\) > MAX_RUNNER_START_REQUEST_BYTES \{[^{}]*return Err\(Error::InvalidInput\);\s*\}[^{}]*deserialize\(frame\))' "$runner_core_source"; then
+    printf '%s\n' 'MISSING: the bounded helper must reject oversized frames before invoking its decoder.' >&2
+    exit 1
+fi
+
 reject_matches() {
     pattern=$1
     label=$2
@@ -68,5 +90,5 @@ for file in $launch_surfaces; do
         'container or runner credential/endpoint environment injection' "$file" || exit 1
 done
 
-printf '%s\n' 'PASS: no daemon/API runner control wiring or listed container privilege/credential knobs found.'
+printf '%s\n' 'PASS: bounded request parsing, no daemon/API runner control wiring, and no listed container privilege/credential knobs found.'
 printf '%s\n' 'LIMIT: static absence checks do not prove host isolation or effective resource enforcement.'
