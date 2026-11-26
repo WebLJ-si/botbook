@@ -8,6 +8,7 @@ use utoipa::ToSchema;
 pub enum TaskStateFilter {
     AwaitingApproval,
     WaitingBus,
+    WaitingQuestion,
     Queued,
     Running,
     Completed,
@@ -18,6 +19,7 @@ impl TaskStateFilter {
         match self {
             Self::AwaitingApproval => "awaiting_approval",
             Self::WaitingBus => "waiting_bus",
+            Self::WaitingQuestion => "waiting_question",
             Self::Queued => "queued",
             Self::Running => "running",
             Self::Completed => "completed",

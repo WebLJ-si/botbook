@@ -6,7 +6,7 @@
 GET /v1/orgs/{org}/tasks?state=queued&limit=50
 ```
 
-States are `awaiting_approval`, `queued`, `running`, `completed` and `failed`. Omit state to include all states. Limit defaults to 50 and must be 1–100. Unsupported query fields, states and nonpositive cursors are rejected.
+States are `awaiting_approval`, `waiting_bus`, `waiting_question`, `queued`, `running`, `completed` and `failed`. Omit state to include all states. A task waiting on a collaboration bus request or human question appears only under its matching wait state, not `queued`; after a terminal answer, failure or expiry, the same task emits `queued` and resumes. Limit defaults to 50 and must be 1–100. Unsupported query fields, states and nonpositive cursors are rejected.
 
 The response contains `tasks` and `next_before`. Tasks appear newest first by their stable enqueue sequence, including across restart. Pass the returned next_before as the next request's before value to read older tasks. Null means no older visible rows existed in that page's snapshot. State and permissions are evaluated again on each request; pagination is not a frozen multi-request snapshot.
 

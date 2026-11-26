@@ -167,59 +167,54 @@ pub(super) fn recover(tx: &Transaction<'_>) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn record_task_tokens(
+    tx: &Transaction<'_>,
+    task: Uuid,
+    tokens: TokenUsage,
+) -> Result<()> {
+    if tokens.cached_input > tokens.input {
+        return Err(Error::InvalidInput);
+    }
+    let input = i64::try_from(tokens.input).map_err(|_| Error::InvalidInput)?;
+    let cached = i64::try_from(tokens.cached_input).map_err(|_| Error::InvalidInput)?;
+    let output = i64::try_from(tokens.output).map_err(|_| Error::InvalidInput)?;
+    let old: Option<AttemptPricing> = tx
+        .query_row(
+            "SELECT id,driver_kind,input_tokens,cached_input_tokens,output_tokens,input_eur_micros_per_million,cached_input_eur_micros_per_million,output_eur_micros_per_million FROM execution_attempts WHERE task_id=?1 AND state='running'",
+            [task.to_string()],
+            |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?,row.get(5)?,row.get(6)?,row.get(7)?)),
+        )
+        .optional()
+        .map_err(storage)?;
+    let (id, kind, old_input, old_cached, old_output, input_rate, cached_rate, output_rate) =
+        old.ok_or(Error::Conflict)?;
+    if !matches!(
+        kind.as_str(),
+        "codex_cli" | "claude_cli" | "openai_endpoint"
+    ) {
+        return Err(Error::InvalidInput);
+    }
+    if old_input.is_some() {
+        return if (old_input, old_cached, old_output) == (Some(input), Some(cached), Some(output)) {
+            Ok(())
+        } else {
+            Err(Error::Conflict)
+        };
+    }
+    let cost = calculate_cost_eur(input, cached, output, input_rate, cached_rate, output_rate)?;
+    tx.execute("UPDATE execution_attempts SET measurement='provider_reported',input_tokens=?1,cached_input_tokens=?2,output_tokens=?3,cost_eur=?4 WHERE id=?5",params![input,cached,output,cost,id]).map_err(storage)?;
+    audit(tx, "daemon", "task.usage_observed", &id)
+}
+
 impl OrgStore {
     /// Worker-only observed values, before publication. A later publication failure or restart
     /// must not discard an already observed provider cost signal. This grants no user authority.
     pub fn record_task_tokens(&mut self, task: Uuid, tokens: TokenUsage) -> Result<()> {
-        if tokens.cached_input > tokens.input {
-            return Err(Error::InvalidInput);
-        }
-        let input = i64::try_from(tokens.input).map_err(|_| Error::InvalidInput)?;
-        let cached = i64::try_from(tokens.cached_input).map_err(|_| Error::InvalidInput)?;
-        let output = i64::try_from(tokens.output).map_err(|_| Error::InvalidInput)?;
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage)?;
-        let old: Option<AttemptPricing> = tx
-            .query_row(
-                "SELECT id,driver_kind,input_tokens,cached_input_tokens,output_tokens,input_eur_micros_per_million,cached_input_eur_micros_per_million,output_eur_micros_per_million FROM execution_attempts WHERE task_id=?1 AND state='running'",
-                [task.to_string()],
-                |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                        row.get(5)?,
-                        row.get(6)?,
-                        row.get(7)?,
-                    ))
-                },
-            )
-            .optional()
-            .map_err(storage)?;
-        let (id, kind, old_input, old_cached, old_output, input_rate, cached_rate, output_rate) =
-            old.ok_or(Error::Conflict)?;
-        if !matches!(
-            kind.as_str(),
-            "codex_cli" | "claude_cli" | "openai_endpoint"
-        ) {
-            return Err(Error::InvalidInput);
-        }
-        if old_input.is_some() {
-            return if (old_input, old_cached, old_output)
-                == (Some(input), Some(cached), Some(output))
-            {
-                Ok(())
-            } else {
-                Err(Error::Conflict)
-            };
-        }
-        let cost = calculate_cost_eur(input, cached, output, input_rate, cached_rate, output_rate)?;
-        tx.execute("UPDATE execution_attempts SET measurement='provider_reported',input_tokens=?1,cached_input_tokens=?2,output_tokens=?3,cost_eur=?4 WHERE id=?5",params![input,cached,output,cost,id]).map_err(storage)?;
-        audit(&tx, "daemon", "task.usage_observed", &id)?;
+        record_task_tokens(&tx, task, tokens)?;
         tx.commit().map_err(storage)
     }
 

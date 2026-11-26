@@ -238,6 +238,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                     };
                     match result {
                         Ok(botbook_daemon::TaskRunOutcome::WaitingForBus) => {}
+                        Ok(botbook_daemon::TaskRunOutcome::WaitingForQuestion) => {}
                         Ok(botbook_daemon::TaskRunOutcome::Complete(response)) => {
                             if let Some(tokens) = response.usage {
                                 org.record_task_tokens(task.id, tokens)?;

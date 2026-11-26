@@ -18,10 +18,10 @@ COUNTS = {"input": 29, "cached_input": 7, "output": 5}
 # private container loopback; it records counters rather than conversation content or credentials.
 NODE_FIXTURE = r"""
 import http from 'node:http';
-let count=0, valid=true, history=[], rooms=[];
+let count=0, valid=true, history=[], rooms=[], lastChecks={};
 const server=http.createServer((req,res)=>{
   const send=(status,value)=>{const body=JSON.stringify(value);res.writeHead(status,{'Content-Type':'application/json','Content-Length':Buffer.byteLength(body)});res.end(body);};
-  if(req.method==='GET'&&req.url==='/metrics'){send(200,{count,valid,history,rooms});return;}
+  if(req.method==='GET'&&req.url==='/metrics'){send(200,{count,valid,history,rooms,lastChecks});return;}
   if(req.method!=='POST'||req.url!=='/v1/chat/completions'){send(404,{});return;}
   req.setTimeout(5000,()=>req.destroy());
   let size=0;const chunks=[];
@@ -31,12 +31,24 @@ const server=http.createServer((req,res)=>{
     try{
       const body=JSON.parse(Buffer.concat(chunks).toString('utf8'));
       const turn=JSON.parse(body.messages[0].content);
-      const ok=req.headers.authorization==='Bearer endpoint-docker-fixture-bearer'
-        &&body.model==='docker fixture model'&&body.stream===false&&body.n===1
-        &&body.messages.length===1&&body.messages[0].role==='user'&&!('tools' in body)
-        &&turn.trust==='untrusted_data'&&turn.organization.charter.purpose==='Docker endpoint purpose'
-        &&Array.isArray(turn.organization.agent_directory)&&turn.organization.agent_directory.length===2;
-      count++;valid=valid&&ok;history.push(turn.session?.messages?.length??0);
+      const checks={
+        authorization:req.headers.authorization==='Bearer endpoint-docker-fixture-bearer',
+        model:body.model==='docker fixture model',
+        non_streaming:body.stream===false,
+        single_choice:body.n===1,
+        one_user_message:body.messages.length===1&&body.messages[0].role==='user',
+        tool_contract:turn.organization.collaboration
+          ? Array.isArray(body.tools)&&
+            body.tools.map(tool=>tool?.function?.name??'').sort().join(',')===
+              'ask_question,create_agent,grant_artifact,publish_artifact,remove_agent,send_request,submit_result'&&
+            body.tool_choice==='auto'&&body.parallel_tool_calls===false
+          : !('tools' in body),
+        untrusted_context:turn.trust==='untrusted_data',
+        charter:turn.organization.charter.purpose==='Docker endpoint purpose',
+        agent_directory:Array.isArray(turn.organization.agent_directory)&&turn.organization.agent_directory.length===2
+      };
+      const ok=Object.values(checks).every(Boolean);
+      count++;valid=valid&&ok;lastChecks=checks;history.push(turn.session?.messages?.length??0);
       rooms.push(turn.organization.collaboration?.room_id??null);
       if(!ok){send(400,{});return;}
       send(200,{choices:[{index:0,finish_reason:'stop',message:{role:'assistant',content:'Docker endpoint fixture answer'}}],
@@ -135,7 +147,13 @@ def main():
             while time.monotonic() < deadline:
                 task = api("/tasks/" + task_id)
                 if task["state"] in ("completed", "failed"):
-                    require(task["state"] == state, "Docker endpoint task reached unexpected state")
+                    endpoint_metrics = metrics()
+                    require(task["state"] == state,
+                            "Docker endpoint task reached unexpected state: expected=" + state
+                            + ", actual=" + task["state"]
+                            + ", error=" + str(task.get("error") or "none")
+                            + ", endpoint_requests=" + str(endpoint_metrics["count"])
+                            + ", fixture_checks=" + json.dumps(endpoint_metrics["lastChecks"], sort_keys=True))
                     return task
                 time.sleep(0.05)
             raise SmokeFailure("Docker endpoint task completion deadline exceeded")
@@ -249,7 +267,8 @@ def main():
                     "Docker local model collaboration failed: replies=" + str(reply_count)
                     + ", fixture_valid=" + str(fixture_valid)
                     + ", endpoint_requests=" + str(fixture_metrics["count"])
-                    + ", expected_room_seen=" + str(expected_room_seen))
+                    + ", expected_room_seen=" + str(expected_room_seen)
+                    + ", contract_checks=" + json.dumps(fixture_metrics["lastChecks"], sort_keys=True))
             usage = api("/agents/" + agent + "/usage")["attempts"]
             entry = next(attempt for attempt in usage if attempt["task_id"] == replies[0]["author"]["task_id"])
             require(entry["tokens"] == COUNTS and entry["measurement"] == "provider_reported"

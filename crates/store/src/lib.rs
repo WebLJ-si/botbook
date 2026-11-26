@@ -15,6 +15,7 @@ pub mod artifacts;
 pub mod bridges;
 mod budgets;
 mod bus;
+mod chat_questions;
 mod collaboration;
 mod departments;
 pub mod diagnostic_forwarding;
@@ -38,7 +39,7 @@ mod usage;
 
 pub use tools::TaskToolCheckpoint;
 
-const SCHEMA_VERSION: i64 = 36;
+const SCHEMA_VERSION: i64 = 39;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -53,11 +54,161 @@ fn now() -> Result<i64> {
 fn uuid(value: String) -> Result<Uuid> {
     Uuid::parse_str(&value).map_err(storage)
 }
+/// Fail closed when the user_version collides with a known standalone F3 branch.
+/// Fingerprints use table columns plus named migration indexes/triggers rather than SQL text formatting.
+fn validate_f3_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
+    if !(36..=38).contains(&version) {
+        return Ok(());
+    }
+    fn columns(conn: &Connection, table: &str, expected: &[&str]) -> Result<bool> {
+        let mut statement = conn
+            .prepare(&format!("PRAGMA table_info({table})"))
+            .map_err(storage)?;
+        let actual = statement
+            .query_map([], |row| row.get::<_, String>(1))
+            .map_err(storage)?
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(storage)?;
+        Ok(actual
+            .iter()
+            .map(String::as_str)
+            .eq(expected.iter().copied()))
+    }
+    fn object(conn: &Connection, kind: &str, name: &str) -> Result<bool> {
+        conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type=?1 AND name=?2)",
+            params![kind, name],
+            |row| row.get(0),
+        )
+        .map_err(storage)
+    }
+    fn table(conn: &Connection, name: &str, cols: &[&str]) -> Result<bool> {
+        Ok(object(conn, "table", name)? && columns(conn, name, cols)?)
+    }
+    fn named_objects(conn: &Connection, objects: &[(&str, &str)]) -> Result<bool> {
+        for (kind, name) in objects {
+            if !object(conn, kind, name)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+    let result = table(
+        conn,
+        "agent_result_schema_assignments",
+        &["agent_id", "revision", "updated_by", "updated_at"],
+    )? && table(
+        conn,
+        "agent_result_schema_links",
+        &["agent_id", "schema_id"],
+    )? && named_objects(conn, &[("index", "agent_result_schema_links_schema")])?;
+    let chat = table(
+        conn,
+        "collaboration_chat_questions",
+        &[
+            "id",
+            "room_id",
+            "message_id",
+            "created_by",
+            "idempotency_key",
+            "request_hash",
+            "prompt",
+            "kind",
+            "choices_json",
+            "created_at",
+            "expires_at",
+            "answered_at",
+            "answer_json",
+            "answered_by",
+            "answer_idempotency_key",
+            "answer_hash",
+        ],
+    )? && named_objects(
+        conn,
+        &[
+            ("index", "collaboration_chat_questions_room_message"),
+            ("index", "collaboration_chat_questions_expiry"),
+            (
+                "trigger",
+                "collaboration_chat_question_definition_immutable",
+            ),
+            ("trigger", "collaboration_chat_question_answer_immutable"),
+        ],
+    )?;
+    let delegation = table(
+        conn,
+        "lead_delegation_permissions",
+        &[
+            "lead_agent_id",
+            "allow_create",
+            "allow_remove",
+            "allow_call",
+            "max_children",
+            "revision",
+            "updated_by",
+            "authorization_token_id",
+        ],
+    )? && table(
+        conn,
+        "lead_delegation_children",
+        &[
+            "lead_agent_id",
+            "child_agent_id",
+            "created_by_task_id",
+            "active",
+            "created_at",
+            "removed_at",
+        ],
+    )? && named_objects(conn, &[("index", "lead_delegation_children_active")])?;
+    let chat_marker = object(conn, "table", "collaboration_chat_questions")?
+        || object(conn, "index", "collaboration_chat_questions_room_message")?
+        || object(conn, "index", "collaboration_chat_questions_expiry")?
+        || object(
+            conn,
+            "trigger",
+            "collaboration_chat_question_definition_immutable",
+        )?
+        || object(
+            conn,
+            "trigger",
+            "collaboration_chat_question_answer_immutable",
+        )?;
+    let delegation_marker = object(conn, "table", "lead_delegation_permissions")?
+        || object(conn, "table", "lead_delegation_children")?
+        || object(conn, "index", "lead_delegation_children_active")?;
+    let task_questions = object(conn, "table", "task_chat_questions")?
+        || object(conn, "table", "task_chat_question_suspensions")?
+        || object(conn, "index", "task_chat_questions_task")?
+        || object(conn, "index", "task_chat_question_suspensions_question")?
+        || object(
+            conn,
+            "trigger",
+            "task_chat_question_provenance_immutable_update",
+        )?
+        || object(
+            conn,
+            "trigger",
+            "task_chat_question_provenance_immutable_delete",
+        )?;
+
+    let compatible = match version {
+        36 => result && !chat_marker && !delegation_marker && !task_questions,
+        37 => result && chat && !delegation_marker && !task_questions,
+        38 => result && chat && delegation && !task_questions,
+        _ => true,
+    };
+    if compatible {
+        Ok(())
+    } else {
+        Err(Error::MigrationCompatibility)
+    }
+}
+
 fn private_dir(path: &Path) -> Result<()> {
     if let Ok(metadata) = fs::symlink_metadata(path)
         && !metadata.file_type().is_dir()
     {
-        return Err(Error::Storage);
+        return Err(Error::MigrationCompatibility);
     }
     fs::create_dir_all(path).map_err(storage)?;
     #[cfg(unix)]
@@ -212,7 +363,7 @@ impl OrgStore {
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .map_err(storage)?;
         if version > SCHEMA_VERSION {
-            return Err(Error::Storage);
+            return Err(Error::MigrationCompatibility);
         }
         if version < SCHEMA_VERSION {
             let tx = conn
@@ -221,6 +372,7 @@ impl OrgStore {
             let current: i64 = tx
                 .pragma_query_value(None, "user_version", |r| r.get(0))
                 .map_err(storage)?;
+            validate_f3_migration_lineage(&tx, current)?;
             if current == 0 {
                 tx.execute_batch(include_str!("../migrations/001.sql"))
                     .map_err(storage)?;
@@ -375,6 +527,20 @@ impl OrgStore {
             if current < 36 {
                 tx.execute_batch(include_str!(
                     "../migrations/036-agent-result-schema-assignments.sql"
+                ))
+                .map_err(storage)?;
+            }
+            if current < 37 {
+                tx.execute_batch(include_str!("../migrations/037-chat-questions.sql"))
+                    .map_err(storage)?;
+            }
+            if current < 38 {
+                tx.execute_batch(include_str!("../migrations/038-lead-delegation.sql"))
+                    .map_err(storage)?;
+            }
+            if current < 39 {
+                tx.execute_batch(include_str!(
+                    "../migrations/039-task-chat-question-tools.sql"
                 ))
                 .map_err(storage)?;
             }
@@ -595,7 +761,7 @@ impl OrgStore {
         self.task(actor, id)
     }
     pub fn task(&self, actor: &Principal, id: Uuid) -> Result<Task> {
-        let (input,state,output,shared,execution,error,agent,profile,session,deferrable)=self.conn.query_row("SELECT input,CASE WHEN EXISTS(SELECT 1 FROM agent_bus_suspensions s JOIN agent_bus_requests b ON b.id=s.request_id WHERE s.task_id=tasks.id AND b.state IN ('awaiting_approval','queued','delivering')) THEN 'waiting_bus' ELSE state END,output,shared,execution,error_key,agent_id,profile_id,session_id,is_deferrable FROM tasks WHERE id=?1",[id.to_string()],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,Option<String>>(2)?,r.get::<_,bool>(3)?,r.get::<_,String>(4)?,r.get::<_,Option<String>>(5)?,r.get::<_,String>(6)?,r.get::<_,String>(7)?,r.get::<_,Option<String>>(8)?,r.get::<_,bool>(9)?))).optional().map_err(storage)?.ok_or(Error::NotFound)?;
+        let (input,state,output,shared,execution,error,agent,profile,session,deferrable)=self.conn.query_row("SELECT input,CASE WHEN EXISTS(SELECT 1 FROM agent_bus_suspensions s JOIN agent_bus_requests b ON b.id=s.request_id WHERE s.task_id=tasks.id AND b.state IN ('awaiting_approval','queued','delivering')) THEN 'waiting_bus' WHEN EXISTS(SELECT 1 FROM task_chat_question_suspensions s WHERE s.task_id=tasks.id) THEN 'waiting_question' ELSE state END,output,shared,execution,error_key,agent_id,profile_id,session_id,is_deferrable FROM tasks WHERE id=?1",[id.to_string()],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,Option<String>>(2)?,r.get::<_,bool>(3)?,r.get::<_,String>(4)?,r.get::<_,Option<String>>(5)?,r.get::<_,String>(6)?,r.get::<_,String>(7)?,r.get::<_,Option<String>>(8)?,r.get::<_,bool>(9)?))).optional().map_err(storage)?.ok_or(Error::NotFound)?;
         let task = Task {
             id,
             input,
@@ -682,7 +848,9 @@ impl OrgStore {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage)?;
         bus::expire_pending(&tx, now()?)?;
-        let row=tx.query_row("SELECT t.id,t.input,t.shared,t.execution,t.agent_id,t.profile_id,t.session_id,t.route_snapshot,t.route_selection_applied,t.is_deferrable,t.wake_reason FROM tasks t WHERE t.state='queued' AND t.not_before<=?1 AND NOT EXISTS(SELECT 1 FROM agent_bus_suspensions s JOIN agent_bus_requests b ON b.id=s.request_id WHERE s.task_id=t.id AND b.state IN ('awaiting_approval','queued','delivering')) AND (NOT EXISTS(SELECT 1 FROM collaboration_dispatch d WHERE d.task_id=t.id) OR EXISTS(SELECT 1 FROM collaboration_message_owners o WHERE o.task_id=t.id)) AND (t.session_id IS NULL OR NOT EXISTS(SELECT 1 FROM tasks earlier WHERE earlier.session_id=t.session_id AND earlier.enqueue_seq<t.enqueue_seq AND earlier.state IN ('awaiting_approval','queued','running'))) ORDER BY t.enqueue_seq LIMIT 1",[now()?],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,bool>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?,r.get::<_,Option<String>>(6)?,r.get::<_,String>(7)?,r.get::<_,bool>(8)?,r.get::<_,bool>(9)?,r.get::<_,String>(10)?))).optional().map_err(storage)?;
+        let clock = now()?;
+        chat_questions::wake_expired_task_questions(&tx, clock)?;
+        let row=tx.query_row("SELECT t.id,t.input,t.shared,t.execution,t.agent_id,t.profile_id,t.session_id,t.route_snapshot,t.route_selection_applied,t.is_deferrable,t.wake_reason FROM tasks t WHERE t.state='queued' AND t.not_before<=?1 AND NOT EXISTS(SELECT 1 FROM agent_bus_suspensions s JOIN agent_bus_requests b ON b.id=s.request_id WHERE s.task_id=t.id AND b.state IN ('awaiting_approval','queued','delivering')) AND NOT EXISTS(SELECT 1 FROM task_chat_question_suspensions s WHERE s.task_id=t.id) AND (NOT EXISTS(SELECT 1 FROM collaboration_dispatch d WHERE d.task_id=t.id) OR EXISTS(SELECT 1 FROM collaboration_message_owners o WHERE o.task_id=t.id)) AND (t.session_id IS NULL OR NOT EXISTS(SELECT 1 FROM tasks earlier WHERE earlier.session_id=t.session_id AND earlier.enqueue_seq<t.enqueue_seq AND earlier.state IN ('awaiting_approval','queued','running'))) ORDER BY t.enqueue_seq LIMIT 1",[clock],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,bool>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?,r.get::<_,Option<String>>(6)?,r.get::<_,String>(7)?,r.get::<_,bool>(8)?,r.get::<_,bool>(9)?,r.get::<_,String>(10)?))).optional().map_err(storage)?;
         let Some((
             id,
             input,
@@ -1017,7 +1185,7 @@ impl OrgStore {
             .query_row("PRAGMA integrity_check", [], |r| r.get(0))
             .map_err(storage)?;
         if check != "ok" {
-            return Err(Error::Storage);
+            return Err(Error::MigrationCompatibility);
         }
         Ok(())
     }
@@ -1263,6 +1431,67 @@ mod tests {
         assert!(org.authenticate(&token).is_err());
     }
     #[test]
+    fn opening_sibling_f3_lineages_fails_before_migration_ddl() {
+        fn assert_rejected(version: i64, migrations: &[&str], expected_table: &str) {
+            let (_dir, store, id, _token) = fixture();
+            let path = store
+                .root
+                .join("organizations")
+                .join(id.to_string())
+                .join("store.sqlite");
+            {
+                let org = store.open(id).unwrap();
+                org.conn.execute_batch(
+                    "DROP TRIGGER task_chat_question_provenance_immutable_delete; DROP TRIGGER task_chat_question_provenance_immutable_update; DROP INDEX task_chat_question_suspensions_question; DROP TABLE task_chat_question_suspensions; DROP INDEX task_chat_questions_task; DROP TABLE task_chat_questions; DROP TRIGGER collaboration_chat_question_answer_immutable; DROP TRIGGER collaboration_chat_question_definition_immutable; DROP INDEX collaboration_chat_questions_expiry; DROP INDEX collaboration_chat_questions_room_message; DROP TABLE collaboration_chat_questions; DROP INDEX lead_delegation_children_active; DROP TABLE lead_delegation_children; DROP TABLE lead_delegation_permissions; DROP INDEX agent_result_schema_links_schema; DROP TABLE agent_result_schema_links; DROP TABLE agent_result_schema_assignments;",
+                ).unwrap();
+                for migration in migrations {
+                    org.conn.execute_batch(migration).unwrap();
+                }
+                org.conn
+                    .pragma_update(None, "user_version", version)
+                    .unwrap();
+            }
+            assert!(matches!(store.open(id), Err(Error::MigrationCompatibility)));
+            let conn = Connection::open(path).unwrap();
+            let current: i64 = conn
+                .pragma_query_value(None, "user_version", |row| row.get(0))
+                .unwrap();
+            assert_eq!(current, version);
+            let preserved: bool = conn
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
+                    [expected_table],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert!(preserved);
+            assert!(!conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='agent_result_schema_assignments')",
+                [], |row| row.get::<_, bool>(0),
+            ).unwrap());
+        }
+
+        assert_rejected(
+            36,
+            &[include_str!("../migrations/037-chat-questions.sql")],
+            "collaboration_chat_questions",
+        );
+        assert_rejected(
+            36,
+            &[include_str!("../migrations/038-lead-delegation.sql")],
+            "lead_delegation_permissions",
+        );
+        assert_rejected(
+            37,
+            &[
+                include_str!("../migrations/037-chat-questions.sql"),
+                include_str!("../migrations/039-task-chat-question-tools.sql"),
+            ],
+            "task_chat_questions",
+        );
+    }
+
+    #[test]
     fn execution_is_part_of_idempotency_and_failures_are_durable() {
         let (_dir, store, id, token) = fixture();
         let mut db = store.open(id).unwrap();
@@ -1299,5 +1528,79 @@ mod tests {
             "failed"
         );
         assert!(db.verify_audit().is_ok());
+    }
+
+    #[test]
+    fn f3_lineage_fingerprint_fails_closed_on_sibling_migration_collisions() {
+        fn base() -> Connection {
+            Connection::open_in_memory().unwrap()
+        }
+        fn result_schema(conn: &Connection) {
+            conn.execute_batch("CREATE TABLE agent_result_schema_assignments(agent_id,revision,updated_by,updated_at); CREATE TABLE agent_result_schema_links(agent_id,schema_id); CREATE INDEX agent_result_schema_links_schema ON agent_result_schema_links(schema_id,agent_id);").unwrap();
+        }
+        fn chat_schema(conn: &Connection) {
+            conn.execute_batch("CREATE TABLE collaboration_chat_questions(id,room_id,message_id,created_by,idempotency_key,request_hash,prompt,kind,choices_json,created_at,expires_at,answered_at,answer_json,answered_by,answer_idempotency_key,answer_hash); CREATE INDEX collaboration_chat_questions_room_message ON collaboration_chat_questions(room_id,message_id); CREATE INDEX collaboration_chat_questions_expiry ON collaboration_chat_questions(expires_at); CREATE TRIGGER collaboration_chat_question_definition_immutable BEFORE UPDATE ON collaboration_chat_questions BEGIN SELECT 1; END; CREATE TRIGGER collaboration_chat_question_answer_immutable BEFORE UPDATE ON collaboration_chat_questions BEGIN SELECT 1; END;").unwrap();
+        }
+        fn delegation_schema(conn: &Connection) {
+            conn.execute_batch("CREATE TABLE lead_delegation_permissions(lead_agent_id,allow_create,allow_remove,allow_call,max_children,revision,updated_by,authorization_token_id); CREATE TABLE lead_delegation_children(lead_agent_id,child_agent_id,created_by_task_id,active,created_at,removed_at); CREATE INDEX lead_delegation_children_active ON lead_delegation_children(lead_agent_id,active);").unwrap();
+        }
+        fn question_tools_schema(conn: &Connection) {
+            conn.execute_batch("CREATE TABLE task_chat_questions(question_id,task_id,room_id,agent_id,authorization_token_id,call_sequence,created_at); CREATE TABLE task_chat_question_suspensions(task_id,question_id,created_at);").unwrap();
+        }
+
+        let v35 = base();
+        assert!(validate_f3_migration_lineage(&v35, 35).is_ok());
+
+        let result36 = base();
+        result_schema(&result36);
+        assert!(validate_f3_migration_lineage(&result36, 36).is_ok());
+
+        let chat36 = base();
+        chat_schema(&chat36);
+        assert!(matches!(
+            validate_f3_migration_lineage(&chat36, 36),
+            Err(Error::MigrationCompatibility)
+        ));
+
+        let delegation36 = base();
+        delegation_schema(&delegation36);
+        assert!(matches!(
+            validate_f3_migration_lineage(&delegation36, 36),
+            Err(Error::MigrationCompatibility)
+        ));
+
+        let tools37 = base();
+        chat_schema(&tools37);
+        question_tools_schema(&tools37);
+        assert!(matches!(
+            validate_f3_migration_lineage(&tools37, 37),
+            Err(Error::MigrationCompatibility)
+        ));
+
+        let result37 = base();
+        result_schema(&result37);
+        chat_schema(&result37);
+        assert!(validate_f3_migration_lineage(&result37, 37).is_ok());
+
+        let result38 = base();
+        result_schema(&result38);
+        chat_schema(&result38);
+        delegation_schema(&result38);
+        assert!(validate_f3_migration_lineage(&result38, 38).is_ok());
+
+        let wrong = base();
+        wrong.execute_batch("CREATE TABLE agent_result_schema_assignments(agent_id,revision,updated_by); CREATE TABLE agent_result_schema_links(agent_id,schema_id); CREATE INDEX agent_result_schema_links_schema ON agent_result_schema_links(schema_id,agent_id);").unwrap();
+        assert!(matches!(
+            validate_f3_migration_lineage(&wrong, 36),
+            Err(Error::MigrationCompatibility)
+        ));
+
+        let incomplete38 = base();
+        result_schema(&incomplete38);
+        chat_schema(&incomplete38);
+        assert!(matches!(
+            validate_f3_migration_lineage(&incomplete38, 38),
+            Err(Error::MigrationCompatibility)
+        ));
     }
 }

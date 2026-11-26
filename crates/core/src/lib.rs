@@ -4,6 +4,7 @@ use std::fmt;
 use thiserror::Error;
 pub use uuid::Uuid;
 pub mod budgets;
+pub mod chat_questions;
 pub mod collaboration;
 pub mod departments;
 pub mod diagnostics;
@@ -17,6 +18,10 @@ pub mod usage;
 pub use budgets::{
     BudgetScope, ProfileUsagePattern, SevenDayTokenUsage, TokenBudgetPolicy,
     UsagePlannerSuggestion, WeeklyUsagePlanner, WeeklyUsageWindow,
+};
+pub use chat_questions::{
+    ChatQuestion, ChatQuestionAnswer, ChatQuestionKind, ChatQuestionPage, ChatQuestionSpec,
+    ChatQuestionStatus,
 };
 pub use collaboration::{CollaborationTaskContext, OrganizationContext};
 pub use results::{
@@ -37,6 +42,8 @@ pub enum TaskToolAccess {
     CollaborationOwner,
     /// A sender has queued its one request and may finish local handoff work before suspending.
     CollaborationAwaitingBus,
+    /// The current task has an open human question and must not create another.
+    CollaborationAwaitingQuestion,
     /// A sender resumed after its one bus request; it can finish but cannot re-delegate.
     CollaborationContinuation,
     BusRecipient,
@@ -61,6 +68,12 @@ pub enum TaskToolCall {
         request: serde_json::Value,
         ttl_seconds: u32,
     },
+    CreateAgent {
+        name: String,
+    },
+    RemoveAgent {
+        agent_id: Uuid,
+    },
     GrantArtifact {
         recipient_task_id: Uuid,
         sha256: String,
@@ -71,6 +84,10 @@ pub enum TaskToolCall {
     SubmitResult {
         collection: String,
         value: serde_json::Value,
+    },
+    AskQuestion {
+        idempotency_key: String,
+        spec: ChatQuestionSpec,
     },
 }
 
@@ -91,6 +108,13 @@ pub enum TaskToolResult {
     RequestQueued {
         recipient_task_id: Uuid,
     },
+    AgentCreated {
+        agent_id: Uuid,
+        name: String,
+    },
+    AgentRemoved {
+        agent_id: Uuid,
+    },
     /// Replayed result of a prior request after the bus task reached a terminal state.
     RequestFinished {
         state: String,
@@ -110,6 +134,15 @@ pub enum TaskToolResult {
         natural_key: String,
         revision: u64,
     },
+    QuestionQueued {
+        question_id: Uuid,
+        expires_at: i64,
+    },
+    /// Replayed terminal state after an authenticated answer or expiry.
+    QuestionFinished {
+        status: ChatQuestionStatus,
+        answer: Option<ChatQuestionAnswer>,
+    },
 }
 
 #[derive(Debug, Error, Clone)]
@@ -126,6 +159,8 @@ pub enum Error {
     InvalidInput,
     #[error("storage_error")]
     Storage,
+    #[error("migration_compatibility_error")]
+    MigrationCompatibility,
     #[error("audit_invalid")]
     AuditInvalid,
     #[error("rate_limited")]

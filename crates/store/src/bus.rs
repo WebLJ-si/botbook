@@ -163,6 +163,13 @@ impl OrgStore {
             return Err(Error::Forbidden);
         }
         collaboration::authorize_collaboration_task(&tx, sender_task_id)?;
+        let may_call: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM lead_delegation_permissions p JOIN users u ON u.id=p.updated_by WHERE p.lead_agent_id=?1 AND p.allow_call=1 AND u.role IN('owner','admin'))",
+            [sender_agent.as_str()], |row| row.get(0),
+        ).map_err(storage)?;
+        if !may_call {
+            return Err(Error::Forbidden);
+        }
         if recipient_agent_id.to_string() == sender_agent {
             return Err(Error::InvalidInput);
         }
@@ -415,6 +422,13 @@ pub(super) fn authorized_bus_request(
     if !collaboration::member_agent(tx, room, recipient)? {
         return Ok(false);
     }
+    let active: bool = tx.query_row(
+        "SELECT NOT EXISTS(SELECT 1 FROM lead_delegation_children WHERE child_agent_id=?1 AND active=0)",
+        [recipient.to_string()], |row| row.get(0),
+    ).map_err(storage)?;
+    if !active {
+        return Ok(false);
+    }
     let task: Option<(String, String, String)> = tx
         .query_row(
             "SELECT created_by,profile_id,agent_id FROM tasks WHERE id=?1",
@@ -606,7 +620,10 @@ pub(super) fn fail_request(tx: &Transaction<'_>, task: Uuid) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use botbook_core::{DriverKind, TaskToolCall, TaskToolResult};
+    use botbook_core::{
+        ChatQuestionKind, ChatQuestionSpec, ChatQuestionStatus, DriverKind, TaskToolCall,
+        TaskToolResult,
+    };
 
     fn prepare_source(org: &mut OrgStore, actor: &Principal) -> (Uuid, Uuid, Uuid) {
         let agents = org.agents(actor).unwrap();
@@ -622,6 +639,20 @@ mod tests {
             .create_group_room(actor, "Bus fixture room", &[initial_agent, recipient])
             .unwrap()
             .id;
+        for lead_agent_id in [initial_agent, recipient] {
+            org.set_lead_delegation_permissions(
+                actor,
+                &botbook_core::collaboration::LeadDelegationPermissions {
+                    lead_agent_id,
+                    allow_create: true,
+                    allow_remove: true,
+                    allow_call: true,
+                    max_children: 2,
+                    revision: 0,
+                },
+            )
+            .unwrap();
+        }
         org.post_human_message(actor, room, "bus-root", "Start bus fixture", None)
             .unwrap();
         let mut policy = org.proactive_collaboration_policy(actor).unwrap();
@@ -693,6 +724,102 @@ mod tests {
             done.response,
             Some(serde_json::json!({"kind":"result","value":42}))
         );
+    }
+
+    #[test]
+    fn lead_create_remove_call_permissions_are_bounded_audited_and_revocable() {
+        let (_dir, store, id, token) = crate::tests::fixture();
+        let mut org = store.open(id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let (lead_task, recipient, _) = prepare_source(&mut org, &actor);
+        let lead = Uuid::parse_str(
+            &org.conn
+                .query_row(
+                    "SELECT agent_id FROM tasks WHERE id=?1",
+                    [lead_task.to_string()],
+                    |row| row.get::<_, String>(0),
+                )
+                .unwrap(),
+        )
+        .unwrap();
+        let mut permissions = org.lead_delegation_permissions(&actor, lead).unwrap();
+        permissions.allow_create = false;
+        permissions.allow_remove = false;
+        permissions.allow_call = false;
+        permissions.max_children = 0;
+        org.set_lead_delegation_permissions(&actor, &permissions)
+            .unwrap();
+        assert!(matches!(
+            org.execute_task_tool(
+                lead_task,
+                TaskToolCall::CreateAgent {
+                    name: "denied".into()
+                }
+            ),
+            Err(Error::Forbidden)
+        ));
+        assert!(matches!(
+            org.send_agent_request(
+                &actor,
+                lead_task,
+                recipient,
+                "denied-call",
+                &serde_json::json!({"task":"x"}),
+                60
+            ),
+            Err(Error::Forbidden)
+        ));
+        permissions.revision = 2;
+        permissions.allow_create = true;
+        permissions.allow_remove = true;
+        permissions.max_children = 1;
+        org.set_lead_delegation_permissions(&actor, &permissions)
+            .unwrap();
+        let TaskToolResult::AgentCreated {
+            agent_id: child, ..
+        } = org
+            .execute_task_tool(
+                lead_task,
+                TaskToolCall::CreateAgent {
+                    name: "bounded-child".into(),
+                },
+            )
+            .unwrap()
+        else {
+            panic!("unexpected creation result")
+        };
+        assert!(
+            org.execute_task_tool(
+                lead_task,
+                TaskToolCall::CreateAgent {
+                    name: "over-limit".into()
+                }
+            )
+            .is_err()
+        );
+        assert!(
+            org.agents(&actor)
+                .unwrap()
+                .iter()
+                .any(|agent| agent.id == child)
+        );
+        assert_eq!(
+            org.execute_task_tool(lead_task, TaskToolCall::RemoveAgent { agent_id: child })
+                .unwrap(),
+            TaskToolResult::AgentRemoved { agent_id: child }
+        );
+        assert!(
+            !org.agents(&actor)
+                .unwrap()
+                .iter()
+                .any(|agent| agent.id == child)
+        );
+        assert!(matches!(
+            org.execute_task_tool(lead_task, TaskToolCall::RemoveAgent { agent_id: child }),
+            Err(Error::Forbidden)
+        ));
+        let audits:i64=org.conn.query_row("SELECT COUNT(*) FROM audit WHERE action IN('collaboration.lead_permissions_updated','collaboration.agent_created_by_lead','collaboration.agent_removed_by_lead')",[],|r|r.get(0)).unwrap();
+        assert_eq!(audits, 6);
     }
 
     #[test]
@@ -873,6 +1000,112 @@ mod tests {
     }
 
     #[test]
+    fn task_question_intent_replays_after_restart_and_expiry_wakes_same_task() {
+        let (_dir, store, id, token) = crate::tests::fixture();
+        let mut org = store.open(id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let (sender, _, room) = prepare_source(&mut org, &actor);
+        let call = TaskToolCall::AskQuestion {
+            idempotency_key: "approval-question-1".into(),
+            spec: ChatQuestionSpec {
+                prompt: "Continue?".into(),
+                kind: ChatQuestionKind::Boolean,
+                choices: Vec::new(),
+                ttl_seconds: 30,
+            },
+        };
+        assert!(
+            org.begin_task_tool_call(sender, 0, &call)
+                .unwrap()
+                .is_none()
+        );
+        let first = org.execute_task_tool(sender, call.clone()).unwrap();
+        let TaskToolResult::QuestionQueued {
+            question_id,
+            expires_at: first_expires_at,
+        } = first
+        else {
+            panic!("question should be created");
+        };
+        drop(org);
+
+        let mut org = store.open(id).unwrap();
+        org.recover().unwrap();
+        let resumed = org.claim().unwrap().unwrap();
+        assert_eq!(resumed.id, sender);
+        assert!(
+            org.begin_task_tool_call(sender, 0, &call)
+                .unwrap()
+                .is_none()
+        );
+        let replayed = org.execute_task_tool(sender, call.clone()).unwrap();
+        let TaskToolResult::QuestionQueued {
+            question_id: replayed_id,
+            expires_at: replayed_expires_at,
+        } = replayed
+        else {
+            panic!("retry should return the original question");
+        };
+        assert_eq!(replayed_id, question_id);
+        assert_eq!(replayed_expires_at, first_expires_at);
+        let replayed = TaskToolResult::QuestionQueued {
+            question_id: replayed_id,
+            expires_at: replayed_expires_at,
+        };
+        org.finish_task_tool_call(sender, 0, &replayed).unwrap();
+        assert_eq!(
+            org.task_tool_access(sender).unwrap(),
+            botbook_core::TaskToolAccess::CollaborationAwaitingQuestion
+        );
+        assert!(
+            org.suspend_for_chat_question(sender, question_id, None)
+                .unwrap()
+        );
+        assert_eq!(org.task(&actor, sender).unwrap().state, "waiting_question");
+
+        org.conn
+            .execute_batch("DROP TRIGGER collaboration_chat_question_definition_immutable")
+            .unwrap();
+        org.conn
+            .execute(
+                "UPDATE collaboration_chat_questions SET created_at=?1,expires_at=?2 WHERE id=?3",
+                params![
+                    now().unwrap() - 2,
+                    now().unwrap() - 1,
+                    question_id.to_string()
+                ],
+            )
+            .unwrap();
+        drop(org);
+
+        let mut org = store.open(id).unwrap();
+        org.recover().unwrap();
+        let expired = org.claim().unwrap().unwrap();
+        assert_eq!(expired.id, sender);
+        let history = org.task_tool_history(sender).unwrap();
+        assert!(matches!(
+            history
+                .last()
+                .and_then(|checkpoint| checkpoint.result.as_ref()),
+            Some(TaskToolResult::QuestionFinished {
+                status: ChatQuestionStatus::Expired,
+                answer: None
+            })
+        ));
+        let location = org.chat_questions(&actor, room, None, 10).unwrap();
+        assert_eq!(location.questions[0].status, ChatQuestionStatus::Expired);
+        let wake_count: i64 = org
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM audit WHERE action='collaboration.question_task_expired'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(wake_count, 1);
+    }
+
+    #[test]
     fn late_response_is_durably_expired_and_never_published_as_completed() {
         let (_dir, store, id, token) = crate::tests::fixture();
         let mut org = store.open(id).unwrap();
@@ -957,6 +1190,18 @@ mod tests {
             .into_iter()
             .find(|agent| *agent != source.agent_id)
             .expect("one of the two paid agents is not the source");
+        org.set_lead_delegation_permissions(
+            &actor,
+            &botbook_core::collaboration::LeadDelegationPermissions {
+                lead_agent_id: source.agent_id,
+                allow_create: false,
+                allow_remove: false,
+                allow_call: true,
+                max_children: 0,
+                revision: 0,
+            },
+        )
+        .unwrap();
         let request = org
             .send_agent_request(
                 &actor,
