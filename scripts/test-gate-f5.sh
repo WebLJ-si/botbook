@@ -17,6 +17,7 @@ make_fixture() {
        "$ROOT/scripts/gate-f5-rich-blocks.sh" \
        "$ROOT/scripts/gate-f5-slack-rich-blocks.sh" \
        "$ROOT/scripts/gate-f5-discord-rich-blocks.sh" \
+       "$ROOT/scripts/gate-f5-telegram-rich-blocks.sh" \
        "$ROOT/scripts/check-core.sh" "$fixture_root/scripts/"
     cp "$ROOT/crates/core/src/rich_blocks.rs" "$fixture_root/crates/core/src/"
     cp "$ROOT/crates/store/src/collaboration.rs" "$fixture_root/crates/store/src/"
@@ -25,6 +26,7 @@ make_fixture() {
     cp "$ROOT/crates/api/src/collaboration.rs" "$fixture_root/crates/api/src/"
     cp "$ROOT/crates/channels/src/slack_rich.rs" "$fixture_root/crates/channels/src/"
     cp "$ROOT/crates/channels/src/discord_rich.rs" "$fixture_root/crates/channels/src/"
+    cp "$ROOT/crates/channels/src/telegram_rich.rs" "$fixture_root/crates/channels/src/"
     mkdir -p "$fixture_root/crates/channels/tests"
     cp "$ROOT/crates/channels/tests/rich_adapter_contract.rs" \
        "$fixture_root/crates/channels/tests/"
@@ -106,4 +108,32 @@ if [ -e "$TMP/cargo.log" ]; then
     exit 1
 fi
 
-printf '%s\n' 'PASS: F5 --check-only never invoked Cargo; missing Slack and Discord contract selectors failed closed.'
+make_fixture "$TMP/missing-telegram"
+python3 - "$TMP/missing-telegram/crates/channels/src/telegram_rich.rs" <<'PY'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+text = path.read_text()
+marker = "fn telegram_rich_renderer_keeps_text_literal_and_does_not_resolve_artifacts("
+if marker not in text:
+    raise SystemExit("fixture Telegram selector marker missing before mutation")
+path.write_text(text.replace(marker, "fn removed_selector(", 1))
+PY
+if PATH="$TMP/bin:$PATH" F5_FAKE_CARGO_LOG="$TMP/cargo.log" \
+    sh "$TMP/missing-telegram/scripts/gate-f5.sh" --check-only >"$TMP/missing-telegram.out" 2>&1; then
+    cat "$TMP/missing-telegram.out" >&2
+    printf '%s\n' 'FAIL: missing Telegram focused selector unexpectedly passed' >&2
+    exit 1
+fi
+if ! rg -F -q 'MISSING: telegram_rich_renderer_keeps_text_literal_and_does_not_resolve_artifacts' "$TMP/missing-telegram.out"; then
+    cat "$TMP/missing-telegram.out" >&2
+    printf '%s\n' 'FAIL: missing Telegram selector was not reported precisely' >&2
+    exit 1
+fi
+if [ -e "$TMP/cargo.log" ]; then
+    printf '%s\n' 'FAIL: failed Telegram preflight invoked Cargo' >&2
+    exit 1
+fi
+
+printf '%s\n' 'PASS: F5 --check-only never invoked Cargo; missing Slack, Discord contract and Telegram selectors failed closed.'
