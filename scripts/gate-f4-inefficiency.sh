@@ -7,7 +7,9 @@ Usage: scripts/gate-f4-inefficiency.sh [--help | --check-only]
 
 Run focused tests for the bounded, admin-only, observe-only inefficiency signals.
 The near-duplicate detector compares ephemeral normalized text from at most 200
-tasks; it does not change task state or trigger corrective actions.
+tasks. Ping-pong uses only completed, provenance-checked bus metadata: at least
+two calls in each direction between the same agents and room across at least four
+distinct sender tasks in seven days. This provisional signal never changes tasks.
 
 Options:
   --help        Show this help without invoking Cargo.
@@ -38,6 +40,8 @@ check_selector() {
 }
 
 if ! check_selector crates/store/src/inefficiency.rs synthetic_repeating_agent_near_duplicate_inputs_are_observed_without_action \
+    || ! check_selector crates/store/src/inefficiency.rs synthetic_alternating_agent_calls_report_ping_pong_without_mutation_or_content \
+    || ! check_selector crates/store/src/inefficiency.rs a_single_reciprocal_pair_does_not_meet_ping_pong_threshold \
     || ! check_selector crates/store/src/inefficiency.rs repeated_failures_and_oversized_inputs_are_metadata_only_and_observe_only \
     || ! check_selector crates/store/src/inefficiency.rs inefficiency_sample_is_capped_and_marks_truncation \
     || ! check_selector crates/api/src/usage.rs inefficiency_report_is_admin_only_and_never_exposes_task_content; then
@@ -47,7 +51,7 @@ if ! check_selector crates/store/src/inefficiency.rs synthetic_repeating_agent_n
 fi
 
 if [ "$check_only" -eq 1 ]; then
-    printf '%s\n' 'PASS: all four inefficiency observe-only/auth/bounds selectors are present.'
+    printf '%s\n' 'PASS: all six inefficiency observe-only/auth/bounds selectors are present.'
     printf '%s\n' 'Rust verification: NOT DONE (selector presence only; Cargo was not invoked).'
     exit 0
 fi
@@ -65,9 +69,11 @@ fi
 
 cd "$repo_root"
 cargo test -p botbook-store synthetic_repeating_agent_near_duplicate_inputs_are_observed_without_action
+cargo test -p botbook-store synthetic_alternating_agent_calls_report_ping_pong_without_mutation_or_content
+cargo test -p botbook-store a_single_reciprocal_pair_does_not_meet_ping_pong_threshold
 cargo test -p botbook-store repeated_failures_and_oversized_inputs_are_metadata_only_and_observe_only
 cargo test -p botbook-store inefficiency_sample_is_capped_and_marks_truncation
 cargo test -p botbook-api inefficiency_report_is_admin_only_and_never_exposes_task_content
 
 printf '%s\n' 'PASS: focused inefficiency selectors completed.'
-printf '%s\n' 'F4 remains PARTIAL: detector actions and no-progress, ping-pong, and usage-to-progress signals are not implemented.'
+printf '%s\n' 'F4 remains PARTIAL: detector actions, no-progress, and usage-to-progress signals are not implemented; ping-pong thresholds remain provisional.'

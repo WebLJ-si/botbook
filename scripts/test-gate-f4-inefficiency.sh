@@ -20,6 +20,8 @@ export INEFFICIENCY_GATE_REPO_ROOT="$tmp/repo"
 "$gate" --help >/dev/null
 cat >"$tmp/repo/crates/store/src/inefficiency.rs" <<'EOF'
 fn synthetic_repeating_agent_near_duplicate_inputs_are_observed_without_action() {}
+fn synthetic_alternating_agent_calls_report_ping_pong_without_mutation_or_content() {}
+fn a_single_reciprocal_pair_does_not_meet_ping_pong_threshold() {}
 fn repeated_failures_and_oversized_inputs_are_metadata_only_and_observe_only() {}
 fn inefficiency_sample_is_capped_and_marks_truncation() {}
 EOF
