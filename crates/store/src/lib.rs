@@ -17,6 +17,7 @@ mod budgets;
 mod bus;
 mod chat_questions;
 mod collaboration;
+mod dashboard;
 mod departments;
 pub mod diagnostic_forwarding;
 pub mod diagnostics;

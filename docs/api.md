@@ -11,6 +11,7 @@ All tenant routes require `Authorization: Bearer <token>` and operate on the dat
 | GET | `/v1/orgs/{org}/tasks/{task}` | Reader/member/admin/owner, or guest for a shared task |
 | POST | `/v1/orgs/{org}/tasks/{task}/approve` | Admin/owner with admin scope |
 | GET | `/v1/orgs/{org}/tasks/{task}/events` | Same visibility as task; SSE with persistent sequence IDs |
+| GET | `/v1/orgs/{org}/dashboard/events` | Authenticated organization read; metadata-only SSE invalidation, 64 open streams per process |
 | GET | `/v1/orgs/{org}/inefficiency` | Admin-only, bounded, observe-only signal report |
 
 `/metrics` uses Prometheus text exposition and `Cache-Control: no-store`. It is process-wide and in-memory, excludes its own scrapes, and resets on API process restart. It currently reports fixed-cardinality HTTP response counters, a process-wide fixed-bucket response-duration histogram, and uptime; see [the F4 metrics boundary](spikes/f4-observability-metrics.md) for limitations and deployment questions.

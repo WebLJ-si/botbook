@@ -186,6 +186,8 @@ SSE parser requirements:
 
 The server revalidates token and task/group permissions while polling. A removed group member or revoked token may lose access midstream. Explain that as lost access, not an empty or deleted task.
 
+For organization dashboard views, the optional authenticated `/dashboard/events` SSE stream emits only `dashboard.refresh` with `{}` and polls every two seconds. It carries no event IDs or task data. Treat it as an invalidation signal and refetch the current authorized REST views; reconnect with bounded backoff and no `Last-Event-ID`. The API caps these streams at 64 per process. Widget schemas and dashboard templates are not implemented.
+
 ## 9. Sessions and memory
 
 Create with `POST /sessions` and `{title,agent_id?,shared?}`; sharing requires administration. GET `/sessions` currently returns at most100 visible sessions without a collection cursor. GET `/sessions/{session}` returns id, agent_id, title, shared, summary and revision.
