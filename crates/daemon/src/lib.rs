@@ -502,6 +502,54 @@ mod task_tool_tests {
         }
     }
 
+    struct ScriptedScheduleTrigger;
+    impl AgentDriver for ScriptedScheduleTrigger {
+        fn name(&self) -> &'static str {
+            "scripted_mock_schedule_trigger"
+        }
+        fn answer_with_context(
+            &self,
+            _: &str,
+            _: Option<&botbook_core::SessionContext>,
+        ) -> botbook_core::Result<String> {
+            Err(Error::DriverUnavailable)
+        }
+        fn turn_with_tools(
+            &self,
+            _: &str,
+            _: Option<&botbook_core::SessionContext>,
+            _: Option<&botbook_core::OrganizationContext>,
+            access: botbook_core::TaskToolAccess,
+            observations: &[ToolObservation],
+        ) -> botbook_core::Result<AgentTurn> {
+            if access != botbook_core::TaskToolAccess::CollaborationOwner {
+                return Err(Error::Forbidden);
+            }
+            if observations.is_empty() {
+                return Ok(AgentTurn::ToolCall {
+                    call: TaskToolCall::RequestScheduledTrigger {
+                        idempotency_key: "daemon-trigger-1".into(),
+                        interval_seconds: 3600,
+                        max_runs_per_hour: 1,
+                        prompt: "Check the current room status".into(),
+                    },
+                    usage: None,
+                });
+            }
+            if observations.len() != 1
+                || !matches!(
+                    observations[0].result,
+                    TaskToolResult::ScheduledTriggerRequested { .. }
+                )
+            {
+                return Err(Error::InvalidInput);
+            }
+            Ok(AgentTurn::Complete(DriverResponse::unmeasured(
+                "The recurring schedule request is waiting for administrator approval.".into(),
+            )))
+        }
+    }
+
     fn setup_room(org: &mut OrgStore, actor: &botbook_core::Principal) -> (Uuid, Uuid, Uuid) {
         let sender_agent = org.agents(actor).unwrap()[0].id;
         let profile = org
@@ -789,5 +837,131 @@ mod task_tool_tests {
                 .unwrap()
         );
         assert!(org.verify_audit().unwrap() >= 10);
+    }
+
+    #[test]
+    fn scheduled_trigger_tool_replays_after_restart_and_runs_only_after_admin_enable() {
+        let directory = tempdir().unwrap();
+        let store = Store::new(directory.path()).unwrap();
+        let (org_id, token) = store
+            .bootstrap(
+                "scheduled trigger tool org",
+                "owner",
+                &Secret::new("correct horse battery staple".into()),
+            )
+            .unwrap();
+        let mut org = store.open(org_id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let (_, _, room_id) = setup_room(&mut org, &actor);
+        let claimed = org.claim().unwrap().unwrap();
+        let task_id = claimed.id;
+        let task_agent_id = claimed.agent_id;
+        let call = TaskToolCall::RequestScheduledTrigger {
+            idempotency_key: "daemon-trigger-1".into(),
+            interval_seconds: 3600,
+            max_runs_per_hour: 1,
+            prompt: "Check the current room status".into(),
+        };
+
+        // Simulate process loss after the side effect commits and before the result is journaled.
+        assert_eq!(org.begin_task_tool_call(task_id, 0, &call).unwrap(), None);
+        let first_result = org.execute_task_tool(task_id, call).unwrap();
+        let TaskToolResult::ScheduledTriggerRequested {
+            schedule_id,
+            revision,
+            enabled,
+        } = first_result
+        else {
+            panic!("expected a disabled schedule request");
+        };
+        assert_eq!(revision, 0);
+        assert!(!enabled);
+        let before_restart = org.scheduled_agent_tasks(&actor).unwrap();
+        assert_eq!(before_restart.len(), 1);
+        assert_eq!(before_restart[0].agent_id, task_agent_id);
+        assert_eq!(before_restart[0].room_id, room_id);
+        assert!(!before_restart[0].enabled);
+        assert_eq!(
+            org.dispatch_due_scheduled_agent_tasks_at(before_restart[0].next_run_at + 1)
+                .unwrap(),
+            0
+        );
+        drop(org);
+
+        let mut org = store.open(org_id).unwrap();
+        org.recover().unwrap();
+        let resumed = org.claim().unwrap().unwrap();
+        assert_eq!(resumed.id, task_id);
+        let mut organization = org.organization_context_for_task(task_id).unwrap();
+        organization.collaboration = org.collaboration_context_for_task(task_id).unwrap();
+        let outcome = run_task_tool_loop(
+            &mut org,
+            task_id,
+            &ScriptedScheduleTrigger,
+            &resumed.input,
+            None,
+            &organization,
+        )
+        .unwrap();
+        let super::TaskRunOutcome::Complete(response) = outcome else {
+            panic!("schedule request should complete after durable replay");
+        };
+        let history = org.task_tool_history(task_id).unwrap();
+        assert_eq!(history.len(), 1);
+        assert!(matches!(
+            history[0].result,
+            Some(TaskToolResult::ScheduledTriggerRequested { schedule_id: id, .. }) if id == schedule_id
+        ));
+        assert!(
+            org.complete_collaboration_task(task_id, &response.answer)
+                .unwrap()
+        );
+        assert_eq!(org.scheduled_agent_tasks(&actor).unwrap().len(), 1);
+        let still_disabled = org.scheduled_agent_tasks(&actor).unwrap()[0].clone();
+        assert!(!still_disabled.enabled);
+        assert_eq!(
+            org.dispatch_due_scheduled_agent_tasks_at(still_disabled.next_run_at + 1)
+                .unwrap(),
+            0
+        );
+        let enabled = org
+            .set_scheduled_agent_task_enabled(
+                &actor,
+                schedule_id,
+                botbook_core::SetScheduledAgentTaskEnabled {
+                    enabled: true,
+                    expected_revision: still_disabled.revision,
+                    allow_unknown_budget: None,
+                },
+            )
+            .unwrap();
+        assert!(enabled.enabled);
+        assert_eq!(org.dispatch_due_scheduled_agent_tasks().unwrap(), 1);
+        assert_eq!(org.dispatch_due_scheduled_agent_tasks().unwrap(), 0);
+        let mut scheduled_task = None;
+        for _ in 0..8 {
+            let task = org.claim().unwrap().expect("queued collaboration task");
+            if task.input == "Check the current room status" {
+                scheduled_task = Some(task);
+                break;
+            }
+            assert!(
+                org.complete_collaboration_task(task.id, "baseline test result")
+                    .unwrap()
+            );
+        }
+        let scheduled_task = scheduled_task.expect("scheduled prompt should be claimed");
+        assert!(
+            org.complete_collaboration_task(scheduled_task.id, "room status result")
+                .unwrap()
+        );
+        let messages = org.room_messages(&actor, room_id, None, 20).unwrap();
+        assert!(
+            messages
+                .messages
+                .iter()
+                .any(|message| message.content == "room status result")
+        );
+        org.verify_audit().unwrap();
     }
 }

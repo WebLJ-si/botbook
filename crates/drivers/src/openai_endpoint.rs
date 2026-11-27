@@ -416,6 +416,20 @@ fn historical_tool_name_arguments(call: &TaskToolCall) -> Result<(String, Value)
                 "spec": spec,
             }),
         ),
+        TaskToolCall::RequestScheduledTrigger {
+            idempotency_key,
+            interval_seconds,
+            max_runs_per_hour,
+            prompt,
+        } => (
+            "request_scheduled_trigger",
+            json!({
+                "idempotency_key": idempotency_key,
+                "interval_seconds": interval_seconds,
+                "max_runs_per_hour": max_runs_per_hour,
+                "prompt": prompt,
+            }),
+        ),
     };
     Ok((name.into(), arguments))
 }
@@ -497,6 +511,21 @@ fn fixed_tools(tool_access: TaskToolAccess) -> Vec<Value> {
                         },"required":["prompt","kind","choices","ttl_seconds"],"additionalProperties":false}
                     },
                     "required":["idempotency_key","spec"],
+                    "additionalProperties":false
+                }),
+            ),
+            tool_definition(
+                "request_scheduled_trigger",
+                "Request a bounded recurring trigger for this task's own room and agent. It stays disabled until an administrator enables it.",
+                json!({
+                    "type":"object",
+                    "properties":{
+                        "idempotency_key":{"type":"string","minLength":1,"maxLength":128},
+                        "interval_seconds":{"type":"integer","minimum":60,"maximum":2592000},
+                        "max_runs_per_hour":{"type":"integer","minimum":1,"maximum":8},
+                        "prompt":{"type":"string","minLength":1,"maxLength":32768}
+                    },
+                    "required":["idempotency_key","interval_seconds","max_runs_per_hour","prompt"],
                     "additionalProperties":false
                 }),
             ),
@@ -620,6 +649,7 @@ fn tool_allowed(tool_access: TaskToolAccess, call: &TaskToolCall) -> bool {
                 | TaskToolCall::GrantArtifact { .. }
                 | TaskToolCall::SubmitResult { .. }
                 | TaskToolCall::AskQuestion { .. }
+                | TaskToolCall::RequestScheduledTrigger { .. }
         ),
         TaskToolAccess::CollaborationAwaitingBus => matches!(
             call,
@@ -1081,7 +1111,7 @@ mod tests {
         assert_eq!(request.body["tool_choice"], "auto");
         assert_eq!(request.body["parallel_tool_calls"], false);
         let tools = request.body["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 7);
+        assert_eq!(tools.len(), 8);
         for expected in [
             "publish_artifact",
             "send_request",
@@ -1090,6 +1120,7 @@ mod tests {
             "grant_artifact",
             "submit_result",
             "ask_question",
+            "request_scheduled_trigger",
         ] {
             assert!(
                 tools
@@ -1113,6 +1144,26 @@ mod tests {
                 .find(|tool| tool["function"]["name"] == "publish_artifact")
                 .unwrap()["function"]["parameters"]["properties"]["bytes"]["maxItems"],
             MAX_ENDPOINT_ARTIFACT_BYTES
+        );
+        let trigger = tools
+            .iter()
+            .find(|tool| tool["function"]["name"] == "request_scheduled_trigger")
+            .unwrap();
+        let trigger_schema = &trigger["function"]["parameters"];
+        assert_eq!(trigger_schema["additionalProperties"], false);
+        assert_eq!(
+            trigger_schema["properties"]["interval_seconds"]["minimum"],
+            60
+        );
+        assert_eq!(
+            trigger_schema["properties"]["interval_seconds"]["maximum"],
+            2_592_000
+        );
+        assert!(
+            trigger["function"]["description"]
+                .as_str()
+                .unwrap()
+                .contains("disabled until an administrator enables it")
         );
     }
 
@@ -1160,9 +1211,68 @@ mod tests {
             TaskToolAccess::CollaborationAwaitingQuestion,
             &call
         ));
+        assert!(
+            serde_json::from_value::<TaskToolCall>(json!({
+                "tool":"request_scheduled_trigger",
+                "arguments":{
+                    "idempotency_key":"trigger-2",
+                    "interval_seconds":3600,
+                    "max_runs_per_hour":1,
+                    "prompt":"No caller-selected destination",
+                    "room_id":Uuid::new_v4()
+                }
+            }))
+            .is_err()
+        );
         let (name, arguments) = historical_tool_name_arguments(&call).unwrap();
         assert_eq!(name, "ask_question");
         assert_eq!(arguments["spec"]["choices"][1], "later");
+    }
+
+    #[test]
+    fn scheduled_trigger_tool_is_fixed_bounded_and_owner_only() {
+        let offered = fixed_tools(TaskToolAccess::CollaborationOwner);
+        let trigger = offered
+            .iter()
+            .find(|tool| tool["function"]["name"] == "request_scheduled_trigger")
+            .expect("owner tool schema includes a bounded trigger request");
+        let schema = &trigger["function"]["parameters"];
+        assert_eq!(schema["additionalProperties"], false);
+        assert_eq!(schema["properties"]["max_runs_per_hour"]["maximum"], 8);
+        assert_eq!(schema["required"].as_array().unwrap().len(), 4);
+
+        for access in [
+            TaskToolAccess::None,
+            TaskToolAccess::CollaborationAwaitingBus,
+            TaskToolAccess::CollaborationAwaitingQuestion,
+            TaskToolAccess::CollaborationContinuation,
+            TaskToolAccess::BusRecipient,
+        ] {
+            assert!(
+                fixed_tools(access)
+                    .iter()
+                    .all(|tool| tool["function"]["name"] != "request_scheduled_trigger")
+            );
+        }
+
+        let call: TaskToolCall = serde_json::from_value(json!({
+            "tool":"request_scheduled_trigger",
+            "arguments":{
+                "idempotency_key":"trigger-1",
+                "interval_seconds":3600,
+                "max_runs_per_hour":2,
+                "prompt":"Summarize the current room state"
+            }
+        }))
+        .unwrap();
+        assert!(tool_allowed(TaskToolAccess::CollaborationOwner, &call));
+        assert!(!tool_allowed(
+            TaskToolAccess::CollaborationAwaitingQuestion,
+            &call
+        ));
+        let (name, arguments) = historical_tool_name_arguments(&call).unwrap();
+        assert_eq!(name, "request_scheduled_trigger");
+        assert_eq!(arguments["interval_seconds"], 3600);
     }
 
     #[test]

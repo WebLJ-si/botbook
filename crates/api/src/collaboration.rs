@@ -1145,21 +1145,51 @@ mod tests {
             "/scheduled-agent-tasks/{}/enabled",
             created["id"].as_str().unwrap()
         ));
+        let admin_consent = json!({
+            "enabled":true,
+            "expected_revision":0,
+            "allow_unknown_budget":true
+        });
+        assert_eq!(
+            call(
+                &app,
+                "PUT",
+                &toggle,
+                Some(&fixture.member),
+                Some(admin_consent.clone()),
+                None
+            )
+            .await
+            .0,
+            StatusCode::FORBIDDEN
+        );
         let (status, enabled) = call(
             &app,
             "PUT",
             &toggle,
             Some(&fixture.owner),
-            Some(json!({"enabled":true,"expected_revision":0})),
+            Some(admin_consent),
             None,
         )
         .await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(enabled["enabled"], true);
+        assert_eq!(enabled["allow_unknown_budget"], true);
         assert_eq!(enabled["revision"], 1);
         let (status, listing) = call(&app, "GET", &path, Some(&fixture.owner), None, None).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(listing[0]["id"], created["id"]);
+        let (status, disabled) = call(
+            &app,
+            "PUT",
+            &toggle,
+            Some(&fixture.owner),
+            Some(json!({"enabled":false,"expected_revision":1})),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(disabled["enabled"], false);
     }
 
     #[tokio::test]

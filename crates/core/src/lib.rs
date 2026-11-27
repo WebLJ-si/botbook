@@ -91,6 +91,13 @@ pub enum TaskToolCall {
         idempotency_key: String,
         spec: ChatQuestionSpec,
     },
+    /// Request a bounded, disabled recurring trigger for this task's own room and agent.
+    RequestScheduledTrigger {
+        idempotency_key: String,
+        interval_seconds: u32,
+        max_runs_per_hour: u8,
+        prompt: String,
+    },
 }
 
 /// Typed result from a fixed host tool. Artifact bytes are bounded by the
@@ -144,6 +151,12 @@ pub enum TaskToolResult {
     QuestionFinished {
         status: ChatQuestionStatus,
         answer: Option<ChatQuestionAnswer>,
+    },
+    /// The durable trigger remains disabled until an administrator enables it.
+    ScheduledTriggerRequested {
+        schedule_id: Uuid,
+        revision: i64,
+        enabled: bool,
     },
 }
 

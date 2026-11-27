@@ -129,6 +129,7 @@ mod tests {
                 SetScheduledAgentTaskEnabled {
                     enabled: true,
                     expected_revision: 0,
+                    allow_unknown_budget: None,
                 },
             )
             .unwrap();

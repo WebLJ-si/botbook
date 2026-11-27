@@ -5,7 +5,8 @@ temporary=$(mktemp -d)
 trap 'rm -rf "$temporary"' EXIT HUP INT TERM
 mkdir -p "$temporary/scripts" "$temporary/bin" "$temporary/crates/store/src" \
     "$temporary/crates/store/migrations" \
-    "$temporary/crates/api/src" "$temporary/crates/daemon/src"
+    "$temporary/crates/api/src" "$temporary/crates/daemon/src" \
+    "$temporary/crates/drivers/src"
 cp "$repo/scripts/gate-f4.sh" "$temporary/scripts/"
 cat >"$temporary/bin/cargo" <<'EOF'
 #!/bin/sh
@@ -29,6 +30,10 @@ cat >"$temporary/crates/store/src/schedules.rs" <<'EOF'
 fn schedule_is_default_off_durable_idempotent_and_posts_completion_to_room() {}
 fn scheduled_dispatch_stops_when_creator_token_or_schedule_is_revoked() {}
 fn schedule_creation_is_admin_only_and_bounds_interval_and_hourly_cap() {}
+fn agent_schedule_trigger_request_is_disabled_fixed_scope_and_idempotent() {}
+fn unknown_budget_consent_can_only_be_set_with_an_admin_enable() {}
+fn agent_trigger_audit_failure_rolls_back_request_and_keeps_intent_retryable() {}
+fn agent_trigger_limits_are_rechecked_by_the_store() {}
 EOF
 cat >"$temporary/crates/store/src/routes.rs" <<'EOF'
 fn migration_22_to_40_restores_route_indexes_and_f3_f4_tables() {}
@@ -38,6 +43,12 @@ fn scheduled_agent_tasks_are_admin_managed_and_default_off() {}
 EOF
 cat >"$temporary/crates/daemon/src/collaboration_worker.rs" <<'EOF'
 fn scheduled_task_worker_dispatches_due_schedules() {}
+EOF
+cat >"$temporary/crates/drivers/src/openai_endpoint.rs" <<'EOF'
+fn scheduled_trigger_tool_is_fixed_bounded_and_owner_only() {}
+EOF
+cat >"$temporary/crates/daemon/src/lib.rs" <<'EOF'
+fn scheduled_trigger_tool_replays_after_restart_and_runs_only_after_admin_enable() {}
 EOF
 cat >"$temporary/crates/store/src/budgets.rs" <<'EOF'
 fn weekly_planner_reports_rolling_windows_and_only_suggests_measured_headroom() {}
@@ -68,6 +79,7 @@ fi
 for expected in \
     'NOT DONE: signed webhook intake (HMAC, TTL, rate limits), webhook-to-room task/result delivery' \
     'NOT DONE: IMAP mail application, mechanical rule, test-server fixture' \
+    'PARTIAL: an agent may request a bounded same-room scheduled trigger' \
     'NOT DONE: full inefficiency protection remains incomplete. This branch reports only repeated failed attempts' \
     'COULD NOT TEST: provider-reported remaining subscription quota is unavailable'; do
     if ! grep -Fq "$expected" "$temporary/preflight.out"; then

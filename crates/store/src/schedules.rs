@@ -2,11 +2,12 @@
 use super::{OrgStore, audit, collaboration, now, storage, uuid, validate_actor};
 use botbook_core::{
     CreateScheduledAgentTask, Error, Principal, Result, ScheduledAgentTask,
-    SetScheduledAgentTaskEnabled, Uuid,
+    SetScheduledAgentTaskEnabled, TaskToolAccess, TaskToolCall, TaskToolResult, Uuid,
     collaboration::CollaborationAuthor,
     routing::{AgentRouteConfig, LinkMode, RouteSelection},
 };
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
+use sha2::{Digest, Sha256};
 
 const MIN_INTERVAL_SECONDS: u32 = 60;
 const MAX_INTERVAL_SECONDS: u32 = 30 * 24 * 60 * 60;
@@ -26,6 +27,7 @@ type ScheduleRow = (
     i64,
     i64,
 );
+type ScheduledTriggerIdentity = (String, String, String, String, u32, u8, String, String);
 
 fn validate_request(request: &CreateScheduledAgentTask) -> Result<()> {
     if request.room_id.is_nil()
@@ -40,6 +42,27 @@ fn validate_request(request: &CreateScheduledAgentTask) -> Result<()> {
             .chars()
             .any(|ch| ch.is_control() && !matches!(ch, '\n' | '\r' | '\t'))
     {
+        return Err(Error::InvalidInput);
+    }
+    Ok(())
+}
+
+fn requested_schedule_id(task_id: Uuid, idempotency_key: &str) -> Uuid {
+    let mut digest = Sha256::new();
+    digest.update(b"botbook-agent-scheduled-trigger-v1\0");
+    digest.update(task_id.as_bytes());
+    digest.update((idempotency_key.len() as u64).to_be_bytes());
+    digest.update(idempotency_key.as_bytes());
+    let hash = digest.finalize();
+    let mut bytes = [0_u8; 16];
+    bytes.copy_from_slice(&hash[..16]);
+    bytes[6] = (bytes[6] & 0x0f) | 0x80;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    Uuid::from_bytes(bytes)
+}
+
+fn valid_trigger_key(key: &str) -> Result<()> {
+    if key.trim().is_empty() || key.len() > 128 || key.chars().any(char::is_control) {
         return Err(Error::InvalidInput);
     }
     Ok(())
@@ -207,6 +230,147 @@ impl OrgStore {
         Ok(value)
     }
 
+    /// Creates an approval-gated trigger request scoped to the running task's own room/agent.
+    /// Its deterministic ID makes task-tool replay safe if a process exits after the insert.
+    pub fn request_scheduled_trigger_from_task(
+        &mut self,
+        task_id: Uuid,
+        idempotency_key: &str,
+        interval_seconds: u32,
+        max_runs_per_hour: u8,
+        prompt: &str,
+    ) -> Result<TaskToolResult> {
+        valid_trigger_key(idempotency_key)?;
+        let call = TaskToolCall::RequestScheduledTrigger {
+            idempotency_key: idempotency_key.to_owned(),
+            interval_seconds,
+            max_runs_per_hour,
+            prompt: prompt.to_owned(),
+        };
+        let (actor, access) = self.task_tool_actor(task_id)?;
+        if access != TaskToolAccess::CollaborationOwner {
+            return Err(Error::Forbidden);
+        }
+        actor.admin()?;
+
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        validate_actor(&tx, &actor)?;
+        let provenance: Option<(String, String, String, String, String)> = tx
+            .query_row(
+                "SELECT d.room_id,d.agent_id,t.profile_id,d.authorization_token_id,t.created_by FROM collaboration_dispatch d JOIN collaboration_message_owners o ON o.task_id=d.task_id JOIN tasks t ON t.id=d.task_id WHERE d.task_id=?1 AND t.state='running'",
+                [task_id.to_string()],
+                |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?)),
+            )
+            .optional()
+            .map_err(storage)?;
+        let Some((room, agent, profile, token, creator)) = provenance else {
+            return Err(Error::Forbidden);
+        };
+        if token != actor.token_id.to_string() || creator != actor.user_id.to_string() {
+            return Err(Error::Forbidden);
+        }
+        collaboration::authorize_collaboration_task(&tx, task_id)?;
+        let pending: Option<String> = tx
+            .query_row(
+                "SELECT call_json FROM task_tool_calls WHERE task_id=?1 AND result_json IS NULL ORDER BY sequence DESC LIMIT 1",
+                [task_id.to_string()],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(storage)?;
+        let Some(pending) = pending else {
+            return Err(Error::Forbidden);
+        };
+        let recorded: TaskToolCall = serde_json::from_str(&pending).map_err(storage)?;
+        if recorded != call {
+            return Err(Error::Conflict);
+        }
+
+        let request = CreateScheduledAgentTask {
+            room_id: uuid(room)?,
+            agent_id: uuid(agent)?,
+            profile_id: uuid(profile)?,
+            prompt: prompt.to_owned(),
+            interval_seconds,
+            max_runs_per_hour,
+            // An agent cannot grant paid-provider quota consent. An administrator
+            // must explicitly provide it when enabling this disabled request.
+            allow_unknown_budget: false,
+        };
+        validate_request(&request)?;
+        validate_binding(
+            &tx,
+            &actor,
+            request.room_id,
+            request.agent_id,
+            request.profile_id,
+        )?;
+        let schedule_id = requested_schedule_id(task_id, idempotency_key);
+        let existing: Option<ScheduledTriggerIdentity> = tx
+            .query_row(
+                "SELECT room_id,agent_id,profile_id,prompt,interval_seconds,max_runs_per_hour,created_by,authorization_token_id FROM scheduled_agent_tasks WHERE id=?1",
+                [schedule_id.to_string()],
+                |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?,row.get(5)?,row.get(6)?,row.get(7)?)),
+            )
+            .optional()
+            .map_err(storage)?;
+        if let Some(existing) = existing {
+            let expected = (
+                request.room_id.to_string(),
+                request.agent_id.to_string(),
+                request.profile_id.to_string(),
+                request.prompt.clone(),
+                request.interval_seconds,
+                request.max_runs_per_hour,
+                actor.user_id.to_string(),
+                actor.token_id.to_string(),
+            );
+            if existing != expected {
+                return Err(Error::Conflict);
+            }
+            let current = schedule(&tx, schedule_id)?;
+            tx.commit().map_err(storage)?;
+            return Ok(TaskToolResult::ScheduledTriggerRequested {
+                schedule_id,
+                revision: current.revision,
+                enabled: current.enabled,
+            });
+        }
+
+        let count: i64 = tx
+            .query_row("SELECT COUNT(*) FROM scheduled_agent_tasks", [], |row| {
+                row.get(0)
+            })
+            .map_err(storage)?;
+        if count >= MAX_SCHEDULES {
+            return Err(Error::RateLimited);
+        }
+        let created = now()?;
+        let first_due = created
+            .checked_add(i64::from(interval_seconds))
+            .ok_or(Error::InvalidInput)?;
+        tx.execute(
+            "INSERT INTO scheduled_agent_tasks(id,room_id,agent_id,profile_id,created_by,authorization_token_id,prompt,interval_seconds,max_runs_per_hour,allow_unknown_budget,enabled,next_run_at,revision,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,0,0,?10,0,?11)",
+            params![schedule_id.to_string(),request.room_id.to_string(),request.agent_id.to_string(),request.profile_id.to_string(),actor.user_id.to_string(),actor.token_id.to_string(),request.prompt,interval_seconds,max_runs_per_hour,first_due,created],
+        )
+        .map_err(storage)?;
+        audit(
+            &tx,
+            &actor.user_id.to_string(),
+            "scheduled_task.agent_requested",
+            &format!("{schedule_id}:{task_id}"),
+        )?;
+        tx.commit().map_err(storage)?;
+        Ok(TaskToolResult::ScheduledTriggerRequested {
+            schedule_id,
+            revision: 0,
+            enabled: false,
+        })
+    }
+
     pub fn set_scheduled_agent_task_enabled(
         &mut self,
         actor: &Principal,
@@ -226,6 +390,12 @@ impl OrgStore {
         if current.revision != update.expected_revision {
             return Err(Error::Conflict);
         }
+        if update.allow_unknown_budget == Some(true) && !update.enabled {
+            return Err(Error::InvalidInput);
+        }
+        let allow_unknown_budget = update
+            .allow_unknown_budget
+            .unwrap_or(current.allow_unknown_budget);
         let next_due = if update.enabled {
             // First occurrence is immediate; subsequent occurrences use the fixed UTC interval.
             now()?
@@ -240,7 +410,7 @@ impl OrgStore {
                 current.agent_id,
                 current.profile_id,
             )?;
-            if paid && !current.allow_unknown_budget {
+            if paid && !allow_unknown_budget {
                 return Err(Error::InvalidInput);
             }
         } else {
@@ -265,15 +435,19 @@ impl OrgStore {
             }
         }
         if tx.execute(
-            "UPDATE scheduled_agent_tasks SET enabled=?1,next_run_at=?2,revision=revision+1 WHERE id=?3 AND revision=?4",
-            params![update.enabled,next_due,id.to_string(),update.expected_revision],
+            "UPDATE scheduled_agent_tasks SET enabled=?1,allow_unknown_budget=?2,next_run_at=?3,revision=revision+1 WHERE id=?4 AND revision=?5",
+            params![update.enabled,allow_unknown_budget,next_due,id.to_string(),update.expected_revision],
         ).map_err(storage)? != 1 {
             return Err(Error::Conflict);
         }
         audit(
             &tx,
             &actor.user_id.to_string(),
-            if update.enabled {
+            if update.enabled && allow_unknown_budget && !current.allow_unknown_budget {
+                "scheduled_task.enabled_with_unknown_budget_consent"
+            } else if update.enabled && !allow_unknown_budget && current.allow_unknown_budget {
+                "scheduled_task.enabled_without_unknown_budget_consent"
+            } else if update.enabled {
                 "scheduled_task.enabled"
             } else {
                 "scheduled_task.disabled"
@@ -290,7 +464,10 @@ impl OrgStore {
         self.dispatch_due_scheduled_agent_tasks_at(now()?)
     }
 
-    fn dispatch_due_scheduled_agent_tasks_at(&mut self, clock: i64) -> Result<usize> {
+    /// Dispatch one bounded schedule tick at a supplied Unix timestamp.
+    ///
+    /// This is also the deterministic clock seam used by daemon-level recovery tests.
+    pub fn dispatch_due_scheduled_agent_tasks_at(&mut self, clock: i64) -> Result<usize> {
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -561,9 +738,37 @@ mod tests {
             SetScheduledAgentTaskEnabled {
                 enabled: true,
                 expected_revision: created.revision,
+                allow_unknown_budget: None,
             },
         )
         .unwrap()
+    }
+
+    fn running_owner_task(org: &mut OrgStore, actor: &Principal) -> (Uuid, Uuid, Uuid, Uuid) {
+        let agent = org.agents(actor).unwrap()[0].clone();
+        let room = org.collaboration_rooms(actor).unwrap()[0].id;
+        org.post_human_message(
+            actor,
+            room,
+            "agent-trigger-source",
+            "Prepare a safe recurring task proposal",
+            None,
+        )
+        .unwrap();
+        let mut policy = org.proactive_collaboration_policy(actor).unwrap();
+        policy.enabled = true;
+        policy.max_turns = 8;
+        org.set_proactive_collaboration_policy(actor, &policy)
+            .unwrap();
+        org.conn
+            .execute(
+                "UPDATE proactive_collaboration_policy SET last_proactive_at=0",
+                [],
+            )
+            .unwrap();
+        assert_eq!(org.dispatch_collaboration(None).unwrap(), 1);
+        let task = org.claim().unwrap().unwrap();
+        (task.id, room, agent.id, agent.profile_id)
     }
 
     #[test]
@@ -680,6 +885,7 @@ mod tests {
             SetScheduledAgentTaskEnabled {
                 enabled: false,
                 expected_revision: scheduled.revision,
+                allow_unknown_budget: None,
             },
         )
         .unwrap();
@@ -731,5 +937,229 @@ mod tests {
             org.create_scheduled_agent_task(&member, &request),
             Err(Error::Forbidden)
         ));
+    }
+
+    #[test]
+    fn agent_schedule_trigger_request_is_disabled_fixed_scope_and_idempotent() {
+        let (_dir, store, org_id, token) = crate::tests::fixture();
+        let mut org = store.open(org_id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let (task_id, room_id, agent_id, profile_id) = running_owner_task(&mut org, &actor);
+        let call = TaskToolCall::RequestScheduledTrigger {
+            idempotency_key: "weekly-summary".into(),
+            interval_seconds: 7 * 24 * 60 * 60,
+            max_runs_per_hour: 1,
+            prompt: "Summarize the current room state".into(),
+        };
+        assert_eq!(org.begin_task_tool_call(task_id, 0, &call).unwrap(), None);
+        let first = org.execute_task_tool(task_id, call.clone()).unwrap();
+        let TaskToolResult::ScheduledTriggerRequested {
+            schedule_id,
+            revision,
+            enabled,
+        } = first.clone()
+        else {
+            panic!("expected disabled schedule request result");
+        };
+        assert_eq!(revision, 0);
+        assert!(!enabled);
+
+        // Simulate a crash after the schedule insert but before the tool result is journaled.
+        let replay = org.execute_task_tool(task_id, call.clone()).unwrap();
+        assert_eq!(replay, first);
+        let count: i64 = org
+            .conn
+            .query_row("SELECT COUNT(*) FROM scheduled_agent_tasks", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(count, 1);
+        let requested = org.scheduled_agent_tasks(&actor).unwrap();
+        assert_eq!(requested.len(), 1);
+        assert_eq!(requested[0].id, schedule_id);
+        assert_eq!(requested[0].room_id, room_id);
+        assert_eq!(requested[0].agent_id, agent_id);
+        assert_eq!(requested[0].profile_id, profile_id);
+        assert!(!requested[0].enabled);
+        assert!(!requested[0].allow_unknown_budget);
+        let source_audit: bool = org
+            .conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM audit WHERE action='scheduled_task.agent_requested' AND target=?1)",
+                [format!("{schedule_id}:{task_id}")],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(source_audit);
+        assert_eq!(
+            org.dispatch_due_scheduled_agent_tasks_at(requested[0].next_run_at + 1)
+                .unwrap(),
+            0
+        );
+        let occurrences: i64 = org
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM scheduled_agent_occurrences WHERE schedule_id=?1",
+                [schedule_id.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(occurrences, 0);
+
+        let changed = TaskToolCall::RequestScheduledTrigger {
+            idempotency_key: "weekly-summary".into(),
+            interval_seconds: 60,
+            max_runs_per_hour: 1,
+            prompt: "Different schedule with the same key".into(),
+        };
+        assert_eq!(
+            org.begin_task_tool_call(task_id, 1, &changed).unwrap(),
+            None
+        );
+        assert!(matches!(
+            org.execute_task_tool(task_id, changed),
+            Err(Error::Conflict)
+        ));
+        assert_eq!(
+            org.conn
+                .query_row("SELECT COUNT(*) FROM scheduled_agent_tasks", [], |row| {
+                    row.get::<_, i64>(0)
+                })
+                .unwrap(),
+            1
+        );
+
+        org.finish_task_tool_call(task_id, 0, &first).unwrap();
+        assert_eq!(
+            org.begin_task_tool_call(task_id, 0, &call).unwrap(),
+            Some(first)
+        );
+        let pending = org.scheduled_agent_tasks(&actor).unwrap()[0].clone();
+        org.set_scheduled_agent_task_enabled(
+            &actor,
+            schedule_id,
+            SetScheduledAgentTaskEnabled {
+                enabled: true,
+                expected_revision: pending.revision,
+                allow_unknown_budget: None,
+            },
+        )
+        .unwrap();
+        assert!(org.scheduled_agent_tasks(&actor).unwrap()[0].enabled);
+        org.verify_audit().unwrap();
+    }
+
+    #[test]
+    fn unknown_budget_consent_can_only_be_set_with_an_admin_enable() {
+        let (_dir, store, org_id, token) = crate::tests::fixture();
+        let mut org = store.open(org_id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let agent = org.agents(&actor).unwrap()[0].clone();
+        let room = org.collaboration_rooms(&actor).unwrap()[0].id;
+        let created = org
+            .create_scheduled_agent_task(
+                &actor,
+                &CreateScheduledAgentTask {
+                    room_id: room,
+                    agent_id: agent.id,
+                    profile_id: agent.profile_id,
+                    prompt: "approved schedule".into(),
+                    interval_seconds: 3600,
+                    max_runs_per_hour: 1,
+                    allow_unknown_budget: false,
+                },
+            )
+            .unwrap();
+        assert!(matches!(
+            org.set_scheduled_agent_task_enabled(
+                &actor,
+                created.id,
+                SetScheduledAgentTaskEnabled {
+                    enabled: false,
+                    expected_revision: created.revision,
+                    allow_unknown_budget: Some(true),
+                },
+            ),
+            Err(Error::InvalidInput)
+        ));
+        let enabled = org
+            .set_scheduled_agent_task_enabled(
+                &actor,
+                created.id,
+                SetScheduledAgentTaskEnabled {
+                    enabled: true,
+                    expected_revision: created.revision,
+                    allow_unknown_budget: Some(true),
+                },
+            )
+            .unwrap();
+        assert!(enabled.enabled);
+        assert!(enabled.allow_unknown_budget);
+        org.verify_audit().unwrap();
+    }
+
+    #[test]
+    fn agent_trigger_audit_failure_rolls_back_request_and_keeps_intent_retryable() {
+        let (_dir, store, org_id, token) = crate::tests::fixture();
+        let mut org = store.open(org_id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let (task_id, _, _, _) = running_owner_task(&mut org, &actor);
+        let call = TaskToolCall::RequestScheduledTrigger {
+            idempotency_key: "rollback-trigger".into(),
+            interval_seconds: 3600,
+            max_runs_per_hour: 1,
+            prompt: "This request must roll back".into(),
+        };
+        org.begin_task_tool_call(task_id, 0, &call).unwrap();
+        org.conn
+            .execute_batch("CREATE TRIGGER reject_agent_schedule_audit BEFORE INSERT ON audit WHEN NEW.action='scheduled_task.agent_requested' BEGIN SELECT RAISE(ABORT,'fixture_schedule_audit_failure'); END;")
+            .unwrap();
+        assert!(matches!(
+            org.execute_task_tool(task_id, call),
+            Err(Error::Storage)
+        ));
+        let count: i64 = org
+            .conn
+            .query_row("SELECT COUNT(*) FROM scheduled_agent_tasks", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(count, 0);
+        let pending: Option<String> = org
+            .conn
+            .query_row(
+                "SELECT result_json FROM task_tool_calls WHERE task_id=?1 AND sequence=0",
+                [task_id.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(pending, None);
+        org.verify_audit().unwrap();
+    }
+
+    #[test]
+    fn agent_trigger_limits_are_rechecked_by_the_store() {
+        let (_dir, store, org_id, token) = crate::tests::fixture();
+        let mut org = store.open(org_id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let (task_id, _, _, _) = running_owner_task(&mut org, &actor);
+        let call = TaskToolCall::RequestScheduledTrigger {
+            idempotency_key: "too-fast".into(),
+            interval_seconds: 59,
+            max_runs_per_hour: 1,
+            prompt: "Too frequent".into(),
+        };
+        org.begin_task_tool_call(task_id, 0, &call).unwrap();
+        assert!(matches!(
+            org.execute_task_tool(task_id, call),
+            Err(Error::InvalidInput)
+        ));
+        let count: i64 = org
+            .conn
+            .query_row("SELECT COUNT(*) FROM scheduled_agent_tasks", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(count, 0);
     }
 }

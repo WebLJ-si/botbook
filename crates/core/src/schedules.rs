@@ -41,4 +41,7 @@ pub struct CreateScheduledAgentTask {
 pub struct SetScheduledAgentTaskEnabled {
     pub enabled: bool,
     pub expected_revision: i64,
+    /// Explicit administrator consent for an enabled paid-provider schedule whose quota is unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allow_unknown_budget: Option<bool>,
 }
