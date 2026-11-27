@@ -16,6 +16,7 @@ make_fixture() {
     cp "$ROOT/scripts/gate-f5.sh" \
        "$ROOT/scripts/gate-f5-rich-blocks.sh" \
        "$ROOT/scripts/gate-f5-slack-rich-blocks.sh" \
+       "$ROOT/scripts/gate-f5-discord-rich-blocks.sh" \
        "$ROOT/scripts/check-core.sh" "$fixture_root/scripts/"
     cp "$ROOT/crates/core/src/rich_blocks.rs" "$fixture_root/crates/core/src/"
     cp "$ROOT/crates/store/src/collaboration.rs" "$fixture_root/crates/store/src/"
@@ -23,6 +24,10 @@ make_fixture() {
     cp "$ROOT/crates/store/src/lib.rs" "$fixture_root/crates/store/src/"
     cp "$ROOT/crates/api/src/collaboration.rs" "$fixture_root/crates/api/src/"
     cp "$ROOT/crates/channels/src/slack_rich.rs" "$fixture_root/crates/channels/src/"
+    cp "$ROOT/crates/channels/src/discord_rich.rs" "$fixture_root/crates/channels/src/"
+    mkdir -p "$fixture_root/crates/channels/tests"
+    cp "$ROOT/crates/channels/tests/rich_adapter_contract.rs" \
+       "$fixture_root/crates/channels/tests/"
 }
 
 mkdir -p "$TMP/bin"
@@ -73,4 +78,32 @@ if [ -e "$TMP/cargo.log" ]; then
     exit 1
 fi
 
-printf '%s\n' 'PASS: F5 --check-only never invoked Cargo; missing focused selector failed closed.'
+make_fixture "$TMP/missing-discord-contract"
+python3 - "$TMP/missing-discord-contract/crates/channels/tests/rich_adapter_contract.rs" <<'PY'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+text = path.read_text()
+marker = "fn both_adapters_keep_image_alt_text_without_artifact_url_resolution("
+if marker not in text:
+    raise SystemExit("fixture selector marker missing before mutation")
+path.write_text(text.replace(marker, "fn removed_selector(", 1))
+PY
+if PATH="$TMP/bin:$PATH" F5_FAKE_CARGO_LOG="$TMP/cargo.log" \
+    sh "$TMP/missing-discord-contract/scripts/gate-f5.sh" --check-only >"$TMP/missing-discord-contract.out" 2>&1; then
+    cat "$TMP/missing-discord-contract.out" >&2
+    printf '%s\n' 'FAIL: missing Discord shared-contract selector unexpectedly passed' >&2
+    exit 1
+fi
+if ! rg -F -q 'MISSING: both_adapters_keep_image_alt_text_without_artifact_url_resolution' "$TMP/missing-discord-contract.out"; then
+    cat "$TMP/missing-discord-contract.out" >&2
+    printf '%s\n' 'FAIL: missing Discord contract selector was not reported precisely' >&2
+    exit 1
+fi
+if [ -e "$TMP/cargo.log" ]; then
+    printf '%s\n' 'FAIL: failed Discord preflight invoked Cargo' >&2
+    exit 1
+fi
+
+printf '%s\n' 'PASS: F5 --check-only never invoked Cargo; missing Slack and Discord contract selectors failed closed.'

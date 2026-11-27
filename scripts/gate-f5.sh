@@ -19,7 +19,8 @@ preflight() {
     for path in \
         scripts/check-core.sh \
         scripts/gate-f5-rich-blocks.sh \
-        scripts/gate-f5-slack-rich-blocks.sh; do
+        scripts/gate-f5-slack-rich-blocks.sh \
+        scripts/gate-f5-discord-rich-blocks.sh; do
         if [ ! -f "$path" ]; then
             printf 'FAIL: required local gate is missing: %s\n' "$path" >&2
             return 1
@@ -30,6 +31,7 @@ preflight() {
     # deliberately does not discover or assume sibling worktree features.
     sh scripts/gate-f5-rich-blocks.sh --check-selectors
     sh scripts/gate-f5-slack-rich-blocks.sh --check-only
+    sh scripts/gate-f5-discord-rich-blocks.sh --check-only
 }
 
 report_remaining_scope() {
@@ -39,15 +41,19 @@ F5 acceptance status for this branch:
            sandbox renderer and outbound-channel fallback integration are absent.
   PARTIAL: pure Slack rich-block serializer; signed channel ingress, outbound
            delivery and an extension smoke are absent.
+  PARTIAL: pure Discord rich-block serializer and shared Slack/Discord contract
+           tests; signed ingress, task dispatch, outbound delivery and an
+           extension smoke are absent.
   NOT DONE: browser/computer runtime and scoped action policy (Q15 unresolved).
   NOT DONE: remote desktop transport, active-session lifecycle and revocation.
-  NOT DONE: Discord channel/task dispatch and extension smoke.
+  NOT DONE: Discord signed ingress, task dispatch, outbound delivery and
+            extension smoke.
   NOT DONE: mutually authenticated remote-node agent and file-transfer smoke.
   NOT DONE: dashboard-agent runtime (Q16 unresolved).
   NOT DONE: Composio runtime and consent/credential boundary (Q17 unresolved).
 
-F5 phase gate remains NOT DONE: this branch contains only the local rich-block
-and Slack serializer focused gates. This matrix is branch-local and does not
+F5 phase gate remains NOT DONE: this branch contains only the local rich-block,
+Slack serializer and Discord serializer focused gates. This matrix is branch-local and does not
 attribute results from sibling branches.
 EOF
 }
@@ -65,6 +71,7 @@ case "${1:---run}" in
         preflight
         sh scripts/gate-f5-rich-blocks.sh --run
         sh scripts/gate-f5-slack-rich-blocks.sh --run
+        sh scripts/gate-f5-discord-rich-blocks.sh --run
         sh scripts/check-core.sh
         report_remaining_scope
         exit 1
