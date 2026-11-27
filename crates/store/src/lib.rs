@@ -39,7 +39,7 @@ mod usage;
 
 pub use tools::TaskToolCheckpoint;
 
-const SCHEMA_VERSION: i64 = 39;
+const SCHEMA_VERSION: i64 = 40;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -198,6 +198,27 @@ fn validate_f3_migration_lineage(conn: &Connection, version: i64) -> Result<()> 
         _ => true,
     };
     if compatible {
+        Ok(())
+    } else {
+        Err(Error::MigrationCompatibility)
+    }
+}
+
+/// Migration040 is independently allocated by F4/F5 feature branches. Accept an existing
+/// version40 database only when it has this branch's identifying rich-block column.
+fn validate_rich_block_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
+    if version != 40 {
+        return Ok(());
+    }
+    let mut statement = conn
+        .prepare("PRAGMA table_info(collaboration_messages)")
+        .map_err(storage)?;
+    let columns = statement
+        .query_map([], |row| row.get::<_, String>(1))
+        .map_err(storage)?
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(storage)?;
+    if columns.iter().any(|name| name == "rich_blocks_json") {
         Ok(())
     } else {
         Err(Error::MigrationCompatibility)
@@ -365,6 +386,7 @@ impl OrgStore {
         if version > SCHEMA_VERSION {
             return Err(Error::MigrationCompatibility);
         }
+        validate_rich_block_migration_lineage(&conn, version)?;
         if version < SCHEMA_VERSION {
             let tx = conn
                 .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -541,6 +563,12 @@ impl OrgStore {
             if current < 39 {
                 tx.execute_batch(include_str!(
                     "../migrations/039-task-chat-question-tools.sql"
+                ))
+                .map_err(storage)?;
+            }
+            if current < 40 {
+                tx.execute_batch(include_str!(
+                    "../migrations/040-rich-collaboration-message-blocks.sql"
                 ))
                 .map_err(storage)?;
             }
@@ -1489,6 +1517,19 @@ mod tests {
             ],
             "task_chat_questions",
         );
+    }
+
+    #[test]
+    fn opening_sibling_migration_40_without_rich_block_marker_fails_closed() {
+        let (_dir, store, id, _token) = fixture();
+        {
+            let org = store.open(id).unwrap();
+            org.conn
+                .execute_batch("ALTER TABLE collaboration_messages DROP COLUMN rich_blocks_json")
+                .unwrap();
+            org.conn.pragma_update(None, "user_version", 40).unwrap();
+        }
+        assert!(matches!(store.open(id), Err(Error::MigrationCompatibility)));
     }
 
     #[test]

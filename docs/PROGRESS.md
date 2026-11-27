@@ -63,6 +63,7 @@ Status vocabulary: DONE only with evidence; PARTIAL; NOT DONE; COULD NOT TEST (e
 ## F5 — extensions, server only
 - [ ] Browser/computer use, optional view-first remote desktop sessions with separately granted input control, optional Discord/Slack, rich blocks, dashboard agent, mutual-TLS remote nodes, optional Composio.
 - [ ] scripts/gate-f5.sh.
+- [x] Rich collaboration message contract slice is implemented and verified on `codex/f5-rich-block-contract`: focused F5 gate, `cargo fmt --all -- --check`, workspace Clippy (`-D warnings`), `cargo test --workspace` (137 store tests plus all workspace/doc tests), `cargo deny check`, and `scripts/gate-f3.sh` passed. It adds typed chart/image-reference/fixed custom-element schemas, bounded validation, persisted optional blocks and a tested text-fallback contract. It does not implement the client sandbox renderer or connect fallbacks to outbound channel adapters. Migration040/schema40 is provisional and collides with sibling feature branches.
 
 No web UI, voice, 3D or business-specific bots are in scope.
 

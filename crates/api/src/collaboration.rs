@@ -9,6 +9,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     routing::{get, put},
 };
+use botbook_core::RichMessageBlock;
 use botbook_core::departments::Department;
 use botbook_core::{ChatQuestion, ChatQuestionAnswer, ChatQuestionPage, ChatQuestionSpec};
 use botbook_core::{Error, Uuid, collaboration::*};
@@ -248,6 +249,8 @@ pub struct HumanMessage {
     content: String,
     #[serde(default)]
     reply_to: Option<Uuid>,
+    #[serde(default)]
+    blocks: Vec<RichMessageBlock>,
 }
 
 fn page_limit() -> u16 {
@@ -466,7 +469,14 @@ pub(super) async fn post_message(
         .ok_or(Error::InvalidInput)?
         .to_owned();
     let message = db(state.store, org, bearer(&headers)?, move |db, actor| {
-        db.post_human_message(&actor, room, &key, &body.content, body.reply_to)
+        db.post_human_message_with_blocks(
+            &actor,
+            room,
+            &key,
+            &body.content,
+            &body.blocks,
+            body.reply_to,
+        )
     })
     .await?;
     Ok((StatusCode::CREATED, Json(message)))
@@ -1708,6 +1718,100 @@ mod tests {
                 .await
                 .0,
             StatusCode::UNAUTHORIZED
+        );
+    }
+
+    #[tokio::test]
+    async fn rich_message_blocks_are_authenticated_bounded_and_round_trip() {
+        let fixture = Fixture::new();
+        let database = fixture.store.open(fixture.org).unwrap();
+        let actor = database.authenticate(&fixture.owner).unwrap();
+        let room = database.collaboration_rooms(&actor).unwrap()[0].id;
+        let app = crate::router(fixture.store.clone());
+        let path = fixture.path(&format!("/collaboration/rooms/{room}/messages"));
+        let artifact = Uuid::new_v4();
+        let body = json!({
+            "content": "Please review this",
+            "blocks": [{
+                "kind": "image",
+                "artifact_id": artifact,
+                "alt_text": "Deployment diagram"
+            }]
+        });
+        let (status, created) = call(
+            &app,
+            "POST",
+            &path,
+            Some(&fixture.owner),
+            Some(body.clone()),
+            Some("rich-block-one"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(created["blocks"][0]["kind"], "image");
+        assert_eq!(created["blocks"][0]["artifact_id"], artifact.to_string());
+        let (status, replayed) = call(
+            &app,
+            "POST",
+            &path,
+            Some(&fixture.owner),
+            Some(body),
+            Some("rich-block-one"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(replayed["id"], created["id"]);
+        let (status, page) = call(&app, "GET", &path, Some(&fixture.owner), None, None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(page["messages"][0]["blocks"], created["blocks"]);
+
+        let invalid = json!({
+            "content": "Invalid remote image",
+            "blocks": [{
+                "kind": "image",
+                "artifact_id": Uuid::new_v4(),
+                "alt_text": "No remote URL",
+                "url": "https://example.invalid/image"
+            }]
+        });
+        assert_eq!(
+            call(
+                &app,
+                "POST",
+                &path,
+                Some(&fixture.owner),
+                Some(invalid),
+                Some("rich-block-invalid")
+            )
+            .await
+            .0,
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            call(
+                &app,
+                "POST",
+                &path,
+                Some(&fixture.guest),
+                Some(json!({"content":"Denied","blocks":[]})),
+                Some("rich-block-denied")
+            )
+            .await
+            .0,
+            StatusCode::FORBIDDEN
+        );
+    }
+
+    #[test]
+    fn rich_message_block_schema_is_in_generated_openapi() {
+        let schema = crate::openapi();
+        assert!(
+            schema["components"]["schemas"]["HumanMessage"]["properties"]["blocks"].is_object()
+        );
+        assert!(schema["components"]["schemas"]["RichMessageBlock"].is_object());
+        assert!(
+            schema["components"]["schemas"]["CollaborationMessage"]["properties"]["blocks"]
+                .is_object()
         );
     }
 }

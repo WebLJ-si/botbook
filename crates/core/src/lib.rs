@@ -12,6 +12,7 @@ pub mod endpoint;
 pub mod inefficiency;
 pub mod preferences;
 pub mod results;
+pub mod rich_blocks;
 pub mod routing;
 pub mod task_list;
 pub mod usage;
@@ -27,6 +28,11 @@ pub use collaboration::{CollaborationTaskContext, OrganizationContext};
 pub use results::{
     AgentResultSchemaAssignment, ResultDocument, ResultFieldDefinition, ResultFieldType,
     ResultSchema, ResultSchemaDefinition,
+};
+pub use rich_blocks::{
+    MAX_COLLABORATION_MESSAGE_CONTENT_BYTES, RenderedRichMessage, RichChartSeries,
+    RichCustomElement, RichKeyValue, RichMessageBlock, RichMessageChannel, RichStatus,
+    render_rich_message, validate_rich_blocks,
 };
 /// Keep every configured agent's basic description in the bounded shared context.
 pub const MAX_ORGANIZATION_AGENTS: usize = 32;
