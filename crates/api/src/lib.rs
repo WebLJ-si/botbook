@@ -29,6 +29,7 @@ mod channels;
 mod collaboration;
 mod connections;
 mod diagnostics;
+mod discord_interactions;
 mod identity;
 mod mfa;
 mod preferences;
@@ -37,6 +38,7 @@ mod profiles;
 mod results;
 mod routes;
 mod sessions;
+pub use discord_interactions::DiscordApplicationKey;
 
 #[derive(Clone)]
 pub struct ApiState {
@@ -45,6 +47,7 @@ pub struct ApiState {
     connections: std::sync::Arc<botbook_drivers::cli_connections::CliConnections>,
     login_slots: std::sync::Arc<tokio::sync::Semaphore>,
     cli_slots: std::sync::Arc<tokio::sync::Semaphore>,
+    discord_application_key: Option<DiscordApplicationKey>,
 }
 pub struct ApiError(Error);
 impl From<Error> for ApiError {
@@ -356,6 +359,14 @@ pub fn router_with_services(
     runtime: std::sync::Arc<botbook_drivers::runtime::CliRuntime>,
     connections: std::sync::Arc<botbook_drivers::cli_connections::CliConnections>,
 ) -> Router {
+    router_with_services_and_discord_key(store, runtime, connections, None)
+}
+pub fn router_with_services_and_discord_key(
+    store: Store,
+    runtime: std::sync::Arc<botbook_drivers::runtime::CliRuntime>,
+    connections: std::sync::Arc<botbook_drivers::cli_connections::CliConnections>,
+    discord_application_key: Option<DiscordApplicationKey>,
+) -> Router {
     Router::new()
         .merge(identity::router())
         .merge(mfa::router())
@@ -373,6 +384,7 @@ pub fn router_with_services(
         .merge(budgets::router())
         .merge(endpoints::router())
         .merge(diagnostics::router())
+        .merge(discord_interactions::router())
         .merge(preferences::router())
         .merge(results::router())
         .route("/health", get(health))
@@ -398,6 +410,7 @@ pub fn router_with_services(
             connections,
             login_slots: std::sync::Arc::new(tokio::sync::Semaphore::new(2)),
             cli_slots: std::sync::Arc::new(tokio::sync::Semaphore::new(2)),
+            discord_application_key,
         })
 }
 
