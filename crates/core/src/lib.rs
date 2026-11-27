@@ -11,6 +11,7 @@ pub mod diagnostics;
 pub mod endpoint;
 pub mod inefficiency;
 pub mod preferences;
+pub mod remote_desktop;
 pub mod results;
 pub mod routing;
 pub mod task_list;

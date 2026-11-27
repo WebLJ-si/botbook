@@ -28,6 +28,7 @@ mod lifecycle;
 mod mfa;
 mod preferences;
 mod profiles;
+mod remote_desktop;
 mod results;
 mod routes;
 mod sessions;
@@ -37,9 +38,12 @@ mod telegram_delivery;
 mod tools;
 mod usage;
 
+pub use remote_desktop::{
+    MAX_REMOTE_DESKTOP_CONTROL_TTL_SECONDS, MAX_REMOTE_DESKTOP_SESSION_TTL_SECONDS,
+};
 pub use tools::TaskToolCheckpoint;
 
-const SCHEMA_VERSION: i64 = 39;
+const SCHEMA_VERSION: i64 = 40;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -541,6 +545,12 @@ impl OrgStore {
             if current < 39 {
                 tx.execute_batch(include_str!(
                     "../migrations/039-task-chat-question-tools.sql"
+                ))
+                .map_err(storage)?;
+            }
+            if current < 40 {
+                tx.execute_batch(include_str!(
+                    "../migrations/040-remote-desktop-session-leases.sql"
                 ))
                 .map_err(storage)?;
             }
