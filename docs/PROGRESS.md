@@ -63,6 +63,7 @@ Status vocabulary: DONE only with evidence; PARTIAL; NOT DONE; COULD NOT TEST (e
 ## F5 — extensions, server only
 - [ ] Browser/computer use, optional view-first remote desktop sessions with separately granted input control, optional Discord/Slack, rich blocks, dashboard agent, mutual-TLS remote nodes, optional Composio.
 - [ ] scripts/gate-f5.sh.
+- [ ] Composio policy groundwork: a non-executable core contract defines a default-deny, revisioned consent check, three fixed placeholder action IDs, bounded strict arguments, current task/org/agent provenance input, and identifier-only audit projection. Verified on 2026-11-27: focused core tests 5/5, workspace fmt, Clippy `-D warnings`, workspace tests/doc tests, `cargo deny check`, `scripts/gate-f5-composio-policy.sh --run`, and `scripts/gate-f3.sh` all passed. No consent API/persistence, provider connection, credentials, network request, or action execution exists; actual toolkit/action catalog and credential-isolation design remain undecided. This is not the full F5 gate; see `docs/spikes/f5-composio-action-policy.md`.
 
 No web UI, voice, 3D or business-specific bots are in scope.
 
