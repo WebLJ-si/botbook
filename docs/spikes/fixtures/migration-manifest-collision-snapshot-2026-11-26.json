@@ -1,0 +1,35 @@
+{
+  "base_version": 39,
+  "migrations": [
+    {
+      "version": 40,
+      "checkout": "f4_schedule",
+      "file": "crates/store/migrations/040-scheduled-agent-tasks.sql"
+    },
+    {
+      "version": 40,
+      "checkout": "f2_ledger",
+      "file": "crates/store/migrations/040-runner-lease-ledger.sql"
+    },
+    {
+      "version": 40,
+      "checkout": "f4_mailbox",
+      "file": "crates/store/migrations/040-mailbox-rules.sql"
+    },
+    {
+      "version": 40,
+      "checkout": "f5_node_pin",
+      "file": "crates/store/migrations/040-approved-node-certificates.sql"
+    },
+    {
+      "version": 40,
+      "checkout": "f5_remote_desktop",
+      "file": "crates/store/migrations/040-remote-desktop-session-leases.sql"
+    },
+    {
+      "version": 41,
+      "checkout": "f4_schedule",
+      "file": "crates/store/migrations/041-inefficiency-recommendation-policy.sql"
+    }
+  ]
+}

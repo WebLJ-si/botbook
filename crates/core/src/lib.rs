@@ -11,6 +11,7 @@ pub mod departments;
 pub mod diagnostics;
 pub mod endpoint;
 pub mod inefficiency;
+pub mod node_certificates;
 pub mod preferences;
 pub mod remote_desktop;
 pub mod results;
