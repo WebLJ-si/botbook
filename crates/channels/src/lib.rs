@@ -19,3 +19,4 @@ pub trait Channel {
     fn decode(&self, payload: &[u8]) -> Result<Option<IncomingMessage>>;
 }
 pub mod diagnostics;
+pub mod discord_rich;
