@@ -33,6 +33,7 @@
   "wizard_profile_failed": "The organization was initialized, but profile setup failed. Use the initial token or sign in with the owner password to finish configuration.",
   "wizard_secure_token": "Save the initial administrator token below in a secure password manager. It is shown once here; keep this output private.",
   "wizard_help": "serverctl wizard [en|sl] (interactive setup; passwords hidden in a terminal)",
+  "serverctl_help": "serverctl init <organization> <owner> (password on stdin)\nserverctl profile-paths <id> (admin token on stdin)\nserverctl verify-audit\nserverctl backup\nserverctl add-user <name> <role> <scope> (admin token, then password on stdin)\nserverctl tasks [--state <state>] [--before <sequence>] [--limit <1..100>] (read token on stdin)\nserverctl task-events <task-id> [--after <event-id>] (read token on stdin)\nserverctl openapi\nUse --help sl for localized help.",
   "diagnostics_title": "Server diagnostics",
   "diagnostics_machine": "Machine",
   "diagnostics_last_seen": "Last received",

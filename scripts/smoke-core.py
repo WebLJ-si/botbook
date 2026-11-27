@@ -111,6 +111,27 @@ with tempfile.TemporaryDirectory(prefix="botbook-smoke-") as directory:
         stream = request(task_path + "/events", raw=True)
         assert "event: answer" in stream and "data: mock: hello" in stream
         assert request(task_path)["state"] == "completed"
+        task_page = json.loads(run(
+            [str(BIN / "serverctl"), "tasks", "--state", "completed", "--limit", "10"],
+            env,
+            token + "\n",
+        ))
+        assert any(task["id"] == queued["id"] for task in task_page["tasks"])
+        event_batch = json.loads(run(
+            [str(BIN / "serverctl"), "task-events", queued["id"], "--after", "0"],
+            env,
+            token + "\n",
+        ))
+        assert any(event["kind"] == "answer" and event["data"] == "mock: hello"
+                   for event in event_batch["events"])
+        assert event_batch["next_after"] is not None and event_batch["data_truncated"] is False
+        bad_page = run(
+            [str(BIN / "serverctl"), "tasks", "--limit", "101"],
+            env,
+            token + "\n",
+            expected=1,
+        )
+        assert token not in bad_page
         request(task_path, auth=guest, expected=403)
         approved = request(path, "POST", {"input": "approved task"},
                            extra={"Idempotency-Key": "approval"}, expected=201)

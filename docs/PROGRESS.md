@@ -57,6 +57,7 @@ Status vocabulary: DONE only with evidence; PARTIAL; NOT DONE; COULD NOT TEST (e
 
 ## F4 — automation
 - [ ] Schedules, signed webhooks, MCP, scripts, compaction/skills, mechanical triggers, usage planner, bounded loops.
+- [x] A local, read-token-authenticated script CLI for bounded task metadata pages and task-event polling is implemented on `codex/f4-script-cli`; four focused Rust selectors, the black-box task CLI smoke, and the F3 integration gate pass. Full F4 acceptance remains pending.
 - [ ] IMAP/SMTP, full backups/retention, observability, observe-only protection, dashboard/widget schemas.
 - [ ] scripts/gate-f4.sh.
 

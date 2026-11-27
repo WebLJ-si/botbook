@@ -38,7 +38,12 @@ pub fn error_text(language: &str, error: &Error) -> String {
 }
 
 pub fn help_text(language: &str) -> Result<String> {
-    Ok(Catalog::load(language)?.text("wizard_help")?.to_owned())
+    let catalog = Catalog::load(language)?;
+    Ok(format!(
+        "{}\n{}",
+        catalog.text("wizard_help")?,
+        catalog.text("serverctl_help")?
+    ))
 }
 
 pub fn run(store: &Store, language: &str) -> Result<()> {
