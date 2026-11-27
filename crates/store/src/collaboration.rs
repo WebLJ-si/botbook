@@ -120,6 +120,7 @@ fn context(tx: &Transaction<'_>, preferred: Option<Uuid>) -> Result<Organization
         node: node(tx)?,
         collaboration: None,
         requester_preferences: None,
+        untrusted_agent_skills: Vec::new(),
     })
 }
 
@@ -465,7 +466,10 @@ impl OrgStore {
             .optional()
             .map_err(storage)?
             .ok_or(Error::NotFound)?;
-        serde_json::from_str(&stored.ok_or(Error::Storage)?).map_err(storage)
+        let mut context: OrganizationContext =
+            serde_json::from_str(&stored.ok_or(Error::Storage)?).map_err(storage)?;
+        context.untrusted_agent_skills = self.task_skill_prompt_snapshots(task)?;
+        Ok(context)
     }
     pub fn collaboration_rooms(&self, actor: &Principal) -> Result<Vec<CollaborationRoom>> {
         let tx = self.collaboration_read(actor)?;

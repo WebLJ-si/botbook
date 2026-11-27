@@ -18,11 +18,16 @@ creator or an admin can read the captured data at
 route to inspect skill content. The response includes the captured revision and
 `trust_boundary: "untrusted_context"`.
 
-Skill text is untrusted model context. The server stores and returns it as data;
-it does not parse it as a command, grant tools, change authorization, or execute
-it. This slice does not inject skills into provider prompts or implement context
-compaction. Any future prompt integration must preserve this trust boundary and
-must continue to apply existing task authorization independently of skill text.
+Skill text is untrusted model context. For each task, the worker loads the
+immutable snapshots attached at enqueue time, including after a skill is edited
+or deleted and after a task retry/restart. The OpenAI-compatible, Claude/Codex
+CLI, and ACP prompt adapters put the snapshots only inside a structured user
+turn marked `kind: "untrusted_agent_turn"` and `trust: "untrusted_data"`.
+The serialized skill list is limited to 32 KiB; invalid or oversized snapshots
+fail closed before provider execution. The skill fields do not enter system or
+developer messages or tool schemas. The server does not parse skill content as
+commands, grant tools, change authorization, or execute it. Context compaction
+is not implemented.
 
 Migration 040 is provisional: current F2/F4/F5 sibling branches use the same
 number for runner lease ledgers, schedules, mail, webhooks, node certificates,

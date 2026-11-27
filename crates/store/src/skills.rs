@@ -341,6 +341,59 @@ impl OrgStore {
         tx.commit().map_err(storage)?;
         Ok(snapshots)
     }
+
+    /// Load immutable task snapshots for the trusted worker's provider-context builder.
+    pub(super) fn task_skill_prompt_snapshots(
+        &self,
+        task_id: Uuid,
+    ) -> Result<Vec<TaskSkillSnapshot>> {
+        let mut statement = self
+            .conn
+            .prepare(
+                "SELECT s.agent_id,s.skill_key,s.name,s.description,s.body,s.revision FROM task_skill_snapshots s JOIN tasks t ON t.id=s.task_id AND t.agent_id=s.agent_id WHERE s.task_id=?1 ORDER BY s.skill_key LIMIT ?2",
+            )
+            .map_err(storage)?;
+        let rows = statement
+            .query_map(
+                params![
+                    task_id.to_string(),
+                    (botbook_core::skills::MAX_AGENT_SKILLS + 1) as i64
+                ],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, String>(3)?,
+                        row.get::<_, String>(4)?,
+                        row.get::<_, i64>(5)?,
+                    ))
+                },
+            )
+            .map_err(storage)?;
+        let snapshots = rows
+            .map(|row| {
+                let (agent_id, key, name, description, body, revision) = row.map_err(storage)?;
+                Ok(TaskSkillSnapshot {
+                    task_id,
+                    agent_id: uuid(agent_id)?,
+                    key,
+                    name,
+                    description,
+                    body,
+                    revision,
+                    trust_boundary: SkillTrustBoundary::UntrustedContext,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        drop(statement);
+        if snapshots.len() > botbook_core::skills::MAX_AGENT_SKILLS
+            || !botbook_core::skills::untrusted_skill_context_fits_prompt(&snapshots)
+        {
+            return Err(Error::RateLimited);
+        }
+        Ok(snapshots)
+    }
 }
 
 #[cfg(test)]
@@ -567,6 +620,16 @@ mod tests {
         assert_eq!(db.task_skill_snapshots(&owner, task.id).unwrap(), snapshot);
         assert_eq!(first.revision, 1);
 
+        drop(db);
+        let mut db = store.open(org_id).unwrap();
+        let owner = db.authenticate(&token).unwrap();
+        let prompt_context = db.organization_context_for_task(task.id).unwrap();
+        assert_eq!(prompt_context.untrusted_agent_skills, snapshot);
+        assert_eq!(
+            prompt_context.untrusted_agent_skills[0].body,
+            "original body"
+        );
+
         let reader_token = db
             .create_user(
                 &owner,
@@ -610,5 +673,45 @@ mod tests {
             Err(Error::NotFound)
         ));
         db.verify_audit().unwrap();
+    }
+
+    #[test]
+    fn task_skill_prompt_rejects_oversize_snapshot_set() {
+        let (_directory, store, org_id, token, agent_id) = setup();
+        let mut db = store.open(org_id).unwrap();
+        let owner = db.authenticate(&token).unwrap();
+        for key in ["first", "second"] {
+            db.set_agent_skill(
+                &owner,
+                agent_id,
+                input(
+                    key,
+                    "Bounded skill",
+                    "",
+                    &"x".repeat(botbook_core::skills::MAX_SKILL_BODY_BYTES),
+                    0,
+                ),
+            )
+            .unwrap();
+        }
+        let task = db
+            .enqueue_request(
+                &owner,
+                &EnqueueRequest {
+                    input: "Task prompt",
+                    shared: false,
+                    approval: false,
+                    key: "oversize-skill-context",
+                    execution: &Execution::Mock,
+                    agent_id: Some(agent_id),
+                    session_id: None,
+                    channel_id: None,
+                },
+            )
+            .unwrap();
+        assert!(matches!(
+            db.organization_context_for_task(task.id),
+            Err(Error::RateLimited)
+        ));
     }
 }

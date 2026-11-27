@@ -47,6 +47,9 @@ pub struct OrganizationContext {
     pub collaboration: Option<CollaborationTaskContext>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub requester_preferences: Option<crate::preferences::UserPreferenceContext>,
+    /// Per-task snapshots are passed only inside a structured untrusted user-data envelope.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub untrusted_agent_skills: Vec<crate::skills::TaskSkillSnapshot>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
