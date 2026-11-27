@@ -1,6 +1,6 @@
 # F4 usage-to-progress signal: data and query design
 
-Status: design spike only. No migration, query, API field, or threshold is implemented by this note. The existing inefficiency endpoint remains admin-only and observe-only. The implementation guide asks for a poor usage-to-progress signal, but does not define “progress,” a task class, or acceptable thresholds.
+Status: design history plus a separate descriptive usage/outcome coverage implementation. The implementation remains admin-only and observe-only. It does not implement a poor usage-to-progress signal: the implementation guide does not define “progress,” a task class, or acceptable thresholds.
 
 ## Repository evidence
 
@@ -13,19 +13,21 @@ Status: design spike only. No migration, query, API field, or threshold is imple
 | `artifact_task_transfers` (`migrations/032-artifact-task-transfers.sql`) | Records immutable task-to-task artifact grants and has sender/recipient lookup indexes (recipient explicitly; sender via the unique sender/recipient/hash prefix). | Transfer presence can be queried without reading file bytes or the hash, but a transfer alone is not proof of useful progress. |
 | `events` (`migrations/001.sql`) | Stores task event kind and free-form data; existing `(task_id,id)` supports latest-event reads. | Event data and task output are not a reliable or safe denominator. |
 
-Conclusion: a task-to-usage relationship exists in the schema already; it is not absent. What is missing is an index that supports an efficient, capped lookup of terminal attempt history for each sampled task. Separately, no durable field measures the value or quality of progress. The current no-progress proxy (no structured result/transfer plus repeated running events) is an incomplete signal and must not be repurposed as a factual progress measure.
+Conclusion: a task-to-usage relationship exists in the schema already; it is not absent. The implementation on `codex/f4-usage-outcome-report` adds migration046's `(task_id,sequence DESC)` index and a capped lookup for recent completed task histories. Separately, no durable field measures the value or quality of progress. The current no-progress proxy (no structured result/transfer plus repeated running events) is incomplete and must not be repurposed as a factual progress measure.
 
 ## Bounded query proposal
 
-Keep the existing seven-day/task report unchanged until the owner chooses the metric. For a future usage observation:
+The initial implementation uses a descriptive coverage report rather than the proposed threshold or ratio. Its bounded query selects at most 200 recent task rows by creation time and, for each completed task, at most 20 attempt rows (reading a 21st only as an over-cap sentinel). It aggregates complete provider-reported histories, keeps absent/unavailable/nonterminal/over-cap usage unknown, and counts structured-result and artifact-transfer presence separately and as a union. It returns aggregate totals and at most 20 agent groups. It reads no task input/output, event data, result JSON, artifact bytes, or digest, and performs no task/audit writes. See `docs/api.md` and the F4 focused gate for the implemented contract and coverage tests.
+
+The remaining design questions still apply to any future semantic usage-to-progress signal:
 
 1. Select completed task IDs created within the preceding 35 days using the existing `tasks_created_at_id` index, capped at 200 per organization and in deterministic `(created_at,id)` order. Use the latest attempt's `finished_at` only as a candidate weekly bucket after confirming that its terminal state agrees with `tasks.state='completed'`; otherwise mark the task unknown. This is not an exact cohort for older long-running tasks. Carry a truncation flag and suppress threshold comparisons from a truncated/biased sample.
-2. Add one narrow index in a coordinated migration, tentatively `execution_attempt_task_sequence ON execution_attempts(task_id,sequence DESC)`. For each sampled task, fetch at most 21 newest attempts by task ID. Aggregate only if there are at most 20; if the 21st exists, mark the task's usage incomplete and omit it instead of summing a partial history. This caps work at 200 × 21 = 4,200 attempt rows plus indexed result/transfer existence checks. Confirm the chosen order and query plan with SQLite `EXPLAIN QUERY PLAN` before implementation.
+2. The narrow index and sentinel query are implemented in migration046 and the usage report. The source test asserts the query plan names `execution_attempt_task_sequence`; the focused migration test must still pass on the final integrated branch.
 3. For an eligible task, require terminal state `completed`, at least one attempt, and `measurement='provider_reported'` with all token columns present on every attempt. Exclude `unavailable`, `not_applicable`, running, deferred, failed, interrupted, legacy tasks without attempts, and tasks over the attempt cap. Do not infer missing usage as zero. Surface eligible, excluded/unknown, and truncated counts separately.
 4. Keep the denominator explicitly labeled as an observable proxy, e.g. distinct completed tasks with at least one structured result submission or artifact transfer. Count a task once if it has both. Query only existence/IDs, never JSON values, artifact bytes/digests, event data, task input, or task output. Report result-bearing and transfer-bearing task counts separately so the combined proxy is visible.
-5. Make the first version descriptive: report aggregate provider-reported input+output tokens, eligible task count, observable-outcome task count, and measurement coverage. Do not label a ratio “poor” or trigger a graded action until the owner accepts the proxy and a validation set exists. If a later threshold signal is approved, it must be admin-only, tenant-local, content-free, bounded, and strictly observe-only by default.
+5. Keep the implemented version descriptive: report aggregate provider-reported input/output tokens, task coverage, observable-outcome counts and bounded per-agent aggregates. Do not label a ratio “poor” or trigger a graded action until the owner accepts a proxy and a validation set exists. Any later threshold signal must be admin-only, tenant-local, content-free, bounded, and strictly observe-only by default.
 
-The suggested index is the smallest change for the bounded task-first access pattern. Do not guess a migration number: F4 branches have independent provisional migration allocations, and the active schema lineage must be coordinated before choosing the next number. If query-plan testing shows a different index is needed, change the design before writing a migration.
+Migration046 is provisional in this isolated F4 lineage. Other active branches may allocate the same number; the final migration manifest must be reconciled before integration. If query-plan testing on the integrated schema shows a different index is needed, change the design before claiming the query is verified.
 
 ## Meaning, false positives, and privacy
 
@@ -47,4 +49,4 @@ Until “progress” is defined, emit descriptive data only. If an owner explici
 
 ## Verification and limits
 
-This note was prepared by reading repository migrations and store/daemon call sites. No Cargo, tests, database migration, network, or Docker operation was run for this design spike. The index and threshold recommendations remain unverified hypotheses until implemented and tested in an isolated branch.
+The original design spike used repository migrations and store/daemon call sites. The separate implementation branch adds synthetic coverage tests, a migration/reset assertion, and query-plan assertions; those remain unverified until the required Cargo checks and F4/F3 gates run. No live provider, mail, network, or Docker operation is part of the implementation. The index number remains provisional until branch lineage is integrated, and thresholds/semantic progress remain unimplemented.

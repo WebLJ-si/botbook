@@ -42,7 +42,7 @@ pub use botbook_core::MailReceiptReservationStatus;
 pub use mail::{MailDeliveryWrite, MailReceiptWrite};
 pub use tools::TaskToolCheckpoint;
 
-const SCHEMA_VERSION: i64 = 45;
+const SCHEMA_VERSION: i64 = 46;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -713,6 +713,12 @@ impl OrgStore {
             if current < 45 {
                 tx.execute_batch(include_str!(
                     "../migrations/045-agent-bus-completed-recent-index.sql"
+                ))
+                .map_err(storage)?;
+            }
+            if current < 46 {
+                tx.execute_batch(include_str!(
+                    "../migrations/046-execution-attempt-task-sequence.sql"
                 ))
                 .map_err(storage)?;
             }
