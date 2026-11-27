@@ -11,6 +11,9 @@ botbook-api.workspace = true
 botbook-drivers.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
+tokio-rustls.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
 axum.workspace = true
 fs2.workspace = true
 botbook-channels.workspace = true
@@ -18,6 +21,7 @@ rpassword.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+rcgen = "=0.14.10"
 
 [[bin]]
 name = "botbookd"

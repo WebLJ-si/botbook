@@ -136,6 +136,20 @@ fn read(tx: &Transaction<'_>, node_id: Uuid) -> Result<ApprovedNodeCertificate> 
 }
 
 impl OrgStore {
+    /// Reads the current organization-scoped node certificate pin.
+    pub fn node_certificate(&mut self, node_id: Uuid) -> Result<ApprovedNodeCertificate> {
+        if node_id.is_nil() {
+            return Err(Error::InvalidInput);
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Deferred)
+            .map_err(storage)?;
+        let value = read(&tx, node_id)?;
+        tx.commit().map_err(storage)?;
+        Ok(value)
+    }
+
     /// Enrolls a fixed-format fingerprint pin; this is not a TLS identity check.
     pub fn enroll_node_certificate(
         &mut self,
@@ -303,6 +317,28 @@ mod tests {
                 ("node_certificate.revoked".into(), node.to_string()),
             ]
         );
+    }
+
+    #[test]
+    fn node_certificate_lookup_returns_the_current_organization_scoped_pin() {
+        let (_temp, store, org_id, owner_token) = crate::tests::fixture();
+        let mut org = store.open(org_id).unwrap();
+        let owner = org.authenticate(&owner_token).unwrap();
+        let node = Uuid::new_v4();
+        let enrolled = org.enroll_node_certificate(&owner, node, FP_A).unwrap();
+        assert_eq!(org.node_certificate(node).unwrap(), enrolled);
+        let rotated = org.rotate_node_certificate(&owner, node, FP_B, 1).unwrap();
+        assert_eq!(org.node_certificate(node).unwrap(), rotated);
+        let revoked = org.revoke_node_certificate(&owner, node, 2).unwrap();
+        assert_eq!(org.node_certificate(node).unwrap(), revoked);
+        assert!(matches!(
+            org.node_certificate(Uuid::new_v4()),
+            Err(Error::NotFound)
+        ));
+        assert!(matches!(
+            org.node_certificate(Uuid::nil()),
+            Err(Error::InvalidInput)
+        ));
     }
 
     #[test]
