@@ -31,15 +31,17 @@ mod profiles;
 mod results;
 mod routes;
 mod sessions;
+mod skills;
 mod task_list;
 mod telegram;
 mod telegram_delivery;
 mod tools;
 mod usage;
 
+pub use skills::AgentSkillInput;
 pub use tools::TaskToolCheckpoint;
 
-const SCHEMA_VERSION: i64 = 39;
+const SCHEMA_VERSION: i64 = 40;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -54,10 +56,10 @@ fn now() -> Result<i64> {
 fn uuid(value: String) -> Result<Uuid> {
     Uuid::parse_str(&value).map_err(storage)
 }
-/// Fail closed when the user_version collides with a known standalone F3 branch.
+/// Fail closed when user_version collides with a known standalone F3/F4 migration.
 /// Fingerprints use table columns plus named migration indexes/triggers rather than SQL text formatting.
 fn validate_f3_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
-    if !(36..=38).contains(&version) {
+    if !(36..=40).contains(&version) {
         return Ok(());
     }
     fn columns(conn: &Connection, table: &str, expected: &[&str]) -> Result<bool> {
@@ -160,6 +162,33 @@ fn validate_f3_migration_lineage(conn: &Connection, version: i64) -> Result<()> 
             "removed_at",
         ],
     )? && named_objects(conn, &[("index", "lead_delegation_children_active")])?;
+    let skills = table(
+        conn,
+        "agent_skills",
+        &[
+            "agent_id",
+            "skill_key",
+            "name",
+            "description",
+            "body",
+            "revision",
+            "updated_by",
+            "updated_at",
+        ],
+    )? && table(
+        conn,
+        "task_skill_snapshots",
+        &[
+            "task_id",
+            "agent_id",
+            "skill_key",
+            "name",
+            "description",
+            "body",
+            "revision",
+            "snapshot_at",
+        ],
+    )? && named_objects(conn, &[("index", "task_skill_snapshots_agent_task")])?;
     let chat_marker = object(conn, "table", "collaboration_chat_questions")?
         || object(conn, "index", "collaboration_chat_questions_room_message")?
         || object(conn, "index", "collaboration_chat_questions_expiry")?
@@ -195,6 +224,7 @@ fn validate_f3_migration_lineage(conn: &Connection, version: i64) -> Result<()> 
         36 => result && !chat_marker && !delegation_marker && !task_questions,
         37 => result && chat && !delegation_marker && !task_questions,
         38 => result && chat && delegation && !task_questions,
+        40 => result && chat && delegation && task_questions && skills,
         _ => true,
     };
     if compatible {
@@ -364,6 +394,9 @@ impl OrgStore {
             .map_err(storage)?;
         if version > SCHEMA_VERSION {
             return Err(Error::MigrationCompatibility);
+        }
+        if version == SCHEMA_VERSION {
+            validate_f3_migration_lineage(&conn, version)?;
         }
         if version < SCHEMA_VERSION {
             let tx = conn
@@ -543,6 +576,10 @@ impl OrgStore {
                     "../migrations/039-task-chat-question-tools.sql"
                 ))
                 .map_err(storage)?;
+            }
+            if current < 40 {
+                tx.execute_batch(include_str!("../migrations/040-agent-skills.sql"))
+                    .map_err(storage)?;
             }
             tx.commit().map_err(storage)?;
         }
@@ -735,6 +772,7 @@ impl OrgStore {
             "queued"
         };
         tx.execute("INSERT INTO tasks(id,input,state,shared,created_by,idempotency_key,created_at,requires_approval,execution,agent_id,profile_id,session_id,context_summary,context_revision,enqueue_seq,route_snapshot,route_index,is_deferrable) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,(SELECT COALESCE(MAX(enqueue_seq),0)+1 FROM tasks),?15,?16,?17)",params![id.to_string(),input,state,shared,actor.user_id.to_string(),key,now()?,approval,execution,agent_id.to_string(),profile_id.to_string(),session_id.map(|id|id.to_string()),summary,revision,route_snapshot,route_index as i64,deferrable]).map_err(storage)?;
+        skills::snapshot_for_task(&tx, id, agent_id, now()?)?;
         collaboration::freeze_organization_context(&tx, id)?;
         audit(
             &tx,
@@ -1489,6 +1527,36 @@ mod tests {
             ],
             "task_chat_questions",
         );
+    }
+
+    #[test]
+    fn opening_unknown_schema_40_fails_closed_without_ddl() {
+        let (_dir, store, id, _token) = fixture();
+        {
+            let org = store.open(id).unwrap();
+            org.conn
+                .execute("DROP TABLE task_skill_snapshots", [])
+                .unwrap();
+        }
+        assert!(matches!(store.open(id), Err(Error::MigrationCompatibility)));
+        let path = store
+            .root
+            .join("organizations")
+            .join(id.to_string())
+            .join("store.sqlite");
+        let conn = Connection::open(path).unwrap();
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, SCHEMA_VERSION);
+        let preserved: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='agent_skills')",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(preserved);
     }
 
     #[test]

@@ -10,6 +10,10 @@ All tenant routes require `Authorization: Bearer <token>` and operate on the dat
 | GET | `/v1/orgs/{org}/tasks/{task}` | Reader/member/admin/owner, or guest for a shared task |
 | POST | `/v1/orgs/{org}/tasks/{task}/approve` | Admin/owner with admin scope |
 | GET | `/v1/orgs/{org}/tasks/{task}/events` | Same visibility as task; SSE with persistent sequence IDs |
+| GET | `/v1/orgs/{org}/tasks/{task}/skills` | Task creator or admin; immutable skill snapshot only |
+| GET | `/v1/orgs/{org}/agents/{agent}/skills` | Admin/owner with admin scope; live definitions |
+| PUT | `/v1/orgs/{org}/agents/{agent}/skills/{key}` | Admin/owner with admin scope; optimistic revision |
+| DELETE | `/v1/orgs/{org}/agents/{agent}/skills/{key}?expected_revision=N` | Admin/owner with matching revision |
 | GET | `/v1/orgs/{org}/inefficiency` | Admin-only, bounded, observe-only signal report |
 
 POST tasks requires an `Idempotency-Key` header (1–200 bytes) and JSON `{"input":"hello","approval":false,"shared":false}`. Approval defaults to true, sharing and `deferrable` default to false. A deferrable task uses least-busy route selection for that task, waiting with a durable retry if every eligible profile is active. Input is limited to 32 KiB; request bodies to 40 KiB. Reusing a key with different content or deferrable setting is a conflict. All writes append audit rows in the same SQLite transaction; audit records deliberately contain identifiers/actions, not prompts or secrets.
@@ -140,6 +144,12 @@ Administrators can upload opaque binary data with `POST /v1/orgs/{org}/artifacts
 ## Task queue and history
 
 `GET /v1/orgs/{org}/tasks` lists visible task summaries with optional state/before/limit filters (default50, maximum100). States include `awaiting_approval`, `waiting_bus`, `waiting_question`, `queued`, `running`, `completed`, and `failed`. A bus-waiting sender or question-waiting owner is included only by its matching filter and omitted from `queued`. The endpoint omits prompts/answers and applies guest/shared and current private-group permissions before pagination. This lets a UI discover jobs after login or restart without retaining every task ID locally. See [task listing](tasks.md).
+
+## Agent skills
+
+Administrators manage versioned text skills for an organization-local agent. `PUT /v1/orgs/{org}/agents/{agent}/skills/{key}` accepts `name`, `description`, `body`, and `expected_revision`; use revision `0` to create and the current revision to update. A stale retry returns `409` without another write or audit entry. Keys are 1–64 lowercase ASCII letters, digits, hyphens or underscores; names are at most128 bytes, descriptions at most512 bytes and bodies at most16 KiB. Each agent has at most16 skills. `DELETE` requires the current revision and removes the skill only from future task snapshots.
+
+Core enqueue and current collaboration/bus task creation paths copy the selected agent's current definitions transactionally. `GET /v1/orgs/{org}/tasks/{task}/skills` returns those immutable captured versions only to the task creator or an administrator. It includes `trust_boundary: "untrusted_context"`. Skill text is data, not a server instruction; it is not executed, parsed into tool permissions, or injected into provider prompts by this API slice. Other task-creation integrations must add this snapshot step when they are stacked. See [agent skills](agent-skills.md).
 
 ## OpenAI-compatible endpoints
 
