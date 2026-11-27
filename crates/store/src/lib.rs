@@ -36,10 +36,12 @@ mod telegram;
 mod telegram_delivery;
 mod tools;
 mod usage;
+mod webhooks;
 
 pub use tools::TaskToolCheckpoint;
+pub use webhooks::{InboundWebhook, InboundWebhookSetup, WebhookAccepted};
 
-const SCHEMA_VERSION: i64 = 39;
+const SCHEMA_VERSION: i64 = 40;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -57,7 +59,7 @@ fn uuid(value: String) -> Result<Uuid> {
 /// Fail closed when the user_version collides with a known standalone F3 branch.
 /// Fingerprints use table columns plus named migration indexes/triggers rather than SQL text formatting.
 fn validate_f3_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
-    if !(36..=38).contains(&version) {
+    if !(36..=40).contains(&version) {
         return Ok(());
     }
     fn columns(conn: &Connection, table: &str, expected: &[&str]) -> Result<bool> {
@@ -190,11 +192,48 @@ fn validate_f3_migration_lineage(conn: &Connection, version: i64) -> Result<()> 
             "trigger",
             "task_chat_question_provenance_immutable_delete",
         )?;
+    let webhooks = table(
+        conn,
+        "inbound_webhooks",
+        &[
+            "id",
+            "name",
+            "room_id",
+            "agent_id",
+            "owner_user_id",
+            "authorization_token_id",
+            "secret_ciphertext",
+            "enabled",
+            "revision",
+            "created_at",
+        ],
+    )? && table(
+        conn,
+        "inbound_webhook_events",
+        &[
+            "webhook_id",
+            "event_digest",
+            "body_digest",
+            "message_id",
+            "task_id",
+            "accepted_at",
+        ],
+    )? && table(
+        conn,
+        "inbound_webhook_tasks",
+        &["task_id", "webhook_id", "authorization_token_id"],
+    )? && named_objects(conn, &[("index", "inbound_webhook_events_rate")])?;
+    let webhook_marker = object(conn, "table", "inbound_webhooks")?
+        || object(conn, "table", "inbound_webhook_events")?
+        || object(conn, "table", "inbound_webhook_tasks")?
+        || object(conn, "index", "inbound_webhook_events_rate")?;
 
     let compatible = match version {
         36 => result && !chat_marker && !delegation_marker && !task_questions,
         37 => result && chat && !delegation_marker && !task_questions,
         38 => result && chat && delegation && !task_questions,
+        39 => result && chat && delegation && task_questions && !webhook_marker,
+        40 => result && chat && delegation && task_questions && webhooks,
         _ => true,
     };
     if compatible {
@@ -543,6 +582,10 @@ impl OrgStore {
                     "../migrations/039-task-chat-question-tools.sql"
                 ))
                 .map_err(storage)?;
+            }
+            if current < 40 {
+                tx.execute_batch(include_str!("../migrations/040-inbound-webhooks.sql"))
+                    .map_err(storage)?;
             }
             tx.commit().map_err(storage)?;
         }
@@ -1547,6 +1590,9 @@ mod tests {
         fn question_tools_schema(conn: &Connection) {
             conn.execute_batch("CREATE TABLE task_chat_questions(question_id,task_id,room_id,agent_id,authorization_token_id,call_sequence,created_at); CREATE TABLE task_chat_question_suspensions(task_id,question_id,created_at);").unwrap();
         }
+        fn webhook_schema(conn: &Connection) {
+            conn.execute_batch("CREATE TABLE inbound_webhooks(id,name,room_id,agent_id,owner_user_id,authorization_token_id,secret_ciphertext,enabled,revision,created_at); CREATE TABLE inbound_webhook_events(webhook_id,event_digest,body_digest,message_id,task_id,accepted_at); CREATE TABLE inbound_webhook_tasks(task_id,webhook_id,authorization_token_id); CREATE INDEX inbound_webhook_events_rate ON inbound_webhook_events(webhook_id,accepted_at);").unwrap();
+        }
 
         let v35 = base();
         assert!(validate_f3_migration_lineage(&v35, 35).is_ok());
@@ -1587,6 +1633,32 @@ mod tests {
         chat_schema(&result38);
         delegation_schema(&result38);
         assert!(validate_f3_migration_lineage(&result38, 38).is_ok());
+
+        let f3_39 = base();
+        result_schema(&f3_39);
+        chat_schema(&f3_39);
+        delegation_schema(&f3_39);
+        question_tools_schema(&f3_39);
+        assert!(validate_f3_migration_lineage(&f3_39, 39).is_ok());
+
+        webhook_schema(&f3_39);
+        assert!(matches!(
+            validate_f3_migration_lineage(&f3_39, 39),
+            Err(Error::MigrationCompatibility)
+        ));
+
+        let incomplete_webhook40 = base();
+        result_schema(&incomplete_webhook40);
+        chat_schema(&incomplete_webhook40);
+        delegation_schema(&incomplete_webhook40);
+        question_tools_schema(&incomplete_webhook40);
+        assert!(matches!(
+            validate_f3_migration_lineage(&incomplete_webhook40, 40),
+            Err(Error::MigrationCompatibility)
+        ));
+
+        webhook_schema(&incomplete_webhook40);
+        assert!(validate_f3_migration_lineage(&incomplete_webhook40, 40).is_ok());
 
         let wrong = base();
         wrong.execute_batch("CREATE TABLE agent_result_schema_assignments(agent_id,revision,updated_by); CREATE TABLE agent_result_schema_links(agent_id,schema_id); CREATE INDEX agent_result_schema_links_schema ON agent_result_schema_links(schema_id,agent_id);").unwrap();
