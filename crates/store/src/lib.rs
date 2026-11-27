@@ -26,6 +26,7 @@ mod inefficiency;
 mod keystore;
 mod lifecycle;
 mod mfa;
+mod node_certificates;
 mod preferences;
 mod profiles;
 mod results;
@@ -39,7 +40,9 @@ mod usage;
 
 pub use tools::TaskToolCheckpoint;
 
-const SCHEMA_VERSION: i64 = 39;
+const SCHEMA_VERSION: i64 = 40;
+
+pub use node_certificates::{certificate_der_matches_pin, validate_sha256_fingerprint};
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -56,8 +59,8 @@ fn uuid(value: String) -> Result<Uuid> {
 }
 /// Fail closed when the user_version collides with a known standalone F3 branch.
 /// Fingerprints use table columns plus named migration indexes/triggers rather than SQL text formatting.
-fn validate_f3_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
-    if !(36..=38).contains(&version) {
+fn validate_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
+    if !(36..=40).contains(&version) {
         return Ok(());
     }
     fn columns(conn: &Connection, table: &str, expected: &[&str]) -> Result<bool> {
@@ -195,6 +198,23 @@ fn validate_f3_migration_lineage(conn: &Connection, version: i64) -> Result<()> 
         36 => result && !chat_marker && !delegation_marker && !task_questions,
         37 => result && chat && !delegation_marker && !task_questions,
         38 => result && chat && delegation && !task_questions,
+        39 => true,
+        40 => {
+            table(
+                conn,
+                "approved_node_certificates",
+                &[
+                    "node_id",
+                    "sha256_fingerprint",
+                    "state",
+                    "revision",
+                    "updated_by",
+                    "updated_at",
+                    "revoked_by",
+                    "revoked_at",
+                ],
+            )? && named_objects(conn, &[("index", "approved_node_certificates_state")])?
+        }
         _ => true,
     };
     if compatible {
@@ -365,6 +385,9 @@ impl OrgStore {
         if version > SCHEMA_VERSION {
             return Err(Error::MigrationCompatibility);
         }
+        if version == SCHEMA_VERSION {
+            validate_migration_lineage(&conn, version)?;
+        }
         if version < SCHEMA_VERSION {
             let tx = conn
                 .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -372,7 +395,7 @@ impl OrgStore {
             let current: i64 = tx
                 .pragma_query_value(None, "user_version", |r| r.get(0))
                 .map_err(storage)?;
-            validate_f3_migration_lineage(&tx, current)?;
+            validate_migration_lineage(&tx, current)?;
             if current == 0 {
                 tx.execute_batch(include_str!("../migrations/001.sql"))
                     .map_err(storage)?;
@@ -541,6 +564,12 @@ impl OrgStore {
             if current < 39 {
                 tx.execute_batch(include_str!(
                     "../migrations/039-task-chat-question-tools.sql"
+                ))
+                .map_err(storage)?;
+            }
+            if current < 40 {
+                tx.execute_batch(include_str!(
+                    "../migrations/040-approved-node-certificates.sql"
                 ))
                 .map_err(storage)?;
             }
@@ -1549,23 +1578,23 @@ mod tests {
         }
 
         let v35 = base();
-        assert!(validate_f3_migration_lineage(&v35, 35).is_ok());
+        assert!(validate_migration_lineage(&v35, 35).is_ok());
 
         let result36 = base();
         result_schema(&result36);
-        assert!(validate_f3_migration_lineage(&result36, 36).is_ok());
+        assert!(validate_migration_lineage(&result36, 36).is_ok());
 
         let chat36 = base();
         chat_schema(&chat36);
         assert!(matches!(
-            validate_f3_migration_lineage(&chat36, 36),
+            validate_migration_lineage(&chat36, 36),
             Err(Error::MigrationCompatibility)
         ));
 
         let delegation36 = base();
         delegation_schema(&delegation36);
         assert!(matches!(
-            validate_f3_migration_lineage(&delegation36, 36),
+            validate_migration_lineage(&delegation36, 36),
             Err(Error::MigrationCompatibility)
         ));
 
@@ -1573,25 +1602,25 @@ mod tests {
         chat_schema(&tools37);
         question_tools_schema(&tools37);
         assert!(matches!(
-            validate_f3_migration_lineage(&tools37, 37),
+            validate_migration_lineage(&tools37, 37),
             Err(Error::MigrationCompatibility)
         ));
 
         let result37 = base();
         result_schema(&result37);
         chat_schema(&result37);
-        assert!(validate_f3_migration_lineage(&result37, 37).is_ok());
+        assert!(validate_migration_lineage(&result37, 37).is_ok());
 
         let result38 = base();
         result_schema(&result38);
         chat_schema(&result38);
         delegation_schema(&result38);
-        assert!(validate_f3_migration_lineage(&result38, 38).is_ok());
+        assert!(validate_migration_lineage(&result38, 38).is_ok());
 
         let wrong = base();
         wrong.execute_batch("CREATE TABLE agent_result_schema_assignments(agent_id,revision,updated_by); CREATE TABLE agent_result_schema_links(agent_id,schema_id); CREATE INDEX agent_result_schema_links_schema ON agent_result_schema_links(schema_id,agent_id);").unwrap();
         assert!(matches!(
-            validate_f3_migration_lineage(&wrong, 36),
+            validate_migration_lineage(&wrong, 36),
             Err(Error::MigrationCompatibility)
         ));
 
@@ -1599,7 +1628,29 @@ mod tests {
         result_schema(&incomplete38);
         chat_schema(&incomplete38);
         assert!(matches!(
-            validate_f3_migration_lineage(&incomplete38, 38),
+            validate_migration_lineage(&incomplete38, 38),
+            Err(Error::MigrationCompatibility)
+        ));
+    }
+
+    #[test]
+    fn schema40_requires_approved_node_certificate_fingerprint() {
+        let valid = Connection::open_in_memory().unwrap();
+        valid
+            .execute_batch(include_str!(
+                "../migrations/040-approved-node-certificates.sql"
+            ))
+            .unwrap();
+        assert!(validate_migration_lineage(&valid, 40).is_ok());
+
+        let collision = Connection::open_in_memory().unwrap();
+        collision
+            .execute_batch(
+                "CREATE TABLE scheduled_tasks(id TEXT PRIMARY KEY); PRAGMA user_version=40;",
+            )
+            .unwrap();
+        assert!(matches!(
+            validate_migration_lineage(&collision, 40),
             Err(Error::MigrationCompatibility)
         ));
     }
