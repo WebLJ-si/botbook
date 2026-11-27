@@ -2,8 +2,8 @@
 use super::{OrgStore, audit, now, storage, uuid, validate_actor};
 use botbook_core::{
     Error, MailCredentialRotation, MailCursorReset, MailReceiptInput, MailReceiptOutcome,
-    MailReceiptReason, MailRuleCreate, MailRuleView, MailTransport, Principal, Result, Secret,
-    Uuid,
+    MailReceiptReason, MailReceiptReservationInput, MailReceiptReservationStatus, MailRuleCreate,
+    MailRuleView, MailTransport, Principal, Result, Secret, Uuid,
 };
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 
@@ -14,6 +14,7 @@ const MAX_MAIL_HASH_BYTES: u32 = 8_388_608;
 type MailUidResetRow = (String, u16, String, String, bool, u32, Option<u32>, u32);
 type MailReceiptBindingRow = (bool, u32, Option<u32>, u32, String, String, String, bool);
 type MailReceiptReplayRow = (Vec<u8>, u32, String, String, Option<String>, Option<String>);
+type MailReceiptReservationRow = (u32, u32, Vec<u8>, u32, u32, Option<u32>, u32);
 #[cfg(test)]
 type MailReceiptTestRow = (u32, Vec<u8>, u32, String, String, Option<String>);
 
@@ -166,6 +167,147 @@ fn organization_id(tx: &Transaction<'_>) -> Result<Uuid> {
 }
 
 impl OrgStore {
+    /// Persist a hash-only in-flight UID checkpoint before parsing. It does not advance the
+    /// mailbox cursor. Retrying the same UID/digest resumes the reservation; a competing UID or
+    /// changed digest conflicts until the reservation is finalized, disabled, or reset.
+    pub fn reserve_mail_receipt(
+        &mut self,
+        reservation: &MailReceiptReservationInput,
+    ) -> Result<MailReceiptReservationStatus> {
+        if reservation.expected_revision == 0
+            || reservation.uidvalidity == 0
+            || reservation.uid == 0
+            || reservation.raw_size_bytes > MAX_MAIL_HASH_BYTES
+            || reservation.expected_uidvalidity == Some(0)
+        {
+            return Err(Error::InvalidInput);
+        }
+        let rule_id = reservation.rule_id;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        let row: Option<MailReceiptBindingRow> = tx
+            .query_row(
+                "SELECT enabled,revision,uidvalidity,last_uid,authorization_token_id,room_id,agent_id,credential_ciphertext IS NOT NULL FROM mailbox_rules WHERE id=?1",
+                [rule_id.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?)),
+            )
+            .optional()
+            .map_err(storage)?;
+        let Some((
+            enabled,
+            revision,
+            cursor_epoch,
+            cursor_uid,
+            token,
+            room_id,
+            agent_id,
+            has_credential,
+        )) = row
+        else {
+            return Err(Error::NotFound);
+        };
+        if revision != reservation.expected_revision {
+            return Err(Error::Conflict);
+        }
+        if !enabled || !has_credential {
+            return Err(Error::Forbidden);
+        }
+        let actor =
+            super::collaboration::token_actor(&tx, uuid(token)?)?.ok_or(Error::Unauthorized)?;
+        actor.admin()?;
+        validate_actor(&tx, &actor)?;
+        let room = uuid(room_id)?;
+        super::collaboration::human_room(&tx, &actor, room)?;
+        let bound_agent_id = uuid(agent_id)?;
+        if !super::collaboration::member_agent(&tx, room, bound_agent_id)? {
+            return Err(Error::Forbidden);
+        }
+
+        let committed: Option<(Vec<u8>, u32)> = tx
+            .query_row(
+                "SELECT body_sha256,message_size_bytes FROM mailbox_rule_receipts WHERE rule_id=?1 AND uidvalidity=?2 AND uid=?3",
+                params![rule_id.to_string(), reservation.uidvalidity, reservation.uid],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(storage)?;
+        if let Some((digest, size)) = committed {
+            if digest.as_slice() == reservation.raw_sha256.as_slice()
+                && size == reservation.raw_size_bytes
+                && cursor_epoch == Some(reservation.uidvalidity)
+                && cursor_uid >= reservation.uid
+            {
+                tx.commit().map_err(storage)?;
+                return Ok(MailReceiptReservationStatus::AlreadyCommitted);
+            }
+            return Err(Error::Conflict);
+        }
+
+        if reservation.uid <= reservation.expected_cursor_uid {
+            return Err(Error::InvalidInput);
+        }
+
+        if cursor_epoch != reservation.expected_uidvalidity
+            || cursor_uid != reservation.expected_cursor_uid
+        {
+            return Err(Error::Conflict);
+        }
+        if cursor_epoch.is_some_and(|epoch| epoch != reservation.uidvalidity) {
+            return Err(Error::Conflict);
+        }
+        if cursor_epoch.is_none() {
+            let epoch_used: bool = tx
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM mailbox_rule_uidvalidity_history WHERE rule_id=?1 AND uidvalidity=?2)",
+                    params![rule_id.to_string(), reservation.uidvalidity],
+                    |row| row.get(0),
+                )
+                .map_err(storage)?;
+            if epoch_used {
+                return Err(Error::Conflict);
+            }
+        }
+
+        let existing: Option<MailReceiptReservationRow> = tx
+            .query_row(
+                "SELECT uidvalidity,uid,body_sha256,message_size_bytes,expected_revision,expected_uidvalidity,expected_cursor_uid FROM mailbox_rule_receipt_reservations WHERE rule_id=?1",
+                [rule_id.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?)),
+            )
+            .optional()
+            .map_err(storage)?;
+        if let Some((epoch, uid, digest, size, old_revision, old_epoch, old_cursor)) = existing {
+            if epoch == reservation.uidvalidity
+                && uid == reservation.uid
+                && digest.as_slice() == reservation.raw_sha256.as_slice()
+                && size == reservation.raw_size_bytes
+                && old_revision == reservation.expected_revision
+                && old_epoch == reservation.expected_uidvalidity
+                && old_cursor == reservation.expected_cursor_uid
+            {
+                tx.commit().map_err(storage)?;
+                return Ok(MailReceiptReservationStatus::Resumed);
+            }
+            return Err(Error::Conflict);
+        }
+
+        tx.execute(
+            "INSERT INTO mailbox_rule_receipt_reservations(rule_id,uidvalidity,uid,body_sha256,message_size_bytes,expected_revision,expected_uidvalidity,expected_cursor_uid,reserved_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+            params![rule_id.to_string(), reservation.uidvalidity, reservation.uid, reservation.raw_sha256.as_slice(), reservation.raw_size_bytes, reservation.expected_revision, reservation.expected_uidvalidity, reservation.expected_cursor_uid, now()?],
+        )
+        .map_err(storage)?;
+        audit(
+            &tx,
+            "mail-poller",
+            "mail.receipt_reserved",
+            &format!("{rule_id}/{}/{}", reservation.uidvalidity, reservation.uid),
+        )?;
+        tx.commit().map_err(storage)?;
+        Ok(MailReceiptReservationStatus::Reserved)
+    }
+
     pub fn create_mail_rule(
         &mut self,
         actor: &Principal,
@@ -312,6 +454,11 @@ impl OrgStore {
                 Err(Error::NotFound)
             };
         }
+        tx.execute(
+            "DELETE FROM mailbox_rule_receipt_reservations WHERE rule_id=?1",
+            [id.to_string()],
+        )
+        .map_err(storage)?;
         audit(
             &tx,
             &actor.user_id.to_string(),
@@ -372,6 +519,11 @@ impl OrgStore {
         if changed != 1 {
             return Err(Error::Conflict);
         }
+        tx.execute(
+            "DELETE FROM mailbox_rule_receipt_reservations WHERE rule_id=?1",
+            [id.to_string()],
+        )
+        .map_err(storage)?;
         audit(
             &tx,
             &actor.user_id.to_string(),
@@ -471,6 +623,11 @@ impl OrgStore {
         ).map_err(storage)? != 1 {
             return Err(Error::Conflict);
         }
+        tx.execute(
+            "DELETE FROM mailbox_rule_receipt_reservations WHERE rule_id=?1",
+            [id.to_string()],
+        )
+        .map_err(storage)?;
         audit(
             &tx,
             &actor.user_id.to_string(),
@@ -632,6 +789,33 @@ impl OrgStore {
             }
             return Err(Error::Conflict);
         }
+        let reservation: Option<MailReceiptReservationRow> = tx
+            .query_row(
+                "SELECT uidvalidity,uid,body_sha256,message_size_bytes,expected_revision,expected_uidvalidity,expected_cursor_uid FROM mailbox_rule_receipt_reservations WHERE rule_id=?1",
+                [rule_id.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?)),
+            )
+            .optional()
+            .map_err(storage)?;
+        if let Some((
+            reserved_epoch,
+            reserved_uid,
+            digest,
+            size,
+            revision,
+            expected_epoch,
+            expected_cursor,
+        )) = reservation
+            && (reserved_epoch != uidvalidity
+                || reserved_uid != uid
+                || digest.as_slice() != receipt.raw_sha256.as_slice()
+                || size != receipt.raw_size_bytes
+                || revision != receipt.expected_revision
+                || expected_epoch != cursor_epoch
+                || expected_cursor != cursor_uid)
+        {
+            return Err(Error::Conflict);
+        }
         if cursor_uid >= uid {
             return Err(Error::Conflict);
         }
@@ -652,6 +836,11 @@ impl OrgStore {
         ).map_err(storage)? != 1 {
             return Err(Error::Conflict);
         }
+        tx.execute(
+            "DELETE FROM mailbox_rule_receipt_reservations WHERE rule_id=?1",
+            [rule_id.to_string()],
+        )
+        .map_err(storage)?;
         let audit_action = match receipt.outcome {
             MailReceiptOutcome::Accepted => "mail.parser_accepted",
             MailReceiptOutcome::Rejected => "mail.parser_rejected",
@@ -1601,6 +1790,318 @@ mod tests {
                 .unwrap(),
             0
         );
+        db.verify_audit().unwrap();
+    }
+
+    #[test]
+    fn mail_receipt_reservation_replays_across_restart_and_finalizes_with_cursor_atomically() {
+        let (_directory, store, org, token) = crate::tests::fixture();
+        let mut db = store.open(org).unwrap();
+        let owner = db.authenticate(&token).unwrap();
+        let room = db.collaboration_rooms(&owner).unwrap()[0].id;
+        let profile = db
+            .create_profile(&owner, "mail-reservation-agent", DriverKind::Mock, false)
+            .unwrap();
+        let agent = db
+            .create_agent(&owner, "mail-reservation-agent", profile.id)
+            .unwrap();
+        let secret = Secret::new(PASSWORD.into());
+        let rule = db
+            .create_mail_rule(
+                &owner,
+                &MailRuleCreate {
+                    host: "imap-reservation.example.test",
+                    transport: MailTransport::ImplicitTls,
+                    mailbox: "INBOX",
+                    username: "robot@example.test",
+                    credential: &secret,
+                    room_id: room,
+                    agent_id: agent.id,
+                },
+            )
+            .unwrap();
+        db.conn
+            .execute(
+                "UPDATE mailbox_rules SET enabled=1 WHERE id=?1",
+                [rule.id.to_string()],
+            )
+            .unwrap();
+        let tasks_before: i64 = db
+            .conn
+            .query_row("SELECT COUNT(*) FROM tasks", [], |row| row.get(0))
+            .unwrap();
+        let reservation = MailReceiptReservationInput {
+            rule_id: rule.id,
+            expected_revision: rule.revision,
+            expected_uidvalidity: None,
+            expected_cursor_uid: 0,
+            uidvalidity: 77,
+            uid: 12,
+            raw_size_bytes: 128,
+            raw_sha256: [0x6d; 32],
+        };
+
+        db.conn
+            .execute_batch(
+                "CREATE TRIGGER reject_reserved_intent_audit BEFORE INSERT ON audit WHEN NEW.action='mail.receipt_reserved' BEGIN SELECT RAISE(ABORT,'test_reservation_audit_failure'); END;",
+            )
+            .unwrap();
+        assert!(db.reserve_mail_receipt(&reservation).is_err());
+        let failed_reservation: (i64, Option<u32>, u32) = db
+            .conn
+            .query_row(
+                "SELECT (SELECT COUNT(*) FROM mailbox_rule_receipt_reservations WHERE rule_id=?1),uidvalidity,last_uid FROM mailbox_rules WHERE id=?1",
+                [rule.id.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(failed_reservation, (0, None, 0));
+        db.conn
+            .execute_batch("DROP TRIGGER reject_reserved_intent_audit;")
+            .unwrap();
+
+        assert_eq!(
+            db.reserve_mail_receipt(&reservation).unwrap(),
+            MailReceiptReservationStatus::Reserved
+        );
+        assert_eq!(
+            db.reserve_mail_receipt(&reservation).unwrap(),
+            MailReceiptReservationStatus::Resumed
+        );
+        assert!(matches!(
+            db.reserve_mail_receipt(&MailReceiptReservationInput {
+                uid: 13,
+                ..reservation
+            }),
+            Err(Error::Conflict)
+        ));
+        assert!(matches!(
+            db.reserve_mail_receipt(&MailReceiptReservationInput {
+                raw_sha256: [0xb6; 32],
+                ..reservation
+            }),
+            Err(Error::Conflict)
+        ));
+        assert!(matches!(
+            db.reserve_mail_receipt(&MailReceiptReservationInput {
+                expected_revision: reservation.expected_revision + 1,
+                ..reservation
+            }),
+            Err(Error::Conflict)
+        ));
+        assert!(matches!(
+            db.reserve_mail_receipt(&MailReceiptReservationInput {
+                expected_cursor_uid: 1,
+                ..reservation
+            }),
+            Err(Error::Conflict)
+        ));
+        assert!(matches!(
+            db.reserve_mail_receipt(&MailReceiptReservationInput {
+                expected_uidvalidity: Some(77),
+                ..reservation
+            }),
+            Err(Error::Conflict)
+        ));
+        assert!(matches!(
+            db.reserve_mail_receipt(&MailReceiptReservationInput {
+                raw_size_bytes: MAX_MAIL_HASH_BYTES + 1,
+                ..reservation
+            }),
+            Err(Error::InvalidInput)
+        ));
+        let checkpoint: (Option<u32>, u32, i64, i64) = db
+            .conn
+            .query_row(
+                "SELECT uidvalidity,last_uid,(SELECT COUNT(*) FROM mailbox_rule_receipt_reservations WHERE rule_id=?1),(SELECT COUNT(*) FROM mailbox_rule_receipts WHERE rule_id=?1) FROM mailbox_rules WHERE id=?1",
+                [rule.id.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!(checkpoint, (None, 0, 1, 0));
+        let mut reservation_table_info = db
+            .conn
+            .prepare("PRAGMA table_info(mailbox_rule_receipt_reservations)")
+            .unwrap();
+        let reservation_columns: Vec<String> = reservation_table_info
+            .query_map([], |row| row.get(1))
+            .unwrap()
+            .collect::<std::result::Result<_, _>>()
+            .unwrap();
+        assert!(!reservation_columns.iter().any(|column| {
+            matches!(
+                column.as_str(),
+                "raw_message" | "headers" | "body" | "attachment" | "message_id" | "task_id"
+            )
+        }));
+        drop(reservation_table_info);
+        drop(db);
+
+        let mut db = store.open(org).unwrap();
+        assert_eq!(
+            db.reserve_mail_receipt(&reservation).unwrap(),
+            MailReceiptReservationStatus::Resumed
+        );
+        let receipt = MailReceiptInput {
+            rule_id: rule.id,
+            expected_revision: rule.revision,
+            uidvalidity: reservation.uidvalidity,
+            uid: reservation.uid,
+            raw_size_bytes: reservation.raw_size_bytes,
+            raw_sha256: reservation.raw_sha256,
+            outcome: MailReceiptOutcome::Accepted,
+            reason: MailReceiptReason::None,
+            task_id: None,
+        };
+        db.conn.execute_batch(
+            "CREATE TRIGGER reject_reserved_mail_audit BEFORE INSERT ON audit WHEN NEW.action='mail.parser_accepted' BEGIN SELECT RAISE(ABORT,'test_reserved_audit_failure'); END;",
+        ).unwrap();
+        assert!(db.record_mail_parser_result(&receipt).is_err());
+        let after_rollback: (Option<u32>, u32, i64, i64) = db
+            .conn
+            .query_row(
+                "SELECT uidvalidity,last_uid,(SELECT COUNT(*) FROM mailbox_rule_receipt_reservations WHERE rule_id=?1),(SELECT COUNT(*) FROM mailbox_rule_receipts WHERE rule_id=?1) FROM mailbox_rules WHERE id=?1",
+                [rule.id.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!(after_rollback, (None, 0, 1, 0));
+        db.conn
+            .execute_batch("DROP TRIGGER reject_reserved_mail_audit;")
+            .unwrap();
+
+        assert_eq!(
+            db.record_mail_parser_result(&receipt).unwrap(),
+            MailReceiptWrite::Recorded
+        );
+        let finalized: (Option<u32>, u32, i64, i64, i64) = db
+            .conn
+            .query_row(
+                "SELECT uidvalidity,last_uid,(SELECT COUNT(*) FROM mailbox_rule_receipt_reservations WHERE rule_id=?1),(SELECT COUNT(*) FROM mailbox_rule_receipts WHERE rule_id=?1),(SELECT COUNT(*) FROM tasks) FROM mailbox_rules WHERE id=?1",
+                [rule.id.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+            )
+            .unwrap();
+        assert_eq!(finalized, (Some(77), 12, 0, 1, tasks_before));
+        drop(db);
+
+        let mut db = store.open(org).unwrap();
+        assert_eq!(
+            db.record_mail_parser_result(&receipt).unwrap(),
+            MailReceiptWrite::Replayed
+        );
+        assert_eq!(
+            db.reserve_mail_receipt(&MailReceiptReservationInput {
+                expected_uidvalidity: Some(77),
+                expected_cursor_uid: 12,
+                ..reservation
+            })
+            .unwrap(),
+            MailReceiptReservationStatus::AlreadyCommitted
+        );
+
+        let pending_next_uid = MailReceiptReservationInput {
+            expected_uidvalidity: Some(77),
+            expected_cursor_uid: 12,
+            uid: 15,
+            raw_sha256: [0x6e; 32],
+            ..reservation
+        };
+        assert_eq!(
+            db.reserve_mail_receipt(&pending_next_uid).unwrap(),
+            MailReceiptReservationStatus::Reserved
+        );
+        let disabled = db
+            .disable_mail_rule(&owner, rule.id, rule.revision)
+            .unwrap();
+        let reservations: i64 = db
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM mailbox_rule_receipt_reservations WHERE rule_id=?1",
+                [rule.id.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(reservations, 0);
+        let reseeded = db
+            .reset_mail_rule_cursor(
+                &owner,
+                rule.id,
+                &MailCursorReset {
+                    expected_revision: disabled.revision,
+                    expected_uidvalidity: Some(77),
+                    expected_uid: 12,
+                    source_host: "imap-reservation.example.test",
+                    source_port: 993,
+                    source_mailbox: "INBOX",
+                    source_username: "robot@example.test",
+                    new_uidvalidity: 78,
+                    new_cursor_uid: 0,
+                },
+            )
+            .unwrap();
+        assert_eq!(reseeded.cursor_uidvalidity, Some(78));
+        assert_eq!(reseeded.cursor_uid, 0);
+        assert_eq!(
+            db.conn
+                .query_row(
+                    "SELECT COUNT(*) FROM mailbox_rule_receipts WHERE rule_id=?1 AND uidvalidity=77",
+                    [rule.id.to_string()],
+                    |row| row.get::<_, i64>(0),
+                )
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            db.conn
+                .query_row("SELECT COUNT(*) FROM tasks", [], |row| row.get::<_, i64>(0))
+                .unwrap(),
+            tasks_before
+        );
+
+        let second_rule = db
+            .create_mail_rule(
+                &owner,
+                &MailRuleCreate {
+                    host: "imap-second-reservation.example.test",
+                    transport: MailTransport::ImplicitTls,
+                    mailbox: "INBOX",
+                    username: "robot@example.test",
+                    credential: &secret,
+                    room_id: room,
+                    agent_id: agent.id,
+                },
+            )
+            .unwrap();
+        db.conn
+            .execute(
+                "UPDATE mailbox_rules SET enabled=1 WHERE id=?1",
+                [second_rule.id.to_string()],
+            )
+            .unwrap();
+        let other_rule_reservation = MailReceiptReservationInput {
+            rule_id: second_rule.id,
+            expected_revision: second_rule.revision,
+            expected_uidvalidity: None,
+            expected_cursor_uid: 0,
+            uidvalidity: 77,
+            uid: 12,
+            raw_size_bytes: 128,
+            raw_sha256: [0x6d; 32],
+        };
+        assert_eq!(
+            db.reserve_mail_receipt(&other_rule_reservation).unwrap(),
+            MailReceiptReservationStatus::Reserved
+        );
+        let (_other_directory, other_store, other_org, _other_token) = crate::tests::fixture();
+        let mut other_db = other_store.open(other_org).unwrap();
+        assert!(matches!(
+            other_db.reserve_mail_receipt(&MailReceiptReservationInput {
+                rule_id: second_rule.id,
+                ..other_rule_reservation
+            }),
+            Err(Error::NotFound)
+        ));
         db.verify_audit().unwrap();
     }
 

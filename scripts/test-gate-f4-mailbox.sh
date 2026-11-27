@@ -26,6 +26,7 @@ fn oversize_rejection_hash_size_and_cursor_commit_atomically_and_replay_once() {
 fn parser_receipts_are_metadata_only_atomic_and_idempotent() {}
 fn mail_credential_rotation_is_revision_bound_encrypted_and_non_debuggable() {}
 fn mail_uidvalidity_reset_is_admin_source_revision_and_epoch_bound() {}
+fn mail_receipt_reservation_replays_across_restart_and_finalizes_with_cursor_atomically() {}
 EOF
 cat >"$tmp/repo/crates/api/src/mail.rs" <<'EOF'
 fn mailbox_rule_routes_are_admin_only_default_off_and_never_return_credentials() {}
@@ -33,7 +34,10 @@ fn mail_credential_rotation_is_admin_only_and_write_only() {}
 fn mail_rule_cursor_reset_is_admin_revision_and_source_bound() {}
 EOF
 cat >"$tmp/repo/crates/store/src/routes.rs" <<'EOF'
-fn migration_22_to_40_restores_route_indexes_and_all_f3_tables() {}
+fn migration_22_to_41_restores_route_indexes_and_all_f3_tables() {}
+EOF
+cat >"$tmp/repo/crates/store/src/lib.rs" <<'EOF'
+fn f3_lineage_fingerprint_fails_closed_on_sibling_migration_collisions() {}
 EOF
 cat >"$tmp/repo/crates/drivers/tests/imap_protocol_preflight.rs" <<'EOF'
 fn io_imap_capability_discovery_uses_scripted_greeting_without_opening_network() {}
@@ -57,7 +61,7 @@ fn mail_parser_rejects_missing_separator_and_malformed_header_lines() {}
 EOF
 "$gate" --check-only >"$tmp/check-output"
 grep -Fq 'Rust verification: NOT DONE' "$tmp/check-output"
-grep -Fq 'all twenty-four mailbox, io-imap, TLS, and bounded-parser selectors are present' "$tmp/check-output"
+grep -Fq 'all twenty-six mailbox reservation, migration-lineage, io-imap, TLS, and bounded-parser selectors are present' "$tmp/check-output"
 [ ! -e "$CARGO_MARKER" ]
 
 # An unmet disk threshold must also stop before Cargo.
@@ -140,6 +144,16 @@ grep -Fq 'Cargo was not invoked' "$tmp/receipt-missing-output"
 [ ! -e "$CARGO_MARKER" ]
 
 printf '%s\n' 'fn parser_receipts_are_metadata_only_atomic_and_idempotent() {}' >>"$tmp/repo/crates/store/src/mail.rs"
+sed '/mail_receipt_reservation_replays_across_restart_and_finalizes_with_cursor_atomically/d' "$tmp/repo/crates/store/src/mail.rs" >"$tmp/mail.rs"
+mv "$tmp/mail.rs" "$tmp/repo/crates/store/src/mail.rs"
+if "$gate" --check-only >"$tmp/reservation-missing-output" 2>&1; then
+    printf '%s\n' 'FAIL: missing reservation selector unexpectedly passed preflight.' >&2
+    exit 1
+fi
+grep -Fq 'MISSING SELECTOR: mail_receipt_reservation_replays_across_restart_and_finalizes_with_cursor_atomically' "$tmp/reservation-missing-output"
+grep -Fq 'Cargo was not invoked' "$tmp/reservation-missing-output"
+[ ! -e "$CARGO_MARKER" ]
+printf '%s\n' 'fn mail_receipt_reservation_replays_across_restart_and_finalizes_with_cursor_atomically() {}' >>"$tmp/repo/crates/store/src/mail.rs"
 sed '/mail_credential_rotation_is_admin_only_and_write_only/d' "$tmp/repo/crates/api/src/mail.rs" >"$tmp/api.rs"
 mv "$tmp/api.rs" "$tmp/repo/crates/api/src/mail.rs"
 if "$gate" --check-only >"$tmp/rotation-missing-output" 2>&1; then
@@ -149,5 +163,17 @@ fi
 grep -Fq 'MISSING SELECTOR: mail_credential_rotation_is_admin_only_and_write_only' "$tmp/rotation-missing-output"
 grep -Fq 'Cargo was not invoked' "$tmp/rotation-missing-output"
 [ ! -e "$CARGO_MARKER" ]
+printf '%s\n' 'fn mail_credential_rotation_is_admin_only_and_write_only() {}' >>"$tmp/repo/crates/api/src/mail.rs"
 
-printf '%s\n' 'PASS: mailbox gate help/check-only avoid Cargo, and missing receipt/reset/rotation/io-imap/TLS/parser selectors fail before Cargo.'
+# Migration lineage selector is mandatory and fails before Cargo.
+sed '/f3_lineage_fingerprint_fails_closed_on_sibling_migration_collisions/d' "$tmp/repo/crates/store/src/lib.rs" >"$tmp/lib.rs"
+mv "$tmp/lib.rs" "$tmp/repo/crates/store/src/lib.rs"
+if "$gate" --check-only >"$tmp/lineage-missing-output" 2>&1; then
+    printf '%s\n' 'FAIL: missing migration-lineage selector unexpectedly passed preflight.' >&2
+    exit 1
+fi
+grep -Fq 'MISSING SELECTOR: f3_lineage_fingerprint_fails_closed_on_sibling_migration_collisions' "$tmp/lineage-missing-output"
+grep -Fq 'Cargo was not invoked' "$tmp/lineage-missing-output"
+[ ! -e "$CARGO_MARKER" ]
+
+printf '%s\n' 'PASS: mailbox gate help/check-only avoid Cargo, and missing receipt/reset/rotation/migration-lineage/io-imap/TLS/parser selectors fail before Cargo.'

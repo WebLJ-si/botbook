@@ -14,7 +14,7 @@ dispatch, SMTP, or live mailbox compatibility.
 
 Options:
   --help        Show this help without invoking Cargo.
-  --check-only  Verify the twenty-four expected Rust test selectors without invoking
+  --check-only  Verify the twenty-six expected Rust test selectors without invoking
                 Cargo. Rust verification remains NOT DONE.
 
 Run mode requires MAILBOX_GATE_MIN_FREE_KB available disk space (default
@@ -48,10 +48,12 @@ if ! check_selector crates/store/src/mail.rs mail_rule_is_default_off_encrypted_
     || ! check_selector crates/store/src/mail.rs parser_receipts_are_metadata_only_atomic_and_idempotent \
     || ! check_selector crates/store/src/mail.rs mail_credential_rotation_is_revision_bound_encrypted_and_non_debuggable \
     || ! check_selector crates/store/src/mail.rs mail_uidvalidity_reset_is_admin_source_revision_and_epoch_bound \
+    || ! check_selector crates/store/src/mail.rs mail_receipt_reservation_replays_across_restart_and_finalizes_with_cursor_atomically \
     || ! check_selector crates/api/src/mail.rs mailbox_rule_routes_are_admin_only_default_off_and_never_return_credentials \
     || ! check_selector crates/api/src/mail.rs mail_credential_rotation_is_admin_only_and_write_only \
     || ! check_selector crates/api/src/mail.rs mail_rule_cursor_reset_is_admin_revision_and_source_bound \
-    || ! check_selector crates/store/src/routes.rs migration_22_to_40_restores_route_indexes_and_all_f3_tables \
+    || ! check_selector crates/store/src/routes.rs migration_22_to_41_restores_route_indexes_and_all_f3_tables \
+    || ! check_selector crates/store/src/lib.rs f3_lineage_fingerprint_fails_closed_on_sibling_migration_collisions \
     || ! check_selector crates/drivers/tests/imap_protocol_preflight.rs io_imap_capability_discovery_uses_scripted_greeting_without_opening_network \
     || ! check_selector crates/drivers/tests/imap_protocol_preflight.rs io_imap_fetch_literal_over_limit_errors_before_body_yield \
     || ! check_selector crates/drivers/tests/imap_tls_fixture.rs local_tls_capability_only_accepts_generated_ca_and_closes_socket \
@@ -72,7 +74,7 @@ if ! check_selector crates/store/src/mail.rs mail_rule_is_default_off_encrypted_
 fi
 
 if [ "$check_only" -eq 1 ]; then
-    printf '%s\n' 'PASS: all twenty-four mailbox, io-imap, TLS, and bounded-parser selectors are present.'
+    printf '%s\n' 'PASS: all twenty-six mailbox reservation, migration-lineage, io-imap, TLS, and bounded-parser selectors are present.'
     printf '%s\n' 'Rust verification: NOT DONE (selector presence only; Cargo was not invoked).'
     printf '%s\n' 'F4 mail intake remains NOT DONE: no poller, MIME decoding, atomic dispatch, SMTP, or live/test-server mailbox behavior.'
     exit 0
@@ -97,10 +99,12 @@ cargo test -p botbook-store oversize_rejection_hash_size_and_cursor_commit_atomi
 cargo test -p botbook-store parser_receipts_are_metadata_only_atomic_and_idempotent
 cargo test -p botbook-store mail_credential_rotation_is_revision_bound_encrypted_and_non_debuggable
 cargo test -p botbook-store mail_uidvalidity_reset_is_admin_source_revision_and_epoch_bound
+cargo test -p botbook-store mail_receipt_reservation_replays_across_restart_and_finalizes_with_cursor_atomically
 cargo test -p botbook-api mailbox_rule_routes_are_admin_only_default_off_and_never_return_credentials
 cargo test -p botbook-api mail_credential_rotation_is_admin_only_and_write_only
 cargo test -p botbook-api mail_rule_cursor_reset_is_admin_revision_and_source_bound
-cargo test -p botbook-store migration_22_to_40_restores_route_indexes_and_all_f3_tables
+cargo test -p botbook-store migration_22_to_41_restores_route_indexes_and_all_f3_tables
+cargo test -p botbook-store f3_lineage_fingerprint_fails_closed_on_sibling_migration_collisions
 cargo test -p botbook-drivers io_imap_capability_discovery_uses_scripted_greeting_without_opening_network
 cargo test -p botbook-drivers io_imap_fetch_literal_over_limit_errors_before_body_yield
 cargo test -p botbook-drivers local_tls_capability_only_accepts_generated_ca_and_closes_socket

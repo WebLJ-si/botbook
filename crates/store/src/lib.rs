@@ -38,10 +38,11 @@ mod telegram_delivery;
 mod tools;
 mod usage;
 
+pub use botbook_core::MailReceiptReservationStatus;
 pub use mail::MailReceiptWrite;
 pub use tools::TaskToolCheckpoint;
 
-const SCHEMA_VERSION: i64 = 40;
+const SCHEMA_VERSION: i64 = 41;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -59,7 +60,7 @@ fn uuid(value: String) -> Result<Uuid> {
 /// Fail closed when the user_version collides with known standalone phase migration branches.
 /// Fingerprints use table columns plus named migration indexes/triggers rather than SQL text formatting.
 fn validate_f3_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
-    if !(36..=38).contains(&version) && version != 40 {
+    if !(36..=38).contains(&version) && !(40..=41).contains(&version) {
         return Ok(());
     }
     fn columns(conn: &Connection, table: &str, expected: &[&str]) -> Result<bool> {
@@ -217,6 +218,21 @@ fn validate_f3_migration_lineage(conn: &Connection, version: i64) -> Result<()> 
             ("index", "mailbox_rule_uidvalidity_history_rule"),
         ],
     )?;
+    let mail_reservations = table(
+        conn,
+        "mailbox_rule_receipt_reservations",
+        &[
+            "rule_id",
+            "uidvalidity",
+            "uid",
+            "body_sha256",
+            "message_size_bytes",
+            "expected_revision",
+            "expected_uidvalidity",
+            "expected_cursor_uid",
+            "reserved_at",
+        ],
+    )?;
     let chat_marker = object(conn, "table", "collaboration_chat_questions")?
         || object(conn, "index", "collaboration_chat_questions_room_message")?
         || object(conn, "index", "collaboration_chat_questions_expiry")?
@@ -253,6 +269,7 @@ fn validate_f3_migration_lineage(conn: &Connection, version: i64) -> Result<()> 
         37 => result && chat && !delegation_marker && !task_questions,
         38 => result && chat && delegation && !task_questions,
         40 => result && chat && delegation && task_questions && mail,
+        41 => result && chat && delegation && task_questions && mail && mail_reservations,
         _ => true,
     };
     if compatible {
@@ -606,6 +623,12 @@ impl OrgStore {
             if current < 40 {
                 tx.execute_batch(include_str!("../migrations/040-mailbox-rules.sql"))
                     .map_err(storage)?;
+            }
+            if current < 41 {
+                tx.execute_batch(include_str!(
+                    "../migrations/041-mailbox-receipt-reservations.sql"
+                ))
+                .map_err(storage)?;
             }
             tx.commit().map_err(storage)?;
         }
@@ -1562,7 +1585,7 @@ mod tests {
         {
             let org = store.open(id).unwrap();
             org.conn
-                .execute_batch("DROP INDEX mailbox_rules_source; DROP INDEX mailbox_rules_room; DROP TABLE mailbox_rule_receipts; DROP TABLE mailbox_rules; PRAGMA user_version=40;")
+                .execute_batch("DROP TABLE mailbox_rule_receipt_reservations; DROP INDEX mailbox_rules_source; DROP INDEX mailbox_rules_room; DROP TABLE mailbox_rule_receipts; DROP TABLE mailbox_rules; PRAGMA user_version=40;")
                 .unwrap();
         }
         assert!(matches!(store.open(id), Err(Error::MigrationCompatibility)));
@@ -1639,6 +1662,9 @@ mod tests {
         fn mailbox_schema(conn: &Connection) {
             conn.execute_batch("CREATE TABLE mailbox_rules(id,host,port,transport,mailbox,username,credential_ciphertext,room_id,agent_id,authorization_token_id,created_by,enabled,uidvalidity,last_uid,revision,created_at,updated_at); CREATE INDEX mailbox_rules_room ON mailbox_rules(room_id,created_at,id); CREATE UNIQUE INDEX mailbox_rules_source ON mailbox_rules(host,port,mailbox,username); CREATE TABLE mailbox_rule_uidvalidity_history(rule_id,uidvalidity,created_by,reason,created_at); CREATE INDEX mailbox_rule_uidvalidity_history_rule ON mailbox_rule_uidvalidity_history(rule_id,created_at); CREATE TABLE mailbox_rule_receipts(rule_id,uidvalidity,uid,body_sha256,message_size_bytes,reason,outcome,message_id,task_id,received_at);").unwrap();
         }
+        fn mailbox_reservation_schema(conn: &Connection) {
+            conn.execute_batch("CREATE TABLE mailbox_rule_receipt_reservations(rule_id,uidvalidity,uid,body_sha256,message_size_bytes,expected_revision,expected_uidvalidity,expected_cursor_uid,reserved_at);").unwrap();
+        }
 
         let v35 = base();
         assert!(validate_f3_migration_lineage(&v35, 35).is_ok());
@@ -1691,6 +1717,19 @@ mod tests {
         ));
         mailbox_schema(&schedule40);
         assert!(validate_f3_migration_lineage(&schedule40, 40).is_ok());
+
+        let incomplete41 = base();
+        result_schema(&incomplete41);
+        chat_schema(&incomplete41);
+        delegation_schema(&incomplete41);
+        question_tools_schema(&incomplete41);
+        mailbox_schema(&incomplete41);
+        assert!(matches!(
+            validate_f3_migration_lineage(&incomplete41, 41),
+            Err(Error::MigrationCompatibility)
+        ));
+        mailbox_reservation_schema(&incomplete41);
+        assert!(validate_f3_migration_lineage(&incomplete41, 41).is_ok());
 
         let wrong = base();
         wrong.execute_batch("CREATE TABLE agent_result_schema_assignments(agent_id,revision,updated_by); CREATE TABLE agent_result_schema_links(agent_id,schema_id); CREATE INDEX agent_result_schema_links_schema ON agent_result_schema_links(schema_id,agent_id);").unwrap();

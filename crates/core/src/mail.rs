@@ -471,6 +471,27 @@ pub struct MailReceiptInput {
     pub task_id: Option<Uuid>,
 }
 
+/// Metadata-only checkpoint written after a bounded UID has been fully hashed but before parsing.
+/// It deliberately contains no message bytes or parser output.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MailReceiptReservationInput {
+    pub rule_id: Uuid,
+    pub expected_revision: u32,
+    pub expected_uidvalidity: Option<u32>,
+    pub expected_cursor_uid: u32,
+    pub uidvalidity: u32,
+    pub uid: u32,
+    pub raw_size_bytes: u32,
+    pub raw_sha256: [u8; 32],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MailReceiptReservationStatus {
+    Reserved,
+    Resumed,
+    AlreadyCommitted,
+}
+
 impl MailTransport {
     pub fn key(self) -> &'static str {
         match self {

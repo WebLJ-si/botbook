@@ -27,8 +27,9 @@ pub use chat_questions::{
 pub use collaboration::{CollaborationTaskContext, OrganizationContext};
 pub use mail::{
     MailCredentialRotation, MailCursorReset, MailHeaderMetadata, MailParseError, MailReceiptInput,
-    MailReceiptOutcome, MailReceiptReason, MailRuleCreate, MailRuleView, MailTransport,
-    ParsedMailMessage, UntrustedMailText, parse_bounded_mail,
+    MailReceiptOutcome, MailReceiptReason, MailReceiptReservationInput,
+    MailReceiptReservationStatus, MailRuleCreate, MailRuleView, MailTransport, ParsedMailMessage,
+    UntrustedMailText, parse_bounded_mail,
 };
 pub use results::{
     AgentResultSchemaAssignment, ResultDocument, ResultFieldDefinition, ResultFieldType,
