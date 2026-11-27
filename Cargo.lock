@@ -386,10 +386,15 @@ dependencies = [
  "botbook-drivers",
  "botbook-store",
  "fs2",
+ "io-imap",
+ "io-sasl",
+ "rcgen",
  "rpassword",
+ "secrecy",
  "serde_json",
  "tempfile",
  "tokio",
+ "tokio-rustls",
 ]
 
 [[package]]

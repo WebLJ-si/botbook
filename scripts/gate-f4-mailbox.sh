@@ -6,11 +6,13 @@ usage() {
 Usage: scripts/gate-f4-mailbox.sh [--help | --check-only]
 
 Run focused Rust tests for the default-off mailbox rule metadata contract,
-in-memory io-imap protocol bounds, a local generated-CA TLS handshake fixture,
-and injected mailbox worker lifecycle/cap handling. The TLS fixture binds only
-to loopback, uses synthetic credentials, and does not authenticate or FETCH.
-Worker tests use no network connector. This is not the F4 phase gate and does
-not verify production polling, MIME decoding, SMTP, or live mail compatibility.
+in-memory io-imap protocol bounds, a local generated-CA TLS IMAP server fixture,
+and bounded mailbox worker lifecycle/cap handling. The end-to-end fixture binds
+only to an ephemeral loopback port, uses synthetic credentials, and exercises
+AUTHENTICATE, SELECT, UID SEARCH, bounded FETCH streaming, and atomic task/room
+dispatch through a test-only connector. No production connector is wired.
+This is not the F4 phase gate and does not verify external polling, full MIME
+decoding, SMTP, or live mail compatibility.
 
 Options:
   --help        Show this help without invoking Cargo.
@@ -82,16 +84,24 @@ if ! check_selector crates/store/src/mail.rs mail_rule_is_default_off_encrypted_
     || ! check_selector crates/daemon/src/mailbox_worker.rs scripted_transport_delivers_one_uid_and_advances_only_after_atomic_commit \
     || ! check_selector crates/daemon/src/mailbox_worker.rs revoked_rule_after_fetch_is_revalidated_before_receipt_write \
     || ! check_selector crates/daemon/src/mailbox_worker.rs malformed_message_is_terminally_rejected_without_creating_a_task \
-    || ! check_selector crates/daemon/src/mailbox_worker.rs cancelling_fetch_closes_session_and_preserves_cursor_for_restart; then
+    || ! check_selector crates/daemon/src/mailbox_worker.rs cancelling_fetch_closes_session_and_preserves_cursor_for_restart \
+    || ! check_selector crates/daemon/src/tests/mailbox_worker_local_imap_fixture.rs local_imap_tls_worker_dispatches_mail_to_room \
+    || ! check_selector crates/daemon/src/tests/mailbox_worker_local_imap_fixture.rs local_imap_tls_rejects_wrong_certificate_hostname_before_dispatch \
+    || ! check_selector crates/daemon/src/tests/mailbox_worker_local_imap_fixture.rs local_imap_worker_cancellation_during_greeting_closes_socket_and_keeps_cursor \
+    || ! check_selector crates/daemon/src/tests/mailbox_worker_local_imap_fixture.rs local_imap_auth_rejection_does_not_advance_or_dispatch \
+    || ! check_selector crates/daemon/src/tests/mailbox_worker_local_imap_fixture.rs local_imap_uidvalidity_change_fails_before_search_or_dispatch \
+    || ! check_selector crates/daemon/src/tests/mailbox_worker_local_imap_fixture.rs local_imap_malformed_select_response_fails_before_search_or_dispatch \
+    || ! check_selector crates/daemon/src/tests/mailbox_worker_local_imap_fixture.rs local_imap_malformed_message_is_recorded_without_task_creation \
+    || ! check_selector crates/daemon/src/tests/mailbox_worker_local_imap_fixture.rs local_imap_rejects_oversized_fetch_literal_before_receipt_or_dispatch; then
     printf '%s\n' 'FAIL: mailbox selector preflight; Cargo was not invoked.' >&2
     printf '%s\n' 'Rust verification: NOT DONE.' >&2
     exit 1
 fi
 
 if [ "$check_only" -eq 1 ]; then
-    printf '%s\n' 'PASS: all forty-one mailbox activation, dispatch, reservation, migration-lineage, io-imap, TLS, bounded-parser and worker-lifecycle selectors are present.'
+    printf '%s\n' 'PASS: all forty-nine mailbox activation, dispatch, reservation, migration-lineage, io-imap, TLS, bounded-parser, worker-lifecycle and local-server selectors are present.'
     printf '%s\n' 'Rust verification: NOT DONE (selector presence only; Cargo was not invoked).'
-    printf '%s\n' 'F4 remains PARTIAL: injected worker orchestration is not connected to a production IMAP connector; full MIME decoding, SMTP, and live mail compatibility remain NOT DONE / COULD NOT TEST.'
+    printf '%s\n' 'F4 remains PARTIAL: the bounded protocol path is verified only against a test-only loopback server; production connector/startup, outbound destination policy, full MIME decoding, SMTP, and live mail compatibility remain NOT DONE / COULD NOT TEST.'
     exit 0
 fi
 
@@ -103,7 +113,7 @@ esac
 if [ "$available_kb" -lt "$minimum_kb" ]; then
     printf 'COULD NOT TEST: %s KiB free is below the %s KiB mailbox gate threshold; Cargo was not invoked.\n' "$available_kb" "$minimum_kb" >&2
     printf '%s\n' 'Rust verification: NOT DONE.' >&2
-    printf '%s\n' 'F4 remains PARTIAL: injected worker orchestration is not connected to a production IMAP connector; full MIME decoding, SMTP, and live mail compatibility remain NOT DONE / COULD NOT TEST.' >&2
+    printf '%s\n' 'F4 remains PARTIAL: the bounded protocol path is verified only against a test-only loopback server; production connector/startup, outbound destination policy, full MIME decoding, SMTP, and live mail compatibility remain NOT DONE / COULD NOT TEST.' >&2
     exit 1
 fi
 
@@ -149,7 +159,15 @@ cargo test -p botbook-daemon scripted_transport_delivers_one_uid_and_advances_on
 cargo test -p botbook-daemon revoked_rule_after_fetch_is_revalidated_before_receipt_write
 cargo test -p botbook-daemon malformed_message_is_terminally_rejected_without_creating_a_task
 cargo test -p botbook-daemon cancelling_fetch_closes_session_and_preserves_cursor_for_restart
+cargo test -p botbook-daemon local_imap_tls_worker_dispatches_mail_to_room
+cargo test -p botbook-daemon local_imap_tls_rejects_wrong_certificate_hostname_before_dispatch
+cargo test -p botbook-daemon local_imap_worker_cancellation_during_greeting_closes_socket_and_keeps_cursor
+cargo test -p botbook-daemon local_imap_auth_rejection_does_not_advance_or_dispatch
+cargo test -p botbook-daemon local_imap_uidvalidity_change_fails_before_search_or_dispatch
+cargo test -p botbook-daemon local_imap_malformed_select_response_fails_before_search_or_dispatch
+cargo test -p botbook-daemon local_imap_malformed_message_is_recorded_without_task_creation
+cargo test -p botbook-daemon local_imap_rejects_oversized_fetch_literal_before_receipt_or_dispatch
 
 printf '%s\n' 'PASS: focused mailbox metadata contract selectors completed.'
 printf '%s\n' 'Rust verification: focused mailbox selectors passed; workspace checks are recorded separately; full scripts/gate-f4.sh remains required.'
-printf '%s\n' 'F4 remains PARTIAL: injected poll/FETCH orchestration and atomic store dispatch are covered by tests; no production connector/startup, full MIME decoding, SMTP, or live mail compatibility exists.'
+printf '%s\n' 'F4 remains PARTIAL: test-only loopback protocol-to-dispatch coverage is included; no production connector/startup, outbound destination policy, full MIME decoding, SMTP, or live mail compatibility exists.'

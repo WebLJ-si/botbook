@@ -6,7 +6,7 @@ gate="$repo_root/scripts/gate-f4-mailbox.sh"
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/gate-f4-mailbox.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
 
-mkdir -p "$tmp/bin" "$tmp/repo/crates/store/src" "$tmp/repo/crates/api/src" "$tmp/repo/crates/store" "$tmp/repo/crates/drivers/tests" "$tmp/repo/crates/core/src" "$tmp/repo/crates/daemon/src"
+mkdir -p "$tmp/bin" "$tmp/repo/crates/store/src" "$tmp/repo/crates/api/src" "$tmp/repo/crates/store" "$tmp/repo/crates/drivers/tests" "$tmp/repo/crates/core/src" "$tmp/repo/crates/daemon/src/tests"
 cat >"$tmp/bin/cargo" <<'EOF'
 #!/bin/sh
 printf 'cargo invoked\n' >>"$CARGO_MARKER"
@@ -76,9 +76,19 @@ fn revoked_rule_after_fetch_is_revalidated_before_receipt_write() {}
 fn malformed_message_is_terminally_rejected_without_creating_a_task() {}
 fn cancelling_fetch_closes_session_and_preserves_cursor_for_restart() {}
 EOF
+cat >"$tmp/repo/crates/daemon/src/tests/mailbox_worker_local_imap_fixture.rs" <<'EOF'
+fn local_imap_tls_worker_dispatches_mail_to_room() {}
+fn local_imap_tls_rejects_wrong_certificate_hostname_before_dispatch() {}
+fn local_imap_worker_cancellation_during_greeting_closes_socket_and_keeps_cursor() {}
+fn local_imap_auth_rejection_does_not_advance_or_dispatch() {}
+fn local_imap_uidvalidity_change_fails_before_search_or_dispatch() {}
+fn local_imap_malformed_select_response_fails_before_search_or_dispatch() {}
+fn local_imap_malformed_message_is_recorded_without_task_creation() {}
+fn local_imap_rejects_oversized_fetch_literal_before_receipt_or_dispatch() {}
+EOF
 "$gate" --check-only >"$tmp/check-output"
 grep -Fq 'Rust verification: NOT DONE' "$tmp/check-output"
-grep -Fq 'all forty-one mailbox activation, dispatch, reservation, migration-lineage, io-imap, TLS, bounded-parser and worker-lifecycle selectors are present' "$tmp/check-output"
+grep -Fq 'all forty-nine mailbox activation, dispatch, reservation, migration-lineage, io-imap, TLS, bounded-parser, worker-lifecycle and local-server selectors are present' "$tmp/check-output"
 [ ! -e "$CARGO_MARKER" ]
 
 # An unmet disk threshold must also stop before Cargo.
@@ -138,6 +148,7 @@ fi
 grep -Fq 'MISSING SELECTOR: cancel_drops_inflight_transport_future_before_worker_returns' "$tmp/worker-missing-output"
 grep -Fq 'Cargo was not invoked' "$tmp/worker-missing-output"
 [ ! -e "$CARGO_MARKER" ]
+printf '%s\n' 'fn cancel_drops_inflight_transport_future_before_worker_returns() {}' >>"$tmp/repo/crates/daemon/src/mailbox_worker.rs"
 
 # The new cursor-reset selector is mandatory and also fails closed before Cargo.
 sed '/mail_rule_cursor_reset_is_admin_revision_and_source_bound/d' "$tmp/repo/crates/api/src/mail.rs" >"$tmp/api.rs"
@@ -223,6 +234,7 @@ fi
 grep -Fq 'MISSING SELECTOR: f3_lineage_fingerprint_fails_closed_on_sibling_migration_collisions' "$tmp/lineage-missing-output"
 grep -Fq 'Cargo was not invoked' "$tmp/lineage-missing-output"
 [ ! -e "$CARGO_MARKER" ]
+printf '%s\n' 'fn f3_lineage_fingerprint_fails_closed_on_sibling_migration_collisions() {}' >>"$tmp/repo/crates/store/src/lib.rs"
 
 # The exact-byte digest binding and mail-author provenance regression is mandatory.
 sed '/mail_dispatch_is_atomic_single_owner_idempotent_revision_revocable_digest_bound_and_mail_provenance_safe/d' "$tmp/repo/crates/store/src/mail.rs" >"$tmp/mail.rs"
@@ -234,5 +246,17 @@ fi
 grep -Fq 'MISSING SELECTOR: mail_dispatch_is_atomic_single_owner_idempotent_revision_revocable_digest_bound_and_mail_provenance_safe' "$tmp/dispatch-missing-output"
 grep -Fq 'Cargo was not invoked' "$tmp/dispatch-missing-output"
 [ ! -e "$CARGO_MARKER" ]
+printf '%s\n' 'fn mail_dispatch_is_atomic_single_owner_idempotent_revision_revocable_digest_bound_and_mail_provenance_safe() {}' >>"$tmp/repo/crates/store/src/mail.rs"
 
-printf '%s\n' 'PASS: mailbox gate help/check-only avoid Cargo, and missing activation/dispatch/digest/provenance/receipt/reset/rotation/migration-lineage/io-imap/TLS/parser/worker selectors fail before Cargo.'
+# The end-to-end loopback dispatch selector is mandatory and fails closed before Cargo.
+sed '/local_imap_tls_worker_dispatches_mail_to_room/d' "$tmp/repo/crates/daemon/src/tests/mailbox_worker_local_imap_fixture.rs" >"$tmp/local-imap.rs"
+mv "$tmp/local-imap.rs" "$tmp/repo/crates/daemon/src/tests/mailbox_worker_local_imap_fixture.rs"
+if "$gate" --check-only >"$tmp/local-imap-missing-output" 2>&1; then
+    printf '%s\n' 'FAIL: missing local IMAP dispatch selector unexpectedly passed preflight.' >&2
+    exit 1
+fi
+grep -Fq 'MISSING SELECTOR: local_imap_tls_worker_dispatches_mail_to_room' "$tmp/local-imap-missing-output"
+grep -Fq 'Cargo was not invoked' "$tmp/local-imap-missing-output"
+[ ! -e "$CARGO_MARKER" ]
+
+printf '%s\n' 'PASS: mailbox gate help/check-only avoid Cargo, and missing activation/dispatch/digest/provenance/receipt/reset/rotation/migration-lineage/io-imap/TLS/parser/worker/local-server selectors fail before Cargo.'

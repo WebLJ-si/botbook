@@ -472,6 +472,8 @@ mod tests {
         atomic::{AtomicUsize, Ordering},
     };
 
+    include!("tests/mailbox_worker_local_imap_fixture.rs");
+
     #[test]
     fn bounded_bytes_rejects_before_appending_over_limit_chunks() {
         let mut bytes = BoundedBytes::new(4).unwrap();
@@ -785,6 +787,10 @@ mod tests {
     }
 
     fn mailbox_fixture() -> MailboxFixture {
+        mailbox_fixture_at("imap.example.test")
+    }
+
+    fn mailbox_fixture_at(host: &str) -> MailboxFixture {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::new(dir.path()).unwrap();
         let (org, owner_token) = store
@@ -810,7 +816,7 @@ mod tests {
             .create_mail_rule(
                 &owner,
                 &MailRuleCreate {
-                    host: "imap.example.test",
+                    host,
                     transport: MailTransport::ImplicitTls,
                     mailbox: "INBOX",
                     username: "worker@example.test",
@@ -828,8 +834,8 @@ mod tests {
                     expected_revision: rule.revision,
                     expected_uidvalidity: None,
                     expected_uid: 0,
-                    source_host: "imap.example.test",
-                    source_port: 993,
+                    source_host: host,
+                    source_port: MailTransport::ImplicitTls.port(),
                     source_mailbox: "INBOX",
                     source_username: "worker@example.test",
                     new_uidvalidity: 77,
