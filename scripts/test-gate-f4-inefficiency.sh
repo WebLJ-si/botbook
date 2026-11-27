@@ -28,8 +28,13 @@ fn inefficiency_sample_is_capped_and_marks_truncation() {}
 fn usage_outcome_report_is_bounded_content_free_and_observe_only() {}
 fn migration_22_to_46_restores_route_indexes_and_all_f3_tables() {}
 EOF
+cat >"$tmp/repo/crates/store/src/budgets.rs" <<'EOF'
+fn weekly_planner_reports_rolling_windows_and_only_suggests_measured_headroom() {}
+fn weekly_planner_ignores_prior_weeks_with_unmeasured_attempts() {}
+EOF
 cat >"$tmp/repo/crates/api/src/usage.rs" <<'EOF'
 fn inefficiency_report_is_admin_only_and_never_exposes_task_content() {}
+fn weekly_planner_is_admin_only_and_keeps_unmeasured_values_unknown() {}
 EOF
 mkdir -p "$tmp/repo/crates/store/src"
 cat >"$tmp/repo/crates/store/src/routes.rs" <<'EOF'
@@ -45,4 +50,13 @@ if "$gate" --check-only >"$tmp/missing-selector-output" 2>&1; then
 fi
 grep -Fq 'MISSING SELECTOR: synthetic_repeating_agent_near_duplicate_inputs_are_observed_without_action' "$tmp/missing-selector-output"
 [ ! -e "$CARGO_MARKER" ] || { printf '%s\n' 'FAIL: selector failure invoked Cargo.' >&2; exit 1; }
-printf '%s\n' 'PASS: inefficiency gate help/check-only/fail-closed selector fixture.'
+printf '%s\n' 'fn synthetic_repeating_agent_near_duplicate_inputs_are_observed_without_action() {}' >>"$tmp/repo/crates/store/src/inefficiency.rs"
+
+sed -i.bak '/fn weekly_planner_reports_rolling_windows_and_only_suggests_measured_headroom()/d' "$tmp/repo/crates/store/src/budgets.rs"
+if "$gate" --check-only >"$tmp/missing-planner-output" 2>&1; then
+    printf '%s\n' 'FAIL: missing weekly planner selector unexpectedly passed preflight.' >&2
+    exit 1
+fi
+grep -Fq 'MISSING SELECTOR: weekly_planner_reports_rolling_windows_and_only_suggests_measured_headroom' "$tmp/missing-planner-output"
+[ ! -e "$CARGO_MARKER" ] || { printf '%s\n' 'FAIL: planner selector failure invoked Cargo.' >&2; exit 1; }
+printf '%s\n' 'PASS: usage-planner/inefficiency gate help/check-only/fail-closed selector fixture.'

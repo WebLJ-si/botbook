@@ -16,6 +16,8 @@ structured result submission or artifact transfer.
 Usage outcomes are descriptive only: at most 200 recent tasks and 20 indexed attempts
 per task, complete provider-reported usage only, and structured-result/artifact
 presence proxies. No content is read by this section and no efficiency judgment is made.
+The weekly planner is separate: it suggests only explicit organization token-budget
+headroom and never estimates provider or per-profile subscription quota.
 
 Options:
   --help        Show this help without invoking Cargo.
@@ -52,6 +54,9 @@ if ! check_selector crates/store/src/inefficiency.rs synthetic_repeating_agent_n
     || ! check_selector crates/store/src/inefficiency.rs repeated_failures_and_oversized_inputs_are_metadata_only_and_observe_only \
     || ! check_selector crates/store/src/inefficiency.rs inefficiency_sample_is_capped_and_marks_truncation \
     || ! check_selector crates/store/src/inefficiency.rs usage_outcome_report_is_bounded_content_free_and_observe_only \
+    || ! check_selector crates/store/src/budgets.rs weekly_planner_reports_rolling_windows_and_only_suggests_measured_headroom \
+    || ! check_selector crates/store/src/budgets.rs weekly_planner_ignores_prior_weeks_with_unmeasured_attempts \
+    || ! check_selector crates/api/src/usage.rs weekly_planner_is_admin_only_and_keeps_unmeasured_values_unknown \
     || ! check_selector crates/store/src/routes.rs migration_22_to_46_restores_route_indexes_and_all_f3_tables \
     || ! check_selector crates/api/src/usage.rs inefficiency_report_is_admin_only_and_never_exposes_task_content; then
     printf '%s\n' 'FAIL: inefficiency selector preflight; Cargo was not invoked.' >&2
@@ -60,7 +65,7 @@ if ! check_selector crates/store/src/inefficiency.rs synthetic_repeating_agent_n
 fi
 
 if [ "$check_only" -eq 1 ]; then
-    printf '%s\n' 'PASS: all nine inefficiency observe-only/auth/bounds/migration selectors are present.'
+    printf '%s\n' 'PASS: all twelve usage-planner/inefficiency observe-only/auth/bounds/migration selectors are present.'
     printf '%s\n' 'Rust verification: NOT DONE (selector presence only; Cargo was not invoked).'
     exit 0
 fi
@@ -84,8 +89,11 @@ cargo test -p botbook-store repeated_runs_without_structured_outcomes_are_observ
 cargo test -p botbook-store repeated_failures_and_oversized_inputs_are_metadata_only_and_observe_only
 cargo test -p botbook-store inefficiency_sample_is_capped_and_marks_truncation
 cargo test -p botbook-store usage_outcome_report_is_bounded_content_free_and_observe_only
+cargo test -p botbook-store weekly_planner_reports_rolling_windows_and_only_suggests_measured_headroom
+cargo test -p botbook-store weekly_planner_ignores_prior_weeks_with_unmeasured_attempts
+cargo test -p botbook-api weekly_planner_is_admin_only_and_keeps_unmeasured_values_unknown
 cargo test -p botbook-store migration_22_to_46_restores_route_indexes_and_all_f3_tables
 cargo test -p botbook-api inefficiency_report_is_admin_only_and_never_exposes_task_content
 
 printf '%s\n' 'PASS: focused inefficiency selectors completed.'
-printf '%s\n' 'F4 remains PARTIAL: usage outcomes are descriptive proxies, not semantic progress; threshold calibration and detector actions remain unimplemented.'
+printf '%s\n' 'F4 remains PARTIAL: the weekly suggestion is configured organization token-budget headroom, not provider quota; usage outcomes are descriptive proxies, not semantic progress; threshold calibration and detector actions remain unimplemented.'
