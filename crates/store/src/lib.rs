@@ -29,6 +29,7 @@ mod mfa;
 mod node_certificates;
 mod preferences;
 mod profiles;
+pub mod remote_artifacts;
 mod remote_desktop;
 mod results;
 mod routes;
@@ -46,7 +47,7 @@ pub use tools::TaskToolCheckpoint;
 
 pub use node_certificates::{certificate_der_matches_pin, validate_sha256_fingerprint};
 
-const SCHEMA_VERSION: i64 = 42;
+const SCHEMA_VERSION: i64 = 43;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -64,7 +65,7 @@ fn uuid(value: String) -> Result<Uuid> {
 /// Fail closed when the user_version collides with a known standalone F3/F4/F5 branch.
 /// Fingerprints use table columns plus named migration indexes/triggers rather than SQL text formatting.
 fn validate_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
-    if !(36..=42).contains(&version) {
+    if !(36..=43).contains(&version) {
         return Ok(());
     }
     fn has_column(conn: &Connection, table: &str, expected: &str) -> Result<bool> {
@@ -291,6 +292,47 @@ fn validate_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
                     "revoked_at",
                 ],
             )? && named_objects(conn, &[("index", "approved_node_certificates_state")])?
+        }
+        43 => {
+            table(
+                conn,
+                "remote_artifact_grants",
+                &[
+                    "transfer_id",
+                    "source_node_id",
+                    "source_task_id",
+                    "destination_node_id",
+                    "destination_task_id",
+                    "destination_agent_id",
+                    "destination_created_by",
+                    "destination_token_id",
+                    "sha256",
+                    "size_bytes",
+                    "source_pin_revision",
+                    "destination_pin_revision",
+                    "granted_by",
+                    "created_at",
+                ],
+            )? && table(
+                conn,
+                "remote_artifact_receipts",
+                &[
+                    "transfer_id",
+                    "sha256",
+                    "size_bytes",
+                    "received_by",
+                    "received_at",
+                ],
+            )? && named_objects(
+                conn,
+                &[
+                    ("index", "remote_artifact_grants_destination"),
+                    ("trigger", "remote_artifact_grant_immutable_update"),
+                    ("trigger", "remote_artifact_grant_immutable_delete"),
+                    ("trigger", "remote_artifact_receipt_immutable_update"),
+                    ("trigger", "remote_artifact_receipt_immutable_delete"),
+                ],
+            )?
         }
         _ => true,
     };
@@ -657,6 +699,12 @@ impl OrgStore {
             if current < 42 {
                 tx.execute_batch(include_str!(
                     "../migrations/042-approved-node-certificates.sql"
+                ))
+                .map_err(storage)?;
+            }
+            if current < 43 {
+                tx.execute_batch(include_str!(
+                    "../migrations/043-remote-artifact-handoff.sql"
                 ))
                 .map_err(storage)?;
             }
@@ -1734,6 +1782,28 @@ mod tests {
     }
 
     #[test]
+    fn schema41_requires_remote_desktop_session_leases() {
+        let valid = Connection::open_in_memory().unwrap();
+        valid
+            .execute_batch(include_str!(
+                "../migrations/041-remote-desktop-session-leases.sql"
+            ))
+            .unwrap();
+        assert!(validate_migration_lineage(&valid, 41).is_ok());
+
+        let collision = Connection::open_in_memory().unwrap();
+        collision
+            .execute_batch(
+                "CREATE TABLE remote_artifact_grants(transfer_id TEXT PRIMARY KEY); PRAGMA user_version=41;",
+            )
+            .unwrap();
+        assert!(matches!(
+            validate_migration_lineage(&collision, 41),
+            Err(Error::MigrationCompatibility)
+        ));
+    }
+
+    #[test]
     fn schema42_requires_approved_node_certificate_fingerprint() {
         let valid = Connection::open_in_memory().unwrap();
         valid
@@ -1751,6 +1821,26 @@ mod tests {
             .unwrap();
         assert!(matches!(
             validate_migration_lineage(&collision, 42),
+            Err(Error::MigrationCompatibility)
+        ));
+    }
+
+    #[test]
+    fn schema43_requires_remote_artifact_grant_and_receipt_fingerprints() {
+        let valid = Connection::open_in_memory().unwrap();
+        valid.execute_batch(
+            "CREATE TABLE remote_artifact_grants(transfer_id,source_node_id,source_task_id,destination_node_id,destination_task_id,destination_agent_id,destination_created_by,destination_token_id,sha256,size_bytes,source_pin_revision,destination_pin_revision,granted_by,created_at); CREATE INDEX remote_artifact_grants_destination ON remote_artifact_grants(destination_task_id,sha256); CREATE TABLE remote_artifact_receipts(transfer_id,sha256,size_bytes,received_by,received_at); CREATE TRIGGER remote_artifact_grant_immutable_update BEFORE UPDATE ON remote_artifact_grants BEGIN SELECT 1; END; CREATE TRIGGER remote_artifact_grant_immutable_delete BEFORE DELETE ON remote_artifact_grants BEGIN SELECT 1; END; CREATE TRIGGER remote_artifact_receipt_immutable_update BEFORE UPDATE ON remote_artifact_receipts BEGIN SELECT 1; END; CREATE TRIGGER remote_artifact_receipt_immutable_delete BEFORE DELETE ON remote_artifact_receipts BEGIN SELECT 1; END;",
+        ).unwrap();
+        assert!(validate_migration_lineage(&valid, 43).is_ok());
+
+        let collision = Connection::open_in_memory().unwrap();
+        collision
+            .execute_batch(
+                "CREATE TABLE remote_artifact_grants(transfer_id); PRAGMA user_version=43;",
+            )
+            .unwrap();
+        assert!(matches!(
+            validate_migration_lineage(&collision, 43),
             Err(Error::MigrationCompatibility)
         ));
     }

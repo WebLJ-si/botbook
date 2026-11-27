@@ -4,9 +4,10 @@
 //! sockets until an operator-approved remote deployment policy exists.
 
 use botbook_core::{
-    Uuid,
+    Principal, Uuid,
     node_certificates::{ApprovedNodeCertificate, NodeCertificateState},
 };
+use botbook_store::remote_artifacts::MAX_REMOTE_ARTIFACT_BYTES;
 use botbook_store::{OrgStore, certificate_der_matches_pin};
 use sha2::{Digest, Sha256};
 use std::{net::SocketAddr, sync::Arc, time::Duration};
@@ -29,6 +30,9 @@ pub const MAX_NODE_TRANSFER_BYTES: usize = 1024 * 1024;
 const FRAME_MAGIC: &[u8; 4] = b"BBNT";
 const FRAME_VERSION: u8 = 1;
 const FRAME_HEADER_BYTES: usize = 4 + 1 + 4 + 32;
+const ARTIFACT_MAGIC: &[u8; 4] = b"BBAR";
+const ARTIFACT_VERSION: u8 = 1;
+const ARTIFACT_HEADER_BYTES: usize = 4 + 1 + (16 * 6) + 32 + 8;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const TRANSFER_TIMEOUT: Duration = Duration::from_secs(10);
 const PEER_CLOSE_TIMEOUT: Duration = Duration::from_secs(1);
@@ -51,6 +55,8 @@ pub enum NodeTransportError {
     ChecksumMismatch,
     #[error("node transport deadline elapsed")]
     Timeout,
+    #[error("remote artifact authorization failed")]
+    ArtifactAuthorization,
 }
 
 pub type NodeTransportResult<T> = std::result::Result<T, NodeTransportError>;
@@ -189,6 +195,272 @@ impl<S> AuthorizedPeer<S> {
     pub fn peer(&self) -> NodeIdentity {
         self.peer
     }
+}
+
+impl<S> AuthorizedPeer<S>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    /// Sends one artifact only after the current task-scoped store grant permits
+    /// the source task to read it. The receiver independently consumes its
+    /// administrator-created destination grant.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn send_remote_artifact(
+        self,
+        source_store: &mut OrgStore,
+        actor: &Principal,
+        local_source: NodeIdentity,
+        source_task_id: Uuid,
+        destination_task_id: Uuid,
+        transfer_id: Uuid,
+        sha256: &str,
+    ) -> NodeTransportResult<[u8; 32]> {
+        if local_source.organization_id != self.peer.organization_id
+            || source_task_id.is_nil()
+            || destination_task_id.is_nil()
+            || transfer_id.is_nil()
+            || local_source.node_id == self.peer.node_id
+        {
+            return Err(NodeTransportError::IdentityMismatch);
+        }
+        let source_pin = source_store
+            .node_certificate(local_source.node_id)
+            .map_err(|_| NodeTransportError::ArtifactAuthorization)?;
+        if source_pin.state != NodeCertificateState::Approved
+            || source_pin.organization_id != local_source.organization_id
+            || source_pin.node_id != local_source.node_id
+        {
+            return Err(NodeTransportError::ArtifactAuthorization);
+        }
+        let bytes = source_store
+            .read_artifact_for_task(actor, source_task_id, sha256)
+            .map_err(|_| NodeTransportError::ArtifactAuthorization)?;
+        if bytes.len() > MAX_REMOTE_ARTIFACT_BYTES {
+            return Err(NodeTransportError::TransferTooLarge);
+        }
+        let hash = parse_digest(sha256)?;
+        let actual_hash: [u8; 32] = Sha256::digest(&bytes).into();
+        if actual_hash != hash {
+            return Err(NodeTransportError::ChecksumMismatch);
+        }
+        let payload = encode_artifact_envelope(
+            ArtifactEnvelopeMetadata {
+                transfer_id,
+                organization_id: self.peer.organization_id,
+                source_node_id: local_source.node_id,
+                destination_node_id: self.peer.node_id,
+                source_task_id,
+                destination_task_id,
+                artifact_sha256: hash,
+            },
+            &bytes,
+        )?;
+        self.send_transfer(&payload).await
+    }
+
+    /// Receives one authenticated artifact envelope and stores it only when
+    /// the organization-local destination grant is exact, current and unused.
+    pub async fn receive_remote_artifact(
+        self,
+        destination_store: &mut OrgStore,
+        local_destination: NodeIdentity,
+    ) -> NodeTransportResult<botbook_store::remote_artifacts::RemoteArtifactReceipt> {
+        if local_destination.organization_id != self.peer.organization_id
+            || local_destination.node_id == self.peer.node_id
+        {
+            return Err(NodeTransportError::IdentityMismatch);
+        }
+        let authenticated_source = self.peer;
+        let frame = self.receive_transfer().await?;
+        let envelope = parse_artifact_envelope(&frame.bytes)?;
+        validate_artifact_peer_binding(&envelope, authenticated_source, local_destination)?;
+        destination_store
+            .receive_remote_artifact_for_task(
+                envelope.destination_task_id,
+                envelope.transfer_id,
+                envelope.source_node_id,
+                envelope.destination_node_id,
+                envelope.source_task_id,
+                &hex_digest(&envelope.artifact_sha256),
+                envelope.artifact_bytes,
+            )
+            .map_err(|_| NodeTransportError::ArtifactAuthorization)
+    }
+}
+
+struct ArtifactEnvelope<'a> {
+    transfer_id: Uuid,
+    organization_id: Uuid,
+    source_node_id: Uuid,
+    destination_node_id: Uuid,
+    source_task_id: Uuid,
+    destination_task_id: Uuid,
+    artifact_sha256: [u8; 32],
+    artifact_bytes: &'a [u8],
+}
+
+#[derive(Clone, Copy)]
+struct ArtifactEnvelopeMetadata {
+    transfer_id: Uuid,
+    organization_id: Uuid,
+    source_node_id: Uuid,
+    destination_node_id: Uuid,
+    source_task_id: Uuid,
+    destination_task_id: Uuid,
+    artifact_sha256: [u8; 32],
+}
+
+fn validate_artifact_peer_binding(
+    envelope: &ArtifactEnvelope<'_>,
+    authenticated_source: NodeIdentity,
+    local_destination: NodeIdentity,
+) -> NodeTransportResult<()> {
+    if authenticated_source.organization_id != local_destination.organization_id
+        || envelope.organization_id != authenticated_source.organization_id
+        || envelope.source_node_id != authenticated_source.node_id
+        || envelope.destination_node_id != local_destination.node_id
+    {
+        return Err(NodeTransportError::IdentityMismatch);
+    }
+    Ok(())
+}
+
+fn encode_artifact_envelope(
+    metadata: ArtifactEnvelopeMetadata,
+    bytes: &[u8],
+) -> NodeTransportResult<Vec<u8>> {
+    if bytes.len() > MAX_REMOTE_ARTIFACT_BYTES
+        || ARTIFACT_HEADER_BYTES + bytes.len() > MAX_NODE_TRANSFER_BYTES
+    {
+        return Err(NodeTransportError::TransferTooLarge);
+    }
+    let mut envelope = Vec::with_capacity(ARTIFACT_HEADER_BYTES + bytes.len());
+    envelope.extend_from_slice(ARTIFACT_MAGIC);
+    envelope.push(ARTIFACT_VERSION);
+    for id in [
+        metadata.transfer_id,
+        metadata.organization_id,
+        metadata.source_node_id,
+        metadata.destination_node_id,
+        metadata.source_task_id,
+        metadata.destination_task_id,
+    ] {
+        envelope.extend_from_slice(id.as_bytes());
+    }
+    envelope.extend_from_slice(&metadata.artifact_sha256);
+    envelope.extend_from_slice(
+        &u64::try_from(bytes.len())
+            .map_err(|_| NodeTransportError::TransferTooLarge)?
+            .to_be_bytes(),
+    );
+    envelope.extend_from_slice(bytes);
+    Ok(envelope)
+}
+
+fn parse_artifact_envelope(bytes: &[u8]) -> NodeTransportResult<ArtifactEnvelope<'_>> {
+    if bytes.len() < ARTIFACT_HEADER_BYTES
+        || &bytes[..4] != ARTIFACT_MAGIC
+        || bytes[4] != ARTIFACT_VERSION
+    {
+        return Err(NodeTransportError::InvalidFrame);
+    }
+    fn read_uuid(bytes: &[u8], cursor: &mut usize) -> NodeTransportResult<Uuid> {
+        let end = cursor
+            .checked_add(16)
+            .ok_or(NodeTransportError::InvalidFrame)?;
+        let raw: [u8; 16] = bytes
+            .get(*cursor..end)
+            .ok_or(NodeTransportError::InvalidFrame)?
+            .try_into()
+            .map_err(|_| NodeTransportError::InvalidFrame)?;
+        *cursor = end;
+        Ok(Uuid::from_bytes(raw))
+    }
+    let mut cursor = 5;
+    let transfer_id = read_uuid(bytes, &mut cursor)?;
+    let organization_id = read_uuid(bytes, &mut cursor)?;
+    let source_node_id = read_uuid(bytes, &mut cursor)?;
+    let destination_node_id = read_uuid(bytes, &mut cursor)?;
+    let source_task_id = read_uuid(bytes, &mut cursor)?;
+    let destination_task_id = read_uuid(bytes, &mut cursor)?;
+    let digest_end = cursor + 32;
+    let artifact_sha256: [u8; 32] = bytes
+        .get(cursor..digest_end)
+        .ok_or(NodeTransportError::InvalidFrame)?
+        .try_into()
+        .map_err(|_| NodeTransportError::InvalidFrame)?;
+    cursor = digest_end;
+    let size_end = cursor + 8;
+    let declared = u64::from_be_bytes(
+        bytes
+            .get(cursor..size_end)
+            .ok_or(NodeTransportError::InvalidFrame)?
+            .try_into()
+            .map_err(|_| NodeTransportError::InvalidFrame)?,
+    );
+    if declared > MAX_REMOTE_ARTIFACT_BYTES as u64 {
+        return Err(NodeTransportError::TransferTooLarge);
+    }
+    cursor = size_end;
+    let artifact_bytes = bytes
+        .get(cursor..)
+        .ok_or(NodeTransportError::InvalidFrame)?;
+    if artifact_bytes.len() as u64 != declared {
+        return Err(NodeTransportError::InvalidFrame);
+    }
+    if transfer_id.is_nil()
+        || organization_id.is_nil()
+        || source_node_id.is_nil()
+        || destination_node_id.is_nil()
+        || source_task_id.is_nil()
+        || destination_task_id.is_nil()
+        || source_node_id == destination_node_id
+    {
+        return Err(NodeTransportError::InvalidFrame);
+    }
+    let actual: [u8; 32] = Sha256::digest(artifact_bytes).into();
+    if actual != artifact_sha256 {
+        return Err(NodeTransportError::ChecksumMismatch);
+    }
+    Ok(ArtifactEnvelope {
+        transfer_id,
+        organization_id,
+        source_node_id,
+        destination_node_id,
+        source_task_id,
+        destination_task_id,
+        artifact_sha256,
+        artifact_bytes,
+    })
+}
+
+fn parse_digest(value: &str) -> NodeTransportResult<[u8; 32]> {
+    if value.len() != 64 {
+        return Err(NodeTransportError::ArtifactAuthorization);
+    }
+    let mut result = [0_u8; 32];
+    for (index, output) in result.iter_mut().enumerate() {
+        let start = index * 2;
+        let pair = &value.as_bytes()[start..start + 2];
+        let text =
+            std::str::from_utf8(pair).map_err(|_| NodeTransportError::ArtifactAuthorization)?;
+        *output =
+            u8::from_str_radix(text, 16).map_err(|_| NodeTransportError::ArtifactAuthorization)?;
+    }
+    if hex_digest(&result) != value {
+        return Err(NodeTransportError::ArtifactAuthorization);
+    }
+    Ok(result)
+}
+
+fn hex_digest(value: &[u8; 32]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut result = String::with_capacity(64);
+    for byte in value {
+        result.push(HEX[usize::from(byte >> 4)] as char);
+        result.push(HEX[usize::from(byte & 0x0f)] as char);
+    }
+    result
 }
 
 impl<S> AuthorizedPeer<S>
@@ -812,5 +1084,124 @@ mod tests {
             Err(NodeTransportError::Timeout)
         ));
         assert_eq!(remote_peer_closed.await.unwrap(), 0);
+    }
+
+    #[test]
+    fn remote_artifact_envelope_binds_identity_size_and_digest() {
+        let bytes = b"small artifact";
+        let hash: [u8; 32] = Sha256::digest(bytes).into();
+        let transfer_id = Uuid::new_v4();
+        let organization_id = Uuid::new_v4();
+        let source_node_id = Uuid::new_v4();
+        let destination_node_id = Uuid::new_v4();
+        let source_task_id = Uuid::new_v4();
+        let destination_task_id = Uuid::new_v4();
+        let payload = encode_artifact_envelope(
+            ArtifactEnvelopeMetadata {
+                transfer_id,
+                organization_id,
+                source_node_id,
+                destination_node_id,
+                source_task_id,
+                destination_task_id,
+                artifact_sha256: hash,
+            },
+            bytes,
+        )
+        .unwrap();
+        let parsed = parse_artifact_envelope(&payload).unwrap();
+        assert_eq!(parsed.transfer_id, transfer_id);
+        assert_eq!(parsed.organization_id, organization_id);
+        assert_eq!(parsed.source_node_id, source_node_id);
+        assert_eq!(parsed.destination_node_id, destination_node_id);
+        assert_eq!(parsed.source_task_id, source_task_id);
+        assert_eq!(parsed.destination_task_id, destination_task_id);
+        assert_eq!(parsed.artifact_sha256, hash);
+        assert_eq!(parsed.artifact_bytes, bytes);
+    }
+
+    #[test]
+    fn remote_artifact_envelope_rejects_declared_size_and_digest_mismatch() {
+        let bytes = b"bounded";
+        let hash: [u8; 32] = Sha256::digest(bytes).into();
+        let mut payload = encode_artifact_envelope(
+            ArtifactEnvelopeMetadata {
+                transfer_id: Uuid::new_v4(),
+                organization_id: Uuid::new_v4(),
+                source_node_id: Uuid::new_v4(),
+                destination_node_id: Uuid::new_v4(),
+                source_task_id: Uuid::new_v4(),
+                destination_task_id: Uuid::new_v4(),
+                artifact_sha256: hash,
+            },
+            bytes,
+        )
+        .unwrap();
+        let size_offset = ARTIFACT_HEADER_BYTES - 8;
+        payload[size_offset + 7] = payload[size_offset + 7].wrapping_add(1);
+        assert!(matches!(
+            parse_artifact_envelope(&payload),
+            Err(NodeTransportError::InvalidFrame)
+        ));
+        payload[size_offset..ARTIFACT_HEADER_BYTES].copy_from_slice(&(u64::MAX).to_be_bytes());
+        assert!(matches!(
+            parse_artifact_envelope(&payload),
+            Err(NodeTransportError::TransferTooLarge)
+        ));
+        payload[size_offset..ARTIFACT_HEADER_BYTES]
+            .copy_from_slice(&(bytes.len() as u64).to_be_bytes());
+        let last = payload.len() - 1;
+        payload[last] ^= 1;
+        assert!(matches!(
+            parse_artifact_envelope(&payload),
+            Err(NodeTransportError::ChecksumMismatch)
+        ));
+    }
+
+    #[test]
+    fn remote_artifact_envelope_rejects_cross_org_and_mismatched_node_binding() {
+        let bytes = b"same org only";
+        let hash: [u8; 32] = Sha256::digest(bytes).into();
+        let organization_id = Uuid::new_v4();
+        let source_node_id = Uuid::new_v4();
+        let destination_node_id = Uuid::new_v4();
+        let payload = encode_artifact_envelope(
+            ArtifactEnvelopeMetadata {
+                transfer_id: Uuid::new_v4(),
+                organization_id,
+                source_node_id,
+                destination_node_id,
+                source_task_id: Uuid::new_v4(),
+                destination_task_id: Uuid::new_v4(),
+                artifact_sha256: hash,
+            },
+            bytes,
+        )
+        .unwrap();
+        let envelope = parse_artifact_envelope(&payload).unwrap();
+        assert!(
+            validate_artifact_peer_binding(
+                &envelope,
+                identity(organization_id, source_node_id),
+                identity(organization_id, destination_node_id),
+            )
+            .is_ok()
+        );
+        assert!(matches!(
+            validate_artifact_peer_binding(
+                &envelope,
+                identity(Uuid::new_v4(), source_node_id),
+                identity(organization_id, destination_node_id),
+            ),
+            Err(NodeTransportError::IdentityMismatch)
+        ));
+        assert!(matches!(
+            validate_artifact_peer_binding(
+                &envelope,
+                identity(organization_id, Uuid::new_v4()),
+                identity(organization_id, destination_node_id),
+            ),
+            Err(NodeTransportError::IdentityMismatch)
+        ));
     }
 }
