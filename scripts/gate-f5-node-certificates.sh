@@ -2,15 +2,15 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-echo 'F5 node-certificate sub-gate: metadata contract only; this is not an F5 phase gate or TLS transport test.'
-echo 'PROVISIONAL: local migration040/schema40 only; no globally integrated schema order is claimed.'
+echo 'F5 node-certificate sub-gate: node-pin metadata selectors only; this is not a full F5 phase gate.'
+echo 'PROVISIONAL: branch-local migrations040–041/schema41 only; no globally integrated schema order is claimed.'
 echo 'NOT DONE: integrated migration renumbering/loader/lineage guard and reset fixture for the final stack are pending.'
-echo 'NOT DONE: live TLS peer-certificate verification and remote-node transport.'
-echo 'COULD NOT TEST: no TLS handshake is implemented or exercised by this metadata slice.'
+echo 'PARTIAL: a separate branch verifies loopback mTLS and task-bound artifact handoff; no production listener is wired.'
+echo 'COULD NOT TEST: supported-host deployment, production peer lifecycle, or revocation-driven active transfer closure.'
 if [ "${1:-}" = "--help" ]; then
     echo 'Usage: sh scripts/gate-f5-node-certificates.sh [--help|--check-selectors]'
     echo 'The selector check verifies seven test names, this branch local-lineage checker/self-test, and provisional wording; it does not validate sibling migrations.'
-    echo 'Normal mode runs seven focused Cargo tests; it does not verify TLS or complete F5.'
+    echo 'Normal mode runs seven focused Cargo tests; it does not complete F5.'
     exit 0
 fi
 require_source() {
@@ -38,16 +38,16 @@ check_selectors() {
     done
     python3 scripts/check-f5-node-migration-lineage.py
     python3 scripts/check-f5-node-migration-lineage.py --self-test
-    require_source 'store schema version 40' 'SCHEMA_VERSION: i64 = 40' crates/store/src/lib.rs
+    require_source 'store schema version 41' 'SCHEMA_VERSION: i64 = 41' crates/store/src/lib.rs
     require_source 'schema40 fingerprint guard' 'approved_node_certificates_state' crates/store/src/lib.rs
     require_source 'migration040 table' 'CREATE TABLE approved_node_certificates' crates/store/migrations/040-approved-node-certificates.sql
     require_source 'migration040 user_version' 'PRAGMA user_version=40' crates/store/migrations/040-approved-node-certificates.sql
     require_source 'migration040 reset fixture' 'DROP INDEX approved_node_certificates_state; DROP TABLE approved_node_certificates' crates/store/src/routes.rs
-    require_source 'migration22-to-40 test and gate selector' 'migration_22_to_40_restores_route_indexes_and_all_f3_f5_tables' crates/store/src/routes.rs scripts/gate-f3.sh
-    require_source 'migration040 is explicitly provisional/local' 'not a globally integrated schema40' docs/spikes/f5-node-certificate-fingerprint.md
+    require_source 'migration22-to-40 test and gate selector' 'migration_22_to_41_restores_route_indexes_and_all_f3_f5_tables' crates/store/src/routes.rs scripts/gate-f3.sh
+    require_source 'migration040/041 are explicitly provisional/local' 'neither migration is globally integrated' docs/spikes/f5-node-certificate-fingerprint.md
     require_source 'final migration number remains unresolved' 'final number is unresolved' docs/spikes/f5-node-certificate-fingerprint.md
     echo 'PASS: all seven focused selectors are present.'
-    echo 'PASS: branch-local schema40/migration040/reset preflight passed; sibling migrations remain unchecked.'
+    echo 'PASS: branch-local schema41/migration041/reset preflight passed; sibling migrations remain unchecked.'
 }
 if [ "${1:-}" = "--check-selectors-internal" ]; then
     check_selectors

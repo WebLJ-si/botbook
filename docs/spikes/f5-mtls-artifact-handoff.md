@@ -1,0 +1,21 @@
+# F5 same-organization mTLS artifact handoff
+
+## Scope and status
+
+This branch adds an isolated, default-off store/transport proof on top of the loopback-only node mTLS frame. It is not wired into daemon startup and opens no listener. Migration041 / schema41 is provisional and must be inventoried and renumbered with the other F2/F4/F5 branches before integration. No deployed or branch-created database lineage is inferred here.
+
+## Authorization and wire contract
+
+The source calls `OrgStore::read_artifact_for_task` for its currently running task before it constructs a frame. The receiver accepts only an immutable destination grant explicitly created by an administrator in the receiving organization store. The grant binds one random transfer ID, source node/task, destination node/task, destination task agent/creator/token provenance, content SHA-256 and size, and the revisions of both currently approved node pins. A task ID or authenticated TLS peer alone never creates a grant.
+
+The inner `BBAR` v1 envelope is 141 bytes before content: fixed-width transfer, organization, source/destination node, and source/destination task UUIDs; the artifact SHA-256; and the declared artifact byte count. The enclosing mTLS frame remains at most1MiB, so artifact bytes are capped at1,048,435. The decoder validates the declared bound and exact remaining length, then hashes the borrowed payload before it can reach storage. No profile, home, credential or arbitrary filesystem path is transferred.
+
+Before storing, the receiver checks the authenticated peer's registered identity against the envelope; destination identity and organization; exact unconsumed admin grant; running destination task provenance; unchanged source/destination pin revisions and approved states; declared digest and size; and one-time transfer ID. Receipt insertion and metadata audit share an immediate SQLite transaction. The immutable receipt makes replay/conflicting transfer IDs fail closed. Blob bytes are content-addressed and private; audit records IDs, digest and size metadata only, never content.
+
+The storage test checks deny without a grant, exact grant binding, bounded receipt, task-scoped read after receipt, and replay denial. Daemon envelope tests check identity round-trip, exact length, oversize declaration and digest mismatch. Existing node mTLS tests separately cover loopback, trust roots, current certificate pins, truncation, trailing bytes, timeout and frame limits.
+
+## Static verification and limitations
+
+`sh scripts/gate-f5-mtls-artifact-handoff.sh --check-only` checks the focused selectors and source/documentation invariants without invoking Cargo. Cargo verification is pending an explicit exclusive slot. Do not claim these tests pass until run.
+
+The handoff is not operationally enabled: there is no production listener, remote-node enrollment workflow, daemon call site, node address policy, lifecycle supervisor, or revocation-to-active-transfer closure. The receiving administrator grant currently has no API route or expiry policy; grant creation is an internal store operation. Q14 still owns listener direction/network path, CA/key provisioning and rotation, identity-to-node registration policy, and active transfer/session revocation behavior. The store migration041 and schema41 are branch-local only; see Q13 before any integration or durable database migration.

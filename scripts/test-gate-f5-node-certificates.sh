@@ -25,12 +25,12 @@ if [ "${FAIL_AUDIT_ROLLBACK:-0}" = 1 ]; then
 fi
 if [ "${FAIL_MIGRATION:-0}" = 1 ]; then
     case "$*" in
-        *'SCHEMA_VERSION: i64 = 40'*) exit 1 ;;
+        *'SCHEMA_VERSION: i64 = 41'*) exit 1 ;;
     esac
 fi
 if [ "${FAIL_LOCAL_DISCLAIMER:-0}" = 1 ]; then
     case "$*" in
-        *'not a globally integrated schema40'*) exit 1 ;;
+        *'neither migration is globally integrated'*) exit 1 ;;
     esac
 fi
 exec "$REAL_RG" "$@"
@@ -39,19 +39,19 @@ chmod +x "$tmp/bin/cargo" "$tmp/bin/rg"
 export PATH="$tmp/bin:$PATH" CARGO_LOG="$tmp/cargo.log" REAL_RG="$real_rg"
 
 help="$(sh scripts/gate-f5-node-certificates.sh --help)"
-printf '%s\n' "$help" | grep -q 'PROVISIONAL: local migration040/schema40 only'
+printf '%s\n' "$help" | grep -q 'PROVISIONAL: branch-local migrations040–041/schema41 only'
 printf '%s\n' "$help" | grep -q 'NOT DONE: integrated migration renumbering/loader/lineage guard'
-printf '%s\n' "$help" | grep -q 'NOT DONE: live TLS peer-certificate verification'
-printf '%s\n' "$help" | grep -q 'COULD NOT TEST: no TLS handshake'
+printf '%s\n' "$help" | grep -q 'PARTIAL: a separate branch verifies loopback mTLS'
+printf '%s\n' "$help" | grep -q 'COULD NOT TEST: supported-host deployment'
 check="$(BOTBOOK_F5_NODE_GATE_META_TEST=1 sh scripts/gate-f5-node-certificates.sh --check-selectors)"
 printf '%s\n' "$check" | grep -q 'PASS: all seven focused selectors are present.'
-printf '%s\n' "$check" | grep -q 'PASS: branch-local migration040/schema40 filename, PRAGMA, SCHEMA_VERSION, loader, guard, reset selector/fixture and provisional docs agree.'
+printf '%s\n' "$check" | grep -q 'PASS: provisional migration041/schema41 filename, PRAGMA, loader, guard, reset selector/fixture and docs agree.'
 printf '%s\n' "$check" | grep -q 'PASS: synthetic version/loader/guard/reset/disclaimer mismatches are rejected.'
-printf '%s\n' "$check" | grep -q 'PASS: branch-local schema40/migration040/reset preflight passed; sibling migrations remain unchecked.'
-printf '%s\n' "$check" | grep -q 'PROVISIONAL: local migration040/schema40 only'
+printf '%s\n' "$check" | grep -q 'PASS: branch-local schema41/migration041/reset preflight passed; sibling migrations remain unchecked.'
+printf '%s\n' "$check" | grep -q 'PROVISIONAL: branch-local migrations040–041/schema41 only'
 printf '%s\n' "$check" | grep -q 'NOT DONE: integrated migration renumbering/loader/lineage guard'
-printf '%s\n' "$check" | grep -q 'NOT DONE: live TLS peer-certificate verification'
-printf '%s\n' "$check" | grep -q 'COULD NOT TEST: no TLS handshake'
+printf '%s\n' "$check" | grep -q 'PARTIAL: a separate branch verifies loopback mTLS'
+printf '%s\n' "$check" | grep -q 'COULD NOT TEST: supported-host deployment'
 if [ -e "$CARGO_LOG" ]; then
     echo 'selector preflight unexpectedly invoked Cargo' >&2
     exit 1
@@ -81,7 +81,7 @@ if FAIL_MIGRATION=1 sh scripts/gate-f5-node-certificates.sh --check-selectors-in
     echo 'missing migration/schema expectation unexpectedly passed' >&2
     exit 1
 fi
-grep -q 'missing schema/migration preflight expectation: store schema version 40' "$tmp/migration.out"
+grep -q 'missing schema/migration preflight expectation: store schema version 41' "$tmp/migration.out"
 if [ -e "$CARGO_LOG" ]; then
     echo 'migration preflight unexpectedly invoked Cargo' >&2
     exit 1
@@ -91,7 +91,7 @@ if FAIL_LOCAL_DISCLAIMER=1 sh scripts/gate-f5-node-certificates.sh --check-selec
     echo 'missing branch-local provisional disclaimer unexpectedly passed' >&2
     exit 1
 fi
-grep -q 'missing schema/migration preflight expectation: migration040 is explicitly provisional/local' "$tmp/provisional.out"
+grep -q 'missing schema/migration preflight expectation: migration040/041 are explicitly provisional/local' "$tmp/provisional.out"
 if [ -e "$CARGO_LOG" ]; then
     echo 'lineage disclaimer preflight unexpectedly invoked Cargo' >&2
     exit 1

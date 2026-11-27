@@ -11,7 +11,7 @@ cargo test -p botbook-store history_idempotency_pagination_and_restart_preserve_
 cargo test -p botbook-store concurrent_dispatchers_persist_exactly_one_owner_per_message
 cargo test -p botbook-store shared_room_message_has_one_owner_and_only_that_task_is_claimable
 cargo test -p botbook-store message_owner_migration_backfills_deterministically_and_retires_only_pending_losers
-cargo test -p botbook-store migration_22_to_40_restores_route_indexes_and_all_f3_f5_tables
+cargo test -p botbook-store migration_22_to_41_restores_route_indexes_and_all_f3_f5_tables
 cargo test -p botbook-store f3_lineage_fingerprint_fails_closed_on_sibling_migration_collisions
 cargo test -p botbook-store opening_sibling_f3_lineages_fails_before_migration_ddl
 cargo test -p botbook-store chat_questions

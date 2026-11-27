@@ -36,8 +36,8 @@ check_only() {
         echo 'missing current node-pin lookup test selector' >&2
         return 1
     }
-    rg -q 'SCHEMA_VERSION: i64 = 40' crates/store/src/lib.rs
-    rg -q 'schema40 is provisional|schema40.*provisional|provisional.*schema40' \
+    rg -q 'SCHEMA_VERSION: i64 = 41' crates/store/src/lib.rs
+    rg -q 'provisional migration041|SCHEMA_VERSION to41' \
         docs/spikes/f5-node-mtls-transfer.md
     rg -q 'loopback' docs/spikes/f5-node-mtls-transfer.md
     echo 'PASS: twelve focused selectors and branch-local migration/loopback disclaimers are present.'

@@ -30,7 +30,7 @@ pub struct ArtifactTransfer {
     pub recipient_agent_id: Uuid,
 }
 
-fn digest(bytes: &[u8]) -> String {
+pub(super) fn digest(bytes: &[u8]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let digest = Sha256::digest(bytes);
     let mut encoded = String::with_capacity(64);
@@ -247,7 +247,51 @@ impl OrgStore {
             .optional()
             .map_err(storage)?;
         let Some((expected_size, raw_sender_task, raw_recipient_agent, room_id)) = grant else {
-            return Err(Error::Forbidden);
+            let remote: Option<(i64, String, String, String)> = tx
+                .query_row(
+                    "SELECT g.size_bytes,g.destination_agent_id,g.destination_created_by,g.destination_token_id FROM remote_artifact_grants g JOIN remote_artifact_receipts r ON r.transfer_id=g.transfer_id WHERE g.destination_task_id=?1 AND g.sha256=?2",
+                    params![recipient_task_id.to_string(), hash],
+                    |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?)),
+                )
+                .optional()
+                .map_err(storage)?;
+            let Some((expected_size, expected_agent, expected_creator, expected_token)) = remote
+            else {
+                return Err(Error::Forbidden);
+            };
+            let current: Option<(String, String, String, String)> = tx
+                .query_row(
+                    "SELECT d.agent_id,d.authorization_token_id,t.created_by,t.state FROM collaboration_dispatch d JOIN collaboration_message_owners o ON o.task_id=d.task_id JOIN tasks t ON t.id=d.task_id WHERE d.task_id=?1",
+                    [recipient_task_id.to_string()],
+                    |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?)),
+                )
+                .optional()
+                .map_err(storage)?;
+            let Some((agent, token, creator, state)) = current else {
+                return Err(Error::Forbidden);
+            };
+            if state != "running"
+                || agent != expected_agent
+                || creator != expected_creator
+                || token != expected_token
+                || creator != actor.user_id.to_string()
+                || token != actor.token_id.to_string()
+            {
+                return Err(Error::Forbidden);
+            }
+            super::collaboration::authorize_collaboration_task(&tx, recipient_task_id)?;
+            let bytes = read_verified(&blob_path(&self.folder.join("artifacts"), hash), hash)?;
+            if u64::try_from(expected_size).map_err(storage)? != bytes.len() as u64 {
+                return Err(Error::Storage);
+            }
+            audit(
+                &tx,
+                &actor.user_id.to_string(),
+                "artifact.remote_read",
+                &format!("{hash}:{recipient_task_id}"),
+            )?;
+            tx.commit().map_err(storage)?;
+            return Ok(bytes);
         };
         let sender_task_id = Uuid::parse_str(&raw_sender_task).map_err(storage)?;
         let sender = transfer_sender(&tx, sender_task_id, false)?.ok_or(Error::Forbidden)?;
@@ -427,7 +471,7 @@ fn authorize_recipient_authority(
 mod tests {
     use super::*;
     use crate::Store;
-    use botbook_core::{Role, Scope, Secret, TaskToolCall, TaskToolResult, Uuid};
+    use botbook_core::{Principal, Role, Scope, Secret, TaskToolCall, TaskToolResult, Uuid};
     use tempfile::tempdir;
 
     fn room_tasks(org: &mut OrgStore, actor: &Principal) -> (Uuid, Uuid, Uuid, Uuid) {
@@ -612,6 +656,155 @@ mod tests {
             org.put_artifact(&actor, &vec![0; MAX_ARTIFACT_BYTES + 1])
                 .is_err()
         );
+    }
+
+    #[test]
+    fn remote_artifact_requires_exact_admin_grant_current_pins_and_single_receipt() {
+        let directory = tempdir().unwrap();
+        let store = Store::new(directory.path()).unwrap();
+        let (org_id, token) = store
+            .bootstrap(
+                "remote artifact test",
+                "owner",
+                &Secret::new("correct horse battery staple".into()),
+            )
+            .unwrap();
+        let mut org = store.open(org_id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let (_room_id, source_task, destination_task, _agent) = room_tasks(&mut org, &actor);
+        let source_node = Uuid::new_v4();
+        let destination_node = Uuid::new_v4();
+        org.enroll_node_certificate(&actor, source_node, &"a".repeat(64))
+            .unwrap();
+        org.enroll_node_certificate(&actor, destination_node, &"b".repeat(64))
+            .unwrap();
+        let bytes = b"explicitly granted remote artifact";
+        let hash = digest(bytes);
+        let transfer_id = Uuid::new_v4();
+        assert_eq!(org.claim().unwrap().unwrap().id, source_task);
+        assert_eq!(org.claim().unwrap().unwrap().id, destination_task);
+        let mut member = actor.clone();
+        member.role = Role::Member;
+        assert!(matches!(
+            org.grant_remote_artifact_to_task(
+                &member,
+                transfer_id,
+                source_node,
+                source_task,
+                destination_node,
+                destination_task,
+                &hash,
+                bytes.len() as u64,
+            ),
+            Err(Error::Forbidden)
+        ));
+        assert!(matches!(
+            org.receive_remote_artifact_for_task(
+                destination_task,
+                transfer_id,
+                source_node,
+                destination_node,
+                Uuid::new_v4(),
+                &hash,
+                bytes,
+            ),
+            Err(Error::Forbidden)
+        ));
+        let grant = org
+            .grant_remote_artifact_to_task(
+                &actor,
+                transfer_id,
+                source_node,
+                source_task,
+                destination_node,
+                destination_task,
+                &hash,
+                bytes.len() as u64,
+            )
+            .unwrap();
+        assert_eq!(grant.transfer_id, transfer_id);
+        assert!(matches!(
+            org.grant_remote_artifact_to_task(
+                &actor,
+                transfer_id,
+                source_node,
+                source_task,
+                destination_node,
+                destination_task,
+                &hash,
+                bytes.len() as u64,
+            ),
+            Err(Error::Conflict)
+        ));
+        let receipt = org
+            .receive_remote_artifact_for_task(
+                destination_task,
+                transfer_id,
+                source_node,
+                destination_node,
+                source_task,
+                &hash,
+                bytes,
+            )
+            .unwrap();
+        assert_eq!(receipt.destination_task_id, destination_task);
+        assert_eq!(
+            org.read_artifact_for_task(&actor, destination_task, &hash)
+                .unwrap(),
+            bytes
+        );
+        assert!(matches!(
+            org.receive_remote_artifact_for_task(
+                destination_task,
+                transfer_id,
+                source_node,
+                destination_node,
+                source_task,
+                &hash,
+                bytes,
+            ),
+            Err(Error::Conflict)
+        ));
+        let stale_transfer = Uuid::new_v4();
+        org.grant_remote_artifact_to_task(
+            &actor,
+            stale_transfer,
+            source_node,
+            source_task,
+            destination_node,
+            destination_task,
+            &hash,
+            bytes.len() as u64,
+        )
+        .unwrap();
+        assert!(matches!(
+            org.grant_remote_artifact_to_task(
+                &actor,
+                stale_transfer,
+                source_node,
+                source_task,
+                destination_node,
+                destination_task,
+                &hash,
+                bytes.len() as u64,
+            ),
+            Err(Error::Conflict)
+        ));
+        org.rotate_node_certificate(&actor, source_node, &"c".repeat(64), 1)
+            .unwrap();
+        assert!(matches!(
+            org.receive_remote_artifact_for_task(
+                destination_task,
+                stale_transfer,
+                source_node,
+                destination_node,
+                source_task,
+                &hash,
+                bytes,
+            ),
+            Err(Error::Forbidden)
+        ));
+        assert!(org.verify_audit().is_ok());
     }
 
     #[test]
