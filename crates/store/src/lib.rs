@@ -33,6 +33,7 @@ mod profiles;
 mod results;
 mod routes;
 mod sessions;
+mod skills;
 mod task_list;
 mod telegram;
 mod telegram_delivery;
@@ -41,9 +42,10 @@ mod usage;
 
 pub use botbook_core::MailReceiptReservationStatus;
 pub use mail::{MailDeliveryWrite, MailReceiptWrite};
+pub use skills::AgentSkillInput;
 pub use tools::TaskToolCheckpoint;
 
-const SCHEMA_VERSION: i64 = 46;
+const SCHEMA_VERSION: i64 = 47;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -61,7 +63,7 @@ fn uuid(value: String) -> Result<Uuid> {
 /// Fail closed when the user_version collides with known standalone phase migration branches.
 /// Fingerprints use table columns plus named migration indexes/triggers rather than SQL text formatting.
 fn validate_f3_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
-    if !(36..=38).contains(&version) && !(40..=43).contains(&version) {
+    if !(36..=38).contains(&version) && !(40..=43).contains(&version) && version != 47 {
         return Ok(());
     }
     fn columns(conn: &Connection, table: &str, expected: &[&str]) -> Result<bool> {
@@ -278,6 +280,34 @@ fn validate_f3_migration_lineage(conn: &Connection, version: i64) -> Result<()> 
             ("trigger", "collaboration_mail_source_no_delete"),
         ],
     )?;
+    let skills = table(
+        conn,
+        "agent_skills",
+        &[
+            "agent_id",
+            "skill_key",
+            "name",
+            "description",
+            "body",
+            "revision",
+            "updated_by",
+            "updated_at",
+        ],
+    )? && table(
+        conn,
+        "task_skill_snapshots",
+        &[
+            "task_id",
+            "agent_id",
+            "skill_key",
+            "name",
+            "description",
+            "body",
+            "revision",
+            "snapshot_at",
+        ],
+    )? && named_objects(conn, &[("index", "task_skill_snapshots_agent_task")])?;
+
     let chat_marker = object(conn, "table", "collaboration_chat_questions")?
         || object(conn, "index", "collaboration_chat_questions_room_message")?
         || object(conn, "index", "collaboration_chat_questions_expiry")?
@@ -308,13 +338,24 @@ fn validate_f3_migration_lineage(conn: &Connection, version: i64) -> Result<()> 
             "trigger",
             "task_chat_question_provenance_immutable_delete",
         )?;
+    let skills_marker = object(conn, "table", "agent_skills")?
+        || object(conn, "table", "task_skill_snapshots")?
+        || object(conn, "index", "task_skill_snapshots_agent_task")?;
 
     let compatible = match version {
-        36 => result && !chat_marker && !delegation_marker && !task_questions,
-        37 => result && chat && !delegation_marker && !task_questions,
-        38 => result && chat && delegation && !task_questions,
-        40 => result && chat && delegation && task_questions && mail,
-        41 => result && chat && delegation && task_questions && mail && mail_reservations,
+        36 => result && !chat_marker && !delegation_marker && !task_questions && !skills_marker,
+        37 => result && chat && !delegation_marker && !task_questions && !skills_marker,
+        38 => result && chat && delegation && !task_questions && !skills_marker,
+        40 => result && chat && delegation && task_questions && mail && !skills_marker,
+        41 => {
+            result
+                && chat
+                && delegation
+                && task_questions
+                && mail
+                && mail_reservations
+                && !skills_marker
+        }
         42 => {
             result
                 && chat
@@ -324,6 +365,7 @@ fn validate_f3_migration_lineage(conn: &Connection, version: i64) -> Result<()> 
                 && mail_reservations
                 && mail_task_revision
                 && !mail_message_sources
+                && !skills_marker
         }
         43 => {
             result
@@ -334,6 +376,18 @@ fn validate_f3_migration_lineage(conn: &Connection, version: i64) -> Result<()> 
                 && mail_reservations
                 && mail_task_revision
                 && mail_message_sources
+                && !skills_marker
+        }
+        47 => {
+            result
+                && chat
+                && delegation
+                && task_questions
+                && mail
+                && mail_reservations
+                && mail_task_revision
+                && mail_message_sources
+                && skills
         }
         _ => true,
     };
@@ -723,6 +777,10 @@ impl OrgStore {
                 ))
                 .map_err(storage)?;
             }
+            if current < 47 {
+                tx.execute_batch(include_str!("../migrations/047-agent-skills.sql"))
+                    .map_err(storage)?;
+            }
             tx.commit().map_err(storage)?;
         }
         Ok(Self {
@@ -913,7 +971,9 @@ impl OrgStore {
         } else {
             "queued"
         };
-        tx.execute("INSERT INTO tasks(id,input,state,shared,created_by,idempotency_key,created_at,requires_approval,execution,agent_id,profile_id,session_id,context_summary,context_revision,enqueue_seq,route_snapshot,route_index,is_deferrable) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,(SELECT COALESCE(MAX(enqueue_seq),0)+1 FROM tasks),?15,?16,?17)",params![id.to_string(),input,state,shared,actor.user_id.to_string(),key,now()?,approval,execution,agent_id.to_string(),profile_id.to_string(),session_id.map(|id|id.to_string()),summary,revision,route_snapshot,route_index as i64,deferrable]).map_err(storage)?;
+        let created_at = now()?;
+        tx.execute("INSERT INTO tasks(id,input,state,shared,created_by,idempotency_key,created_at,requires_approval,execution,agent_id,profile_id,session_id,context_summary,context_revision,enqueue_seq,route_snapshot,route_index,is_deferrable) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,(SELECT COALESCE(MAX(enqueue_seq),0)+1 FROM tasks),?15,?16,?17)",params![id.to_string(),input,state,shared,actor.user_id.to_string(),key,created_at,approval,execution,agent_id.to_string(),profile_id.to_string(),session_id.map(|id|id.to_string()),summary,revision,route_snapshot,route_index as i64,deferrable]).map_err(storage)?;
+        skills::snapshot_for_task(&tx, id, agent_id, created_at)?;
         collaboration::freeze_organization_context(&tx, id)?;
         audit(
             &tx,
@@ -1694,6 +1754,36 @@ mod tests {
                 |row| row.get::<_, bool>(0),
             )
             .unwrap());
+    }
+
+    #[test]
+    fn opening_incomplete_schema_47_fails_closed_without_ddl() {
+        let (_dir, store, id, _token) = fixture();
+        {
+            let org = store.open(id).unwrap();
+            org.conn
+                .execute("DROP TABLE task_skill_snapshots", [])
+                .unwrap();
+        }
+        assert!(matches!(store.open(id), Err(Error::MigrationCompatibility)));
+        let path = store
+            .root
+            .join("organizations")
+            .join(id.to_string())
+            .join("store.sqlite");
+        let conn = Connection::open(path).unwrap();
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, SCHEMA_VERSION);
+        let preserved: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='agent_skills')",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(preserved);
     }
 
     #[test]

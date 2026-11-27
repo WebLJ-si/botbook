@@ -37,7 +37,7 @@ fn mail_credential_rotation_is_admin_only_and_write_only() {}
 fn mail_rule_cursor_reset_is_admin_revision_and_source_bound() {}
 EOF
 cat >"$tmp/repo/crates/store/src/routes.rs" <<'EOF'
-fn migration_22_to_46_restores_route_indexes_and_all_f3_tables() {}
+fn migration_22_to_47_restores_route_indexes_and_all_f3_tables_and_skills() {}
 EOF
 cat >"$tmp/repo/crates/store/src/lib.rs" <<'EOF'
 fn f3_lineage_fingerprint_fails_closed_on_sibling_migration_collisions() {}
