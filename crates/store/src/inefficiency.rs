@@ -2,7 +2,9 @@
 use super::{OrgStore, now, storage, uuid, validate_actor};
 use botbook_core::{
     Error, Principal, Result,
-    inefficiency::{InefficiencyReport, InefficiencySignal, InefficiencySignalKind},
+    inefficiency::{
+        InefficiencyReport, InefficiencySignal, InefficiencySignalBasis, InefficiencySignalKind,
+    },
 };
 use hmac::{Hmac, KeyInit, Mac};
 use rusqlite::params;
@@ -12,6 +14,9 @@ use std::collections::{BTreeMap, BTreeSet};
 const WINDOW_SECONDS: i64 = 7 * 24 * 60 * 60;
 const MAX_SAMPLE: i64 = 200;
 const MAX_BUS_REQUEST_SAMPLE: i64 = 200;
+const MAX_RECENT_PROGRESS_EVENTS: i64 = 20;
+const MIN_NO_PROGRESS_RUN_EVENTS: usize = 3;
+const MIN_NO_PROGRESS_TASKS_PER_AGENT: usize = 2;
 const MAX_INPUT_BYTES: usize = 2048;
 const MAX_SIGNAL_GROUPS: usize = 10;
 const MAX_TASK_IDS_PER_SIGNAL: usize = 8;
@@ -61,6 +66,65 @@ impl OrgStore {
         }
         drop(rows);
         drop(statement);
+
+        let mut no_progress_by_agent: BTreeMap<botbook_core::Uuid, Vec<botbook_core::Uuid>> =
+            BTreeMap::new();
+        let mut agent_statement = tx
+            .prepare("SELECT agent_id FROM tasks WHERE id=?1")
+            .map_err(storage)?;
+        let mut progress_statement = tx
+            .prepare(
+                "SELECT kind FROM events INDEXED BY events_task
+                 WHERE task_id=?1 ORDER BY id DESC LIMIT ?2",
+            )
+            .map_err(storage)?;
+        let mut structured_outcome_statement = tx
+            .prepare(
+                "SELECT
+                    EXISTS(SELECT 1 FROM task_result_submissions WHERE task_id=?1)
+                    OR EXISTS(SELECT 1 FROM artifact_task_transfers WHERE sender_task_id=?1)
+                    OR EXISTS(SELECT 1 FROM artifact_task_transfers WHERE recipient_task_id=?1)",
+            )
+            .map_err(storage)?;
+        for (task_id, _, _, task_state, _) in &sample {
+            if task_state != "completed" {
+                continue;
+            }
+            let agent_id: String = agent_statement
+                .query_row([task_id.to_string()], |row| row.get(0))
+                .map_err(storage)?;
+            let agent_id = uuid(agent_id)?;
+            let mut events = progress_statement
+                .query(params![task_id.to_string(), MAX_RECENT_PROGRESS_EVENTS])
+                .map_err(storage)?;
+            let mut recent_run_events = 0_usize;
+            while let Some(event) = events.next().map_err(storage)? {
+                let kind: String = event.get(0).map_err(storage)?;
+                if kind == "running" {
+                    recent_run_events += 1;
+                }
+            }
+            drop(events);
+            if recent_run_events < MIN_NO_PROGRESS_RUN_EVENTS {
+                continue;
+            }
+            let has_structured_outcome: bool = structured_outcome_statement
+                .query_row([task_id.to_string()], |row| row.get(0))
+                .map_err(storage)?;
+            if !has_structured_outcome {
+                no_progress_by_agent
+                    .entry(agent_id)
+                    .or_default()
+                    .push(*task_id);
+            }
+        }
+        drop(agent_statement);
+        drop(progress_statement);
+        drop(structured_outcome_statement);
+        let no_progress_groups: Vec<_> = no_progress_by_agent
+            .into_values()
+            .filter(|tasks| tasks.len() >= MIN_NO_PROGRESS_TASKS_PER_AGENT)
+            .collect();
 
         let mut statement = tx
             .prepare(
@@ -162,6 +226,9 @@ impl OrgStore {
         }
         for ids in ping_pong_groups(&bus_requests) {
             signals.push(signal(InefficiencySignalKind::PingPong, ids));
+        }
+        for ids in no_progress_groups {
+            signals.push(signal(InefficiencySignalKind::NoProgress, ids));
         }
         signals.sort_by(|a, b| {
             b.count
@@ -357,8 +424,20 @@ fn similar_shingles(left: &[(String, String)], right: &[(String, String)]) -> bo
 
 fn signal(kind: InefficiencySignalKind, ids: Vec<botbook_core::Uuid>) -> InefficiencySignal {
     let count = u32::try_from(ids.len()).unwrap_or(u32::MAX);
+    let basis = match kind {
+        InefficiencySignalKind::RepeatedInput => InefficiencySignalBasis::RepeatedInputFingerprint,
+        InefficiencySignalKind::NearDuplicateInput => {
+            InefficiencySignalBasis::NearDuplicateWordBigrams
+        }
+        InefficiencySignalKind::PingPong => InefficiencySignalBasis::ReciprocalCompletedBusCalls,
+        InefficiencySignalKind::NoProgress => {
+            InefficiencySignalBasis::RepeatedRunsWithoutStructuredOutcome
+        }
+        InefficiencySignalKind::RepeatedFailure => InefficiencySignalBasis::RepeatedFailureKey,
+    };
     InefficiencySignal {
         kind,
+        basis,
         count,
         task_ids: ids.into_iter().take(MAX_TASK_IDS_PER_SIGNAL).collect(),
     }
@@ -651,5 +730,155 @@ mod tests {
             )
             .unwrap();
         assert!(plan.contains("agent_bus_requests_completed_recent"));
+    }
+
+    #[test]
+    fn repeated_runs_without_structured_outcomes_are_observed_without_action() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::new(directory.path()).unwrap();
+        let (org, token) = store
+            .bootstrap(
+                "No progress detector",
+                "owner",
+                &Secret::new("fixture owner password".into()),
+            )
+            .unwrap();
+        let mut db = store.open(org).unwrap();
+        let actor = db.authenticate(&token).unwrap();
+        let profile_a = db
+            .create_profile(&actor, "no-progress-profile-a", DriverKind::Mock, false)
+            .unwrap();
+        let profile_b = db
+            .create_profile(&actor, "no-progress-profile-b", DriverKind::Mock, false)
+            .unwrap();
+        let agent_a = db
+            .create_agent(&actor, "no-progress-agent-a", profile_a.id)
+            .unwrap();
+        let agent_b = db
+            .create_agent(&actor, "no-progress-agent-b", profile_b.id)
+            .unwrap();
+        let mut tasks = Vec::new();
+        for (index, agent_id) in [
+            agent_a.id, agent_a.id, agent_a.id, agent_a.id, agent_a.id, agent_b.id,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let task = db
+                .enqueue_request(
+                    &actor,
+                    &EnqueueRequest {
+                        input: "private input marker",
+                        shared: false,
+                        approval: false,
+                        key: &format!("no-progress-{index}"),
+                        execution: &Execution::Agent,
+                        agent_id: Some(agent_id),
+                        session_id: None,
+                        channel_id: None,
+                    },
+                )
+                .unwrap();
+            tasks.push((task.id, agent_id));
+        }
+        for (index, (task_id, _)) in tasks.iter().enumerate().take(5) {
+            db.conn
+                .execute(
+                    "UPDATE tasks SET state='completed',output=?1 WHERE id=?2",
+                    params![
+                        format!("private output marker {index}"),
+                        task_id.to_string()
+                    ],
+                )
+                .unwrap();
+            let run_events = if index == 4 { 2 } else { 3 };
+            for event_index in 0..run_events {
+                db.conn
+                    .execute(
+                        "INSERT INTO events(task_id,kind,data) VALUES(?1,'running',?2)",
+                        params![
+                            task_id.to_string(),
+                            format!("private event marker {event_index}")
+                        ],
+                    )
+                    .unwrap();
+            }
+            db.conn
+                .execute(
+                    "INSERT INTO events(task_id,kind,data) VALUES(?1,'completed','')",
+                    [task_id.to_string()],
+                )
+                .unwrap();
+        }
+
+        let schema_id = botbook_core::Uuid::new_v4();
+        db.conn
+            .execute(
+                "INSERT INTO task_result_schemas(id,collection,definition_json,revision,created_by,updated_at) VALUES(?1,'no-progress-control','{}',1,?2,?3)",
+                params![schema_id.to_string(), actor.user_id.to_string(), now().unwrap()],
+            )
+            .unwrap();
+        db.conn
+            .execute(
+                "INSERT INTO task_result_submissions(task_id,schema_id,natural_key,value_json,document_revision,created_at) VALUES(?1,?2,'result-key','\"private result marker\"',1,?3)",
+                params![tasks[2].0.to_string(), schema_id.to_string(), now().unwrap()],
+            )
+            .unwrap();
+
+        let room = db
+            .create_group_room(&actor, "no-progress-room", &[agent_a.id, agent_b.id])
+            .unwrap();
+        let artifact_marker = "a".repeat(64);
+        db.conn
+            .execute(
+                "INSERT INTO artifact_task_transfers(sha256,size_bytes,sender_task_id,sender_agent_id,recipient_task_id,recipient_agent_id,room_id,granted_by,created_at) VALUES(?1,1,?2,?3,?4,?5,?6,?7,?8)",
+                params![artifact_marker, tasks[3].0.to_string(), agent_a.id.to_string(), tasks[5].0.to_string(), agent_b.id.to_string(), room.id.to_string(), actor.user_id.to_string(), now().unwrap()],
+            )
+            .unwrap();
+
+        let audit_before_report = db.verify_audit().unwrap();
+        let task_states_before: Vec<_> = tasks
+            .iter()
+            .map(|(id, _)| db.task(&actor, *id).unwrap().state)
+            .collect();
+        let report = db.inefficiency_report(&actor).unwrap();
+        let signal = report
+            .signals
+            .iter()
+            .find(|item| matches!(item.kind, InefficiencySignalKind::NoProgress))
+            .unwrap();
+        assert_eq!(
+            signal.basis,
+            InefficiencySignalBasis::RepeatedRunsWithoutStructuredOutcome
+        );
+        assert_eq!(signal.count, 2);
+        assert!(signal.task_ids.contains(&tasks[0].0));
+        assert!(signal.task_ids.contains(&tasks[1].0));
+        assert!(!signal.task_ids.contains(&tasks[2].0));
+        assert!(!signal.task_ids.contains(&tasks[3].0));
+        assert!(!signal.task_ids.contains(&tasks[4].0));
+        let response = serde_json::to_string(&report).unwrap();
+        assert!(!response.contains("private input marker"));
+        assert!(!response.contains("private output marker"));
+        assert!(!response.contains("private event marker"));
+        assert!(!response.contains("private result marker"));
+        assert!(!response.contains(&artifact_marker));
+        assert!(response.contains("\"basis\":\"repeated_runs_without_structured_outcome\""));
+        let task_states_after: Vec<_> = tasks
+            .iter()
+            .map(|(id, _)| db.task(&actor, *id).unwrap().state)
+            .collect();
+        assert_eq!(task_states_after, task_states_before);
+        assert_eq!(db.verify_audit().unwrap(), audit_before_report);
+
+        let plan: String = db
+            .conn
+            .query_row(
+                "EXPLAIN QUERY PLAN SELECT kind FROM events INDEXED BY events_task WHERE task_id=?1 ORDER BY id DESC LIMIT ?2",
+                params![tasks[0].0.to_string(), MAX_RECENT_PROGRESS_EVENTS],
+                |row| row.get(3),
+            )
+            .unwrap();
+        assert!(plan.contains("events_task"));
     }
 }

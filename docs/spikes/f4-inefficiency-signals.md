@@ -25,4 +25,12 @@ The provisional threshold is at least two completed calls in each direction betw
 
 ## Still unresolved
 
-The current task record does not provide a reviewed semantic measure of progress or an operator-approved definition of an agent ping-pong cycle. No-progress, usage-to-progress, threshold calibration, and graded actions remain NOT DONE. Do not infer them from prompt similarity or apply task-changing behavior. Ping-pong is implemented only as the provisional reciprocal metadata heuristic above.
+## Additional signal: repeated runs without structured outcome
+
+`no_progress` is a proxy, not a semantic judgment. Within the same bounded seven-day sample of at most 200 recently created tasks, it considers tasks currently marked completed. A task qualifies when at least three `running` events occur among its latest 20 durable events and it has neither a structured result submission nor an artifact transfer as sender or recipient. The report emits a group only when at least two qualifying tasks share the same agent. The response includes the content-free `basis=repeated_runs_without_structured_outcome` code so clients can explain which metadata caused the observation.
+
+The scan performs at most 200 × 20 event-row reads, backed by the existing `(task_id,id)` `events_task` index. Result submission existence uses its task-ID primary key; artifact transfer existence uses task-ID indexes. The no-progress calculation never selects event data, task output, result JSON, artifact hash, or task text. It causes no task/audit mutation and no warn/correct/pause/stop action. Provider usage is not included: `execution_attempts` lacks a task-ID index, and bounded per-task usage aggregation would need a reviewed schema/index design. The 3-of-20 and two-task thresholds are provisional Q14 assumptions. This report cannot distinguish unrecorded free-text progress from no useful progress.
+
+## Still unresolved
+
+There is no reviewed semantic measure of progress or owner-approved threshold for these heuristics. Usage-to-progress, threshold calibration, and graded actions remain NOT DONE. Do not infer outcomes from prompt similarity or apply task-changing behavior. Ping-pong and no-progress remain provisional metadata observations.
