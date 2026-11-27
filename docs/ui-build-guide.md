@@ -186,7 +186,7 @@ SSE parser requirements:
 
 The server revalidates token and task/group permissions while polling. A removed group member or revoked token may lose access midstream. Explain that as lost access, not an empty or deleted task.
 
-For organization dashboard views, the optional authenticated `/dashboard/events` SSE stream emits only `dashboard.refresh` with `{}` and polls every two seconds. It carries no event IDs or task data. Treat it as an invalidation signal and refetch the current authorized REST views; reconnect with bounded backoff and no `Last-Event-ID`. The API caps these streams at 64 per process. Widget schemas and dashboard templates are not implemented.
+For organization dashboard views, the optional authenticated `/dashboard/events` SSE stream emits only `dashboard.refresh` with `{}` and polls every two seconds. It carries no event IDs or task data. Treat it as an invalidation signal and refetch the current authorized REST views; reconnect with bounded backoff and no `Last-Event-ID`. The API caps these streams at 64 per process. Widget schemas/templates remain unimplemented pending the role and data-source contract in [Q22](QUESTIONS.md) and the [acceptance matrix](spikes/f4-dashboard-widget-contract.md).
 
 ## 9. Sessions and memory
 
