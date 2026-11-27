@@ -18,6 +18,219 @@ pub enum RunnerPolicyId {
     BotTaskV1,
 }
 
+/// Caller-selectable resource labels are finite; numerical host limits remain
+/// policy-owned and are not represented as caller-controlled request fields.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunnerResourceClass {
+    Small,
+    Standard,
+}
+
+/// No network-enabled mode is currently part of the request contract.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunnerNetworkPolicy {
+    Disabled,
+}
+
+pub const MAX_RUNNER_START_INPUT_BYTES: u64 = 32 * 1024 * 1024;
+pub const MAX_RUNNER_START_OUTPUT_BYTES: u64 = 32 * 1024 * 1024;
+pub const MAX_STATIC_RUNNER_POLICIES: usize = 16;
+
+/// Canonical immutable SHA-256 content address for inputs and images. The image
+/// digest may appear only in trusted static policy, never in the request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(transparent)]
+pub struct RunnerSha256Digest(String);
+
+impl RunnerSha256Digest {
+    pub fn parse(value: &str) -> Result<Self> {
+        let Some(hex) = value.strip_prefix("sha256:") else {
+            return Err(Error::InvalidInput);
+        };
+        if hex.len() != 64
+            || !hex
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        {
+            return Err(Error::InvalidInput);
+        }
+        Ok(Self(value.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl<'de> Deserialize<'de> for RunnerSha256Digest {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let value = String::deserialize(deserializer)?;
+        Self::parse(&value).map_err(D::Error::custom)
+    }
+}
+
+/// Private policy fixture shape. There is deliberately no public constructor or
+/// production catalog until an independently trusted policy source is selected.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RunnerStaticPolicy {
+    policy_id: RunnerPolicyId,
+    resource_class: RunnerResourceClass,
+    network_policy: RunnerNetworkPolicy,
+    image_digest: RunnerSha256Digest,
+}
+
+impl RunnerStaticPolicy {
+    #[cfg(test)]
+    fn new(
+        policy_id: RunnerPolicyId,
+        resource_class: RunnerResourceClass,
+        network_policy: RunnerNetworkPolicy,
+        image_digest: RunnerSha256Digest,
+    ) -> Self {
+        Self {
+            policy_id,
+            resource_class,
+            network_policy,
+            image_digest,
+        }
+    }
+}
+
+/// Strict, data-only workload request. Runtime image selection is intentionally
+/// absent; a future broker resolves it from independently trusted static policy.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RunnerStartRequest {
+    pub version: u16,
+    pub idempotency_key: Uuid,
+    pub organization_id: Uuid,
+    pub task_id: Uuid,
+    pub attempt_id: Uuid,
+    pub profile_id: Uuid,
+    pub policy_id: RunnerPolicyId,
+    pub resource_class: RunnerResourceClass,
+    pub network_policy: RunnerNetworkPolicy,
+    pub input_digest: RunnerSha256Digest,
+    pub input_size_bytes: u64,
+    pub max_output_bytes: u64,
+    pub issued_at_unix_seconds: u64,
+    pub expires_at_unix_seconds: u64,
+}
+
+/// Match to code-owned static policy only; not an authorization result, image
+/// pull instruction, or evidence of enforcement. It cannot be deserialized.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunnerPolicyBinding {
+    pub policy_id: RunnerPolicyId,
+    pub resource_class: RunnerResourceClass,
+    pub network_policy: RunnerNetworkPolicy,
+    pub image_digest: RunnerSha256Digest,
+    pub input_digest: RunnerSha256Digest,
+    pub input_size_bytes: u64,
+    pub max_output_bytes: u64,
+}
+
+impl RunnerStartRequest {
+    /// Resolve only against a core-owned immutable policy catalog. No approved
+    /// production image is provisioned yet, so the catalog is currently empty
+    /// and this method fails closed for every request.
+    pub fn resolve_static_policy(&self, now_unix_seconds: u64) -> Result<RunnerPolicyBinding> {
+        resolve_request_with_static_policies(
+            self,
+            trusted_static_policy_catalog(),
+            now_unix_seconds,
+        )
+    }
+}
+
+/// A future mapping must be compiled into the core-owned catalog after an
+/// operator-approved immutable image and policy are provisioned. No caller or
+/// runtime configuration can currently add entries.
+fn trusted_static_policy_catalog() -> &'static [RunnerStaticPolicy] {
+    &[]
+}
+
+fn resolve_request_with_static_policies(
+    request: &RunnerStartRequest,
+    static_policies: &[RunnerStaticPolicy],
+    now_unix_seconds: u64,
+) -> Result<RunnerPolicyBinding> {
+    if request.version != 1
+        || request.idempotency_key.is_nil()
+        || request.organization_id.is_nil()
+        || request.task_id.is_nil()
+        || request.attempt_id.is_nil()
+        || request.profile_id.is_nil()
+        || request.input_size_bytes == 0
+        || request.input_size_bytes > MAX_RUNNER_START_INPUT_BYTES
+        || request.max_output_bytes == 0
+        || request.max_output_bytes > MAX_RUNNER_START_OUTPUT_BYTES
+        || request.expires_at_unix_seconds <= request.issued_at_unix_seconds
+        || request
+            .expires_at_unix_seconds
+            .checked_sub(request.issued_at_unix_seconds)
+            .is_none_or(|ttl| ttl > MAX_RUNNER_LEASE_TTL_SECONDS)
+        || request.issued_at_unix_seconds > now_unix_seconds
+        || request.expires_at_unix_seconds <= now_unix_seconds
+        || static_policies.len() > MAX_STATIC_RUNNER_POLICIES
+    {
+        return Err(Error::InvalidInput);
+    }
+
+    let mut selected = None;
+    let mut policy_id_present = false;
+    for policy in static_policies {
+        if policy.policy_id == request.policy_id {
+            policy_id_present = true;
+        }
+        if policy.policy_id == request.policy_id
+            && policy.resource_class == request.resource_class
+            && policy.network_policy == request.network_policy
+        {
+            if selected.is_some() {
+                return Err(Error::Conflict);
+            }
+            selected = Some(policy);
+        }
+    }
+    let policy = selected.ok_or(if policy_id_present {
+        Error::Unauthorized
+    } else {
+        Error::DriverUnavailable
+    })?;
+
+    Ok(RunnerPolicyBinding {
+        policy_id: policy.policy_id,
+        resource_class: policy.resource_class,
+        network_policy: policy.network_policy,
+        image_digest: policy.image_digest.clone(),
+        input_digest: request.input_digest.clone(),
+        input_size_bytes: request.input_size_bytes,
+        max_output_bytes: request.max_output_bytes,
+    })
+}
+
+/*
+ * Request contract consumers intentionally have no mechanism to supply a
+ * policy list; only private core-owned entries can resolve successfully.
+ * The request and policy match remain non-executable metadata.
+ */
+impl RunnerStartRequest {
+    #[cfg(test)]
+    fn resolve_with_test_policy_fixture(
+        &self,
+        static_policies: &[RunnerStaticPolicy],
+        now_unix_seconds: u64,
+    ) -> Result<RunnerPolicyBinding> {
+        resolve_request_with_static_policies(self, static_policies, now_unix_seconds)
+    }
+}
+
 /// Canonical wire representation for the hash of validated start claims.
 /// A broker must compute this itself from its strict request type; accepting
 /// this shape alone is not authorization or evidence that claims were checked.
@@ -594,6 +807,40 @@ mod tests {
             .expect("canonical test fingerprint")
     }
 
+    fn start_request() -> RunnerStartRequest {
+        RunnerStartRequest {
+            version: 1,
+            idempotency_key: Uuid::new_v4(),
+            organization_id: Uuid::new_v4(),
+            task_id: Uuid::new_v4(),
+            attempt_id: Uuid::new_v4(),
+            profile_id: Uuid::new_v4(),
+            policy_id: RunnerPolicyId::BotTaskV1,
+            resource_class: RunnerResourceClass::Small,
+            network_policy: RunnerNetworkPolicy::Disabled,
+            input_digest: RunnerSha256Digest::parse(&format!("sha256:{}", "a".repeat(64)))
+                .expect("canonical test input digest"),
+            input_size_bytes: 1,
+            max_output_bytes: 1024,
+            issued_at_unix_seconds: 100,
+            expires_at_unix_seconds: 400,
+        }
+    }
+
+    fn static_policy(
+        policy_id: RunnerPolicyId,
+        resource_class: RunnerResourceClass,
+        image: char,
+    ) -> RunnerStaticPolicy {
+        RunnerStaticPolicy::new(
+            policy_id,
+            resource_class,
+            RunnerNetworkPolicy::Disabled,
+            RunnerSha256Digest::parse(&format!("sha256:{}", image.to_string().repeat(64)))
+                .expect("canonical test image digest"),
+        )
+    }
+
     fn request(key: Uuid, digest: char) -> RunnerLeaseStartRequest {
         RunnerLeaseStartRequest {
             version: 1,
@@ -672,6 +919,197 @@ mod tests {
             issued_at_unix_seconds: 100,
             expires_at_unix_seconds: 400,
         }
+    }
+
+    #[test]
+    fn runner_start_request_resolves_image_only_from_static_policy() {
+        let request = start_request();
+        let policy = static_policy(RunnerPolicyId::BotTaskV1, RunnerResourceClass::Small, 'b');
+        let serialized = serde_json::to_value(&request).expect("serialize request");
+        assert!(serialized.get("image_digest").is_none());
+        assert!(matches!(
+            request.resolve_static_policy(100),
+            Err(Error::DriverUnavailable)
+        ));
+        let resolved = request
+            .resolve_with_test_policy_fixture(std::slice::from_ref(&policy), 100)
+            .expect("static policy resolves request");
+        assert_eq!(resolved.image_digest, policy.image_digest);
+        assert_eq!(resolved.policy_id, RunnerPolicyId::BotTaskV1);
+        assert_eq!(resolved.resource_class, RunnerResourceClass::Small);
+        assert_eq!(resolved.network_policy, RunnerNetworkPolicy::Disabled);
+
+        let mut with_image_selection = serialized.as_object().expect("request object").clone();
+        with_image_selection.insert(
+            "image_digest".to_owned(),
+            json!(format!("sha256:{}", "c".repeat(64))),
+        );
+        assert!(serde_json::from_value::<RunnerStartRequest>(json!(with_image_selection)).is_err());
+
+        let alternate_resource = static_policy(
+            RunnerPolicyId::BotTaskV1,
+            RunnerResourceClass::Standard,
+            'd',
+        );
+        let mut standard_request = request.clone();
+        standard_request.resource_class = RunnerResourceClass::Standard;
+        let standard_resolved = standard_request
+            .resolve_with_test_policy_fixture(std::slice::from_ref(&alternate_resource), 100)
+            .expect("same policy resolves the distinct Standard tier");
+        assert_eq!(
+            standard_resolved.image_digest,
+            alternate_resource.image_digest
+        );
+        assert_eq!(
+            standard_resolved.resource_class,
+            RunnerResourceClass::Standard
+        );
+        assert!(matches!(
+            request
+                .resolve_with_test_policy_fixture(std::slice::from_ref(&alternate_resource), 100),
+            Err(Error::Unauthorized)
+        ));
+        assert!(matches!(
+            request.resolve_with_test_policy_fixture(&[], 100),
+            Err(Error::DriverUnavailable)
+        ));
+        assert!(matches!(
+            request.resolve_with_test_policy_fixture(&[policy.clone(), policy], 100),
+            Err(Error::Conflict)
+        ));
+    }
+
+    #[test]
+    fn runner_start_json_rejects_execution_fields_unknown_enums_and_duplicates() {
+        let request = start_request();
+        let value = serde_json::to_value(&request).expect("serialize request");
+        let object = value.as_object().expect("request object").clone();
+        for (field, field_value) in [
+            ("command", json!("sh -c id")),
+            ("argv", json!(["sh", "-c", "id"])),
+            ("image", json!("example:latest")),
+            ("image_digest", json!(format!("sha256:{}", "f".repeat(64)))),
+            ("environment", json!({"TOKEN":"secret"})),
+            ("secrets", json!(["profile-key"])),
+            ("mounts", json!([{"source":"/host"}])),
+            ("path", json!("/host/path")),
+            ("devices", json!(["/dev/gpu0"])),
+            ("ports", json!([8080])),
+            ("network", json!("host")),
+            ("cpu_limit", json!(999999)),
+            ("memory_limit_bytes", json!(u64::MAX)),
+            ("pids_limit", json!(u64::MAX)),
+            ("privileged", json!(true)),
+            ("docker_socket", json!("/var/run/docker.sock")),
+        ] {
+            let mut extra = object.clone();
+            extra.insert(field.to_owned(), field_value);
+            assert!(serde_json::from_value::<RunnerStartRequest>(json!(extra)).is_err());
+        }
+
+        let text = serde_json::to_string(&value).expect("serialize request JSON");
+        let duplicate_version = text.replace("\"version\":1", "\"version\":1,\"version\":1");
+        assert!(serde_json::from_str::<RunnerStartRequest>(&duplicate_version).is_err());
+        let resource_field = format!(
+            "\"resource_class\":{}",
+            serde_json::to_string(&RunnerResourceClass::Small).expect("resource JSON")
+        );
+        let duplicate_resource = text.replacen(
+            &resource_field,
+            &format!("{resource_field},{resource_field}"),
+            1,
+        );
+        assert!(serde_json::from_str::<RunnerStartRequest>(&duplicate_resource).is_err());
+
+        let mut invalid_policy = value.clone();
+        invalid_policy["policy_id"] = json!("arbitrary");
+        assert!(serde_json::from_value::<RunnerStartRequest>(invalid_policy).is_err());
+        let mut invalid_resource = value.clone();
+        invalid_resource["resource_class"] = json!("unbounded");
+        assert!(serde_json::from_value::<RunnerStartRequest>(invalid_resource).is_err());
+        let mut enabled_network = value;
+        enabled_network["network_policy"] = json!("host");
+        assert!(serde_json::from_value::<RunnerStartRequest>(enabled_network).is_err());
+
+        for digest in [
+            "ollama:latest".to_owned(),
+            format!("sha256:{}", "A".repeat(64)),
+            format!("sha256:{}", "g".repeat(64)),
+            format!("sha256:{}", "0".repeat(63)),
+        ] {
+            assert!(RunnerSha256Digest::parse(&digest).is_err());
+        }
+    }
+
+    #[test]
+    fn runner_start_request_enforces_size_expiry_and_scope_bounds() {
+        let policy = static_policy(RunnerPolicyId::BotTaskV1, RunnerResourceClass::Small, 'e');
+        let mut request = start_request();
+        request.input_size_bytes = MAX_RUNNER_START_INPUT_BYTES;
+        request.max_output_bytes = MAX_RUNNER_START_OUTPUT_BYTES;
+        assert!(
+            request
+                .resolve_with_test_policy_fixture(std::slice::from_ref(&policy), 100)
+                .is_ok()
+        );
+
+        let mut max_ttl = start_request();
+        max_ttl.expires_at_unix_seconds =
+            max_ttl.issued_at_unix_seconds + MAX_RUNNER_LEASE_TTL_SECONDS;
+        assert!(
+            max_ttl
+                .resolve_with_test_policy_fixture(std::slice::from_ref(&policy), 100)
+                .is_ok()
+        );
+
+        for input_size in [0, MAX_RUNNER_START_INPUT_BYTES + 1] {
+            let mut invalid = start_request();
+            invalid.input_size_bytes = input_size;
+            assert!(
+                invalid
+                    .resolve_with_test_policy_fixture(std::slice::from_ref(&policy), 100)
+                    .is_err()
+            );
+        }
+        for output_size in [0, MAX_RUNNER_START_OUTPUT_BYTES + 1] {
+            let mut invalid = start_request();
+            invalid.max_output_bytes = output_size;
+            assert!(
+                invalid
+                    .resolve_with_test_policy_fixture(std::slice::from_ref(&policy), 100)
+                    .is_err()
+            );
+        }
+        for (issued, expires, now) in [
+            (100, 100, 100),
+            (101, 200, 100),
+            (100, 701, 100),
+            (100, 200, 200),
+        ] {
+            let mut invalid = start_request();
+            invalid.issued_at_unix_seconds = issued;
+            invalid.expires_at_unix_seconds = expires;
+            assert!(
+                invalid
+                    .resolve_with_test_policy_fixture(std::slice::from_ref(&policy), now)
+                    .is_err()
+            );
+        }
+
+        let mut nil_profile = start_request();
+        nil_profile.profile_id = Uuid::nil();
+        assert!(
+            nil_profile
+                .resolve_with_test_policy_fixture(std::slice::from_ref(&policy), 100)
+                .is_err()
+        );
+
+        let too_many_policies = vec![policy; MAX_STATIC_RUNNER_POLICIES + 1];
+        assert!(
+            start_request()
+                .resolve_with_test_policy_fixture(&too_many_policies, 100)
+                .is_err()
+        );
     }
 
     #[test]
