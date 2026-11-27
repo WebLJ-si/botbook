@@ -18,6 +18,8 @@ rpassword.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+hmac.workspace = true
+sha2.workspace = true
 
 [[bin]]
 name = "botbookd"

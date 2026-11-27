@@ -170,10 +170,46 @@ pub(super) fn router() -> Router<ApiState> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::{body::Body, http::Request};
+    use axum::{
+        body::{Body, to_bytes},
+        http::Request,
+    };
     use botbook_core::collaboration::CollaborationRoomKind;
+    use hmac::{Hmac, KeyInit, Mac};
+    use sha2::Sha256;
     use std::time::{SystemTime, UNIX_EPOCH};
     use tower::ServiceExt;
+
+    fn signed(secret: &str, timestamp: &str, event_id: &str, body: &[u8]) -> String {
+        let mut mac = Hmac::<Sha256>::new_from_slice(secret.as_bytes()).unwrap();
+        mac.update(b"botbook-webhook-v1\n");
+        mac.update(timestamp.as_bytes());
+        mac.update(b"\n");
+        mac.update(event_id.as_bytes());
+        mac.update(b"\n");
+        mac.update(body);
+        let signature = mac.finalize().into_bytes();
+        let encoded: String = signature.iter().map(|byte| format!("{byte:02x}")).collect();
+        format!("sha256={encoded}")
+    }
+
+    fn event_request(
+        org: Uuid,
+        webhook: Uuid,
+        timestamp: &str,
+        event_id: &str,
+        signature: &str,
+        body: &[u8],
+    ) -> Request<Body> {
+        Request::builder()
+            .method("POST")
+            .uri(format!("/v1/orgs/{org}/webhooks/{webhook}/events"))
+            .header("x-botbook-timestamp", timestamp)
+            .header("x-botbook-event-id", event_id)
+            .header("x-botbook-signature", signature)
+            .body(Body::from(body.to_vec()))
+            .unwrap()
+    }
 
     #[tokio::test]
     async fn public_webhook_route_rejects_bad_signature_before_json_parse() {
@@ -225,5 +261,159 @@ mod tests {
             .unwrap();
         let response = crate::router(store).oneshot(request).await.unwrap();
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn public_webhook_route_accepts_signed_event_and_returns_fixed_durable_task() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = botbook_store::Store::new(directory.path()).unwrap();
+        let (org, token) = store
+            .bootstrap(
+                "Webhook route test",
+                "owner",
+                &Secret::new("owner password".into()),
+            )
+            .unwrap();
+        let (other_org, other_token) = store
+            .bootstrap(
+                "Webhook cross-org test",
+                "other owner",
+                &Secret::new("other owner password".into()),
+            )
+            .unwrap();
+        let mut db = store.open(org).unwrap();
+        let actor = db.authenticate(&token).unwrap();
+        let room = db
+            .collaboration_rooms(&actor)
+            .unwrap()
+            .into_iter()
+            .find(|room| room.kind == CollaborationRoomKind::Organization)
+            .unwrap()
+            .id;
+        let agent = db.agents(&actor).unwrap()[0].id;
+        let secret = "synthetic API signing secret with sufficient length";
+        let config = db
+            .create_inbound_webhook(
+                &actor,
+                &InboundWebhookSetup {
+                    name: "api-result-fixture",
+                    room_id: room,
+                    agent_id: agent,
+                    signing_secret: &Secret::new(secret.into()),
+                },
+            )
+            .unwrap();
+        db.set_inbound_webhook_enabled(&actor, config.id, true, config.revision)
+            .unwrap();
+        drop(db);
+
+        let timestamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            .to_string();
+        let event_id = "route-fixture-1";
+        let body = br#"{"text":"signed webhook task input"}"#;
+        let signature = signed(secret, &timestamp, event_id, body);
+        let app = crate::router(store.clone());
+        let response = app
+            .clone()
+            .oneshot(event_request(
+                org, config.id, &timestamp, event_id, &signature, body,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let accepted: serde_json::Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 64 * 1024).await.unwrap())
+                .unwrap();
+        assert_eq!(accepted["duplicate"], false);
+        let task_id: Uuid = serde_json::from_value(accepted["task_id"].clone()).unwrap();
+        let message_id: Uuid = serde_json::from_value(accepted["message_id"].clone()).unwrap();
+
+        let duplicate = app
+            .clone()
+            .oneshot(event_request(
+                org, config.id, &timestamp, event_id, &signature, body,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(duplicate.status(), StatusCode::OK);
+        let duplicate: serde_json::Value =
+            serde_json::from_slice(&to_bytes(duplicate.into_body(), 64 * 1024).await.unwrap())
+                .unwrap();
+        assert_eq!(duplicate["duplicate"], true);
+        assert_eq!(duplicate["task_id"], accepted["task_id"]);
+        assert_eq!(duplicate["message_id"], accepted["message_id"]);
+
+        let cross_org = app
+            .clone()
+            .oneshot(event_request(
+                other_org, config.id, &timestamp, event_id, &signature, body,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(cross_org.status(), StatusCode::NOT_FOUND);
+        let other_db = store.open(other_org).unwrap();
+        let other_actor = other_db.authenticate(&other_token).unwrap();
+        assert!(
+            other_db
+                .list_tasks(&other_actor, None, None, 10)
+                .unwrap()
+                .tasks
+                .is_empty()
+        );
+
+        let db = store.open(org).unwrap();
+        let actor = db.authenticate(&token).unwrap();
+        let task = db.task(&actor, task_id).unwrap();
+        assert_eq!(task.agent_id, agent, "payload cannot choose another agent");
+        assert!(matches!(&task.execution, botbook_core::Execution::Agent));
+        assert!(task.input.contains("Untrusted external webhook payload"));
+        assert!(task.input.contains("signed webhook task input"));
+        let messages = db.room_messages(&actor, room, None, 10).unwrap();
+        assert!(messages.messages.iter().any(|message| {
+            message.id == message_id
+                && message.room_id == room
+                && message.content == "signed webhook task input"
+        }));
+        let tasks = db.list_tasks(&actor, None, None, 10).unwrap();
+        assert_eq!(
+            tasks.tasks.iter().filter(|task| task.id == task_id).count(),
+            1,
+            "replay must not enqueue another task"
+        );
+        db.verify_audit().unwrap();
+    }
+
+    #[tokio::test]
+    async fn public_webhook_route_caps_oversized_raw_body_before_handler() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = botbook_store::Store::new(directory.path()).unwrap();
+        let (org, token) = store
+            .bootstrap(
+                "Webhook body cap test",
+                "owner",
+                &Secret::new("owner password".into()),
+            )
+            .unwrap();
+        let webhook = Uuid::new_v4();
+        let request = Request::builder()
+            .method("POST")
+            .uri(format!("/v1/orgs/{org}/webhooks/{webhook}/events"))
+            .body(Body::from(vec![b'x'; 32 * 1024 + 1]))
+            .unwrap();
+        let response = crate::router(store.clone()).oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+
+        let db = store.open(org).unwrap();
+        let actor = db.authenticate(&token).unwrap();
+        assert!(
+            db.list_tasks(&actor, None, None, 10)
+                .unwrap()
+                .tasks
+                .is_empty()
+        );
+        db.verify_audit().unwrap();
     }
 }

@@ -472,18 +472,21 @@ mod tests {
             )
             .unwrap();
         assert_eq!(durable_events, 1);
+        let accepted_counts = webhook_side_effect_counts(&org);
         let again = org
             .accept_inbound_webhook(config.id, &timestamp, "evt-1", &signature, body)
             .unwrap();
         assert!(again.duplicate);
         assert_eq!(first.message_id, again.message_id);
         assert_eq!(first.task_id, again.task_id);
+        assert_eq!(webhook_side_effect_counts(&org), accepted_counts);
         let changed = br#"{"text":"changed input"}"#;
         let changed_signature = signed(secret, &timestamp, "evt-1", changed);
         assert!(matches!(
             org.accept_inbound_webhook(config.id, &timestamp, "evt-1", &changed_signature, changed),
             Err(Error::Conflict)
         ));
+        assert_eq!(webhook_side_effect_counts(&org), accepted_counts);
         org.set_inbound_webhook_enabled(&actor, config.id, false, enabled.revision)
             .unwrap();
         assert!(matches!(
@@ -559,7 +562,164 @@ mod tests {
             org.accept_inbound_webhook(config.id, &current, "evt-json", &valid, malformed),
             Err(Error::InvalidInput)
         ));
+        let future = (now().unwrap() + MAX_AGE_SECONDS + 1).to_string();
+        let future_signature = signed(secret, &future, "evt-future", malformed);
+        assert!(matches!(
+            org.accept_inbound_webhook(
+                config.id,
+                &future,
+                "evt-future",
+                &future_signature,
+                malformed
+            ),
+            Err(Error::Unauthorized)
+        ));
+        let over_limit = vec![b'x'; MAX_BODY + 1];
+        assert!(matches!(
+            org.accept_inbound_webhook(config.id, &current, "evt-oversize", "", &over_limit),
+            Err(Error::InvalidInput)
+        ));
         assert_eq!(webhook_side_effect_counts(&org), before);
+    }
+
+    #[test]
+    fn webhook_hmac_binds_exact_raw_bytes_and_timestamp() {
+        let (_dir, store, org_id, token) = crate::tests::fixture();
+        let mut org = store.open(org_id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let room = org
+            .collaboration_rooms(&actor)
+            .unwrap()
+            .into_iter()
+            .find(|room| {
+                room.kind == botbook_core::collaboration::CollaborationRoomKind::Organization
+            })
+            .unwrap()
+            .id;
+        let agent = org.agents(&actor).unwrap()[0].id;
+        let secret = "a sufficiently long fixture secret with entropy";
+        let config = org
+            .create_inbound_webhook(
+                &actor,
+                &InboundWebhookSetup {
+                    name: "raw-signature",
+                    room_id: room,
+                    agent_id: agent,
+                    signing_secret: &Secret::new(secret.into()),
+                },
+            )
+            .unwrap();
+        org.set_inbound_webhook_enabled(&actor, config.id, true, config.revision)
+            .unwrap();
+
+        let timestamp = now().unwrap().to_string();
+        let event_id = "raw-signature-event";
+        let raw_body = br#"{"text":"same JSON with trailing whitespace"}"#;
+        let signature = signed(secret, &timestamp, event_id, raw_body);
+        let equivalent_json_with_different_bytes =
+            br#"{"text":"same JSON with trailing whitespace"} "#;
+        let before = webhook_side_effect_counts(&org);
+        assert!(matches!(
+            org.accept_inbound_webhook(
+                config.id,
+                &timestamp,
+                event_id,
+                &signature,
+                equivalent_json_with_different_bytes
+            ),
+            Err(Error::Unauthorized)
+        ));
+
+        let timestamp_tampered = (timestamp.parse::<i64>().unwrap() + 1).to_string();
+        assert!(matches!(
+            org.accept_inbound_webhook(
+                config.id,
+                &timestamp_tampered,
+                event_id,
+                &signature,
+                raw_body
+            ),
+            Err(Error::Unauthorized)
+        ));
+        assert_eq!(webhook_side_effect_counts(&org), before);
+    }
+
+    #[test]
+    fn webhook_rate_limit_bounds_new_events_but_keeps_replay_idempotent() {
+        let (_dir, store, org_id, token) = crate::tests::fixture();
+        let mut org = store.open(org_id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let room = org
+            .collaboration_rooms(&actor)
+            .unwrap()
+            .into_iter()
+            .find(|room| {
+                room.kind == botbook_core::collaboration::CollaborationRoomKind::Organization
+            })
+            .unwrap()
+            .id;
+        let agent = org.agents(&actor).unwrap()[0].id;
+        let secret = "a sufficiently long fixture secret with entropy";
+        let config = org
+            .create_inbound_webhook(
+                &actor,
+                &InboundWebhookSetup {
+                    name: "rate-limit",
+                    room_id: room,
+                    agent_id: agent,
+                    signing_secret: &Secret::new(secret.into()),
+                },
+            )
+            .unwrap();
+        org.set_inbound_webhook_enabled(&actor, config.id, true, config.revision)
+            .unwrap();
+
+        let timestamp = now().unwrap().to_string();
+        let before = webhook_side_effect_counts(&org);
+        let mut first = None;
+        for index in 0..RATE_LIMIT {
+            let event_id = format!("rate-{index}");
+            let body = format!(r#"{{"text":"event {index}"}}"#);
+            let signature = signed(secret, &timestamp, &event_id, body.as_bytes());
+            let accepted = org
+                .accept_inbound_webhook(
+                    config.id,
+                    &timestamp,
+                    &event_id,
+                    &signature,
+                    body.as_bytes(),
+                )
+                .unwrap();
+            if index == 0 {
+                first = Some((event_id, body, signature, accepted));
+            }
+        }
+        let first = first.unwrap();
+        let next_id = "rate-over-limit";
+        let next_body = br#"{"text":"must not dispatch"}"#;
+        let next_signature = signed(secret, &timestamp, next_id, next_body);
+        assert!(matches!(
+            org.accept_inbound_webhook(config.id, &timestamp, next_id, &next_signature, next_body),
+            Err(Error::RateLimited)
+        ));
+        let after_limit = webhook_side_effect_counts(&org);
+        assert_eq!(after_limit.0 - before.0, RATE_LIMIT);
+        assert_eq!(after_limit.1 - before.1, RATE_LIMIT);
+        assert_eq!(after_limit.2 - before.2, RATE_LIMIT);
+
+        let replay = org
+            .accept_inbound_webhook(
+                config.id,
+                &timestamp,
+                &first.0,
+                &first.2,
+                first.1.as_bytes(),
+            )
+            .unwrap();
+        assert!(replay.duplicate);
+        assert_eq!(replay.task_id, first.3.task_id);
+        assert_eq!(replay.message_id, first.3.message_id);
+        assert_eq!(webhook_side_effect_counts(&org), after_limit);
     }
 
     #[test]

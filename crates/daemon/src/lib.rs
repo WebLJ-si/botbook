@@ -317,8 +317,41 @@ mod task_tool_tests {
     };
     use botbook_drivers::{AgentDriver, AgentTurn, DriverResponse, ToolObservation};
     use botbook_store::{OrgStore, Store};
+    use hmac::{Hmac, KeyInit, Mac};
     use serde_json::json;
+    use sha2::Sha256;
+    use std::time::{SystemTime, UNIX_EPOCH};
     use tempfile::tempdir;
+
+    fn signed_webhook(secret: &str, timestamp: &str, event_id: &str, body: &[u8]) -> String {
+        let mut mac = Hmac::<Sha256>::new_from_slice(secret.as_bytes()).unwrap();
+        mac.update(b"botbook-webhook-v1\n");
+        mac.update(timestamp.as_bytes());
+        mac.update(b"\n");
+        mac.update(event_id.as_bytes());
+        mac.update(b"\n");
+        mac.update(body);
+        let signature = mac.finalize().into_bytes();
+        let encoded: String = signature.iter().map(|byte| format!("{byte:02x}")).collect();
+        format!("sha256={encoded}")
+    }
+
+    struct WebhookResultDriver;
+    impl AgentDriver for WebhookResultDriver {
+        fn name(&self) -> &'static str {
+            "webhook_result_fixture"
+        }
+        fn answer_with_context(
+            &self,
+            input: &str,
+            _context: Option<&botbook_core::SessionContext>,
+        ) -> botbook_core::Result<String> {
+            if !input.starts_with("Untrusted external webhook payload follows.") {
+                return Err(Error::InvalidInput);
+            }
+            Ok("Stored webhook result".into())
+        }
+    }
 
     struct ScriptedA {
         recipient: Uuid,
@@ -775,5 +808,129 @@ mod task_tool_tests {
                 .unwrap()
         );
         assert!(org.verify_audit().unwrap() >= 10);
+    }
+
+    #[test]
+    fn signed_webhook_task_persists_result_in_bound_room_after_restart() {
+        let directory = tempdir().unwrap();
+        let store = Store::new(directory.path()).unwrap();
+        let (org_id, token) = store
+            .bootstrap(
+                "webhook result test org",
+                "owner",
+                &Secret::new("correct horse battery staple".into()),
+            )
+            .unwrap();
+        let mut org = store.open(org_id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let room = org
+            .collaboration_rooms(&actor)
+            .unwrap()
+            .into_iter()
+            .find(|room| {
+                room.kind == botbook_core::collaboration::CollaborationRoomKind::Organization
+            })
+            .unwrap()
+            .id;
+        let agent = org.agents(&actor).unwrap()[0].id;
+        let secret = "daemon fixture webhook secret with sufficient entropy";
+        let config = org
+            .create_inbound_webhook(
+                &actor,
+                &botbook_store::InboundWebhookSetup {
+                    name: "durable-result",
+                    room_id: room,
+                    agent_id: agent,
+                    signing_secret: &Secret::new(secret.into()),
+                },
+            )
+            .unwrap();
+        org.set_inbound_webhook_enabled(&actor, config.id, true, config.revision)
+            .unwrap();
+
+        let timestamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            .to_string();
+        let event_id = "daemon-result-1";
+        let body = br#"{"text":"untrusted report payload"}"#;
+        let signature = signed_webhook(secret, &timestamp, event_id, body);
+        let accepted = org
+            .accept_inbound_webhook(config.id, &timestamp, event_id, &signature, body)
+            .unwrap();
+        assert!(!accepted.duplicate);
+        let replay = org
+            .accept_inbound_webhook(config.id, &timestamp, event_id, &signature, body)
+            .unwrap();
+        assert!(replay.duplicate);
+        assert_eq!(replay.task_id, accepted.task_id);
+        assert_eq!(replay.message_id, accepted.message_id);
+
+        let queued = org.task(&actor, accepted.task_id).unwrap();
+        assert_eq!(queued.agent_id, agent, "routing is fixed by webhook config");
+        if queued.state == "awaiting_approval" {
+            org.approve(&actor, queued.id).unwrap();
+        }
+        let claimed = org.claim().unwrap().unwrap();
+        assert_eq!(claimed.id, accepted.task_id);
+        assert_eq!(claimed.agent_id, agent);
+        let mut context = org.organization_context_for_task(claimed.id).unwrap();
+        context.collaboration = org.collaboration_context_for_task(claimed.id).unwrap();
+        let outcome = run_task_tool_loop(
+            &mut org,
+            claimed.id,
+            &WebhookResultDriver,
+            &claimed.input,
+            None,
+            &context,
+        )
+        .unwrap();
+        let super::TaskRunOutcome::Complete(response) = outcome else {
+            panic!("signed webhook task should complete in the deterministic driver");
+        };
+        assert_eq!(response.answer, "Stored webhook result");
+        assert!(
+            org.complete_collaboration_task(claimed.id, &response.answer)
+                .unwrap()
+        );
+
+        let completed = org.task(&actor, accepted.task_id).unwrap();
+        assert_eq!(completed.state, "completed");
+        assert_eq!(completed.output.as_deref(), Some("Stored webhook result"));
+        let page = org.room_messages(&actor, room, None, 10).unwrap();
+        assert_eq!(page.messages.len(), 2);
+        assert!(page.messages.iter().any(|message| {
+            message.id == accepted.message_id && message.content == "untrusted report payload"
+        }));
+        assert!(page.messages.iter().any(|message| {
+            message.content == "Stored webhook result"
+                && message.root_message_id == accepted.message_id
+                && message.room_id == room
+        }));
+        let events = org.events(&actor, accepted.task_id, 0).unwrap();
+        assert!(events.iter().any(|event| event.kind == "answer"));
+        assert!(events.iter().any(|event| event.kind == "completed"));
+        org.verify_audit().unwrap();
+
+        drop(org);
+        let mut reopened = store.open(org_id).unwrap();
+        reopened.recover().unwrap();
+        let actor = reopened.authenticate(&token).unwrap();
+        assert_eq!(
+            reopened
+                .task(&actor, accepted.task_id)
+                .unwrap()
+                .output
+                .as_deref(),
+            Some("Stored webhook result")
+        );
+        let after_restart = reopened.room_messages(&actor, room, None, 10).unwrap();
+        assert_eq!(after_restart.messages.len(), 2);
+        let replay_after_restart = reopened
+            .accept_inbound_webhook(config.id, &timestamp, event_id, &signature, body)
+            .unwrap();
+        assert!(replay_after_restart.duplicate);
+        assert_eq!(replay_after_restart.task_id, accepted.task_id);
     }
 }
