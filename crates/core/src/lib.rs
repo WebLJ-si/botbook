@@ -6,6 +6,7 @@ pub use uuid::Uuid;
 pub mod budgets;
 pub mod chat_questions;
 pub mod collaboration;
+pub mod composio;
 pub mod departments;
 pub mod diagnostics;
 pub mod endpoint;
@@ -25,6 +26,11 @@ pub use chat_questions::{
     ChatQuestionStatus,
 };
 pub use collaboration::{CollaborationTaskContext, OrganizationContext};
+pub use composio::{
+    ComposioActionArguments, ComposioActionAudit, ComposioActionConsent, ComposioActionDecision,
+    ComposioActionId, ComposioActionPolicy, ComposioTaskProvenance, ComposioTaskState,
+    authorize_composio_action,
+};
 pub use results::{
     AgentResultSchemaAssignment, ResultDocument, ResultFieldDefinition, ResultFieldType,
     ResultSchema, ResultSchemaDefinition,
