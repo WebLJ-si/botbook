@@ -2,6 +2,7 @@
 //! Email content is untrusted input; parsing never interprets it as instructions.
 use crate::{Secret, Uuid};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 /// Maximum full message size accepted by the pure metadata/body parser.
@@ -23,6 +24,8 @@ const MAX_DATE_BYTES: usize = 128;
 pub struct ParsedMailMessage {
     headers: MailHeaderMetadata,
     body: UntrustedMailText,
+    raw_size_bytes: u32,
+    raw_sha256: [u8; 32],
 }
 
 impl ParsedMailMessage {
@@ -32,6 +35,11 @@ impl ParsedMailMessage {
 
     pub fn body(&self) -> &UntrustedMailText {
         &self.body
+    }
+
+    /// Fingerprint of the exact byte-capped input that produced this parsed message.
+    pub fn raw_fingerprint(&self) -> (u32, [u8; 32]) {
+        (self.raw_size_bytes, self.raw_sha256)
     }
 }
 
@@ -201,6 +209,8 @@ pub fn parse_bounded_mail(raw: &[u8]) -> Result<ParsedMailMessage, MailParseErro
     Ok(ParsedMailMessage {
         headers: metadata,
         body: UntrustedMailText(body.to_owned()),
+        raw_size_bytes: u32::try_from(raw.len()).map_err(|_| MailParseError::InputTooLarge)?,
+        raw_sha256: Sha256::digest(raw).into(),
     })
 }
 
@@ -405,6 +415,29 @@ pub struct MailRuleCreate<'a> {
 pub struct MailCredentialRotation<'a> {
     pub expected_revision: u32,
     pub credential: &'a Secret,
+}
+
+/// One-time activation input. A rule must already have an admin-confirmed UID cursor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MailRuleActivation {
+    pub expected_revision: u32,
+}
+
+/// Secret-bearing snapshot for the daemon mailbox worker. It is neither serializable nor
+/// debuggable; callers must keep it short-lived and never log it.
+pub struct MailWorkerRule {
+    pub id: Uuid,
+    pub host: String,
+    pub port: u16,
+    pub transport: MailTransport,
+    pub mailbox: String,
+    pub username: String,
+    pub room_id: Uuid,
+    pub agent_id: Uuid,
+    pub revision: u32,
+    pub uidvalidity: u32,
+    pub cursor_uid: u32,
+    pub credential: Secret,
 }
 
 /// Explicitly confirm a source and cursor snapshot before binding a new IMAP UID epoch.

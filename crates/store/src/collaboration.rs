@@ -7,6 +7,7 @@ const DIRECTORY_LIMIT: usize = botbook_core::MAX_ORGANIZATION_AGENTS;
 const GROUP_LIMIT: i64 = 32;
 const MEMBER_LIMIT: usize = 32;
 const MESSAGE_TTL: i64 = 3600;
+type MailDispatchAuthorizationRow = (String, u32, u32, bool, String, String, String, bool);
 
 fn bounded(value: &str, max: usize, empty: bool) -> Result<()> {
     if value.len() > max
@@ -111,7 +112,10 @@ fn node(tx: &Transaction<'_>) -> Result<Option<OrganizationNodeBinding>> {
     })
     .transpose()
 }
-fn context(tx: &Transaction<'_>, preferred: Option<Uuid>) -> Result<OrganizationContext> {
+pub(super) fn context(
+    tx: &Transaction<'_>,
+    preferred: Option<Uuid>,
+) -> Result<OrganizationContext> {
     let (agent_directory, directory_truncated) = directory(tx, preferred)?;
     Ok(OrganizationContext {
         charter: charter(tx)?,
@@ -577,6 +581,8 @@ struct StoredMessage {
     hop: u8,
     expires: i64,
     created: i64,
+    mail_rule: Option<String>,
+    mail_configured_by: Option<String>,
 }
 impl StoredMessage {
     fn read(row: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
@@ -594,13 +600,27 @@ impl StoredMessage {
             hop: row.get(10)?,
             expires: row.get(11)?,
             created: row.get(12)?,
+            mail_rule: row.get(13)?,
+            mail_configured_by: row.get(14)?,
         })
     }
     fn decode(self) -> Result<CollaborationMessage> {
         let user = uuid(self.user)?;
-        let author = match (self.kind.as_str(), self.agent, self.task) {
-            ("human", None, None) => CollaborationAuthor::Human { user_id: user },
-            ("agent", Some(agent), Some(task)) => CollaborationAuthor::Agent {
+        let author = match (
+            self.kind.as_str(),
+            self.agent,
+            self.task,
+            self.mail_rule,
+            self.mail_configured_by,
+        ) {
+            ("human", None, None, Some(rule_id), Some(configured_by)) => {
+                CollaborationAuthor::Mail {
+                    rule_id: uuid(rule_id)?,
+                    configured_by: uuid(configured_by)?,
+                }
+            }
+            ("human", None, None, None, None) => CollaborationAuthor::Human { user_id: user },
+            ("agent", Some(agent), Some(task), None, None) => CollaborationAuthor::Agent {
                 agent_id: uuid(agent)?,
                 task_id: uuid(task)?,
                 created_by: user,
@@ -621,10 +641,10 @@ impl StoredMessage {
         })
     }
 }
-const MESSAGE_COLUMNS: &str = "id,sequence,room_id,author_kind,user_id,agent_id,task_id,content,root_message_id,reply_to,hop,expires_at,created_at";
+const MESSAGE_COLUMNS: &str = "m.id,m.sequence,m.room_id,m.author_kind,m.user_id,m.agent_id,m.task_id,m.content,m.root_message_id,m.reply_to,m.hop,m.expires_at,m.created_at,p.rule_id,p.configured_by";
 fn message(tx: &Transaction<'_>, id: Uuid) -> Result<CollaborationMessage> {
     tx.query_row(
-        &format!("SELECT {MESSAGE_COLUMNS} FROM collaboration_messages WHERE id=?1"),
+        &format!("SELECT {MESSAGE_COLUMNS} FROM collaboration_messages m LEFT JOIN collaboration_mail_message_sources p ON p.message_id=m.id WHERE m.id=?1"),
         [id.to_string()],
         StoredMessage::read,
     )
@@ -662,6 +682,16 @@ pub(super) fn post(
             Some(agent_id.to_string()),
             Some(task_id.to_string()),
         ),
+        CollaborationAuthor::Mail {
+            rule_id,
+            configured_by,
+        } => (
+            "human",
+            format!("mail:{rule_id}"),
+            *configured_by,
+            None,
+            None,
+        ),
     };
     let existing:Option<String>=tx.query_row("SELECT id FROM collaboration_messages WHERE room_id=?1 AND author_kind=?2 AND author_key=?3 AND idempotency_key=?4",params![room.to_string(),kind,author_key,key],|r|r.get(0)).optional().map_err(storage)?;
     if let Some(existing) = existing {
@@ -687,13 +717,24 @@ pub(super) fn post(
         (id, 0, created + MESSAGE_TTL)
     };
     tx.execute("INSERT INTO collaboration_messages(id,room_id,author_kind,author_key,user_id,agent_id,task_id,idempotency_key,content,root_message_id,reply_to,hop,expires_at,created_at,authorization_token_id) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",params![id.to_string(),room.to_string(),kind,author_key,user.to_string(),agent,task,key,content,root.to_string(),reply_to.map(|id|id.to_string()),hop,expires,created,authorization_token.map(|id|id.to_string())]).map_err(storage)?;
+    if let CollaborationAuthor::Mail {
+        rule_id,
+        configured_by,
+    } = &author
+    {
+        tx.execute(
+            "INSERT INTO collaboration_mail_message_sources(message_id,rule_id,configured_by,created_at) VALUES(?1,?2,?3,?4)",
+            params![id.to_string(), rule_id.to_string(), configured_by.to_string(), created],
+        )
+        .map_err(storage)?;
+    }
     audit(
         tx,
         &user.to_string(),
-        if kind == "human" {
-            "collaboration.human_message"
-        } else {
-            "collaboration.agent_message"
+        match &author {
+            CollaborationAuthor::Human { .. } => "collaboration.human_message",
+            CollaborationAuthor::Mail { .. } => "collaboration.mail_message",
+            CollaborationAuthor::Agent { .. } => "collaboration.agent_message",
         },
         &id.to_string(),
     )?;
@@ -713,7 +754,7 @@ impl OrgStore {
         }
         let tx = self.collaboration_read(actor)?;
         human_room(&tx, actor, room)?;
-        let mut stmt=tx.prepare(&format!("SELECT {MESSAGE_COLUMNS} FROM collaboration_messages WHERE room_id=?1 AND sequence<?2 ORDER BY sequence DESC LIMIT ?3")).map_err(storage)?;
+        let mut stmt=tx.prepare(&format!("SELECT {MESSAGE_COLUMNS} FROM collaboration_messages m LEFT JOIN collaboration_mail_message_sources p ON p.message_id=m.id WHERE m.room_id=?1 AND m.sequence<?2 ORDER BY m.sequence DESC LIMIT ?3")).map_err(storage)?;
         let rows = stmt
             .query_map(
                 params![
@@ -807,7 +848,7 @@ impl OrgStore {
     }
 }
 
-fn policy(tx: &Transaction<'_>) -> Result<ProactiveCollaborationPolicy> {
+pub(super) fn policy(tx: &Transaction<'_>) -> Result<ProactiveCollaborationPolicy> {
     tx.query_row("SELECT enabled,interval_seconds,min_budget_percent,max_turns,cooldown_seconds,revision,max_tasks_per_hour,allow_unknown_subscription_quota FROM proactive_collaboration_policy WHERE singleton=1",[],|r|Ok(ProactiveCollaborationPolicy {enabled:r.get(0)?,interval_seconds:r.get(1)?,min_budget_percent:r.get(2)?,max_turns:r.get(3)?,cooldown_seconds:r.get(4)?,revision:r.get(5)?,max_tasks_per_hour:r.get(6)?,allow_unknown_subscription_quota:r.get(7)?})).map_err(storage)
 }
 fn bridge(tx: &Transaction<'_>, id: Uuid) -> Result<CrossOrganizationBridge> {
@@ -1131,8 +1172,42 @@ pub(super) fn authorize_collaboration_task(tx: &Transaction<'_>, task: Uuid) -> 
     if !endpoint_unchanged {
         return Err(Error::Forbidden);
     }
-    let Some(policy_actor) = policy_actor(tx)? else {
-        return Err(Error::Forbidden);
+    let mail_binding: Option<MailDispatchAuthorizationRow> = tx
+        .query_row(
+            "SELECT r.rule_id,r.rule_revision,m.revision,m.enabled,m.authorization_token_id,m.room_id,m.agent_id,m.credential_ciphertext IS NOT NULL FROM mailbox_rule_receipts r JOIN mailbox_rules m ON m.id=r.rule_id WHERE r.task_id=?1 AND r.message_id=?2",
+            params![task.to_string(), uuid(root.clone())?.to_string()],
+            |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?,row.get(5)?,row.get(6)?,row.get(7)?)),
+        )
+        .optional()
+        .map_err(storage)?;
+    let policy_actor = if let Some((
+        _rule,
+        authorized_revision,
+        current_revision,
+        enabled,
+        rule_token,
+        rule_room,
+        rule_agent,
+        credential,
+    )) = mail_binding
+    {
+        if !enabled
+            || !credential
+            || authorized_revision != current_revision
+            || rule_room != room_id
+            || rule_agent != agent
+        {
+            return Err(Error::Forbidden);
+        }
+        let actor = token_actor(tx, uuid(rule_token)?)?.ok_or(Error::Unauthorized)?;
+        actor.admin()?;
+        validate_actor(tx, &actor)?;
+        if !member_agent(tx, uuid(rule_room)?, uuid(rule_agent)?)? {
+            return Err(Error::Forbidden);
+        }
+        actor
+    } else {
+        policy_actor(tx)?.ok_or(Error::Forbidden)?
     };
     let Some((actor, current_profile, paid)) =
         execution_authority(tx, uuid(agent.clone())?, &policy_actor)?
@@ -1164,11 +1239,11 @@ pub(super) fn authorize_collaboration_task(tx: &Transaction<'_>, task: Uuid) -> 
     }
     Ok(())
 }
-fn dispatch_context(
+pub(super) fn dispatch_context(
     tx: &Transaction<'_>,
     trigger: &CollaborationMessage,
 ) -> Result<CollaborationTaskContext> {
-    let mut stmt = tx.prepare(&format!("SELECT {MESSAGE_COLUMNS} FROM collaboration_messages WHERE room_id=?1 AND sequence<=?2 ORDER BY sequence DESC LIMIT 20")).map_err(storage)?;
+    let mut stmt = tx.prepare(&format!("SELECT {MESSAGE_COLUMNS} FROM collaboration_messages m LEFT JOIN collaboration_mail_message_sources p ON p.message_id=m.id WHERE m.room_id=?1 AND m.sequence<=?2 ORDER BY m.sequence DESC LIMIT 20")).map_err(storage)?;
     let rows = stmt
         .query_map(
             params![trigger.room_id.to_string(), trigger.sequence],
@@ -1353,7 +1428,7 @@ impl OrgStore {
             )
             .map_err(storage)?;
         }
-        let mut stmt = tx.prepare(&format!("SELECT {MESSAGE_COLUMNS} FROM collaboration_messages WHERE expires_at>?1 AND hop<?2 ORDER BY sequence DESC LIMIT 128")).map_err(storage)?;
+        let mut stmt = tx.prepare(&format!("SELECT {MESSAGE_COLUMNS} FROM collaboration_messages m LEFT JOIN collaboration_mail_message_sources p ON p.message_id=m.id WHERE m.expires_at>?1 AND m.hop<?2 ORDER BY m.sequence DESC LIMIT 128")).map_err(storage)?;
         let mut messages = stmt
             .query_map(params![clock, settings.max_turns], StoredMessage::read)
             .map_err(storage)?
@@ -2830,7 +2905,7 @@ mod tests {
             )
             .unwrap();
         org.conn
-            .execute_batch("DROP TRIGGER task_chat_question_provenance_immutable_delete; DROP TRIGGER task_chat_question_provenance_immutable_update; DROP INDEX task_chat_question_suspensions_question; DROP TABLE task_chat_question_suspensions; DROP INDEX task_chat_questions_task; DROP TABLE task_chat_questions; DROP TRIGGER collaboration_chat_question_answer_immutable; DROP TRIGGER collaboration_chat_question_definition_immutable; DROP INDEX collaboration_chat_questions_expiry; DROP INDEX collaboration_chat_questions_room_message; DROP TABLE collaboration_chat_questions; DROP INDEX lead_delegation_children_active; DROP TABLE lead_delegation_children; DROP TABLE lead_delegation_permissions; DROP INDEX organization_department_members_agent; DROP TABLE organization_department_members; DROP TABLE organization_departments; DROP INDEX task_tool_calls_pending; DROP TABLE task_tool_calls; DROP TABLE agent_bus_suspensions; DROP INDEX agent_result_schema_links_schema; DROP TABLE agent_result_schema_links; DROP TABLE agent_result_schema_assignments; DROP INDEX result_collection_documents_task; DROP INDEX task_result_submissions_schema; DROP TABLE result_collection_documents; DROP TABLE task_result_submissions; DROP TABLE task_result_schemas; DROP TRIGGER artifact_task_transfer_immutable_delete; DROP TRIGGER artifact_task_transfer_immutable_update; DROP INDEX artifact_task_transfers_recipient; DROP TABLE artifact_task_transfers; DROP TRIGGER agent_bus_request_immutable_delete; DROP TRIGGER agent_bus_request_response_immutable; DROP TRIGGER agent_bus_request_identity_immutable; DROP INDEX agent_bus_requests_pending_deadline; DROP INDEX agent_bus_requests_task_state; DROP TABLE agent_bus_requests; DROP TRIGGER collaboration_message_owner_immutable_update; DROP TRIGGER collaboration_message_owner_immutable_delete; DROP TABLE collaboration_message_owners; DROP TABLE mailbox_rule_receipt_reservations; DROP INDEX mailbox_rule_uidvalidity_history_rule; DROP TABLE mailbox_rule_uidvalidity_history; DROP TABLE mailbox_rule_receipts; DROP INDEX mailbox_rules_source; DROP INDEX mailbox_rules_room; DROP TABLE mailbox_rules; PRAGMA user_version=29; ",
+            .execute_batch("DROP TRIGGER task_chat_question_provenance_immutable_delete; DROP TRIGGER task_chat_question_provenance_immutable_update; DROP INDEX task_chat_question_suspensions_question; DROP TABLE task_chat_question_suspensions; DROP INDEX task_chat_questions_task; DROP TABLE task_chat_questions; DROP TRIGGER collaboration_chat_question_answer_immutable; DROP TRIGGER collaboration_chat_question_definition_immutable; DROP INDEX collaboration_chat_questions_expiry; DROP INDEX collaboration_chat_questions_room_message; DROP TABLE collaboration_chat_questions; DROP INDEX lead_delegation_children_active; DROP TABLE lead_delegation_children; DROP TABLE lead_delegation_permissions; DROP INDEX organization_department_members_agent; DROP TABLE organization_department_members; DROP TABLE organization_departments; DROP INDEX task_tool_calls_pending; DROP TABLE task_tool_calls; DROP TABLE agent_bus_suspensions; DROP INDEX agent_result_schema_links_schema; DROP TABLE agent_result_schema_links; DROP TABLE agent_result_schema_assignments; DROP INDEX result_collection_documents_task; DROP INDEX task_result_submissions_schema; DROP TABLE result_collection_documents; DROP TABLE task_result_submissions; DROP TABLE task_result_schemas; DROP TRIGGER artifact_task_transfer_immutable_delete; DROP TRIGGER artifact_task_transfer_immutable_update; DROP INDEX artifact_task_transfers_recipient; DROP TABLE artifact_task_transfers; DROP TRIGGER agent_bus_request_immutable_delete; DROP TRIGGER agent_bus_request_response_immutable; DROP TRIGGER agent_bus_request_identity_immutable; DROP INDEX agent_bus_requests_pending_deadline; DROP INDEX agent_bus_requests_task_state; DROP TABLE agent_bus_requests; DROP TRIGGER collaboration_message_owner_immutable_update; DROP TRIGGER collaboration_message_owner_immutable_delete; DROP TABLE collaboration_message_owners; DROP TRIGGER collaboration_mail_source_no_delete; DROP TRIGGER collaboration_mail_source_identity_immutable; DROP TRIGGER collaboration_mail_source_must_match_message; DROP TABLE collaboration_mail_message_sources; DROP TABLE mailbox_rule_receipt_reservations; DROP INDEX mailbox_rule_uidvalidity_history_rule; DROP TABLE mailbox_rule_uidvalidity_history; DROP TABLE mailbox_rule_receipts; DROP INDEX mailbox_rules_source; DROP INDEX mailbox_rules_room; DROP TABLE mailbox_rules; PRAGMA user_version=29; ",
             )
             .unwrap();
         drop(org);

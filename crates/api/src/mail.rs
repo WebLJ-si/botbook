@@ -1,4 +1,4 @@
-//! Admin-only metadata API for default-disabled mailbox rules. No polling or mail connection is performed.
+//! Admin-only metadata API for mailbox rules. It never polls or opens mail connections.
 use super::{ApiError, ApiState, bearer, db};
 use axum::{
     Json, Router,
@@ -7,8 +7,8 @@ use axum::{
     routing::{get, post},
 };
 use botbook_core::{
-    Error, MailCredentialRotation, MailCursorReset, MailRuleCreate as MailRuleConfig, MailRuleView,
-    MailTransport, Secret, Uuid,
+    Error, MailCredentialRotation, MailCursorReset, MailRuleActivation,
+    MailRuleCreate as MailRuleConfig, MailRuleView, MailTransport, Secret, Uuid,
 };
 use serde::Deserialize;
 use utoipa::ToSchema;
@@ -29,6 +29,12 @@ pub(super) struct CreateMailRule {
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct DisableMailRule {
+    expected_revision: u32,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct EnableMailRule {
     expected_revision: u32,
 }
 
@@ -136,6 +142,28 @@ pub(super) async fn disable(
     ))
 }
 
+#[utoipa::path(post,path="/v1/orgs/{org}/mail/rules/{rule}/enable",params(("org"=Uuid,Path),("rule"=Uuid,Path)),request_body=EnableMailRule,responses((status=200,body=MailRuleView),(status=400),(status=401),(status=403),(status=404),(status=409)),security(("bearer"=[])))]
+pub(super) async fn enable(
+    State(state): State<ApiState>,
+    Path((org, rule)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+    body: Result<Json<EnableMailRule>, JsonRejection>,
+) -> Result<Json<MailRuleView>, ApiError> {
+    let revision = body.map_err(|_| Error::InvalidInput)?.0.expected_revision;
+    Ok(Json(
+        db(state.store, org, bearer(&headers)?, move |db, actor| {
+            db.enable_mail_rule(
+                &actor,
+                rule,
+                MailRuleActivation {
+                    expected_revision: revision,
+                },
+            )
+        })
+        .await?,
+    ))
+}
+
 #[utoipa::path(post,path="/v1/orgs/{org}/mail/rules/{rule}/credential/rotate",params(("org"=Uuid,Path),("rule"=Uuid,Path)),request_body=RotateMailCredential,responses((status=200,body=MailRuleView),(status=400),(status=401),(status=403),(status=404),(status=409)),security(("bearer"=[])))]
 pub(super) async fn rotate_credential(
     State(state): State<ApiState>,
@@ -193,6 +221,7 @@ pub(super) fn router() -> Router<ApiState> {
     Router::new()
         .route("/v1/orgs/{org}/mail/rules", get(list).post(create))
         .route("/v1/orgs/{org}/mail/rules/{rule}", get(status))
+        .route("/v1/orgs/{org}/mail/rules/{rule}/enable", post(enable))
         .route("/v1/orgs/{org}/mail/rules/{rule}/disable", post(disable))
         .route(
             "/v1/orgs/{org}/mail/rules/{rule}/credential/rotate",
@@ -422,6 +451,97 @@ mod tests {
             .unwrap()
             .verify_audit()
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn mailbox_rule_activation_requires_explicit_cursor_and_admin() {
+        let fixture = Fixture::new();
+        let reader = fixture.user("activation-reader", Role::Reader, Scope::Read);
+        let app = crate::router(fixture.store.clone());
+        let path = fixture.path();
+        let (created_status, created) = call(
+            &app,
+            "POST",
+            &path,
+            Some(&fixture.owner),
+            Some(fixture.request_body()),
+        )
+        .await;
+        assert_eq!(created_status, StatusCode::CREATED);
+        let rule = created["id"].as_str().unwrap();
+        let enable = format!("{path}/{rule}/enable");
+        assert_eq!(
+            call(
+                &app,
+                "POST",
+                &enable,
+                Some(&reader),
+                Some(json!({"expected_revision":1})),
+            )
+            .await
+            .0,
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            call(
+                &app,
+                "POST",
+                &enable,
+                Some(&fixture.owner),
+                Some(json!({"expected_revision":1})),
+            )
+            .await
+            .0,
+            StatusCode::BAD_REQUEST,
+            "activation must not invent a UID epoch or backlog policy"
+        );
+
+        let reset = format!("{path}/{rule}/cursor/reset");
+        let (reset_status, seeded) = call(
+            &app,
+            "POST",
+            &reset,
+            Some(&fixture.owner),
+            Some(json!({
+                "expected_revision": 1,
+                "expected_uidvalidity": null,
+                "expected_uid": 0,
+                "source_host": "imap.example.test",
+                "source_port": 993,
+                "source_mailbox": "INBOX",
+                "source_username": "robot@example.test",
+                "new_uidvalidity": 77,
+                "new_cursor_uid": 12
+            })),
+        )
+        .await;
+        assert_eq!(reset_status, StatusCode::OK);
+        let (enabled_status, enabled) = call(
+            &app,
+            "POST",
+            &enable,
+            Some(&fixture.owner),
+            Some(json!({"expected_revision":seeded["revision"]})),
+        )
+        .await;
+        assert_eq!(enabled_status, StatusCode::OK);
+        assert_eq!(enabled["enabled"], true);
+        assert_eq!(enabled["revision"], 3);
+        assert_eq!(enabled["cursor_uidvalidity"], 77);
+        assert_eq!(enabled["cursor_uid"], 12);
+        assert!(enabled.get("credential").is_none());
+        assert_eq!(
+            call(
+                &app,
+                "POST",
+                &enable,
+                Some(&fixture.owner),
+                Some(json!({"expected_revision":2})),
+            )
+            .await
+            .0,
+            StatusCode::CONFLICT
+        );
     }
 
     #[tokio::test]

@@ -80,6 +80,11 @@ pub enum CollaborationAuthor {
     Human {
         user_id: Uuid,
     },
+    /// Untrusted inbound content received under an explicitly configured mailbox rule.
+    Mail {
+        rule_id: Uuid,
+        configured_by: Uuid,
+    },
     Agent {
         agent_id: Uuid,
         task_id: Uuid,

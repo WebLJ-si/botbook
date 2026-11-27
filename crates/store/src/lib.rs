@@ -42,7 +42,7 @@ pub use botbook_core::MailReceiptReservationStatus;
 pub use mail::MailReceiptWrite;
 pub use tools::TaskToolCheckpoint;
 
-const SCHEMA_VERSION: i64 = 41;
+const SCHEMA_VERSION: i64 = 43;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -60,7 +60,7 @@ fn uuid(value: String) -> Result<Uuid> {
 /// Fail closed when the user_version collides with known standalone phase migration branches.
 /// Fingerprints use table columns plus named migration indexes/triggers rather than SQL text formatting.
 fn validate_f3_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
-    if !(36..=38).contains(&version) && !(40..=41).contains(&version) {
+    if !(36..=38).contains(&version) && !(40..=43).contains(&version) {
         return Ok(());
     }
     fn columns(conn: &Connection, table: &str, expected: &[&str]) -> Result<bool> {
@@ -163,6 +163,34 @@ fn validate_f3_migration_lineage(conn: &Connection, version: i64) -> Result<()> 
             "removed_at",
         ],
     )? && named_objects(conn, &[("index", "lead_delegation_children_active")])?;
+    let mail_receipt_columns: &[&str] = if version >= 42 {
+        &[
+            "rule_id",
+            "uidvalidity",
+            "uid",
+            "body_sha256",
+            "message_size_bytes",
+            "reason",
+            "outcome",
+            "message_id",
+            "task_id",
+            "received_at",
+            "rule_revision",
+        ]
+    } else {
+        &[
+            "rule_id",
+            "uidvalidity",
+            "uid",
+            "body_sha256",
+            "message_size_bytes",
+            "reason",
+            "outcome",
+            "message_id",
+            "task_id",
+            "received_at",
+        ]
+    };
     let mail = table(
         conn,
         "mailbox_rules",
@@ -185,39 +213,26 @@ fn validate_f3_migration_lineage(conn: &Connection, version: i64) -> Result<()> 
             "created_at",
             "updated_at",
         ],
-    )? && table(
-        conn,
-        "mailbox_rule_receipts",
-        &[
-            "rule_id",
-            "uidvalidity",
-            "uid",
-            "body_sha256",
-            "message_size_bytes",
-            "reason",
-            "outcome",
-            "message_id",
-            "task_id",
-            "received_at",
-        ],
-    )? && table(
-        conn,
-        "mailbox_rule_uidvalidity_history",
-        &[
-            "rule_id",
-            "uidvalidity",
-            "created_by",
-            "reason",
-            "created_at",
-        ],
-    )? && named_objects(
-        conn,
-        &[
-            ("index", "mailbox_rules_room"),
-            ("index", "mailbox_rules_source"),
-            ("index", "mailbox_rule_uidvalidity_history_rule"),
-        ],
-    )?;
+    )? && table(conn, "mailbox_rule_receipts", mail_receipt_columns)?
+        && table(
+            conn,
+            "mailbox_rule_uidvalidity_history",
+            &[
+                "rule_id",
+                "uidvalidity",
+                "created_by",
+                "reason",
+                "created_at",
+            ],
+        )?
+        && named_objects(
+            conn,
+            &[
+                ("index", "mailbox_rules_room"),
+                ("index", "mailbox_rules_source"),
+                ("index", "mailbox_rule_uidvalidity_history_rule"),
+            ],
+        )?;
     let mail_reservations = table(
         conn,
         "mailbox_rule_receipt_reservations",
@@ -231,6 +246,35 @@ fn validate_f3_migration_lineage(conn: &Connection, version: i64) -> Result<()> 
             "expected_uidvalidity",
             "expected_cursor_uid",
             "reserved_at",
+        ],
+    )?;
+    let mail_task_revision = table(
+        conn,
+        "mailbox_rule_receipts",
+        &[
+            "rule_id",
+            "uidvalidity",
+            "uid",
+            "body_sha256",
+            "message_size_bytes",
+            "reason",
+            "outcome",
+            "message_id",
+            "task_id",
+            "received_at",
+            "rule_revision",
+        ],
+    )?;
+    let mail_message_sources = table(
+        conn,
+        "collaboration_mail_message_sources",
+        &["message_id", "rule_id", "configured_by", "created_at"],
+    )? && named_objects(
+        conn,
+        &[
+            ("trigger", "collaboration_mail_source_must_match_message"),
+            ("trigger", "collaboration_mail_source_identity_immutable"),
+            ("trigger", "collaboration_mail_source_no_delete"),
         ],
     )?;
     let chat_marker = object(conn, "table", "collaboration_chat_questions")?
@@ -270,6 +314,26 @@ fn validate_f3_migration_lineage(conn: &Connection, version: i64) -> Result<()> 
         38 => result && chat && delegation && !task_questions,
         40 => result && chat && delegation && task_questions && mail,
         41 => result && chat && delegation && task_questions && mail && mail_reservations,
+        42 => {
+            result
+                && chat
+                && delegation
+                && task_questions
+                && mail
+                && mail_reservations
+                && mail_task_revision
+                && !mail_message_sources
+        }
+        43 => {
+            result
+                && chat
+                && delegation
+                && task_questions
+                && mail
+                && mail_reservations
+                && mail_task_revision
+                && mail_message_sources
+        }
         _ => true,
     };
     if compatible {
@@ -627,6 +691,16 @@ impl OrgStore {
             if current < 41 {
                 tx.execute_batch(include_str!(
                     "../migrations/041-mailbox-receipt-reservations.sql"
+                ))
+                .map_err(storage)?;
+            }
+            if current < 42 {
+                tx.execute_batch(include_str!("../migrations/042-mailbox-task-revision.sql"))
+                    .map_err(storage)?;
+            }
+            if current < 43 {
+                tx.execute_batch(include_str!(
+                    "../migrations/043-collaboration-mail-message-source.sql"
                 ))
                 .map_err(storage)?;
             }
@@ -1337,7 +1411,7 @@ fn audit(tx: &Transaction<'_>, actor: &str, action: &str, target: &str) -> Resul
     .map_err(storage)?;
     Ok(())
 }
-fn event(tx: &Transaction<'_>, task: Uuid, kind: &str, data: &str) -> Result<()> {
+pub(crate) fn event(tx: &Transaction<'_>, task: Uuid, kind: &str, data: &str) -> Result<()> {
     tx.execute(
         "INSERT INTO events(task_id,kind,data) VALUES (?1,?2,?3)",
         params![task.to_string(), kind, data],
@@ -1665,6 +1739,10 @@ mod tests {
         fn mailbox_reservation_schema(conn: &Connection) {
             conn.execute_batch("CREATE TABLE mailbox_rule_receipt_reservations(rule_id,uidvalidity,uid,body_sha256,message_size_bytes,expected_revision,expected_uidvalidity,expected_cursor_uid,reserved_at);").unwrap();
         }
+        fn mailbox_task_revision_schema(conn: &Connection) {
+            conn.execute_batch("ALTER TABLE mailbox_rule_receipts ADD COLUMN rule_revision;")
+                .unwrap();
+        }
 
         let v35 = base();
         assert!(validate_f3_migration_lineage(&v35, 35).is_ok());
@@ -1730,6 +1808,20 @@ mod tests {
         ));
         mailbox_reservation_schema(&incomplete41);
         assert!(validate_f3_migration_lineage(&incomplete41, 41).is_ok());
+
+        let incomplete42 = base();
+        result_schema(&incomplete42);
+        chat_schema(&incomplete42);
+        delegation_schema(&incomplete42);
+        question_tools_schema(&incomplete42);
+        mailbox_schema(&incomplete42);
+        mailbox_reservation_schema(&incomplete42);
+        assert!(matches!(
+            validate_f3_migration_lineage(&incomplete42, 42),
+            Err(Error::MigrationCompatibility)
+        ));
+        mailbox_task_revision_schema(&incomplete42);
+        assert!(validate_f3_migration_lineage(&incomplete42, 42).is_ok());
 
         let wrong = base();
         wrong.execute_batch("CREATE TABLE agent_result_schema_assignments(agent_id,revision,updated_by); CREATE TABLE agent_result_schema_links(agent_id,schema_id); CREATE INDEX agent_result_schema_links_schema ON agent_result_schema_links(schema_id,agent_id);").unwrap();

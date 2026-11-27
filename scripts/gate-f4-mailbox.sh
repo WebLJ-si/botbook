@@ -10,11 +10,11 @@ in-memory io-imap protocol bounds, and a local generated-CA TLS handshake
 fixture. The TLS fixture binds only to loopback, uses synthetic credentials,
 and does not FETCH, persist mailbox data, or dispatch tasks. This is not the F4
 phase gate and does not verify an IMAP poller, MIME parsing, mail-to-task
-dispatch, SMTP, or live mailbox compatibility.
+production polling/fetch orchestration, SMTP, or live mailbox compatibility.
 
 Options:
   --help        Show this help without invoking Cargo.
-  --check-only  Verify the twenty-six expected Rust test selectors without invoking
+  --check-only  Verify the twenty-nine expected Rust test selectors without invoking
                 Cargo. Rust verification remains NOT DONE.
 
 Run mode requires MAILBOX_GATE_MIN_FREE_KB available disk space (default
@@ -43,6 +43,8 @@ check_selector() {
 }
 
 if ! check_selector crates/store/src/mail.rs mail_rule_is_default_off_encrypted_bound_to_org_and_admin_scoped \
+    || ! check_selector crates/store/src/mail.rs mail_activation_requires_explicit_cursor_and_worker_secret_is_currently_authorized \
+    || ! check_selector crates/store/src/mail.rs mail_dispatch_is_atomic_single_owner_idempotent_revision_revocable_digest_bound_and_mail_provenance_safe \
     || ! check_selector crates/store/src/mail.rs disable_revokes_ciphertext_and_cursor_receipts_are_bounded_and_idempotent \
     || ! check_selector crates/store/src/mail.rs oversize_rejection_hash_size_and_cursor_commit_atomically_and_replay_once \
     || ! check_selector crates/store/src/mail.rs parser_receipts_are_metadata_only_atomic_and_idempotent \
@@ -50,9 +52,10 @@ if ! check_selector crates/store/src/mail.rs mail_rule_is_default_off_encrypted_
     || ! check_selector crates/store/src/mail.rs mail_uidvalidity_reset_is_admin_source_revision_and_epoch_bound \
     || ! check_selector crates/store/src/mail.rs mail_receipt_reservation_replays_across_restart_and_finalizes_with_cursor_atomically \
     || ! check_selector crates/api/src/mail.rs mailbox_rule_routes_are_admin_only_default_off_and_never_return_credentials \
+    || ! check_selector crates/api/src/mail.rs mailbox_rule_activation_requires_explicit_cursor_and_admin \
     || ! check_selector crates/api/src/mail.rs mail_credential_rotation_is_admin_only_and_write_only \
     || ! check_selector crates/api/src/mail.rs mail_rule_cursor_reset_is_admin_revision_and_source_bound \
-    || ! check_selector crates/store/src/routes.rs migration_22_to_41_restores_route_indexes_and_all_f3_tables \
+    || ! check_selector crates/store/src/routes.rs migration_22_to_43_restores_route_indexes_and_all_f3_tables \
     || ! check_selector crates/store/src/lib.rs f3_lineage_fingerprint_fails_closed_on_sibling_migration_collisions \
     || ! check_selector crates/drivers/tests/imap_protocol_preflight.rs io_imap_capability_discovery_uses_scripted_greeting_without_opening_network \
     || ! check_selector crates/drivers/tests/imap_protocol_preflight.rs io_imap_fetch_literal_over_limit_errors_before_body_yield \
@@ -74,9 +77,9 @@ if ! check_selector crates/store/src/mail.rs mail_rule_is_default_off_encrypted_
 fi
 
 if [ "$check_only" -eq 1 ]; then
-    printf '%s\n' 'PASS: all twenty-six mailbox reservation, migration-lineage, io-imap, TLS, and bounded-parser selectors are present.'
+    printf '%s\n' 'PASS: all twenty-nine mailbox activation, dispatch, reservation, migration-lineage, io-imap, TLS, and bounded-parser selectors are present.'
     printf '%s\n' 'Rust verification: NOT DONE (selector presence only; Cargo was not invoked).'
-    printf '%s\n' 'F4 mail intake remains NOT DONE: no poller, MIME decoding, atomic dispatch, SMTP, or live/test-server mailbox behavior.'
+    printf '%s\n' 'F4 mail intake remains NOT DONE: no production IMAP poller/fetch orchestration, full MIME decoding, SMTP, or end-to-end local test-server delivery.'
     exit 0
 fi
 
@@ -88,12 +91,14 @@ esac
 if [ "$available_kb" -lt "$minimum_kb" ]; then
     printf 'COULD NOT TEST: %s KiB free is below the %s KiB mailbox gate threshold; Cargo was not invoked.\n' "$available_kb" "$minimum_kb" >&2
     printf '%s\n' 'Rust verification: NOT DONE.' >&2
-    printf '%s\n' 'F4 mail intake remains NOT DONE: no poller, IMAP session, MIME parsing, atomic dispatch, SMTP, or test server.' >&2
+    printf '%s\n' 'F4 mail intake remains NOT DONE: no production IMAP poller/fetch orchestration, full MIME decoding, SMTP, or end-to-end local test-server delivery.' >&2
     exit 1
 fi
 
 cd "$repo_root"
 cargo test -p botbook-store mail_rule_is_default_off_encrypted_bound_to_org_and_admin_scoped
+cargo test -p botbook-store mail_activation_requires_explicit_cursor_and_worker_secret_is_currently_authorized
+cargo test -p botbook-store mail_dispatch_is_atomic_single_owner_idempotent_revision_revocable_digest_bound_and_mail_provenance_safe
 cargo test -p botbook-store disable_revokes_ciphertext_and_cursor_receipts_are_bounded_and_idempotent
 cargo test -p botbook-store oversize_rejection_hash_size_and_cursor_commit_atomically_and_replay_once
 cargo test -p botbook-store parser_receipts_are_metadata_only_atomic_and_idempotent
@@ -101,9 +106,10 @@ cargo test -p botbook-store mail_credential_rotation_is_revision_bound_encrypted
 cargo test -p botbook-store mail_uidvalidity_reset_is_admin_source_revision_and_epoch_bound
 cargo test -p botbook-store mail_receipt_reservation_replays_across_restart_and_finalizes_with_cursor_atomically
 cargo test -p botbook-api mailbox_rule_routes_are_admin_only_default_off_and_never_return_credentials
+cargo test -p botbook-api mailbox_rule_activation_requires_explicit_cursor_and_admin
 cargo test -p botbook-api mail_credential_rotation_is_admin_only_and_write_only
 cargo test -p botbook-api mail_rule_cursor_reset_is_admin_revision_and_source_bound
-cargo test -p botbook-store migration_22_to_41_restores_route_indexes_and_all_f3_tables
+cargo test -p botbook-store migration_22_to_43_restores_route_indexes_and_all_f3_tables
 cargo test -p botbook-store f3_lineage_fingerprint_fails_closed_on_sibling_migration_collisions
 cargo test -p botbook-drivers io_imap_capability_discovery_uses_scripted_greeting_without_opening_network
 cargo test -p botbook-drivers io_imap_fetch_literal_over_limit_errors_before_body_yield
@@ -121,5 +127,5 @@ cargo test -p botbook-core mail_parser_rejects_invalid_utf8_and_control_characte
 cargo test -p botbook-core mail_parser_rejects_missing_separator_and_malformed_header_lines
 
 printf '%s\n' 'PASS: focused mailbox metadata contract selectors completed.'
-printf '%s\n' 'Rust verification: PARTIAL; workspace fmt, Clippy, tests, cargo-deny, and scripts/gate-f4.sh remain required.'
-printf '%s\n' 'F4 mail intake remains NOT DONE: no poller, MIME decoding, atomic dispatch, SMTP, or live/test-server mailbox behavior.'
+printf '%s\n' 'Rust verification: focused mailbox selectors passed; workspace checks are recorded separately; full scripts/gate-f4.sh remains required.'
+printf '%s\n' 'F4 remains PARTIAL: atomic store dispatch is covered; no production poller, full MIME decoding, SMTP, or local end-to-end FETCH-to-task server test exists.'
