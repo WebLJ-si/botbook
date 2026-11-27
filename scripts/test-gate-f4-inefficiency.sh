@@ -1,0 +1,39 @@
+#!/bin/sh
+set -eu
+
+repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+gate="$repo_root/scripts/gate-f4-inefficiency.sh"
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/gate-f4-inefficiency.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT HUP INT TERM
+
+mkdir -p "$tmp/bin" "$tmp/repo/crates/store/src" "$tmp/repo/crates/api/src"
+cat >"$tmp/bin/cargo" <<'EOF'
+#!/bin/sh
+printf 'cargo invoked\n' >>"$CARGO_MARKER"
+exit 91
+EOF
+chmod +x "$tmp/bin/cargo"
+export PATH="$tmp/bin:$PATH"
+export CARGO_MARKER="$tmp/cargo-called"
+export INEFFICIENCY_GATE_REPO_ROOT="$tmp/repo"
+
+"$gate" --help >/dev/null
+cat >"$tmp/repo/crates/store/src/inefficiency.rs" <<'EOF'
+fn synthetic_repeating_agent_near_duplicate_inputs_are_observed_without_action() {}
+fn repeated_failures_and_oversized_inputs_are_metadata_only_and_observe_only() {}
+fn inefficiency_sample_is_capped_and_marks_truncation() {}
+EOF
+cat >"$tmp/repo/crates/api/src/usage.rs" <<'EOF'
+fn inefficiency_report_is_admin_only_and_never_exposes_task_content() {}
+EOF
+"$gate" --check-only >/dev/null
+[ ! -e "$CARGO_MARKER" ] || { printf '%s\n' 'FAIL: check-only invoked Cargo.' >&2; exit 1; }
+
+sed -i.bak '/fn synthetic_repeating_agent_near_duplicate_inputs_are_observed_without_action()/d' "$tmp/repo/crates/store/src/inefficiency.rs"
+if "$gate" --check-only >"$tmp/missing-selector-output" 2>&1; then
+    printf '%s\n' 'FAIL: missing selector unexpectedly passed preflight.' >&2
+    exit 1
+fi
+grep -Fq 'MISSING SELECTOR: synthetic_repeating_agent_near_duplicate_inputs_are_observed_without_action' "$tmp/missing-selector-output"
+[ ! -e "$CARGO_MARKER" ] || { printf '%s\n' 'FAIL: selector failure invoked Cargo.' >&2; exit 1; }
+printf '%s\n' 'PASS: inefficiency gate help/check-only/fail-closed selector fixture.'

@@ -14,6 +14,9 @@ const MAX_SAMPLE: i64 = 200;
 const MAX_INPUT_BYTES: usize = 2048;
 const MAX_SIGNAL_GROUPS: usize = 10;
 const MAX_TASK_IDS_PER_SIGNAL: usize = 8;
+const MIN_NEAR_DUPLICATE_TOKENS: usize = 4;
+const NEAR_DUPLICATE_SIMILARITY_NUMERATOR: usize = 4;
+const NEAR_DUPLICATE_SIMILARITY_DENOMINATOR: usize = 5;
 type HmacSha256 = Hmac<Sha256>;
 
 impl OrgStore {
@@ -61,6 +64,7 @@ impl OrgStore {
 
         let mut repeated_inputs: BTreeMap<Vec<u8>, Vec<botbook_core::Uuid>> = BTreeMap::new();
         let mut repeated_failures: BTreeMap<String, Vec<botbook_core::Uuid>> = BTreeMap::new();
+        let mut normalized_inputs = Vec::with_capacity(sample.len());
         for (id, input, input_bytes, state, error_key) in &sample {
             if usize::try_from(*input_bytes).is_ok_and(|n| n <= MAX_INPUT_BYTES) {
                 let normalized = input
@@ -78,6 +82,9 @@ impl OrgStore {
                         .or_default()
                         .push(*id);
                 }
+                normalized_inputs.push((!normalized.is_empty()).then_some(normalized));
+            } else {
+                normalized_inputs.push(None);
             }
             if state == "failed"
                 && let Some(key) = error_key.as_ref().filter(|key| !key.is_empty())
@@ -91,6 +98,9 @@ impl OrgStore {
         }
         for ids in repeated_failures.into_values().filter(|ids| ids.len() > 1) {
             signals.push(signal(InefficiencySignalKind::RepeatedFailure, ids));
+        }
+        for ids in near_duplicate_groups(&sample, &normalized_inputs) {
+            signals.push(signal(InefficiencySignalKind::NearDuplicateInput, ids));
         }
         signals.sort_by(|a, b| {
             b.count
@@ -109,6 +119,91 @@ impl OrgStore {
     }
 }
 
+/// Compares only bounded, in-memory word bigrams. The 200-task sample gives at most
+/// 19,900 comparisons; each input is capped at 2 KiB. Similarity is a provisional
+/// deterministic heuristic, not a policy threshold or an automated action.
+fn near_duplicate_groups(
+    sample: &[(botbook_core::Uuid, String, i64, String, Option<String>)],
+    normalized_inputs: &[Option<String>],
+) -> Vec<Vec<botbook_core::Uuid>> {
+    let shingles: Vec<Option<Vec<(String, String)>>> = normalized_inputs
+        .iter()
+        .map(|input| {
+            let input = input.as_deref()?;
+            let tokens: Vec<_> = input.split_whitespace().collect();
+            if tokens.len() < MIN_NEAR_DUPLICATE_TOKENS {
+                return None;
+            }
+            let mut pairs: Vec<_> = tokens
+                .windows(2)
+                .map(|pair| (pair[0].to_owned(), pair[1].to_owned()))
+                .collect();
+            pairs.sort_unstable();
+            pairs.dedup();
+            Some(pairs)
+        })
+        .collect();
+    let mut edges = vec![Vec::new(); sample.len()];
+    for left in 0..sample.len() {
+        let Some(left_shingles) = shingles[left].as_ref() else {
+            continue;
+        };
+        for right in (left + 1)..sample.len() {
+            if normalized_inputs[left] == normalized_inputs[right] {
+                continue;
+            }
+            let Some(right_shingles) = shingles[right].as_ref() else {
+                continue;
+            };
+            if similar_shingles(left_shingles, right_shingles) {
+                edges[left].push(right);
+                edges[right].push(left);
+            }
+        }
+    }
+
+    let mut visited = vec![false; sample.len()];
+    let mut groups = Vec::new();
+    for start in 0..sample.len() {
+        if visited[start] || edges[start].is_empty() {
+            continue;
+        }
+        let mut stack = vec![start];
+        let mut group = Vec::new();
+        visited[start] = true;
+        while let Some(index) = stack.pop() {
+            group.push(sample[index].0);
+            for neighbor in edges[index].iter().copied() {
+                if !visited[neighbor] {
+                    visited[neighbor] = true;
+                    stack.push(neighbor);
+                }
+            }
+        }
+        groups.push(group);
+    }
+    groups
+}
+
+fn similar_shingles(left: &[(String, String)], right: &[(String, String)]) -> bool {
+    let (mut left_index, mut right_index, mut intersection) = (0, 0, 0);
+    while left_index < left.len() && right_index < right.len() {
+        match left[left_index].cmp(&right[right_index]) {
+            std::cmp::Ordering::Less => left_index += 1,
+            std::cmp::Ordering::Greater => right_index += 1,
+            std::cmp::Ordering::Equal => {
+                intersection += 1;
+                left_index += 1;
+                right_index += 1;
+            }
+        }
+    }
+    let union = left.len() + right.len() - intersection;
+    union > 0
+        && intersection * NEAR_DUPLICATE_SIMILARITY_DENOMINATOR
+            >= union * NEAR_DUPLICATE_SIMILARITY_NUMERATOR
+}
+
 fn signal(kind: InefficiencySignalKind, ids: Vec<botbook_core::Uuid>) -> InefficiencySignal {
     let count = u32::try_from(ids.len()).unwrap_or(u32::MAX);
     InefficiencySignal {
@@ -122,7 +217,7 @@ fn signal(kind: InefficiencySignalKind, ids: Vec<botbook_core::Uuid>) -> Ineffic
 mod tests {
     use super::*;
     use crate::Store;
-    use botbook_core::{Error, Secret};
+    use botbook_core::{DriverKind, EnqueueRequest, Error, Execution, Secret};
 
     #[test]
     fn repeated_failures_and_oversized_inputs_are_metadata_only_and_observe_only() {
@@ -196,5 +291,79 @@ mod tests {
         assert_eq!(report.signals.len(), 1);
         assert_eq!(report.signals[0].count, MAX_SAMPLE as u32);
         assert_eq!(report.signals[0].task_ids.len(), MAX_TASK_IDS_PER_SIGNAL);
+    }
+
+    #[test]
+    fn synthetic_repeating_agent_near_duplicate_inputs_are_observed_without_action() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::new(directory.path()).unwrap();
+        let (org, token) = store
+            .bootstrap(
+                "Near duplicate detector",
+                "owner",
+                &Secret::new("fixture owner password".into()),
+            )
+            .unwrap();
+        let mut db = store.open(org).unwrap();
+        let actor = db.authenticate(&token).unwrap();
+        let profile = db
+            .create_profile(&actor, "repeat-agent-profile", DriverKind::Mock, false)
+            .unwrap();
+        let agent = db
+            .create_agent(&actor, "synthetic-repeating-agent", profile.id)
+            .unwrap();
+        let first_text = "summarize the quarterly invoice status for the finance team";
+        let second_text = "summarize the quarterly invoice status for the finance team today";
+        let unrelated_text = "rotate the staging database credentials after deployment";
+        let first = db
+            .enqueue_request(
+                &actor,
+                &EnqueueRequest {
+                    input: first_text,
+                    shared: false,
+                    approval: false,
+                    key: "repeat-agent-1",
+                    execution: &Execution::Agent,
+                    agent_id: Some(agent.id),
+                    session_id: None,
+                    channel_id: None,
+                },
+            )
+            .unwrap();
+        let second = db
+            .enqueue_request(
+                &actor,
+                &EnqueueRequest {
+                    input: second_text,
+                    shared: false,
+                    approval: false,
+                    key: "repeat-agent-2",
+                    execution: &Execution::Agent,
+                    agent_id: Some(agent.id),
+                    session_id: None,
+                    channel_id: None,
+                },
+            )
+            .unwrap();
+        db.enqueue(&actor, unrelated_text, false, false, "other-agent")
+            .unwrap();
+        let audit_before_report = db.verify_audit().unwrap();
+
+        let report = db.inefficiency_report(&actor).unwrap();
+        let near_duplicate = report
+            .signals
+            .iter()
+            .find(|signal| matches!(signal.kind, InefficiencySignalKind::NearDuplicateInput))
+            .unwrap();
+        assert_eq!(near_duplicate.count, 2);
+        assert_eq!(near_duplicate.task_ids.len(), 2);
+        assert!(near_duplicate.task_ids.contains(&first.id));
+        assert!(near_duplicate.task_ids.contains(&second.id));
+        let response = serde_json::to_string(&report).unwrap();
+        assert!(!response.contains("quarterly invoice"));
+        assert!(!response.contains("staging database"));
+        assert_eq!(db.task(&actor, first.id).unwrap().state, "queued");
+        assert_eq!(db.task(&actor, second.id).unwrap().state, "queued");
+        assert_eq!(db.verify_audit().unwrap(), audit_before_report);
     }
 }

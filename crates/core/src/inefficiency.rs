@@ -7,6 +7,7 @@ use utoipa::ToSchema;
 #[serde(rename_all = "snake_case")]
 pub enum InefficiencySignalKind {
     RepeatedInput,
+    NearDuplicateInput,
     RepeatedFailure,
 }
 
