@@ -94,3 +94,19 @@ verification. It only creates local `sendMessage` JSON values from the shared
 text fallback and the existing text chunker; no Telegram request, artifact
 resolution, persisted-message delivery wiring, token, or extension smoke is
 included.
+
+## Telegram adapter verification on this branch
+
+On commit `b858e2d`, the four Telegram selectors, `cargo fmt --all -- --check`,
+workspace Clippy (`-D warnings`), `cargo test --workspace`, and `cargo deny
+check` passed. The inherited `scripts/gate-f3.sh` passed selectors,
+`check-core.sh`, and process smokes with exit 0. `scripts/gate-f5.sh --run`
+passed all four focused gates, `check-core.sh`, and process smokes, then exited
+1 only after printing the F5 NOT DONE matrix. `scripts/test-gate-f5.sh`,
+`--check-only`, shell syntax, direct rustfmt checks, and `git diff --check`
+passed. Cargo-deny exited 0 with existing duplicate-crate and unmatched
+license warnings. Verification reused the idle F4 warm target cache with one
+Cargo job and incremental/debug data disabled; free disk stayed above 9 GiB.
+The temporary target symlink was removed. No Telegram request, credential,
+artifact resolution, channel activation, Docker operation, or extension smoke
+was run.
