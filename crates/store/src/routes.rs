@@ -1182,7 +1182,7 @@ mod tests {
     }
 
     #[test]
-    fn migration_22_to_43_restores_route_indexes_and_all_f3_tables() {
+    fn migration_22_to_44_restores_route_indexes_and_all_f3_tables() {
         let (_dir, store, org_id, token) = crate::tests::fixture();
         let mut org = store.open(org_id).unwrap();
         let actor = org.authenticate(&token).unwrap();
@@ -1235,7 +1235,7 @@ mod tests {
             .conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 43);
+        assert_eq!(version, 44);
         let mail_tables: i64 = migrated
             .conn
             .query_row(
@@ -1355,7 +1355,7 @@ mod tests {
             .conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 43);
+        assert_eq!(version, 44);
         let task_question_tables: i64 = restarted.conn.query_row(
             "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('task_chat_questions','task_chat_question_suspensions')",
             [], |row| row.get(0),

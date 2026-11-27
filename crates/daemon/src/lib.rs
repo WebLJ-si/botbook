@@ -85,6 +85,7 @@ pub fn initialize(
 pub mod channel_supervisor;
 pub mod collaboration_worker;
 pub mod diagnostic_worker;
+pub mod mailbox_worker;
 
 /// Install in executable entry points only. Never format a panic's untrusted payload.
 pub fn install_panic_diagnostics(store: &Store) {

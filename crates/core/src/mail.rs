@@ -7,6 +7,8 @@ use thiserror::Error;
 
 /// Maximum full message size accepted by the pure metadata/body parser.
 pub const MAX_BOUNDED_MAIL_INPUT_BYTES: usize = 256 * 1024;
+/// Maximum complete raw message retained by the mail intake hashing boundary.
+pub const MAX_BOUNDED_MAIL_HASH_BYTES: usize = 8 * 1024 * 1024;
 /// Maximum header block, excluding the separating CRLF pair.
 pub const MAX_BOUNDED_MAIL_HEADER_BYTES: usize = 16 * 1024;
 /// Maximum total body bytes returned by the parser.
@@ -83,6 +85,8 @@ impl UntrustedMailText {
 pub enum MailParseError {
     #[error("message exceeds the parser input limit")]
     InputTooLarge,
+    #[error("message exceeds the raw fingerprint limit")]
+    FingerprintTooLarge,
     #[error("header block exceeds the parser limit")]
     HeaderTooLarge,
     #[error("message is missing its CRLF header/body separator")]
@@ -109,6 +113,16 @@ pub enum MailParseError {
     InvalidTextEncoding,
     #[error("message body contains an invalid line ending or control character")]
     InvalidBodyText,
+}
+
+/// Fingerprint complete raw bytes only while they are within the mail intake hash cap.
+/// The returned digest is tied to exactly the supplied bytes; callers must not truncate first.
+pub fn bounded_raw_mail_fingerprint(raw: &[u8]) -> Result<(u32, [u8; 32]), MailParseError> {
+    if raw.len() > MAX_BOUNDED_MAIL_HASH_BYTES {
+        return Err(MailParseError::FingerprintTooLarge);
+    }
+    let size = u32::try_from(raw.len()).map_err(|_| MailParseError::FingerprintTooLarge)?;
+    Ok((size, Sha256::digest(raw).into()))
 }
 
 /// Parse a capped raw message into an allowlisted metadata set and bounded UTF-8 `text/plain`.
@@ -671,6 +685,21 @@ mod parser_tests {
         assert_parse_error(
             b" folded without a parent\r\n\r\nbody",
             MailParseError::MalformedHeaders,
+        );
+    }
+
+    #[test]
+    fn bounded_raw_mail_fingerprint_binds_exact_bytes_and_rejects_over_cap() {
+        let first = b"complete raw mail A";
+        let changed = b"complete raw mail B";
+        let (size, digest) = bounded_raw_mail_fingerprint(first).unwrap();
+        assert_eq!(size, u32::try_from(first.len()).unwrap());
+        assert_ne!(digest, bounded_raw_mail_fingerprint(changed).unwrap().1);
+
+        let over_cap = vec![0; MAX_BOUNDED_MAIL_HASH_BYTES + 1];
+        assert_eq!(
+            bounded_raw_mail_fingerprint(&over_cap),
+            Err(MailParseError::FingerprintTooLarge)
         );
     }
 }

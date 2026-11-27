@@ -6,7 +6,7 @@ gate="$repo_root/scripts/gate-f4-mailbox.sh"
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/gate-f4-mailbox.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
 
-mkdir -p "$tmp/bin" "$tmp/repo/crates/store/src" "$tmp/repo/crates/api/src" "$tmp/repo/crates/store" "$tmp/repo/crates/drivers/tests" "$tmp/repo/crates/core/src"
+mkdir -p "$tmp/bin" "$tmp/repo/crates/store/src" "$tmp/repo/crates/api/src" "$tmp/repo/crates/store" "$tmp/repo/crates/drivers/tests" "$tmp/repo/crates/core/src" "$tmp/repo/crates/daemon/src"
 cat >"$tmp/bin/cargo" <<'EOF'
 #!/bin/sh
 printf 'cargo invoked\n' >>"$CARGO_MARKER"
@@ -37,7 +37,7 @@ fn mail_credential_rotation_is_admin_only_and_write_only() {}
 fn mail_rule_cursor_reset_is_admin_revision_and_source_bound() {}
 EOF
 cat >"$tmp/repo/crates/store/src/routes.rs" <<'EOF'
-fn migration_22_to_43_restores_route_indexes_and_all_f3_tables() {}
+fn migration_22_to_44_restores_route_indexes_and_all_f3_tables() {}
 EOF
 cat >"$tmp/repo/crates/store/src/lib.rs" <<'EOF'
 fn f3_lineage_fingerprint_fails_closed_on_sibling_migration_collisions() {}
@@ -61,10 +61,24 @@ fn mail_parser_rejects_multipart_and_attachment_messages() {}
 fn mail_parser_rejects_transfer_encodings_and_unknown_charsets() {}
 fn mail_parser_rejects_invalid_utf8_and_control_characters() {}
 fn mail_parser_rejects_missing_separator_and_malformed_header_lines() {}
+fn bounded_raw_mail_fingerprint_binds_exact_bytes_and_rejects_over_cap() {}
+EOF
+cat >"$tmp/repo/crates/daemon/src/mailbox_worker.rs" <<'EOF'
+fn bounded_bytes_rejects_before_appending_over_limit_chunks() {}
+fn protocol_budget_bounds_single_reads_and_cumulative_handshake_bytes() {}
+fn parser_failures_map_to_bounded_receipt_categories() {}
+fn cancel_drops_inflight_transport_future_before_worker_returns() {}
+fn uid_search_rejects_cursor_replay_duplicates_and_unbounded_batches() {}
+fn timeout_drops_an_inflight_protocol_operation() {}
+fn already_stopped_supervisor_exits_without_opening_a_rule_or_transport() {}
+fn scripted_transport_delivers_one_uid_and_advances_only_after_atomic_commit() {}
+fn revoked_rule_after_fetch_is_revalidated_before_receipt_write() {}
+fn malformed_message_is_terminally_rejected_without_creating_a_task() {}
+fn cancelling_fetch_closes_session_and_preserves_cursor_for_restart() {}
 EOF
 "$gate" --check-only >"$tmp/check-output"
 grep -Fq 'Rust verification: NOT DONE' "$tmp/check-output"
-grep -Fq 'all twenty-nine mailbox activation, dispatch, reservation, migration-lineage, io-imap, TLS, and bounded-parser selectors are present' "$tmp/check-output"
+grep -Fq 'all forty-one mailbox activation, dispatch, reservation, migration-lineage, io-imap, TLS, bounded-parser and worker-lifecycle selectors are present' "$tmp/check-output"
 [ ! -e "$CARGO_MARKER" ]
 
 # An unmet disk threshold must also stop before Cargo.
@@ -113,6 +127,17 @@ grep -Fq 'Cargo was not invoked' "$tmp/parser-missing-output"
 [ ! -e "$CARGO_MARKER" ]
 
 printf '%s\n' 'fn mail_parser_rejects_multipart_and_attachment_messages() {}' >>"$tmp/repo/crates/core/src/mail.rs"
+
+# Worker lifecycle and caps are mandatory and fail closed before Cargo.
+sed '/cancel_drops_inflight_transport_future_before_worker_returns/d' "$tmp/repo/crates/daemon/src/mailbox_worker.rs" >"$tmp/worker.rs"
+mv "$tmp/worker.rs" "$tmp/repo/crates/daemon/src/mailbox_worker.rs"
+if "$gate" --check-only >"$tmp/worker-missing-output" 2>&1; then
+    printf '%s\n' 'FAIL: missing mailbox worker cancellation selector unexpectedly passed preflight.' >&2
+    exit 1
+fi
+grep -Fq 'MISSING SELECTOR: cancel_drops_inflight_transport_future_before_worker_returns' "$tmp/worker-missing-output"
+grep -Fq 'Cargo was not invoked' "$tmp/worker-missing-output"
+[ ! -e "$CARGO_MARKER" ]
 
 # The new cursor-reset selector is mandatory and also fails closed before Cargo.
 sed '/mail_rule_cursor_reset_is_admin_revision_and_source_bound/d' "$tmp/repo/crates/api/src/mail.rs" >"$tmp/api.rs"
@@ -210,4 +235,4 @@ grep -Fq 'MISSING SELECTOR: mail_dispatch_is_atomic_single_owner_idempotent_revi
 grep -Fq 'Cargo was not invoked' "$tmp/dispatch-missing-output"
 [ ! -e "$CARGO_MARKER" ]
 
-printf '%s\n' 'PASS: mailbox gate help/check-only avoid Cargo, and missing activation/dispatch/digest/provenance/receipt/reset/rotation/migration-lineage/io-imap/TLS/parser selectors fail before Cargo.'
+printf '%s\n' 'PASS: mailbox gate help/check-only avoid Cargo, and missing activation/dispatch/digest/provenance/receipt/reset/rotation/migration-lineage/io-imap/TLS/parser/worker selectors fail before Cargo.'

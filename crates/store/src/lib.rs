@@ -39,10 +39,10 @@ mod tools;
 mod usage;
 
 pub use botbook_core::MailReceiptReservationStatus;
-pub use mail::MailReceiptWrite;
+pub use mail::{MailDeliveryWrite, MailReceiptWrite};
 pub use tools::TaskToolCheckpoint;
 
-const SCHEMA_VERSION: i64 = 43;
+const SCHEMA_VERSION: i64 = 44;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -701,6 +701,12 @@ impl OrgStore {
             if current < 43 {
                 tx.execute_batch(include_str!(
                     "../migrations/043-collaboration-mail-message-source.sql"
+                ))
+                .map_err(storage)?;
+            }
+            if current < 44 {
+                tx.execute_batch(include_str!(
+                    "../migrations/044-mailbox-parser-input-cap.sql"
                 ))
                 .map_err(storage)?;
             }

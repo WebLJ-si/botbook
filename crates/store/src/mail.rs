@@ -1,15 +1,15 @@
 //! Disabled mailbox rule metadata and encrypted credentials; this module does not connect to mail servers.
 use super::{OrgStore, audit, now, storage, uuid, validate_actor};
 use botbook_core::{
-    Error, MailCredentialRotation, MailCursorReset, MailReceiptInput, MailReceiptOutcome,
-    MailReceiptReason, MailReceiptReservationInput, MailReceiptReservationStatus,
-    MailRuleActivation, MailRuleCreate, MailRuleView, MailTransport, MailWorkerRule,
-    ParsedMailMessage, Principal, Result, Secret, Uuid,
+    Error, MAX_BOUNDED_MAIL_INPUT_BYTES, MailCredentialRotation, MailCursorReset, MailReceiptInput,
+    MailReceiptOutcome, MailReceiptReason, MailReceiptReservationInput,
+    MailReceiptReservationStatus, MailRuleActivation, MailRuleCreate, MailRuleView, MailTransport,
+    MailWorkerRule, ParsedMailMessage, Principal, Result, Secret, Uuid,
 };
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 
 const MAX_MAIL_RULES: i64 = 16;
-const MAX_MAIL_PARSE_BYTES: u32 = 1_048_576;
+const MAX_MAIL_PARSE_BYTES: u32 = MAX_BOUNDED_MAIL_INPUT_BYTES as u32;
 const MAX_MAIL_HASH_BYTES: u32 = 8_388_608;
 const MAX_MAIL_TASKS_PER_RULE_HOUR: i64 = 16;
 const MAX_ACTIVE_MAIL_TASKS_PER_RULE: i64 = 4;

@@ -26,10 +26,11 @@ pub use chat_questions::{
 };
 pub use collaboration::{CollaborationTaskContext, OrganizationContext};
 pub use mail::{
-    MailCredentialRotation, MailCursorReset, MailHeaderMetadata, MailParseError, MailReceiptInput,
-    MailReceiptOutcome, MailReceiptReason, MailReceiptReservationInput,
-    MailReceiptReservationStatus, MailRuleActivation, MailRuleCreate, MailRuleView, MailTransport,
-    MailWorkerRule, ParsedMailMessage, UntrustedMailText, parse_bounded_mail,
+    MAX_BOUNDED_MAIL_HASH_BYTES, MAX_BOUNDED_MAIL_INPUT_BYTES, MailCredentialRotation,
+    MailCursorReset, MailHeaderMetadata, MailParseError, MailReceiptInput, MailReceiptOutcome,
+    MailReceiptReason, MailReceiptReservationInput, MailReceiptReservationStatus,
+    MailRuleActivation, MailRuleCreate, MailRuleView, MailTransport, MailWorkerRule,
+    ParsedMailMessage, UntrustedMailText, bounded_raw_mail_fingerprint, parse_bounded_mail,
 };
 pub use results::{
     AgentResultSchemaAssignment, ResultDocument, ResultFieldDefinition, ResultFieldType,

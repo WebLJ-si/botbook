@@ -6,15 +6,15 @@ usage() {
 Usage: scripts/gate-f4-mailbox.sh [--help | --check-only]
 
 Run focused Rust tests for the default-off mailbox rule metadata contract,
-in-memory io-imap protocol bounds, and a local generated-CA TLS handshake
-fixture. The TLS fixture binds only to loopback, uses synthetic credentials,
-and does not FETCH, persist mailbox data, or dispatch tasks. This is not the F4
-phase gate and does not verify an IMAP poller, MIME parsing, mail-to-task
-production polling/fetch orchestration, SMTP, or live mailbox compatibility.
+in-memory io-imap protocol bounds, a local generated-CA TLS handshake fixture,
+and injected mailbox worker lifecycle/cap handling. The TLS fixture binds only
+to loopback, uses synthetic credentials, and does not authenticate or FETCH.
+Worker tests use no network connector. This is not the F4 phase gate and does
+not verify production polling, MIME decoding, SMTP, or live mail compatibility.
 
 Options:
   --help        Show this help without invoking Cargo.
-  --check-only  Verify the twenty-nine expected Rust test selectors without invoking
+  --check-only  Verify the forty-one expected Rust test selectors without invoking
                 Cargo. Rust verification remains NOT DONE.
 
 Run mode requires MAILBOX_GATE_MIN_FREE_KB available disk space (default
@@ -55,7 +55,7 @@ if ! check_selector crates/store/src/mail.rs mail_rule_is_default_off_encrypted_
     || ! check_selector crates/api/src/mail.rs mailbox_rule_activation_requires_explicit_cursor_and_admin \
     || ! check_selector crates/api/src/mail.rs mail_credential_rotation_is_admin_only_and_write_only \
     || ! check_selector crates/api/src/mail.rs mail_rule_cursor_reset_is_admin_revision_and_source_bound \
-    || ! check_selector crates/store/src/routes.rs migration_22_to_43_restores_route_indexes_and_all_f3_tables \
+    || ! check_selector crates/store/src/routes.rs migration_22_to_44_restores_route_indexes_and_all_f3_tables \
     || ! check_selector crates/store/src/lib.rs f3_lineage_fingerprint_fails_closed_on_sibling_migration_collisions \
     || ! check_selector crates/drivers/tests/imap_protocol_preflight.rs io_imap_capability_discovery_uses_scripted_greeting_without_opening_network \
     || ! check_selector crates/drivers/tests/imap_protocol_preflight.rs io_imap_fetch_literal_over_limit_errors_before_body_yield \
@@ -70,16 +70,28 @@ if ! check_selector crates/store/src/mail.rs mail_rule_is_default_off_encrypted_
     || ! check_selector crates/core/src/mail.rs mail_parser_rejects_multipart_and_attachment_messages \
     || ! check_selector crates/core/src/mail.rs mail_parser_rejects_transfer_encodings_and_unknown_charsets \
     || ! check_selector crates/core/src/mail.rs mail_parser_rejects_invalid_utf8_and_control_characters \
-    || ! check_selector crates/core/src/mail.rs mail_parser_rejects_missing_separator_and_malformed_header_lines; then
+    || ! check_selector crates/core/src/mail.rs mail_parser_rejects_missing_separator_and_malformed_header_lines \
+    || ! check_selector crates/core/src/mail.rs bounded_raw_mail_fingerprint_binds_exact_bytes_and_rejects_over_cap \
+    || ! check_selector crates/daemon/src/mailbox_worker.rs bounded_bytes_rejects_before_appending_over_limit_chunks \
+    || ! check_selector crates/daemon/src/mailbox_worker.rs protocol_budget_bounds_single_reads_and_cumulative_handshake_bytes \
+    || ! check_selector crates/daemon/src/mailbox_worker.rs parser_failures_map_to_bounded_receipt_categories \
+    || ! check_selector crates/daemon/src/mailbox_worker.rs cancel_drops_inflight_transport_future_before_worker_returns \
+    || ! check_selector crates/daemon/src/mailbox_worker.rs uid_search_rejects_cursor_replay_duplicates_and_unbounded_batches \
+    || ! check_selector crates/daemon/src/mailbox_worker.rs timeout_drops_an_inflight_protocol_operation \
+    || ! check_selector crates/daemon/src/mailbox_worker.rs already_stopped_supervisor_exits_without_opening_a_rule_or_transport \
+    || ! check_selector crates/daemon/src/mailbox_worker.rs scripted_transport_delivers_one_uid_and_advances_only_after_atomic_commit \
+    || ! check_selector crates/daemon/src/mailbox_worker.rs revoked_rule_after_fetch_is_revalidated_before_receipt_write \
+    || ! check_selector crates/daemon/src/mailbox_worker.rs malformed_message_is_terminally_rejected_without_creating_a_task \
+    || ! check_selector crates/daemon/src/mailbox_worker.rs cancelling_fetch_closes_session_and_preserves_cursor_for_restart; then
     printf '%s\n' 'FAIL: mailbox selector preflight; Cargo was not invoked.' >&2
     printf '%s\n' 'Rust verification: NOT DONE.' >&2
     exit 1
 fi
 
 if [ "$check_only" -eq 1 ]; then
-    printf '%s\n' 'PASS: all twenty-nine mailbox activation, dispatch, reservation, migration-lineage, io-imap, TLS, and bounded-parser selectors are present.'
+    printf '%s\n' 'PASS: all forty-one mailbox activation, dispatch, reservation, migration-lineage, io-imap, TLS, bounded-parser and worker-lifecycle selectors are present.'
     printf '%s\n' 'Rust verification: NOT DONE (selector presence only; Cargo was not invoked).'
-    printf '%s\n' 'F4 mail intake remains NOT DONE: no production IMAP poller/fetch orchestration, full MIME decoding, SMTP, or end-to-end local test-server delivery.'
+    printf '%s\n' 'F4 remains PARTIAL: injected worker orchestration is not connected to a production IMAP connector; full MIME decoding, SMTP, and live mail compatibility remain NOT DONE / COULD NOT TEST.'
     exit 0
 fi
 
@@ -91,7 +103,7 @@ esac
 if [ "$available_kb" -lt "$minimum_kb" ]; then
     printf 'COULD NOT TEST: %s KiB free is below the %s KiB mailbox gate threshold; Cargo was not invoked.\n' "$available_kb" "$minimum_kb" >&2
     printf '%s\n' 'Rust verification: NOT DONE.' >&2
-    printf '%s\n' 'F4 mail intake remains NOT DONE: no production IMAP poller/fetch orchestration, full MIME decoding, SMTP, or end-to-end local test-server delivery.' >&2
+    printf '%s\n' 'F4 remains PARTIAL: injected worker orchestration is not connected to a production IMAP connector; full MIME decoding, SMTP, and live mail compatibility remain NOT DONE / COULD NOT TEST.' >&2
     exit 1
 fi
 
@@ -109,7 +121,7 @@ cargo test -p botbook-api mailbox_rule_routes_are_admin_only_default_off_and_nev
 cargo test -p botbook-api mailbox_rule_activation_requires_explicit_cursor_and_admin
 cargo test -p botbook-api mail_credential_rotation_is_admin_only_and_write_only
 cargo test -p botbook-api mail_rule_cursor_reset_is_admin_revision_and_source_bound
-cargo test -p botbook-store migration_22_to_43_restores_route_indexes_and_all_f3_tables
+cargo test -p botbook-store migration_22_to_44_restores_route_indexes_and_all_f3_tables
 cargo test -p botbook-store f3_lineage_fingerprint_fails_closed_on_sibling_migration_collisions
 cargo test -p botbook-drivers io_imap_capability_discovery_uses_scripted_greeting_without_opening_network
 cargo test -p botbook-drivers io_imap_fetch_literal_over_limit_errors_before_body_yield
@@ -125,7 +137,19 @@ cargo test -p botbook-core mail_parser_rejects_multipart_and_attachment_messages
 cargo test -p botbook-core mail_parser_rejects_transfer_encodings_and_unknown_charsets
 cargo test -p botbook-core mail_parser_rejects_invalid_utf8_and_control_characters
 cargo test -p botbook-core mail_parser_rejects_missing_separator_and_malformed_header_lines
+cargo test -p botbook-core bounded_raw_mail_fingerprint_binds_exact_bytes_and_rejects_over_cap
+cargo test -p botbook-daemon bounded_bytes_rejects_before_appending_over_limit_chunks
+cargo test -p botbook-daemon protocol_budget_bounds_single_reads_and_cumulative_handshake_bytes
+cargo test -p botbook-daemon parser_failures_map_to_bounded_receipt_categories
+cargo test -p botbook-daemon cancel_drops_inflight_transport_future_before_worker_returns
+cargo test -p botbook-daemon uid_search_rejects_cursor_replay_duplicates_and_unbounded_batches
+cargo test -p botbook-daemon timeout_drops_an_inflight_protocol_operation
+cargo test -p botbook-daemon already_stopped_supervisor_exits_without_opening_a_rule_or_transport
+cargo test -p botbook-daemon scripted_transport_delivers_one_uid_and_advances_only_after_atomic_commit
+cargo test -p botbook-daemon revoked_rule_after_fetch_is_revalidated_before_receipt_write
+cargo test -p botbook-daemon malformed_message_is_terminally_rejected_without_creating_a_task
+cargo test -p botbook-daemon cancelling_fetch_closes_session_and_preserves_cursor_for_restart
 
 printf '%s\n' 'PASS: focused mailbox metadata contract selectors completed.'
 printf '%s\n' 'Rust verification: focused mailbox selectors passed; workspace checks are recorded separately; full scripts/gate-f4.sh remains required.'
-printf '%s\n' 'F4 remains PARTIAL: atomic store dispatch is covered; no production poller, full MIME decoding, SMTP, or local end-to-end FETCH-to-task server test exists.'
+printf '%s\n' 'F4 remains PARTIAL: injected poll/FETCH orchestration and atomic store dispatch are covered by tests; no production connector/startup, full MIME decoding, SMTP, or live mail compatibility exists.'
