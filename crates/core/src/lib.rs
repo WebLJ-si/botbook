@@ -8,6 +8,7 @@ pub mod chat_questions;
 pub mod collaboration;
 pub mod departments;
 pub mod diagnostics;
+pub mod discord_policy;
 pub mod endpoint;
 pub mod inefficiency;
 pub mod preferences;
@@ -25,6 +26,10 @@ pub use chat_questions::{
     ChatQuestionStatus,
 };
 pub use collaboration::{CollaborationTaskContext, OrganizationContext};
+pub use discord_policy::{
+    DiscordChannelBinding, DiscordCommandContext, DiscordDispatchAuthorization, DiscordPolicyError,
+    DiscordSnowflake, DiscordTaskAdmission, DiscordTaskPolicy, DiscordTaskTarget,
+};
 pub use results::{
     AgentResultSchemaAssignment, ResultDocument, ResultFieldDefinition, ResultFieldType,
     ResultSchema, ResultSchemaDefinition,
