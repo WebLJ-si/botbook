@@ -5,12 +5,15 @@ All tenant routes require `Authorization: Bearer <token>` and operate on the dat
 | Method | Path | Policy |
 |---|---|---|
 | GET | `/health` | Bearer token + X-Organization-ID header; non-guest read; reports mock/non-production |
+| GET | `/metrics` | Server-owner bearer token + X-Organization-ID; process-wide fixed method/status counters and uptime; no route or tenant labels |
 | GET | `/v1/orgs/{org}/openapi.json` | Authenticated, non-guest read |
 | POST | `/v1/orgs/{org}/tasks` | Member/admin/owner with write scope; sharing requires admin |
 | GET | `/v1/orgs/{org}/tasks/{task}` | Reader/member/admin/owner, or guest for a shared task |
 | POST | `/v1/orgs/{org}/tasks/{task}/approve` | Admin/owner with admin scope |
 | GET | `/v1/orgs/{org}/tasks/{task}/events` | Same visibility as task; SSE with persistent sequence IDs |
 | GET | `/v1/orgs/{org}/inefficiency` | Admin-only, bounded, observe-only signal report |
+
+`/metrics` uses Prometheus text exposition and `Cache-Control: no-store`. It is process-wide and in-memory, excludes its own scrapes, and resets on API process restart. It currently reports fixed-cardinality HTTP response counters, a process-wide fixed-bucket response-duration histogram, and uptime; see [the F4 metrics boundary](spikes/f4-observability-metrics.md) for limitations and deployment questions.
 
 POST tasks requires an `Idempotency-Key` header (1–200 bytes) and JSON `{"input":"hello","approval":false,"shared":false}`. Approval defaults to true, sharing and `deferrable` default to false. A deferrable task uses least-busy route selection for that task, waiting with a durable retry if every eligible profile is active. Input is limited to 32 KiB; request bodies to 40 KiB. Reusing a key with different content or deferrable setting is a conflict. All writes append audit rows in the same SQLite transaction; audit records deliberately contain identifiers/actions, not prompts or secrets.
 

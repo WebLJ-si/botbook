@@ -31,6 +31,7 @@ mod connections;
 mod diagnostics;
 mod identity;
 mod mail;
+mod metrics;
 mod mfa;
 mod preferences;
 mod profile_runtime;
@@ -46,6 +47,7 @@ pub struct ApiState {
     connections: std::sync::Arc<botbook_drivers::cli_connections::CliConnections>,
     login_slots: std::sync::Arc<tokio::sync::Semaphore>,
     cli_slots: std::sync::Arc<tokio::sync::Semaphore>,
+    metrics: std::sync::Arc<metrics::ApiMetrics>,
 }
 pub struct ApiError(Error);
 impl From<Error> for ApiError {
@@ -306,6 +308,30 @@ async fn health(
         json!({"status":"ok","driver":"mock","production_ready":false}),
     ))
 }
+#[utoipa::path(get,path="/metrics",params(("X-Organization-ID"=Uuid,Header)),responses((status=200,description="Bounded Prometheus text exposition",content_type="text/plain"),(status=401),(status=403)),security(("bearer"=[])))]
+async fn metrics(State(state): State<ApiState>, headers: HeaderMap) -> Result<Response, ApiError> {
+    let token = bearer(&headers)?;
+    let org = headers
+        .get("x-organization-id")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| Uuid::parse_str(value).ok())
+        .ok_or(Error::InvalidInput)?;
+    let store = state.store.clone();
+    db(state.store, org, token, move |_, actor| {
+        store.require_server_owner(org, &actor)
+    })
+    .await?;
+    let mut response = state.metrics.render().into_response();
+    response.headers_mut().insert(
+        axum::http::header::CONTENT_TYPE,
+        axum::http::HeaderValue::from_static("text/plain; version=0.0.4; charset=utf-8"),
+    );
+    response.headers_mut().insert(
+        axum::http::header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("no-store"),
+    );
+    Ok(response)
+}
 #[utoipa::path(get,path="/v1/orgs/{org}/openapi.json",params(("org"=Uuid,Path)),responses((status=200),(status=401),(status=403)),security(("bearer"=[])))]
 async fn spec(
     State(state): State<ApiState>,
@@ -319,7 +345,7 @@ async fn spec(
     Ok(Json(openapi()))
 }
 #[derive(OpenApi)]
-#[openapi(paths(create_task,get_task,approve_task,task_events,health,spec,identity::login,identity::list_tokens,identity::create_token,identity::rotate,identity::revoke,identity::logout,mfa::begin,mfa::confirm,mfa::disable,profiles::profiles,profiles::create_profile,profiles::agents,profiles::create_agent,profiles::rebind,profiles::consent,routes::read,routes::update,sessions::list,sessions::create,sessions::session,sessions::messages,sessions::send,sessions::summary,sessions::context,sessions::task_context,channels::list,channels::create,channels::channel,channels::rotate,channels::enable,channels::deliveries,channels::resolve,approvals::reject,browser::me,browser::login,profile_runtime::capabilities,profile_runtime::status,connections::start,connections::view,connections::code,connections::cancel,collaboration::charter,collaboration::set_charter,collaboration::directory,collaboration::description,collaboration::departments,collaboration::create_department,collaboration::update_department,collaboration::department_members,collaboration::delete_department,collaboration::rooms,collaboration::create_room,collaboration::members,collaboration::messages,collaboration::post_message,collaboration::policy,collaboration::set_policy,collaboration::node,collaboration::bind_node,collaboration::bridges,collaboration::create_bridge,collaboration::enable_bridge,collaboration::consent,bridges::grant,bridges::revoke,bridges::receive,bridges::inbox,bridges::review,bridges::target,bridges::prepare,bridges::outbox,bridges::retry,bridges::reconcile,bridges::send,usage::profile,usage::agent,usage::planner,usage::inefficiency,usage::pricing,usage::set_pricing,usage::upload_artifact,usage::download_artifact,budgets::organization,budgets::update_organization,budgets::agent,budgets::update_agent,budgets::organization_usage,budgets::agent_usage,endpoints::endpoint,endpoints::configure,mail::list,mail::create,mail::status,mail::enable,mail::disable,mail::rotate_credential,mail::reset_cursor,task_list::list,diagnostics::list,diagnostics::issue,diagnostics::grants,diagnostics::revoke,diagnostics::configure,diagnostics::target,diagnostics::ingest,preferences::read,preferences::update,results::list_schemas,results::set_schema,results::agent_schemas,results::set_agent_schemas,results::records,collaboration::questions,collaboration::create_question,collaboration::answer_question,collaboration::lead_permissions,collaboration::set_lead_permissions,collaboration::revoke_lead_permissions),components(schemas(CreateTask,Task,browser::BrowserIdentity,browser::BrowserActor,browser::BrowserOrganization,profile_runtime::RuntimeCapabilities,profile_runtime::ProfileRuntime,connections::Connection,connections::SubmitCode,botbook_core::departments::Department,collaboration::CreateDepartment,collaboration::UpdateDepartment,collaboration::SetDepartmentMembers,collaboration::DeleteDepartment,botbook_core::budgets::TokenBudgetPolicy,botbook_core::budgets::SevenDayTokenUsage,botbook_core::budgets::WeeklyUsageWindow,botbook_core::budgets::ProfileUsagePattern,botbook_core::budgets::UsagePlannerSuggestion,botbook_core::inefficiency::InefficiencyReport,botbook_core::inefficiency::UsageOutcomeReport,botbook_core::inefficiency::AgentUsageOutcome,botbook_core::inefficiency::InefficiencySignal,usage::ArtifactUpload,usage::SetProfileTokenPricing,botbook_core::usage::ProfileTokenPricing,botbook_core::usage::TokenPriceRates,botbook_core::usage::TokenPriceSnapshot,botbook_core::AgentResultSchemaAssignment,botbook_core::ResultFieldType,botbook_core::ResultFieldDefinition,botbook_core::ResultSchemaDefinition,botbook_core::ResultSchema,botbook_core::ResultDocument,results::SetSchema,results::SetAgentSchemas,collaboration::AnswerChatQuestion,botbook_core::ChatQuestionSpec,botbook_core::ChatQuestion,botbook_core::ChatQuestionAnswer,botbook_core::ChatQuestionKind,botbook_core::ChatQuestionStatus,botbook_core::ChatQuestionPage,collaboration::SetLeadPermissions,collaboration::RevokeLeadPermissions,botbook_core::collaboration::LeadDelegationPermissions,mail::CreateMailRule,mail::EnableMailRule,mail::DisableMailRule,mail::RotateMailCredential,mail::ResetMailCursor,botbook_core::MailRuleView,botbook_core::MailTransport)),modifiers(&Security))]
+#[openapi(paths(create_task,get_task,approve_task,task_events,health,metrics,spec,identity::login,identity::list_tokens,identity::create_token,identity::rotate,identity::revoke,identity::logout,mfa::begin,mfa::confirm,mfa::disable,profiles::profiles,profiles::create_profile,profiles::agents,profiles::create_agent,profiles::rebind,profiles::consent,routes::read,routes::update,sessions::list,sessions::create,sessions::session,sessions::messages,sessions::send,sessions::summary,sessions::context,sessions::task_context,channels::list,channels::create,channels::channel,channels::rotate,channels::enable,channels::deliveries,channels::resolve,approvals::reject,browser::me,browser::login,profile_runtime::capabilities,profile_runtime::status,connections::start,connections::view,connections::code,connections::cancel,collaboration::charter,collaboration::set_charter,collaboration::directory,collaboration::description,collaboration::departments,collaboration::create_department,collaboration::update_department,collaboration::department_members,collaboration::delete_department,collaboration::rooms,collaboration::create_room,collaboration::members,collaboration::messages,collaboration::post_message,collaboration::policy,collaboration::set_policy,collaboration::node,collaboration::bind_node,collaboration::bridges,collaboration::create_bridge,collaboration::enable_bridge,collaboration::consent,bridges::grant,bridges::revoke,bridges::receive,bridges::inbox,bridges::review,bridges::target,bridges::prepare,bridges::outbox,bridges::retry,bridges::reconcile,bridges::send,usage::profile,usage::agent,usage::planner,usage::inefficiency,usage::pricing,usage::set_pricing,usage::upload_artifact,usage::download_artifact,budgets::organization,budgets::update_organization,budgets::agent,budgets::update_agent,budgets::organization_usage,budgets::agent_usage,endpoints::endpoint,endpoints::configure,mail::list,mail::create,mail::status,mail::enable,mail::disable,mail::rotate_credential,mail::reset_cursor,task_list::list,diagnostics::list,diagnostics::issue,diagnostics::grants,diagnostics::revoke,diagnostics::configure,diagnostics::target,diagnostics::ingest,preferences::read,preferences::update,results::list_schemas,results::set_schema,results::agent_schemas,results::set_agent_schemas,results::records,collaboration::questions,collaboration::create_question,collaboration::answer_question,collaboration::lead_permissions,collaboration::set_lead_permissions,collaboration::revoke_lead_permissions),components(schemas(CreateTask,Task,browser::BrowserIdentity,browser::BrowserActor,browser::BrowserOrganization,profile_runtime::RuntimeCapabilities,profile_runtime::ProfileRuntime,connections::Connection,connections::SubmitCode,botbook_core::departments::Department,collaboration::CreateDepartment,collaboration::UpdateDepartment,collaboration::SetDepartmentMembers,collaboration::DeleteDepartment,botbook_core::budgets::TokenBudgetPolicy,botbook_core::budgets::SevenDayTokenUsage,botbook_core::budgets::WeeklyUsageWindow,botbook_core::budgets::ProfileUsagePattern,botbook_core::budgets::UsagePlannerSuggestion,botbook_core::inefficiency::InefficiencyReport,botbook_core::inefficiency::UsageOutcomeReport,botbook_core::inefficiency::AgentUsageOutcome,botbook_core::inefficiency::InefficiencySignal,usage::ArtifactUpload,usage::SetProfileTokenPricing,botbook_core::usage::ProfileTokenPricing,botbook_core::usage::TokenPriceRates,botbook_core::usage::TokenPriceSnapshot,botbook_core::AgentResultSchemaAssignment,botbook_core::ResultFieldType,botbook_core::ResultFieldDefinition,botbook_core::ResultSchemaDefinition,botbook_core::ResultSchema,botbook_core::ResultDocument,results::SetSchema,results::SetAgentSchemas,collaboration::AnswerChatQuestion,botbook_core::ChatQuestionSpec,botbook_core::ChatQuestion,botbook_core::ChatQuestionAnswer,botbook_core::ChatQuestionKind,botbook_core::ChatQuestionStatus,botbook_core::ChatQuestionPage,collaboration::SetLeadPermissions,collaboration::RevokeLeadPermissions,botbook_core::collaboration::LeadDelegationPermissions,mail::CreateMailRule,mail::EnableMailRule,mail::DisableMailRule,mail::RotateMailCredential,mail::ResetMailCursor,botbook_core::MailRuleView,botbook_core::MailTransport)),modifiers(&Security))]
 struct ApiDoc;
 struct Security;
 impl utoipa::Modify for Security {
@@ -357,6 +383,7 @@ pub fn router_with_services(
     runtime: std::sync::Arc<botbook_drivers::runtime::CliRuntime>,
     connections: std::sync::Arc<botbook_drivers::cli_connections::CliConnections>,
 ) -> Router {
+    let api_metrics = std::sync::Arc::new(metrics::ApiMetrics::default());
     Router::new()
         .merge(identity::router())
         .merge(mfa::router())
@@ -378,6 +405,7 @@ pub fn router_with_services(
         .merge(preferences::router())
         .merge(results::router())
         .route("/health", get(health))
+        .route("/metrics", get(metrics))
         .route("/v1/orgs/{org}/openapi.json", get(spec))
         .route(
             "/v1/orgs/{org}/tasks",
@@ -391,7 +419,7 @@ pub fn router_with_services(
             diagnostics::panic_response,
         ))
         .layer(axum::middleware::from_fn_with_state(
-            store.clone(),
+            (store.clone(), api_metrics.clone()),
             diagnostics::observe,
         ))
         .with_state(ApiState {
@@ -400,6 +428,7 @@ pub fn router_with_services(
             connections,
             login_slots: std::sync::Arc::new(tokio::sync::Semaphore::new(2)),
             cli_slots: std::sync::Arc::new(tokio::sync::Semaphore::new(2)),
+            metrics: api_metrics,
         })
 }
 
@@ -585,5 +614,97 @@ mod tests {
 
         assert!(database.verify_audit().is_ok());
         assert!(openapi()["paths"]["/v1/orgs/{org}/tasks"]["post"]["security"].is_array());
+    }
+
+    #[tokio::test]
+    async fn metrics_exposition_is_owner_only_bounded_and_scrapes_are_stable() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::new(directory.path()).unwrap();
+        let (org, owner) = store
+            .bootstrap(
+                "Metrics",
+                "owner",
+                &Secret::new("metrics owner password".into()),
+            )
+            .unwrap();
+        std::fs::write(
+            directory.path().join("organization.json"),
+            serde_json::to_vec(&org).unwrap(),
+        )
+        .unwrap();
+        let mut database = store.open(org).unwrap();
+        let principal = database.authenticate(&owner).unwrap();
+        let reader = database
+            .create_user(
+                &principal,
+                "reader",
+                &Secret::new("metrics reader password".into()),
+                Role::Reader,
+                Scope::Read,
+            )
+            .unwrap();
+        let app = router(store);
+
+        let unauthorized = Request::builder()
+            .uri("/metrics")
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(
+            app.clone().oneshot(unauthorized).await.unwrap().status(),
+            StatusCode::UNAUTHORIZED
+        );
+        let reader_request = Request::builder()
+            .uri("/metrics")
+            .header("authorization", format!("Bearer {}", reader.expose()))
+            .header("x-organization-id", org.to_string())
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(
+            app.clone().oneshot(reader_request).await.unwrap().status(),
+            StatusCode::FORBIDDEN
+        );
+
+        let unique_path = format!("/missing/{}", Uuid::new_v4());
+        let not_found = Request::builder()
+            .uri(&unique_path)
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(
+            app.clone().oneshot(not_found).await.unwrap().status(),
+            StatusCode::NOT_FOUND
+        );
+
+        let scrape = Request::builder()
+            .uri("/metrics")
+            .header("authorization", format!("Bearer {}", owner.expose()))
+            .header("x-organization-id", org.to_string())
+            .body(Body::empty())
+            .unwrap();
+        let response = app.oneshot(scrape).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers().get("cache-control").unwrap(), "no-store");
+        assert_eq!(
+            response.headers().get("content-type").unwrap(),
+            "text/plain; version=0.0.4; charset=utf-8"
+        );
+        let body = to_bytes(response.into_body(), 64 * 1024).await.unwrap();
+        let body = String::from_utf8(body.to_vec()).unwrap();
+        assert!(
+            body.contains("botbook_http_requests_total{method=\"GET\",status_class=\"4xx\"} 1")
+        );
+        assert!(
+            body.contains("botbook_http_requests_total{method=\"GET\",status_class=\"2xx\"} 0")
+        );
+        assert!(body.contains("duration_seconds_bucket{le=\"+Inf\"} 1"));
+        assert!(body.contains("duration_seconds_count 1"));
+        assert!(body.contains("botbook_process_uptime_seconds "));
+        assert!(!body.contains(&unique_path));
+        assert!(!body.contains(&org.to_string()));
+        assert!(!body.contains("path="));
+        assert!(!body.contains("organization="));
+        assert!(!body.contains("duration_seconds_bucket{le=\"+Inf\",method="));
+        assert_eq!(body.matches("botbook_http_requests_total{").count(), 48);
+        assert_eq!(body.matches("duration_seconds_bucket{").count(), 12);
+        assert!(openapi()["paths"]["/metrics"]["get"].is_object());
     }
 }

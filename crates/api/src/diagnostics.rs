@@ -1,5 +1,5 @@
 //! Owner-only cross-machine diagnostics and a dedicated, bounded ingest capability.
-use super::{ApiError, ApiState, bearer, db};
+use super::{ApiError, ApiState, bearer, db, metrics::ApiMetrics};
 use axum::{
     Json, Router,
     extract::{
@@ -22,8 +22,13 @@ static INGEST_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(
 pub(super) fn panic_response(_: Box<dyn std::any::Any + Send>) -> Response {
     ApiError::from(Error::Storage).into_response()
 }
-pub(super) async fn observe(State(store): State<Store>, request: Request, next: Next) -> Response {
+pub(super) async fn observe(
+    State((store, metrics)): State<(Store, std::sync::Arc<ApiMetrics>)>,
+    request: Request,
+    next: Next,
+) -> Response {
     let id = Uuid::new_v4();
+    let request_method = request.method().clone();
     let method = match request.method().as_str() {
         "GET" => HttpMethod::Get,
         "POST" => HttpMethod::Post,
@@ -64,6 +69,7 @@ pub(super) async fn observe(State(store): State<Store>, request: Request, next: 
         RouteClass::Other
     };
     let start = std::time::Instant::now();
+    let is_metrics = request.uri().path() == "/metrics";
     let mut response = next.run(request).await;
     if matches!(route, RouteClass::Diagnostics) {
         response
@@ -121,6 +127,12 @@ pub(super) async fn observe(State(store): State<Store>, request: Request, next: 
             diagnostics.mark_dropped();
         }
     }
+    metrics.observe(
+        &request_method,
+        response.status(),
+        start.elapsed(),
+        is_metrics,
+    );
     response
 }
 #[derive(Deserialize)]
@@ -449,7 +461,10 @@ mod tests {
             .layer(tower_http::catch_panic::CatchPanicLayer::custom(
                 panic_response,
             ))
-            .layer(axum::middleware::from_fn_with_state(store.clone(), observe));
+            .layer(axum::middleware::from_fn_with_state(
+                (store.clone(), std::sync::Arc::new(ApiMetrics::default())),
+                observe,
+            ));
         let (status, headers, body) = call(app, "/test-panic".into(), None).await;
         assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(body, json!({"error":"storage_error"}));
