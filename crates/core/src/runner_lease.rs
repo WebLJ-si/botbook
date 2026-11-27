@@ -36,6 +36,9 @@ pub enum RunnerNetworkPolicy {
 
 pub const MAX_RUNNER_START_INPUT_BYTES: u64 = 32 * 1024 * 1024;
 pub const MAX_RUNNER_START_OUTPUT_BYTES: u64 = 32 * 1024 * 1024;
+/// Maximum raw JSON frame for the fixed-size start request. This is checked
+/// before serde parses any bytes.
+pub const MAX_RUNNER_START_REQUEST_BYTES: usize = 16 * 1024;
 pub const MAX_STATIC_RUNNER_POLICIES: usize = 16;
 
 /// Canonical immutable SHA-256 content address for inputs and images. The image
@@ -136,6 +139,39 @@ pub struct RunnerPolicyBinding {
 }
 
 impl RunnerStartRequest {
+    /// Parse a bounded JSON request frame. Oversized input is rejected before
+    /// JSON deserialization; parser errors are reduced to a non-content error.
+    pub fn parse_json_frame(frame: &[u8]) -> Result<Self> {
+        parse_bounded_runner_start_frame_with(frame, |bounded| {
+            serde_json::from_slice(bounded).map_err(|_| Error::InvalidInput)
+        })
+    }
+
+    /// Check the supplied bytes against the declared nonzero size and SHA-256.
+    /// The bytes are read only for hashing and are never retained by this type.
+    pub fn validate_input_bytes(&self, input: &[u8]) -> Result<()> {
+        let input_size = u64::try_from(input.len()).map_err(|_| Error::InvalidInput)?;
+        if self.input_size_bytes == 0
+            || self.input_size_bytes > MAX_RUNNER_START_INPUT_BYTES
+            || input_size != self.input_size_bytes
+        {
+            return Err(Error::InvalidInput);
+        }
+
+        let digest = ring::digest::digest(&ring::digest::SHA256, input);
+        let mut encoded = String::with_capacity("sha256:".len() + digest.as_ref().len() * 2);
+        encoded.push_str("sha256:");
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        for byte in digest.as_ref() {
+            encoded.push(HEX[usize::from(byte >> 4)] as char);
+            encoded.push(HEX[usize::from(byte & 0x0f)] as char);
+        }
+        if self.input_digest.as_str() != encoded {
+            return Err(Error::InvalidInput);
+        }
+        Ok(())
+    }
+
     /// Resolve only against a core-owned immutable policy catalog. No approved
     /// production image is provisioned yet, so the catalog is currently empty
     /// and this method fails closed for every request.
@@ -146,6 +182,16 @@ impl RunnerStartRequest {
             now_unix_seconds,
         )
     }
+}
+
+fn parse_bounded_runner_start_frame_with(
+    frame: &[u8],
+    deserialize: impl FnOnce(&[u8]) -> Result<RunnerStartRequest>,
+) -> Result<RunnerStartRequest> {
+    if frame.len() > MAX_RUNNER_START_REQUEST_BYTES {
+        return Err(Error::InvalidInput);
+    }
+    deserialize(frame)
 }
 
 /// A future mapping must be compiled into the core-owned catalog after an
@@ -977,6 +1023,70 @@ mod tests {
             request.resolve_with_test_policy_fixture(&[policy.clone(), policy], 100),
             Err(Error::Conflict)
         ));
+    }
+
+    #[test]
+    fn runner_start_json_rejects_oversized_frames_before_deserialization() {
+        use std::cell::Cell;
+
+        let request = start_request();
+        let mut exact_boundary = serde_json::to_vec(&request).expect("serialize request");
+        assert!(exact_boundary.len() < MAX_RUNNER_START_REQUEST_BYTES);
+        exact_boundary.resize(MAX_RUNNER_START_REQUEST_BYTES, b' ');
+        assert!(RunnerStartRequest::parse_json_frame(&exact_boundary).is_ok());
+
+        let mut over_boundary = exact_boundary.clone();
+        over_boundary.push(b' ');
+        let deserializer_called = Cell::new(false);
+        let result = parse_bounded_runner_start_frame_with(&over_boundary, |_| {
+            deserializer_called.set(true);
+            Ok(request)
+        });
+        assert!(matches!(result, Err(Error::InvalidInput)));
+        assert!(!deserializer_called.get());
+    }
+
+    #[test]
+    fn runner_start_json_parser_rejects_duplicate_and_unknown_fields() {
+        let request = start_request();
+        let serialized = serde_json::to_string(&request).expect("serialize request");
+        let duplicate = serialized.replace("\"version\":1", "\"version\":1,\"version\":1");
+        assert!(RunnerStartRequest::parse_json_frame(duplicate.as_bytes()).is_err());
+
+        let mut unknown = serde_json::to_value(&request).expect("serialize request value");
+        unknown["host_path"] = json!("/private");
+        let unknown = serde_json::to_vec(&unknown).expect("serialize unknown field");
+        assert!(RunnerStartRequest::parse_json_frame(&unknown).is_err());
+    }
+
+    #[test]
+    fn runner_start_input_bytes_require_exact_sha256_and_size() {
+        let mut request = start_request();
+        request.input_digest = RunnerSha256Digest::parse(
+            "sha256:2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881",
+        )
+        .expect("known SHA-256 digest for test byte");
+        request.input_size_bytes = 1;
+        assert!(request.validate_input_bytes(b"x").is_ok());
+        assert!(matches!(
+            request.validate_input_bytes(b"y"),
+            Err(Error::InvalidInput)
+        ));
+
+        let mut wrong_size = request.clone();
+        wrong_size.input_size_bytes = 2;
+        assert!(matches!(
+            wrong_size.validate_input_bytes(b"x"),
+            Err(Error::InvalidInput)
+        ));
+        for declared_size in [0, MAX_RUNNER_START_INPUT_BYTES + 1] {
+            let mut invalid_size = request.clone();
+            invalid_size.input_size_bytes = declared_size;
+            assert!(matches!(
+                invalid_size.validate_input_bytes(b"x"),
+                Err(Error::InvalidInput)
+            ));
+        }
     }
 
     #[test]
