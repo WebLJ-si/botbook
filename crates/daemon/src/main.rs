@@ -50,9 +50,18 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         Err(std::env::VarError::NotPresent) => Vec::new(),
         Err(_) => return Err(Error::InvalidInput.into()),
     };
-    let app =
-        botbook_api::router_with_services(store.clone(), runtime.clone(), connections.clone())
-            .layer(botbook_api::cors_layer(&origins)?);
+    let discord_application_key = match std::env::var("DISCORD_APPLICATION_PUBLIC_KEY") {
+        Ok(value) => Some(botbook_api::DiscordApplicationKey::parse(&value)?),
+        Err(std::env::VarError::NotPresent) => None,
+        Err(std::env::VarError::NotUnicode(_)) => return Err(Error::InvalidInput.into()),
+    };
+    let app = botbook_api::router_with_services_and_discord_key(
+        store.clone(),
+        runtime.clone(),
+        connections.clone(),
+        discord_application_key,
+    )
+    .layer(botbook_api::cors_layer(&origins)?);
     let interval = std::env::var("MOCK_WORKER_INTERVAL_MS")
         .ok()
         .map(|v| v.parse::<u64>())

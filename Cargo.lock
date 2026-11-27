@@ -262,6 +262,7 @@ dependencies = [
  "botbook-drivers",
  "botbook-store",
  "futures-core",
+ "ring",
  "serde",
  "serde_json",
  "tempfile",
