@@ -7,6 +7,12 @@ use std::{future::IntoFuture, net::SocketAddr, time::Duration};
 #[tokio::main]
 async fn main() {
     if let Err(error) = run().await {
+        botbook_daemon::lifecycle_log::emit(
+            botbook_daemon::lifecycle_log::Component::Daemon,
+            botbook_daemon::lifecycle_log::Event::Failure,
+            botbook_daemon::lifecycle_log::Outcome::Error,
+            None,
+        );
         if let Ok(store) = store() {
             store.diagnostics().record(
                 DiagnosticKind::DaemonFailure,
@@ -16,11 +22,11 @@ async fn main() {
                 None,
             );
         }
-        eprintln!("{{\"kind\":\"daemon_failure\",\"details\":\"redacted\"}}");
         std::process::exit(1);
     }
 }
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let startup_started = std::time::Instant::now();
     let store = store()?;
     let _lock = lock(&store)?;
     botbook_daemon::install_panic_diagnostics(&store);
@@ -83,6 +89,12 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             let _ = server_stop.changed().await;
         })
         .into_future();
+    botbook_daemon::lifecycle_log::emit(
+        botbook_daemon::lifecycle_log::Component::HttpServer,
+        botbook_daemon::lifecycle_log::Event::Started,
+        botbook_daemon::lifecycle_log::Outcome::Ok,
+        None,
+    );
     let mut worker = tokio::spawn(async move {
         loop {
             if *receiver.borrow() || receiver.has_changed().is_err() {
@@ -317,31 +329,113 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     });
+    botbook_daemon::lifecycle_log::emit(
+        botbook_daemon::lifecycle_log::Component::TaskWorker,
+        botbook_daemon::lifecycle_log::Event::Started,
+        botbook_daemon::lifecycle_log::Outcome::Ok,
+        None,
+    );
     let mut channels = tokio::spawn(botbook_daemon::channel_supervisor::run(
         channel_store,
         org,
         channel_stop,
     ));
+    botbook_daemon::lifecycle_log::emit(
+        botbook_daemon::lifecycle_log::Component::ChannelSupervisor,
+        botbook_daemon::lifecycle_log::Event::Started,
+        botbook_daemon::lifecycle_log::Outcome::Ok,
+        None,
+    );
     let mut collaboration = tokio::spawn(botbook_daemon::collaboration_worker::run(
         collaboration_store,
         org,
         collaboration_stop,
     ));
+    botbook_daemon::lifecycle_log::emit(
+        botbook_daemon::lifecycle_log::Component::CollaborationWorker,
+        botbook_daemon::lifecycle_log::Event::Started,
+        botbook_daemon::lifecycle_log::Outcome::Ok,
+        None,
+    );
     let mut diagnostic_worker = tokio::spawn(botbook_daemon::diagnostic_worker::run(
         diagnostic_store,
         org,
         diagnostic_stop,
     ));
+    botbook_daemon::lifecycle_log::emit(
+        botbook_daemon::lifecycle_log::Component::DiagnosticForwarder,
+        botbook_daemon::lifecycle_log::Event::Started,
+        botbook_daemon::lifecycle_log::Outcome::Ok,
+        None,
+    );
+    botbook_daemon::lifecycle_log::emit(
+        botbook_daemon::lifecycle_log::Component::Daemon,
+        botbook_daemon::lifecycle_log::Event::Started,
+        botbook_daemon::lifecycle_log::Outcome::Ok,
+        Some(startup_started.elapsed()),
+    );
     tokio::pin!(server);
     // Never detach a worker with an outstanding SQLite/HTTP cycle. The daemon lock must
     // outlive all cooperative joins and channel recovery, on failures as well as signals.
     let (finished, mut outcome) = tokio::select! {
-        _=&mut server => {(1,Err(Error::Storage))},
-        result=&mut worker => {(2,unexpected_worker(result))},
-        result=&mut channels => {(3,unexpected_worker(result))},
-        result=&mut collaboration => {(4,unexpected_worker(result))},
-        result=&mut diagnostic_worker => {(5,unexpected_worker(result))},
-        result=shutdown_signal() => {(0,result.map_err(|_|Error::Storage))},
+        _=&mut server => {
+            botbook_daemon::lifecycle_log::emit(
+                botbook_daemon::lifecycle_log::Component::HttpServer,
+                botbook_daemon::lifecycle_log::Event::UnexpectedExit,
+                botbook_daemon::lifecycle_log::Outcome::Unexpected,
+                None,
+            );
+            (1,Err(Error::Storage))
+        },
+        result=&mut worker => {
+            botbook_daemon::lifecycle_log::emit(
+                botbook_daemon::lifecycle_log::Component::TaskWorker,
+                botbook_daemon::lifecycle_log::Event::UnexpectedExit,
+                botbook_daemon::lifecycle_log::Outcome::Unexpected,
+                None,
+            );
+            (2,unexpected_worker(result))
+        },
+        result=&mut channels => {
+            botbook_daemon::lifecycle_log::emit(
+                botbook_daemon::lifecycle_log::Component::ChannelSupervisor,
+                botbook_daemon::lifecycle_log::Event::UnexpectedExit,
+                botbook_daemon::lifecycle_log::Outcome::Unexpected,
+                None,
+            );
+            (3,unexpected_worker(result))
+        },
+        result=&mut collaboration => {
+            botbook_daemon::lifecycle_log::emit(
+                botbook_daemon::lifecycle_log::Component::CollaborationWorker,
+                botbook_daemon::lifecycle_log::Event::UnexpectedExit,
+                botbook_daemon::lifecycle_log::Outcome::Unexpected,
+                None,
+            );
+            (4,unexpected_worker(result))
+        },
+        result=&mut diagnostic_worker => {
+            botbook_daemon::lifecycle_log::emit(
+                botbook_daemon::lifecycle_log::Component::DiagnosticForwarder,
+                botbook_daemon::lifecycle_log::Event::UnexpectedExit,
+                botbook_daemon::lifecycle_log::Outcome::Unexpected,
+                None,
+            );
+            (5,unexpected_worker(result))
+        },
+        result=shutdown_signal() => {
+            botbook_daemon::lifecycle_log::emit(
+                botbook_daemon::lifecycle_log::Component::Daemon,
+                botbook_daemon::lifecycle_log::Event::Stopping,
+                if result.is_ok() {
+                    botbook_daemon::lifecycle_log::Outcome::Ok
+                } else {
+                    botbook_daemon::lifecycle_log::Outcome::Error
+                },
+                None,
+            );
+            (0,result.map_err(|_|Error::Storage))
+        },
     };
     // This closes the submission gate, including handlers whose request body is still arriving.
     if let Err(error) = lifecycle.close_api() {
@@ -355,32 +449,55 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         outcome = Err(Error::Storage);
     }
     if finished != 2
-        && let Err(error) = join_worker(worker.await)
+        && let Err(error) = join_worker_logged(
+            botbook_daemon::lifecycle_log::Component::TaskWorker,
+            worker.await,
+        )
         && outcome.is_ok()
     {
         outcome = Err(error);
     }
     if finished != 3
-        && let Err(error) = join_worker(channels.await)
+        && let Err(error) = join_worker_logged(
+            botbook_daemon::lifecycle_log::Component::ChannelSupervisor,
+            channels.await,
+        )
         && outcome.is_ok()
     {
         outcome = Err(error);
     }
     if finished != 4
-        && let Err(error) = join_worker(collaboration.await)
+        && let Err(error) = join_worker_logged(
+            botbook_daemon::lifecycle_log::Component::CollaborationWorker,
+            collaboration.await,
+        )
         && outcome.is_ok()
     {
         outcome = Err(error);
     }
     if finished != 5
-        && let Err(error) = join_worker(diagnostic_worker.await)
+        && let Err(error) = join_worker_logged(
+            botbook_daemon::lifecycle_log::Component::DiagnosticForwarder,
+            diagnostic_worker.await,
+        )
         && outcome.is_ok()
     {
         outcome = Err(error);
     }
     if finished != 1 {
         // Only HTTP connection drainage is bounded; no background mutator is abandoned.
-        if let Ok(Err(_)) = tokio::time::timeout(Duration::from_secs(5), server).await
+        let server_result = tokio::time::timeout(Duration::from_secs(5), server).await;
+        botbook_daemon::lifecycle_log::emit(
+            botbook_daemon::lifecycle_log::Component::HttpServer,
+            botbook_daemon::lifecycle_log::Event::Stopped,
+            if matches!(&server_result, Ok(Ok(()))) {
+                botbook_daemon::lifecycle_log::Outcome::Ok
+            } else {
+                botbook_daemon::lifecycle_log::Outcome::Error
+            },
+            None,
+        );
+        if let Ok(Err(_)) = server_result
             && outcome.is_ok()
         {
             outcome = Err(Error::Storage);
@@ -398,6 +515,16 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             None,
         );
     }
+    botbook_daemon::lifecycle_log::emit(
+        botbook_daemon::lifecycle_log::Component::Daemon,
+        botbook_daemon::lifecycle_log::Event::Stopped,
+        if outcome.is_ok() {
+            botbook_daemon::lifecycle_log::Outcome::Ok
+        } else {
+            botbook_daemon::lifecycle_log::Outcome::Error
+        },
+        None,
+    );
     outcome?;
 
     Ok(())
@@ -420,6 +547,23 @@ fn join_worker(
     result: std::result::Result<botbook_core::Result<()>, tokio::task::JoinError>,
 ) -> botbook_core::Result<()> {
     result.map_err(|_| Error::Storage)?
+}
+fn join_worker_logged(
+    component: botbook_daemon::lifecycle_log::Component,
+    result: std::result::Result<botbook_core::Result<()>, tokio::task::JoinError>,
+) -> botbook_core::Result<()> {
+    let result = join_worker(result);
+    botbook_daemon::lifecycle_log::emit(
+        component,
+        botbook_daemon::lifecycle_log::Event::Stopped,
+        if result.is_ok() {
+            botbook_daemon::lifecycle_log::Outcome::Ok
+        } else {
+            botbook_daemon::lifecycle_log::Outcome::Error
+        },
+        None,
+    );
+    result
 }
 fn unexpected_worker(
     result: std::result::Result<botbook_core::Result<()>, tokio::task::JoinError>,

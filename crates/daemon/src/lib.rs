@@ -85,6 +85,7 @@ pub fn initialize(
 pub mod channel_supervisor;
 pub mod collaboration_worker;
 pub mod diagnostic_worker;
+pub mod lifecycle_log;
 pub mod mailbox_worker;
 
 /// Install in executable entry points only. Never format a panic's untrusted payload.
@@ -98,7 +99,12 @@ pub fn install_panic_diagnostics(store: &Store) {
             None,
             None,
         );
-        eprintln!("{{\"kind\":\"panic\",\"details\":\"redacted\"}}");
+        lifecycle_log::emit(
+            lifecycle_log::Component::Daemon,
+            lifecycle_log::Event::Panic,
+            lifecycle_log::Outcome::Failure,
+            None,
+        );
     }));
 }
 pub mod wizard;
