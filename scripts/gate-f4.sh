@@ -35,6 +35,7 @@ run_preflights() {
     OBSERVABILITY_GATE_REPO_ROOT="$root" sh "$root/scripts/gate-f4-observability.sh" --check-only || return 1
     (cd "$root" && sh scripts/gate-f4-script-cli.sh --check-selectors) || return 1
     (cd "$root" && sh scripts/gate-f4-agent-skills.sh --check-selectors) || return 1
+    (cd "$root" && sh scripts/gate-f4-openai-bounds.sh --check-selectors) || return 1
     grep -Fq '## Gate-to-guide matrix' "$root/docs/spikes/f4-gate-composition.md" || return 1
     grep -Fq 'Full F4 status remains NOT DONE.' "$root/docs/spikes/f4-gate-composition.md" || return 1
     grep -Fq 'scripts/gate-f4.sh' "$root/docs/PROGRESS.md" || return 1
@@ -64,6 +65,7 @@ MAILBOX_GATE_REPO_ROOT="$root" sh "$root/scripts/gate-f4-mailbox.sh"
 OBSERVABILITY_GATE_REPO_ROOT="$root" sh "$root/scripts/gate-f4-observability.sh"
 (cd "$root" && sh scripts/gate-f4-script-cli.sh --run)
 (cd "$root" && sh scripts/gate-f4-agent-skills.sh --run)
+(cd "$root" && sh scripts/gate-f4-openai-bounds.sh --run)
 (cd "$root" && sh scripts/check-core.sh)
 
 cat "$root/docs/spikes/f4-gate-composition.md"

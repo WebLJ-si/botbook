@@ -3,8 +3,8 @@
 use crate::{AgentDriver, AgentTurn, DriverResponse, ToolObservation};
 pub use botbook_core::endpoint::EndpointSource;
 use botbook_core::{
-    Error, OrganizationContext, Result, Secret, SessionContext, TaskToolAccess, TaskToolCall,
-    TaskToolResult, usage::TokenUsage,
+    Error, MAX_TASK_TOOL_CALLS, OrganizationContext, Result, Secret, SessionContext,
+    TaskToolAccess, TaskToolCall, TaskToolResult, usage::TokenUsage,
 };
 use reqwest::{Url, blocking::Client, header};
 use serde::{Deserialize, Serialize};
@@ -325,6 +325,9 @@ fn build_tool_request(
     tool_access: TaskToolAccess,
     observations: &[ToolObservation],
 ) -> Result<ToolRequest> {
+    if observations.len() > MAX_TASK_TOOL_CALLS {
+        return Err(Error::RateLimited);
+    }
     let untrusted = bounded_json(&Turn {
         kind: "untrusted_agent_turn",
         trust: "untrusted_data",
@@ -1326,6 +1329,36 @@ mod tests {
             serde_json::from_str(request.body["messages"][2]["content"].as_str().unwrap()).unwrap();
         assert_eq!(result["trust"], "untrusted_data");
         assert_eq!(result["result"]["value"]["size_bytes"], 24);
+    }
+
+    #[test]
+    fn tool_request_rejects_more_than_eight_observations_before_serializing_history() {
+        let organization = organization(Some(collaboration_context()));
+        let observations = (0..=MAX_TASK_TOOL_CALLS)
+            .map(|_| ToolObservation {
+                call: TaskToolCall::PublishArtifact {
+                    // If history items were visited first, this would fail with InvalidInput.
+                    // The aggregate history guard must reject the oversized slice up front.
+                    bytes: vec![0; MAX_ENDPOINT_ARTIFACT_BYTES + 1],
+                },
+                result: TaskToolResult::ArtifactPublished {
+                    sha256: "a".repeat(64),
+                    size_bytes: (MAX_ENDPOINT_ARTIFACT_BYTES + 1) as u64,
+                },
+            })
+            .collect::<Vec<_>>();
+
+        assert!(matches!(
+            build_tool_request(
+                "fixture model",
+                "fixture",
+                None,
+                &organization,
+                TaskToolAccess::CollaborationOwner,
+                &observations
+            ),
+            Err(Error::RateLimited)
+        ));
     }
 
     #[test]
