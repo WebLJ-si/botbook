@@ -66,4 +66,4 @@ WHEN NOT (
 BEGIN
     SELECT RAISE(ABORT,'invalid_runner_lease_transition');
 END;
-PRAGMA user_version=40;
+PRAGMA user_version=50;

@@ -10,10 +10,13 @@ pub mod departments;
 pub mod diagnostics;
 pub mod endpoint;
 pub mod inefficiency;
+pub mod mail;
 pub mod preferences;
 pub mod results;
 pub mod routing;
 pub mod runner_lease;
+pub mod schedules;
+pub mod skills;
 pub mod task_list;
 pub mod usage;
 pub use budgets::{
@@ -25,10 +28,19 @@ pub use chat_questions::{
     ChatQuestionStatus,
 };
 pub use collaboration::{CollaborationTaskContext, OrganizationContext};
+pub use mail::{
+    MAX_BOUNDED_MAIL_HASH_BYTES, MAX_BOUNDED_MAIL_INPUT_BYTES, MailCredentialRotation,
+    MailCursorReset, MailHeaderMetadata, MailParseError, MailReceiptInput, MailReceiptOutcome,
+    MailReceiptReason, MailReceiptReservationInput, MailReceiptReservationStatus,
+    MailRuleActivation, MailRuleCreate, MailRuleView, MailTransport, MailWorkerRule,
+    ParsedMailMessage, UntrustedMailText, bounded_raw_mail_fingerprint, parse_bounded_mail,
+};
 pub use results::{
     AgentResultSchemaAssignment, ResultDocument, ResultFieldDefinition, ResultFieldType,
     ResultSchema, ResultSchemaDefinition,
 };
+pub use schedules::{CreateScheduledAgentTask, ScheduledAgentTask, SetScheduledAgentTaskEnabled};
+pub use skills::{AgentSkill, SkillTrustBoundary, TaskSkillSnapshot};
 /// Keep every configured agent's basic description in the bounded shared context.
 pub const MAX_ORGANIZATION_AGENTS: usize = 32;
 /// Maximum host tool turns exposed by the task runtime.
@@ -90,6 +102,13 @@ pub enum TaskToolCall {
         idempotency_key: String,
         spec: ChatQuestionSpec,
     },
+    /// Request a bounded, disabled recurring trigger for this task's own room and agent.
+    RequestScheduledTrigger {
+        idempotency_key: String,
+        interval_seconds: u32,
+        max_runs_per_hour: u8,
+        prompt: String,
+    },
 }
 
 /// Typed result from a fixed host tool. Artifact bytes are bounded by the
@@ -143,6 +162,12 @@ pub enum TaskToolResult {
     QuestionFinished {
         status: ChatQuestionStatus,
         answer: Option<ChatQuestionAnswer>,
+    },
+    /// The durable trigger remains disabled until an administrator enables it.
+    ScheduledTriggerRequested {
+        schedule_id: Uuid,
+        revision: i64,
+        enabled: bool,
     },
 }
 

@@ -33,6 +33,7 @@
   "wizard_profile_failed": "Organizacija je nastavljena, nastavitev profila pa ni uspela. Konfiguracijo dokončajte z začetnim žetonom ali prijavo z geslom lastnika.",
   "wizard_secure_token": "Spodnji začetni skrbniški žeton shranite v varen upravljalnik gesel. Tukaj je prikazan samo enkrat; izpis naj ostane zaseben.",
   "wizard_help": "serverctl wizard [en|sl] (začetna nastavitev; gesli sta v terminalu skriti)",
+  "serverctl_help": "serverctl init <organization> <owner> (geslo na standardnem vhodu)\nserverctl profile-paths <id> (žeton skrbnika na standardnem vhodu)\nserverctl verify-audit\nserverctl backup\nserverctl add-user <name> <role> <scope> (žeton skrbnika in nato geslo na standardnem vhodu)\nserverctl tasks [--state <state>] [--before <sequence>] [--limit <1..100>] (bralni žeton na standardnem vhodu)\nserverctl task-events <task-id> [--after <event-id>] (bralni žeton na standardnem vhodu)\nserverctl mcp-stdio [--org <org-id>] [--token-stdin] (žeton v prvi vrstici standardnega vhoda ali BOTBOOK_MCP_TOKEN)\nserverctl openapi\nZa pomoč v angleščini uporabi --help en.",
   "diagnostics_title": "Diagnostika strežnika",
   "diagnostics_machine": "Računalnik",
   "diagnostics_last_seen": "Nazadnje prejeto",

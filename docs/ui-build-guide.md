@@ -186,6 +186,8 @@ SSE parser requirements:
 
 The server revalidates token and task/group permissions while polling. A removed group member or revoked token may lose access midstream. Explain that as lost access, not an empty or deleted task.
 
+For organization dashboard views, the optional authenticated `/dashboard/events` SSE stream emits only `dashboard.refresh` with `{}` and polls every two seconds. It carries no event IDs or task data. Treat it as an invalidation signal and refetch the current authorized REST views; reconnect with bounded backoff and no `Last-Event-ID`. The API caps these streams at 64 per process. Widget schemas and dashboard templates are not implemented.
+
 ## 9. Sessions and memory
 
 Create with `POST /sessions` and `{title,agent_id?,shared?}`; sharing requires administration. GET `/sessions` currently returns at most100 visible sessions without a collection cursor. GET `/sessions/{session}` returns id, agent_id, title, shared, summary and revision.
@@ -276,7 +278,7 @@ These limitations must remain visible in development planning. Existing foundati
 | Artifact store, file upload/download, collections, agent question workflow | Admin-only raw binary upload/download exists with a 32 MiB bound and SHA-256 response; task-scoped artifact publish/read tools cap content at 32 KiB and grant access to one exact recipient task. A sender resumes the same task after a terminal bus response; task GET/list expose `waiting_bus`. Admins can configure fixed primitive-field result schemas, assign up to 100 schemas per agent with optimistic revisions, and page collection documents; current limits are 100 schemas, 10,000 documents and 100,000 task submissions per collection. Running tasks can submit a result only when the current executing agent has the schema assigned, using persisted task provenance at submission time; results are atomically upserted by a string natural key and schemas freeze after first use. Lead delegation is admin-granted, default-off, revisioned and audited; create/remove/call permissions are rechecked against live organization/task provenance and bounded to eight children. Human chat supports authenticated bounded boolean or 2–8 choice questions, idempotent answers, expiry, and durable task suspension/restart/resumption on answer. Nested result fields, deletion/retention policy, and complete structured-result workflow remain incomplete.
 | Scheduler and signed webhook triggers | Not implemented as a complete user feature |
 | Server MCP, scripts/skills/compaction and advanced mechanical triggers | Not complete; existing SHA256/JSON operations are a small bounded subset |
-| Weekly usage planner and inefficiency detector | Historical projected need from complete provider-reported weeks and configured-threshold suggestions are available; provider quota, near-duplicate/no-progress/ping-pong signals, and graded actions remain unimplemented |
+| Weekly usage planner and inefficiency detector | Historical projected need from complete provider-reported weeks and configured-threshold suggestions are available; provider quota and usage-to-progress signals remain unavailable. Near-duplicate, provisional no-progress/ping-pong observations are admin-only and observe-only; graded actions remain unimplemented |
 | IMAP/SMTP application | Not implemented |
 | Full-server restore/retention/deletion lifecycle | Online organization backup CLI exists; a complete restore/retention/GDPR/admin UI API is not implemented |
 | Browser/computer use, Discord/Slack, rich blocks/dashboard agent, Composio | Not implemented |

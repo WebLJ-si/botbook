@@ -53,6 +53,7 @@ pub async fn run(store: Store, org: Uuid, stop: watch::Receiver<bool>) -> Result
                 }
                 // CLI token counts do not establish remaining subscription quota. Never invent a
                 // percentage or use another profile's allowance to authorize paid background work.
+                database.dispatch_due_scheduled_agent_tasks()?;
                 database.dispatch_collaboration(None)
             })
             .await
@@ -65,6 +66,7 @@ pub async fn run(store: Store, org: Uuid, stop: watch::Receiver<bool>) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    use botbook_core::{CreateScheduledAgentTask, Secret, SetScheduledAgentTaskEnabled};
     use std::sync::{
         Arc,
         atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -88,6 +90,80 @@ mod tests {
             .unwrap();
             assert_eq!(calls.load(Ordering::SeqCst), 0);
         }
+    }
+
+    #[tokio::test]
+    async fn scheduled_task_worker_dispatches_due_schedules() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::new(directory.path()).unwrap();
+        let (organization, owner_token) = store
+            .bootstrap(
+                "Schedule worker",
+                "owner",
+                &Secret::new("schedule worker password".into()),
+            )
+            .unwrap();
+        let mut database = store.open(organization).unwrap();
+        let actor = database.authenticate(&owner_token).unwrap();
+        let agent = database.agents(&actor).unwrap()[0].clone();
+        let room = database.collaboration_rooms(&actor).unwrap()[0].id;
+        let schedule = database
+            .create_scheduled_agent_task(
+                &actor,
+                &CreateScheduledAgentTask {
+                    room_id: room,
+                    agent_id: agent.id,
+                    profile_id: agent.profile_id,
+                    prompt: "worker scheduled task".into(),
+                    interval_seconds: 60,
+                    max_runs_per_hour: 1,
+                    allow_unknown_budget: false,
+                },
+            )
+            .unwrap();
+        assert!(!schedule.enabled);
+        database
+            .set_scheduled_agent_task_enabled(
+                &actor,
+                schedule.id,
+                SetScheduledAgentTaskEnabled {
+                    enabled: true,
+                    expected_revision: 0,
+                    allow_unknown_budget: None,
+                },
+            )
+            .unwrap();
+        drop(database);
+
+        let (stop, receiver) = watch::channel(false);
+        let stop_after_dispatch = stop.clone();
+        let work_store = store.clone();
+        let observed = Arc::new(AtomicUsize::new(0));
+        let observed_by_worker = observed.clone();
+        let worker = tokio::spawn(run_dispatch(receiver, move |_| {
+            let work_store = work_store.clone();
+            let observed = observed_by_worker.clone();
+            let stop_after_dispatch = stop_after_dispatch.clone();
+            async move {
+                let dispatched = tokio::task::spawn_blocking(move || {
+                    let mut database = work_store.open(organization)?;
+                    database.dispatch_due_scheduled_agent_tasks()
+                })
+                .await
+                .map_err(|_| Error::Storage)??;
+                observed.store(dispatched, Ordering::SeqCst);
+                if dispatched > 0 {
+                    let _ = stop_after_dispatch.send(true);
+                }
+                Ok(dispatched)
+            }
+        }));
+        tokio::time::timeout(Duration::from_secs(5), worker)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(observed.load(Ordering::SeqCst), 1);
     }
 
     #[tokio::test]

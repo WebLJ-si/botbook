@@ -17,6 +17,7 @@ mod budgets;
 mod bus;
 mod chat_questions;
 mod collaboration;
+mod dashboard;
 mod departments;
 pub mod diagnostic_forwarding;
 pub mod diagnostics;
@@ -25,22 +26,30 @@ mod identity;
 mod inefficiency;
 mod keystore;
 mod lifecycle;
+mod mail;
 mod mfa;
 mod preferences;
 mod profiles;
 mod results;
 mod routes;
 pub mod runner_lease_ledger;
+mod schedules;
 mod sessions;
+mod skills;
 mod task_list;
 mod telegram;
 mod telegram_delivery;
 mod tools;
 mod usage;
+mod webhooks;
 
+pub use botbook_core::MailReceiptReservationStatus;
+pub use mail::{MailDeliveryWrite, MailReceiptWrite};
+pub use skills::AgentSkillInput;
 pub use tools::TaskToolCheckpoint;
+pub use webhooks::{InboundWebhook, InboundWebhookSetup, WebhookAccepted};
 
-const SCHEMA_VERSION: i64 = 40;
+const SCHEMA_VERSION: i64 = 50;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -55,10 +64,15 @@ fn now() -> Result<i64> {
 fn uuid(value: String) -> Result<Uuid> {
     Uuid::parse_str(&value).map_err(storage)
 }
-/// Fail closed when the user_version collides with a known standalone F3 branch.
+/// Fail closed when the user_version collides with known standalone phase migration branches.
 /// Fingerprints use table columns plus named migration indexes/triggers rather than SQL text formatting.
 fn validate_f3_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
-    if !(36..=38).contains(&version) {
+    if !(36..=38).contains(&version)
+        && !(40..=43).contains(&version)
+        && version != 47
+        && version != 48
+        && version != 49
+    {
         return Ok(());
     }
     fn columns(conn: &Connection, table: &str, expected: &[&str]) -> Result<bool> {
@@ -161,6 +175,148 @@ fn validate_f3_migration_lineage(conn: &Connection, version: i64) -> Result<()> 
             "removed_at",
         ],
     )? && named_objects(conn, &[("index", "lead_delegation_children_active")])?;
+    let mail_receipt_columns: &[&str] = if version >= 42 {
+        &[
+            "rule_id",
+            "uidvalidity",
+            "uid",
+            "body_sha256",
+            "message_size_bytes",
+            "reason",
+            "outcome",
+            "message_id",
+            "task_id",
+            "received_at",
+            "rule_revision",
+        ]
+    } else {
+        &[
+            "rule_id",
+            "uidvalidity",
+            "uid",
+            "body_sha256",
+            "message_size_bytes",
+            "reason",
+            "outcome",
+            "message_id",
+            "task_id",
+            "received_at",
+        ]
+    };
+    let mail = table(
+        conn,
+        "mailbox_rules",
+        &[
+            "id",
+            "host",
+            "port",
+            "transport",
+            "mailbox",
+            "username",
+            "credential_ciphertext",
+            "room_id",
+            "agent_id",
+            "authorization_token_id",
+            "created_by",
+            "enabled",
+            "uidvalidity",
+            "last_uid",
+            "revision",
+            "created_at",
+            "updated_at",
+        ],
+    )? && table(conn, "mailbox_rule_receipts", mail_receipt_columns)?
+        && table(
+            conn,
+            "mailbox_rule_uidvalidity_history",
+            &[
+                "rule_id",
+                "uidvalidity",
+                "created_by",
+                "reason",
+                "created_at",
+            ],
+        )?
+        && named_objects(
+            conn,
+            &[
+                ("index", "mailbox_rules_room"),
+                ("index", "mailbox_rules_source"),
+                ("index", "mailbox_rule_uidvalidity_history_rule"),
+            ],
+        )?;
+    let mail_reservations = table(
+        conn,
+        "mailbox_rule_receipt_reservations",
+        &[
+            "rule_id",
+            "uidvalidity",
+            "uid",
+            "body_sha256",
+            "message_size_bytes",
+            "expected_revision",
+            "expected_uidvalidity",
+            "expected_cursor_uid",
+            "reserved_at",
+        ],
+    )?;
+    let mail_task_revision = table(
+        conn,
+        "mailbox_rule_receipts",
+        &[
+            "rule_id",
+            "uidvalidity",
+            "uid",
+            "body_sha256",
+            "message_size_bytes",
+            "reason",
+            "outcome",
+            "message_id",
+            "task_id",
+            "received_at",
+            "rule_revision",
+        ],
+    )?;
+    let mail_message_sources = table(
+        conn,
+        "collaboration_mail_message_sources",
+        &["message_id", "rule_id", "configured_by", "created_at"],
+    )? && named_objects(
+        conn,
+        &[
+            ("trigger", "collaboration_mail_source_must_match_message"),
+            ("trigger", "collaboration_mail_source_identity_immutable"),
+            ("trigger", "collaboration_mail_source_no_delete"),
+        ],
+    )?;
+    let skills = table(
+        conn,
+        "agent_skills",
+        &[
+            "agent_id",
+            "skill_key",
+            "name",
+            "description",
+            "body",
+            "revision",
+            "updated_by",
+            "updated_at",
+        ],
+    )? && table(
+        conn,
+        "task_skill_snapshots",
+        &[
+            "task_id",
+            "agent_id",
+            "skill_key",
+            "name",
+            "description",
+            "body",
+            "revision",
+            "snapshot_at",
+        ],
+    )? && named_objects(conn, &[("index", "task_skill_snapshots_agent_task")])?;
+
     let chat_marker = object(conn, "table", "collaboration_chat_questions")?
         || object(conn, "index", "collaboration_chat_questions_room_message")?
         || object(conn, "index", "collaboration_chat_questions_expiry")?
@@ -191,15 +347,236 @@ fn validate_f3_migration_lineage(conn: &Connection, version: i64) -> Result<()> 
             "trigger",
             "task_chat_question_provenance_immutable_delete",
         )?;
+    let skills_marker = object(conn, "table", "agent_skills")?
+        || object(conn, "table", "task_skill_snapshots")?
+        || object(conn, "index", "task_skill_snapshots_agent_task")?;
+    let schedule_tables = table(
+        conn,
+        "scheduled_agent_tasks",
+        &[
+            "id",
+            "room_id",
+            "agent_id",
+            "profile_id",
+            "created_by",
+            "authorization_token_id",
+            "prompt",
+            "interval_seconds",
+            "max_runs_per_hour",
+            "allow_unknown_budget",
+            "enabled",
+            "next_run_at",
+            "revision",
+            "created_at",
+        ],
+    )? && table(
+        conn,
+        "scheduled_agent_occurrences",
+        &[
+            "schedule_id",
+            "schedule_revision",
+            "scheduled_for",
+            "task_id",
+            "trigger_message_id",
+            "created_at",
+        ],
+    )? && named_objects(
+        conn,
+        &[
+            ("index", "scheduled_agent_tasks_due"),
+            ("index", "scheduled_agent_occurrences_hourly"),
+            ("index", "collaboration_messages_task_created"),
+            ("index", "execution_attempt_task_state"),
+        ],
+    )?;
+    let schedule_marker = object(conn, "table", "scheduled_agent_tasks")?
+        || object(conn, "table", "scheduled_agent_occurrences")?
+        || object(conn, "index", "scheduled_agent_tasks_due")?
+        || object(conn, "index", "scheduled_agent_occurrences_hourly")?
+        || object(conn, "index", "collaboration_messages_task_created")?
+        || object(conn, "index", "execution_attempt_task_state")?;
+    let webhook_tables = table(
+        conn,
+        "inbound_webhooks",
+        &[
+            "id",
+            "name",
+            "room_id",
+            "agent_id",
+            "owner_user_id",
+            "authorization_token_id",
+            "secret_ciphertext",
+            "enabled",
+            "revision",
+            "created_at",
+        ],
+    )? && table(
+        conn,
+        "inbound_webhook_events",
+        &[
+            "webhook_id",
+            "event_digest",
+            "body_digest",
+            "message_id",
+            "task_id",
+            "accepted_at",
+        ],
+    )? && table(
+        conn,
+        "inbound_webhook_tasks",
+        &[
+            "task_id",
+            "webhook_id",
+            "authorization_token_id",
+            "webhook_revision",
+        ],
+    )? && named_objects(conn, &[("index", "inbound_webhook_events_rate")])?;
+    let webhook_marker = object(conn, "table", "inbound_webhooks")?
+        || object(conn, "table", "inbound_webhook_events")?
+        || object(conn, "table", "inbound_webhook_tasks")?
+        || object(conn, "index", "inbound_webhook_events_rate")?;
 
     let runner_ledger = object(conn, "table", "runner_lease_ledger")?
         && object(conn, "trigger", "runner_lease_state_transition")?;
 
     let compatible = match version {
-        36 => result && !chat_marker && !delegation_marker && !task_questions,
-        37 => result && chat && !delegation_marker && !task_questions,
-        38 => result && chat && delegation && !task_questions,
-        40 => result && chat && delegation && task_questions && runner_ledger,
+        36 => {
+            result
+                && !chat_marker
+                && !delegation_marker
+                && !task_questions
+                && !skills_marker
+                && !schedule_marker
+                && !webhook_marker
+                && !runner_ledger
+        }
+        37 => {
+            result
+                && chat
+                && !delegation_marker
+                && !task_questions
+                && !skills_marker
+                && !schedule_marker
+                && !webhook_marker
+                && !runner_ledger
+        }
+        38 => {
+            result
+                && chat
+                && delegation
+                && !task_questions
+                && !skills_marker
+                && !schedule_marker
+                && !webhook_marker
+                && !runner_ledger
+        }
+        40 => {
+            result
+                && chat
+                && delegation
+                && task_questions
+                && mail
+                && !skills_marker
+                && !schedule_marker
+                && !webhook_marker
+                && !runner_ledger
+        }
+        41 => {
+            result
+                && chat
+                && delegation
+                && task_questions
+                && mail
+                && mail_reservations
+                && !skills_marker
+                && !schedule_marker
+                && !webhook_marker
+                && !runner_ledger
+        }
+        42 => {
+            result
+                && chat
+                && delegation
+                && task_questions
+                && mail
+                && mail_reservations
+                && mail_task_revision
+                && !mail_message_sources
+                && !skills_marker
+                && !schedule_marker
+                && !webhook_marker
+                && !runner_ledger
+        }
+        43 => {
+            result
+                && chat
+                && delegation
+                && task_questions
+                && mail
+                && mail_reservations
+                && mail_task_revision
+                && mail_message_sources
+                && !skills_marker
+                && !schedule_marker
+                && !webhook_marker
+                && !runner_ledger
+        }
+        47 => {
+            result
+                && chat
+                && delegation
+                && task_questions
+                && mail
+                && mail_reservations
+                && mail_task_revision
+                && mail_message_sources
+                && skills
+                && !schedule_marker
+                && !webhook_marker
+                && !runner_ledger
+        }
+        48 => {
+            result
+                && chat
+                && delegation
+                && task_questions
+                && mail
+                && mail_reservations
+                && mail_task_revision
+                && mail_message_sources
+                && skills
+                && schedule_tables
+                && !webhook_marker
+                && !runner_ledger
+        }
+        49 => {
+            result
+                && chat
+                && delegation
+                && task_questions
+                && mail
+                && mail_reservations
+                && mail_task_revision
+                && mail_message_sources
+                && skills
+                && schedule_tables
+                && webhook_tables
+                && !runner_ledger
+        }
+        50 => {
+            result
+                && chat
+                && delegation
+                && task_questions
+                && mail
+                && mail_reservations
+                && mail_task_revision
+                && mail_message_sources
+                && skills
+                && schedule_tables
+                && webhook_tables
+                && runner_ledger
+        }
         _ => true,
     };
     if compatible {
@@ -389,6 +766,7 @@ impl OrgStore {
         let version: i64 = conn
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .map_err(storage)?;
+        validate_f3_migration_lineage(&conn, version)?;
         if version > SCHEMA_VERSION {
             return Err(Error::MigrationCompatibility);
         }
@@ -575,7 +953,57 @@ impl OrgStore {
                 .map_err(storage)?;
             }
             if current < 40 {
-                tx.execute_batch(include_str!("../migrations/040-runner-lease-ledger.sql"))
+                tx.execute_batch(include_str!("../migrations/040-mailbox-rules.sql"))
+                    .map_err(storage)?;
+            }
+            if current < 41 {
+                tx.execute_batch(include_str!(
+                    "../migrations/041-mailbox-receipt-reservations.sql"
+                ))
+                .map_err(storage)?;
+            }
+            if current < 42 {
+                tx.execute_batch(include_str!("../migrations/042-mailbox-task-revision.sql"))
+                    .map_err(storage)?;
+            }
+            if current < 43 {
+                tx.execute_batch(include_str!(
+                    "../migrations/043-collaboration-mail-message-source.sql"
+                ))
+                .map_err(storage)?;
+            }
+            if current < 44 {
+                tx.execute_batch(include_str!(
+                    "../migrations/044-mailbox-parser-input-cap.sql"
+                ))
+                .map_err(storage)?;
+            }
+            if current < 45 {
+                tx.execute_batch(include_str!(
+                    "../migrations/045-agent-bus-completed-recent-index.sql"
+                ))
+                .map_err(storage)?;
+            }
+            if current < 46 {
+                tx.execute_batch(include_str!(
+                    "../migrations/046-execution-attempt-task-sequence.sql"
+                ))
+                .map_err(storage)?;
+            }
+            if current < 47 {
+                tx.execute_batch(include_str!("../migrations/047-agent-skills.sql"))
+                    .map_err(storage)?;
+            }
+            if current < 48 {
+                tx.execute_batch(include_str!("../migrations/048-scheduled-agent-tasks.sql"))
+                    .map_err(storage)?;
+            }
+            if current < 49 {
+                tx.execute_batch(include_str!("../migrations/049-inbound-webhooks.sql"))
+                    .map_err(storage)?;
+            }
+            if current < 50 {
+                tx.execute_batch(include_str!("../migrations/050-runner-lease-ledger.sql"))
                     .map_err(storage)?;
             }
             tx.commit().map_err(storage)?;
@@ -768,7 +1196,9 @@ impl OrgStore {
         } else {
             "queued"
         };
-        tx.execute("INSERT INTO tasks(id,input,state,shared,created_by,idempotency_key,created_at,requires_approval,execution,agent_id,profile_id,session_id,context_summary,context_revision,enqueue_seq,route_snapshot,route_index,is_deferrable) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,(SELECT COALESCE(MAX(enqueue_seq),0)+1 FROM tasks),?15,?16,?17)",params![id.to_string(),input,state,shared,actor.user_id.to_string(),key,now()?,approval,execution,agent_id.to_string(),profile_id.to_string(),session_id.map(|id|id.to_string()),summary,revision,route_snapshot,route_index as i64,deferrable]).map_err(storage)?;
+        let created_at = now()?;
+        tx.execute("INSERT INTO tasks(id,input,state,shared,created_by,idempotency_key,created_at,requires_approval,execution,agent_id,profile_id,session_id,context_summary,context_revision,enqueue_seq,route_snapshot,route_index,is_deferrable) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,(SELECT COALESCE(MAX(enqueue_seq),0)+1 FROM tasks),?15,?16,?17)",params![id.to_string(),input,state,shared,actor.user_id.to_string(),key,created_at,approval,execution,agent_id.to_string(),profile_id.to_string(),session_id.map(|id|id.to_string()),summary,revision,route_snapshot,route_index as i64,deferrable]).map_err(storage)?;
+        skills::snapshot_for_task(&tx, id, agent_id, created_at)?;
         collaboration::freeze_organization_context(&tx, id)?;
         audit(
             &tx,
@@ -1321,7 +1751,7 @@ fn audit(tx: &Transaction<'_>, actor: &str, action: &str, target: &str) -> Resul
     .map_err(storage)?;
     Ok(())
 }
-fn event(tx: &Transaction<'_>, task: Uuid, kind: &str, data: &str) -> Result<()> {
+pub(crate) fn event(tx: &Transaction<'_>, task: Uuid, kind: &str, data: &str) -> Result<()> {
     tx.execute(
         "INSERT INTO events(task_id,kind,data) VALUES (?1,?2,?3)",
         params![task.to_string(), kind, data],
@@ -1589,6 +2019,191 @@ mod tests {
             ],
             "task_chat_questions",
         );
+
+        let (_dir, store, id, _token) = fixture();
+        let path = store
+            .root
+            .join("organizations")
+            .join(id.to_string())
+            .join("store.sqlite");
+        {
+            let org = store.open(id).unwrap();
+            org.conn
+                .execute_batch("DROP TABLE mailbox_rule_receipt_reservations; DROP INDEX mailbox_rules_source; DROP INDEX mailbox_rules_room; DROP TABLE mailbox_rule_receipts; DROP TABLE mailbox_rules; PRAGMA user_version=40;")
+                .unwrap();
+        }
+        assert!(matches!(store.open(id), Err(Error::MigrationCompatibility)));
+        let conn = Connection::open(path).unwrap();
+        let current: i64 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(current, 40);
+        assert!(!conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='mailbox_rules')",
+                [],
+                |row| row.get::<_, bool>(0),
+            )
+            .unwrap());
+    }
+
+    #[test]
+    fn opening_incomplete_schema_47_fails_closed_without_ddl() {
+        let (_dir, store, id, _token) = fixture();
+        {
+            let org = store.open(id).unwrap();
+            org.conn
+                .execute_batch(
+                    "DROP INDEX scheduled_agent_occurrences_hourly; DROP INDEX scheduled_agent_tasks_due; DROP INDEX collaboration_messages_task_created; DROP INDEX execution_attempt_task_state; DROP TABLE scheduled_agent_occurrences; DROP TABLE scheduled_agent_tasks; DROP TABLE task_skill_snapshots; PRAGMA user_version=47;",
+                )
+                .unwrap();
+        }
+        assert!(matches!(store.open(id), Err(Error::MigrationCompatibility)));
+        let path = store
+            .root
+            .join("organizations")
+            .join(id.to_string())
+            .join("store.sqlite");
+        let conn = Connection::open(path).unwrap();
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 47);
+        let preserved: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='agent_skills')",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(preserved);
+    }
+
+    #[test]
+    fn opening_incomplete_schema_48_fails_closed_without_ddl() {
+        let (_dir, store, id, _token) = fixture();
+        let path = store
+            .root
+            .join("organizations")
+            .join(id.to_string())
+            .join("store.sqlite");
+        {
+            let org = store.open(id).unwrap();
+            org.conn
+                .execute_batch(
+                    "DROP INDEX scheduled_agent_occurrences_hourly; DROP INDEX scheduled_agent_tasks_due; DROP INDEX collaboration_messages_task_created; DROP INDEX execution_attempt_task_state; DROP TABLE scheduled_agent_occurrences; DROP TABLE scheduled_agent_tasks; PRAGMA user_version=48;",
+                )
+                .unwrap();
+        }
+        assert!(matches!(store.open(id), Err(Error::MigrationCompatibility)));
+        let conn = Connection::open(path).unwrap();
+        let current: i64 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(current, 48);
+        assert!(!conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='scheduled_agent_tasks')",
+                [],
+                |row| row.get::<_, bool>(0),
+            )
+            .unwrap());
+    }
+
+    #[test]
+    fn opening_schema_47_with_schedule_migration_markers_fails_before_ddl() {
+        let (_dir, store, id, _token) = fixture();
+        let path = store
+            .root
+            .join("organizations")
+            .join(id.to_string())
+            .join("store.sqlite");
+        {
+            let org = store.open(id).unwrap();
+            org.conn
+                .execute_batch(
+                    "DROP INDEX scheduled_agent_occurrences_hourly; DROP INDEX scheduled_agent_tasks_due; DROP TABLE scheduled_agent_occurrences; DROP TABLE scheduled_agent_tasks; PRAGMA user_version=47;",
+                )
+                .unwrap();
+        }
+        assert!(matches!(store.open(id), Err(Error::MigrationCompatibility)));
+        let conn = Connection::open(path).unwrap();
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 47);
+        assert!(conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='index' AND name='collaboration_messages_task_created')",
+                [],
+                |row| row.get::<_, bool>(0),
+            )
+            .unwrap());
+        assert!(!conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='scheduled_agent_tasks')",
+                [],
+                |row| row.get::<_, bool>(0),
+            )
+            .unwrap());
+    }
+
+    #[test]
+    fn opening_incomplete_schema_49_fails_closed_without_ddl() {
+        let (_dir, store, id, _token) = fixture();
+        let path = store
+            .root
+            .join("organizations")
+            .join(id.to_string())
+            .join("store.sqlite");
+        {
+            let org = store.open(id).unwrap();
+            org.conn
+                .execute_batch(
+                    "DROP INDEX inbound_webhook_events_rate; DROP TABLE inbound_webhook_events; PRAGMA user_version=49;",
+                )
+                .unwrap();
+        }
+        assert!(matches!(store.open(id), Err(Error::MigrationCompatibility)));
+        let conn = Connection::open(path).unwrap();
+        let current: i64 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(current, 49);
+        assert!(!conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='inbound_webhook_events')",
+                [],
+                |row| row.get::<_, bool>(0),
+            )
+            .unwrap());
+    }
+
+    #[test]
+    fn opening_schema_48_with_webhook_markers_fails_before_ddl() {
+        let (_dir, store, id, _token) = fixture();
+        let path = store
+            .root
+            .join("organizations")
+            .join(id.to_string())
+            .join("store.sqlite");
+        {
+            let org = store.open(id).unwrap();
+            org.conn.pragma_update(None, "user_version", 48).unwrap();
+        }
+        assert!(matches!(store.open(id), Err(Error::MigrationCompatibility)));
+        let conn = Connection::open(path).unwrap();
+        let current: i64 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(current, 48);
+        assert!(conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='inbound_webhooks')",
+                [],
+                |row| row.get::<_, bool>(0),
+            )
+            .unwrap());
     }
 
     #[test]
@@ -1647,6 +2262,16 @@ mod tests {
         fn question_tools_schema(conn: &Connection) {
             conn.execute_batch("CREATE TABLE task_chat_questions(question_id,task_id,room_id,agent_id,authorization_token_id,call_sequence,created_at); CREATE TABLE task_chat_question_suspensions(task_id,question_id,created_at);").unwrap();
         }
+        fn mailbox_schema(conn: &Connection) {
+            conn.execute_batch("CREATE TABLE mailbox_rules(id,host,port,transport,mailbox,username,credential_ciphertext,room_id,agent_id,authorization_token_id,created_by,enabled,uidvalidity,last_uid,revision,created_at,updated_at); CREATE INDEX mailbox_rules_room ON mailbox_rules(room_id,created_at,id); CREATE UNIQUE INDEX mailbox_rules_source ON mailbox_rules(host,port,mailbox,username); CREATE TABLE mailbox_rule_uidvalidity_history(rule_id,uidvalidity,created_by,reason,created_at); CREATE INDEX mailbox_rule_uidvalidity_history_rule ON mailbox_rule_uidvalidity_history(rule_id,created_at); CREATE TABLE mailbox_rule_receipts(rule_id,uidvalidity,uid,body_sha256,message_size_bytes,reason,outcome,message_id,task_id,received_at);").unwrap();
+        }
+        fn mailbox_reservation_schema(conn: &Connection) {
+            conn.execute_batch("CREATE TABLE mailbox_rule_receipt_reservations(rule_id,uidvalidity,uid,body_sha256,message_size_bytes,expected_revision,expected_uidvalidity,expected_cursor_uid,reserved_at);").unwrap();
+        }
+        fn mailbox_task_revision_schema(conn: &Connection) {
+            conn.execute_batch("ALTER TABLE mailbox_rule_receipts ADD COLUMN rule_revision;")
+                .unwrap();
+        }
 
         let v35 = base();
         assert!(validate_f3_migration_lineage(&v35, 35).is_ok());
@@ -1687,6 +2312,45 @@ mod tests {
         chat_schema(&result38);
         delegation_schema(&result38);
         assert!(validate_f3_migration_lineage(&result38, 38).is_ok());
+
+        let schedule40 = base();
+        result_schema(&schedule40);
+        chat_schema(&schedule40);
+        delegation_schema(&schedule40);
+        question_tools_schema(&schedule40);
+        assert!(matches!(
+            validate_f3_migration_lineage(&schedule40, 40),
+            Err(Error::MigrationCompatibility)
+        ));
+        mailbox_schema(&schedule40);
+        assert!(validate_f3_migration_lineage(&schedule40, 40).is_ok());
+
+        let incomplete41 = base();
+        result_schema(&incomplete41);
+        chat_schema(&incomplete41);
+        delegation_schema(&incomplete41);
+        question_tools_schema(&incomplete41);
+        mailbox_schema(&incomplete41);
+        assert!(matches!(
+            validate_f3_migration_lineage(&incomplete41, 41),
+            Err(Error::MigrationCompatibility)
+        ));
+        mailbox_reservation_schema(&incomplete41);
+        assert!(validate_f3_migration_lineage(&incomplete41, 41).is_ok());
+
+        let incomplete42 = base();
+        result_schema(&incomplete42);
+        chat_schema(&incomplete42);
+        delegation_schema(&incomplete42);
+        question_tools_schema(&incomplete42);
+        mailbox_schema(&incomplete42);
+        mailbox_reservation_schema(&incomplete42);
+        assert!(matches!(
+            validate_f3_migration_lineage(&incomplete42, 42),
+            Err(Error::MigrationCompatibility)
+        ));
+        mailbox_task_revision_schema(&incomplete42);
+        assert!(validate_f3_migration_lineage(&incomplete42, 42).is_ok());
 
         let wrong = base();
         wrong.execute_batch("CREATE TABLE agent_result_schema_assignments(agent_id,revision,updated_by); CREATE TABLE agent_result_schema_links(agent_id,schema_id); CREATE INDEX agent_result_schema_links_schema ON agent_result_schema_links(schema_id,agent_id);").unwrap();

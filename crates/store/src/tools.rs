@@ -528,6 +528,18 @@ impl OrgStore {
                     expires_at: question.expires_at,
                 })
             }
+            TaskToolCall::RequestScheduledTrigger {
+                idempotency_key,
+                interval_seconds,
+                max_runs_per_hour,
+                prompt,
+            } => self.request_scheduled_trigger_from_task(
+                task_id,
+                &idempotency_key,
+                interval_seconds,
+                max_runs_per_hour,
+                &prompt,
+            ),
         }
     }
 
@@ -833,6 +845,7 @@ fn tool_allowed(access: TaskToolAccess, call: &TaskToolCall) -> bool {
                 | TaskToolCall::GrantArtifact { .. }
                 | TaskToolCall::SubmitResult { .. }
                 | TaskToolCall::AskQuestion { .. }
+                | TaskToolCall::RequestScheduledTrigger { .. }
         ),
         TaskToolAccess::CollaborationAwaitingBus => matches!(
             call,

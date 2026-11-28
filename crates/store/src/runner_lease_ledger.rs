@@ -1060,11 +1060,13 @@ mod tests {
         let db = store.open(org_id).unwrap();
         db.conn
             .execute_batch(
-                "DROP TRIGGER runner_lease_state_transition;
+                "DROP TRIGGER runner_lease_immutable_delete;
+             DROP TRIGGER runner_lease_state_transition;
              DROP TRIGGER runner_lease_identity_immutable;
+             DROP INDEX runner_lease_ledger_attempt_active;
              DROP INDEX runner_lease_ledger_task;
              DROP TABLE runner_lease_ledger;
-             PRAGMA user_version=39;",
+             PRAGMA user_version=49;",
             )
             .unwrap();
         drop(db);
@@ -1074,7 +1076,7 @@ mod tests {
             .conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 40);
+        assert_eq!(version, 50);
         let table_exists: bool = reopened
             .conn
             .query_row(

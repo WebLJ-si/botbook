@@ -1,4 +1,4 @@
-use botbook_core::{Error, Role, Scope, Secret, Uuid};
+use botbook_core::{Error, Event, Role, Scope, Secret, Uuid, task_list::TaskStateFilter};
 use botbook_daemon::{initialize, primary_org, store, wizard};
 use std::{
     io::{self, BufRead},
@@ -34,13 +34,95 @@ fn secret_line() -> Result<Secret, Error> {
     }
     Ok(Secret::new(line.trim_end_matches(['\r', '\n']).to_owned()))
 }
+
+#[derive(Debug, Clone, Copy)]
+struct TaskListOptions {
+    before: Option<i64>,
+    state: Option<TaskStateFilter>,
+    limit: u16,
+}
+
+fn script_event(event: Event) -> (serde_json::Value, bool) {
+    botbook_daemon::mcp_stdio::format_bounded_event(event)
+}
+
+fn parse_task_list_options(args: &[&str]) -> Result<TaskListOptions, Error> {
+    let mut options = TaskListOptions {
+        before: None,
+        state: None,
+        limit: 50,
+    };
+    let (mut before_seen, mut state_seen, mut limit_seen) = (false, false, false);
+    let mut index = 0;
+    while index < args.len() {
+        let value = args.get(index + 1).ok_or(Error::InvalidInput)?;
+        match args[index] {
+            "--before" if !before_seen => {
+                let cursor = value.parse::<i64>().map_err(|_| Error::InvalidInput)?;
+                if cursor <= 0 {
+                    return Err(Error::InvalidInput);
+                }
+                options.before = Some(cursor);
+                before_seen = true;
+            }
+            "--state" if !state_seen => {
+                options.state = Some(match *value {
+                    "awaiting_approval" => TaskStateFilter::AwaitingApproval,
+                    "waiting_bus" => TaskStateFilter::WaitingBus,
+                    "waiting_question" => TaskStateFilter::WaitingQuestion,
+                    "queued" => TaskStateFilter::Queued,
+                    "running" => TaskStateFilter::Running,
+                    "completed" => TaskStateFilter::Completed,
+                    "failed" => TaskStateFilter::Failed,
+                    _ => return Err(Error::InvalidInput),
+                });
+                state_seen = true;
+            }
+            "--limit" if !limit_seen => {
+                let limit = value.parse::<u16>().map_err(|_| Error::InvalidInput)?;
+                if !(1..=100).contains(&limit) {
+                    return Err(Error::InvalidInput);
+                }
+                options.limit = limit;
+                limit_seen = true;
+            }
+            _ => return Err(Error::InvalidInput),
+        }
+        index += 2;
+    }
+    Ok(options)
+}
+
+fn parse_task_event_options(args: &[&str]) -> Result<i64, Error> {
+    if args.is_empty() {
+        return Ok(0);
+    }
+    if args.len() != 2 || args[0] != "--after" {
+        return Err(Error::InvalidInput);
+    }
+    let after = args[1].parse::<i64>().map_err(|_| Error::InvalidInput)?;
+    if after < 0 {
+        return Err(Error::InvalidInput);
+    }
+    Ok(after)
+}
+
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().is_some_and(|arg| arg == "--help") || args.is_empty() {
-        println!(
-            "{}\nserverctl init <organization> <owner> (password on stdin)\nserverctl profile-paths <id> (admin token on stdin)\nserverctl verify-audit\nserverctl backup\nserverctl add-user <name> <role> <scope> (admin token, then password on stdin)\nserverctl openapi",
-            wizard::help_text("en")?
-        );
+    if args.is_empty() {
+        println!("{}", wizard::help_text("en")?);
+        return Ok(());
+    }
+    if args.first().is_some_and(|arg| arg == "--help") {
+        if args.len() > 2 {
+            return Err(Error::InvalidInput.into());
+        }
+        let language = match args.get(1).map(String::as_str) {
+            None | Some("en") => "en",
+            Some("sl") => "sl",
+            _ => return Err(Error::InvalidInput.into()),
+        };
+        println!("{}", wizard::help_text(language)?);
         return Ok(());
     }
     if args.as_slice() == ["openapi"] {
@@ -49,6 +131,58 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     let store = store()?;
     botbook_daemon::install_panic_diagnostics(&store);
+    if args.first().is_some_and(|arg| arg == "tasks") {
+        let values = args[1..].iter().map(String::as_str).collect::<Vec<_>>();
+        let options = parse_task_list_options(&values)?;
+        let token = secret_line()?;
+        let org = store.open(primary_org(&store)?)?;
+        let actor = org.authenticate(&token)?;
+        let page = org.list_tasks(&actor, options.before, options.state, options.limit)?;
+        println!("{}", serde_json::to_string(&page)?);
+        return Ok(());
+    }
+    if args.first().is_some_and(|arg| arg == "task-events") {
+        let task_id = args.get(1).ok_or(Error::InvalidInput)?.parse::<Uuid>()?;
+        let values = args[2..].iter().map(String::as_str).collect::<Vec<_>>();
+        let after = parse_task_event_options(&values)?;
+        let token = secret_line()?;
+        let org = store.open(primary_org(&store)?)?;
+        let actor = org.authenticate(&token)?;
+        let events = org.events(&actor, task_id, after)?;
+        let next_after = events.last().map(|event| event.id);
+        let events = events.into_iter().map(script_event).collect::<Vec<_>>();
+        let data_truncated = events.iter().any(|(_, truncated)| *truncated);
+        let events = events
+            .into_iter()
+            .map(|(event, _)| event)
+            .collect::<Vec<_>>();
+        println!(
+            "{}",
+            serde_json::to_string(&serde_json::json!({
+                "events": events,
+                "next_after": next_after,
+                "data_truncated": data_truncated,
+            }))?
+        );
+        return Ok(());
+    }
+    if args.first().is_some_and(|arg| arg == "mcp-stdio") {
+        let values = args[1..].iter().map(String::as_str).collect::<Vec<_>>();
+        let options = botbook_daemon::mcp_stdio::parse_cli_options(&values)?;
+        let env_token = std::env::var_os("BOTBOOK_MCP_TOKEN")
+            .map(|raw| {
+                raw.into_string()
+                    .map(Secret::new)
+                    .map_err(|_| Error::InvalidInput)
+            })
+            .transpose()?;
+        let stdin = io::stdin();
+        let stdout = io::stdout();
+        let mut reader = stdin.lock();
+        let mut writer = stdout.lock();
+        botbook_daemon::mcp_stdio::run_stdio(&store, options, env_token, &mut reader, &mut writer)?;
+        return Ok(());
+    }
     match args
         .iter()
         .map(String::as_str)
@@ -117,4 +251,111 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         _ => return Err(Error::InvalidInput.into()),
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod script_cli_tests {
+    use super::*;
+    const MAX_SCRIPT_EVENT_DATA_BYTES: usize = botbook_daemon::mcp_stdio::MAX_MCP_EVENT_DATA_BYTES;
+
+    #[test]
+    fn task_list_cli_options_are_bounded_and_strict() {
+        let defaults = parse_task_list_options(&[]).unwrap();
+        assert_eq!(defaults.before, None);
+        assert!(defaults.state.is_none());
+        assert_eq!(defaults.limit, 50);
+
+        let options = parse_task_list_options(&[
+            "--state",
+            "waiting_question",
+            "--before",
+            "42",
+            "--limit",
+            "100",
+        ])
+        .unwrap();
+        assert_eq!(options.before, Some(42));
+        assert!(matches!(
+            options.state,
+            Some(TaskStateFilter::WaitingQuestion)
+        ));
+        assert_eq!(options.limit, 100);
+
+        for state in [
+            "awaiting_approval",
+            "waiting_bus",
+            "waiting_question",
+            "queued",
+            "running",
+            "completed",
+            "failed",
+        ] {
+            assert!(parse_task_list_options(&["--state", state]).is_ok());
+        }
+
+        for args in [
+            &["--limit", "0"][..],
+            &["--limit", "101"][..],
+            &["--before", "0"][..],
+            &["--before", "-1"][..],
+            &["--before", "1", "--before", "2"][..],
+            &["--state", "unknown"][..],
+            &["--state", "queued", "--state", "running"][..],
+            &["--limit", "10", "--limit", "20"][..],
+            &["--unknown", "value"][..],
+            &["--limit"][..],
+        ] {
+            assert!(parse_task_list_options(args).is_err(), "accepted {args:?}");
+        }
+    }
+
+    #[test]
+    fn task_event_cli_cursor_is_nonnegative_and_strict() {
+        assert_eq!(parse_task_event_options(&[]).unwrap(), 0);
+        assert_eq!(parse_task_event_options(&["--after", "12"]).unwrap(), 12);
+        for args in [
+            &["--after", "-1"][..],
+            &["--after", "x"][..],
+            &["--after", "1", "extra"][..],
+            &["--unknown", "1"][..],
+        ] {
+            assert!(parse_task_event_options(args).is_err(), "accepted {args:?}");
+        }
+    }
+
+    #[test]
+    fn script_commands_are_documented_in_both_help_catalogs() {
+        for language in ["en", "sl"] {
+            let help = wizard::help_text(language).unwrap();
+            assert!(help.contains("serverctl tasks"));
+            assert!(help.contains("serverctl task-events"));
+        }
+    }
+
+    #[test]
+    fn event_data_truncation_is_bounded_and_preserves_utf8() {
+        let event = Event {
+            id: 1,
+            task_id: Uuid::new_v4(),
+            kind: "answer".to_owned(),
+            data: format!("{}🙂", "a".repeat(MAX_SCRIPT_EVENT_DATA_BYTES - 1)),
+        };
+        let (bounded, truncated) = script_event(event);
+        let data = bounded["data"].as_str().unwrap();
+        assert!(truncated);
+        assert!(bounded["data_truncated"].as_bool().unwrap());
+        assert!(data.len() <= MAX_SCRIPT_EVENT_DATA_BYTES);
+        assert!(data.is_char_boundary(data.len()));
+        assert!(!data.ends_with('🙂'));
+
+        let (small, truncated) = script_event(Event {
+            id: 2,
+            task_id: Uuid::new_v4(),
+            kind: "running".to_owned(),
+            data: "ok🙂".to_owned(),
+        });
+        assert!(!truncated);
+        assert!(!small["data_truncated"].as_bool().unwrap());
+        assert_eq!(small["data"], "ok🙂");
+    }
 }
