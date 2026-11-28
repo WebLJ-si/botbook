@@ -74,16 +74,21 @@ reject_matches() {
     fi
 }
 
-if rg -n -e 'Runner(Config|Status|StartRequest|Broker|CapabilityClaims|SignedRunnerCapability|Lease(StartRequest|LedgerEntry|Command|State))' \
+if rg -n -e 'SignedRunnerCapability|ValidatedRunnerStartRequest|Runner(Config|Status|StartRequest|Broker|CapabilityClaims|PolicyId|ResourceClass|NetworkPolicy|Lease(StartRequest|LedgerEntry|Command|State))' \
     "$source_root/crates/api/src" "$source_root/crates/daemon/src"; then
     printf '%s\n' 'FORBIDDEN: API/daemon runner control wiring exists; review before enabling.' >&2
     exit 1
 fi
 
-launch_surfaces="$source_root/crates/daemon/src/main.rs $source_root/crates/daemon/src/lib.rs $source_root/crates/drivers/src/runtime.rs $source_root/crates/drivers/src/cli_runner.rs $source_root/crates/drivers/src/acp.rs"
 # These exact dangerous spellings are checked only in the current production
 # launch surfaces. The broader no-wiring check above protects future runner APIs.
-for file in $launch_surfaces; do
+for relative_file in \
+    crates/daemon/src/main.rs \
+    crates/daemon/src/lib.rs \
+    crates/drivers/src/runtime.rs \
+    crates/drivers/src/cli_runner.rs \
+    crates/drivers/src/acp.rs; do
+    file="$source_root/$relative_file"
     reject_matches 'docker\.sock|/var/run/docker|--privileged|SYS_ADMIN|--cap-add|--device|--mount|--volume|--network([=[:space:]]+)host|docker[[:space:]]+run|podman[[:space:]]+run|Command::new\([^)]*(docker|podman)' \
         'direct container-engine privilege, host mount, or invocation' "$file" || exit 1
     reject_matches 'DOCKER_(HOST|CONTEXT|AUTH_CONFIG|CONFIG)|(BOTBOOK_)?RUNNER_[A-Z_]*(TOKEN|KEY|SECRET|CAPABILITY)' \

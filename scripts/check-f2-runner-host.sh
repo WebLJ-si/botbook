@@ -249,8 +249,14 @@ readable_control_file() {
     [ -f "$1" ] && [ -r "$1" ] && [ ! -L "$1" ]
 }
 
-if readable_control_file "$cgroup_root/cgroup.controllers"; then
-    if available_controllers=$(cat "$cgroup_root/cgroup.controllers" 2>/dev/null); then
+inspect_dir=$cgroup_root
+if [ "$membership_ready" -eq 1 ] && [ -n "${mapped_path:-}" ] \
+    && readable_control_file "$mapped_path/cgroup.controllers"; then
+    inspect_dir=$mapped_path
+fi
+
+if readable_control_file "$inspect_dir/cgroup.controllers"; then
+    if available_controllers=$(cat "$inspect_dir/cgroup.controllers" 2>/dev/null); then
         for controller in cpu memory pids; do
             if ! has_controller "$available_controllers" "$controller"; then
                 missing_controllers="$missing_controllers $controller"
@@ -274,8 +280,8 @@ else
     controllers_ready=0
 fi
 
-if readable_control_file "$cgroup_root/cgroup.subtree_control"; then
-    if delegated_raw=$(cat "$cgroup_root/cgroup.subtree_control" 2>/dev/null); then
+if readable_control_file "$inspect_dir/cgroup.subtree_control"; then
+    if delegated_raw=$(cat "$inspect_dir/cgroup.subtree_control" 2>/dev/null); then
         for controller in cpu memory pids; do
             if ! has_controller "$delegated_raw" "$controller"; then
                 missing_delegated="$missing_delegated $controller"
@@ -300,7 +306,7 @@ else
 fi
 
 for control_file in cgroup.procs cgroup.subtree_control cpu.max memory.max pids.max; do
-    if ! readable_control_file "$cgroup_root/$control_file"; then
+    if ! readable_control_file "$inspect_dir/$control_file"; then
         missing_files="$missing_files $control_file"
     fi
 done
