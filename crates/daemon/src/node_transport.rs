@@ -270,6 +270,15 @@ where
         {
             return Err(NodeTransportError::IdentityMismatch);
         }
+        let destination_pin = destination_store
+            .node_certificate(local_destination.node_id)
+            .map_err(|_| NodeTransportError::ArtifactAuthorization)?;
+        if destination_pin.state != NodeCertificateState::Approved
+            || destination_pin.organization_id != local_destination.organization_id
+            || destination_pin.node_id != local_destination.node_id
+        {
+            return Err(NodeTransportError::ArtifactAuthorization);
+        }
         let authenticated_source = self.peer;
         let frame = self.receive_transfer().await?;
         let envelope = parse_artifact_envelope(&frame.bytes)?;

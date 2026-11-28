@@ -151,17 +151,24 @@ fn session(tx: &Transaction<'_>, id: Uuid, at: i64) -> Result<RemoteDesktopSessi
         revoked_at,
     ) = row.ok_or(Error::NotFound)?;
     let task_id = uuid(task_id)?;
-    let task_owner: Option<String> = tx
+    let task_row: Option<(String, String)> = tx
         .query_row(
-            "SELECT created_by FROM tasks WHERE id=?1",
+            "SELECT created_by,state FROM tasks WHERE id=?1",
             [task_id.to_string()],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()
         .map_err(storage)?;
-    if task_owner.as_deref() != Some(requester_user_id.as_str()) {
+    let Some((task_owner, task_state)) = task_row else {
+        return Err(Error::Forbidden);
+    };
+    if task_owner != requester_user_id {
         return Err(Error::Forbidden);
     }
+    let task_active = matches!(
+        task_state.as_str(),
+        "queued" | "running" | "awaiting_approval"
+    );
     let node_id = uuid(node_id)?;
     let approved_node = node(tx, node_id)?.state == RemoteDesktopNodeState::Approved;
     let control_grant = latest_control_grant(tx, id)?;
@@ -177,13 +184,14 @@ fn session(tx: &Transaction<'_>, id: Uuid, at: i64) -> Result<RemoteDesktopSessi
         "revoked" => RemoteDesktopSessionState::Revoked,
         _ => return Err(Error::Storage),
     };
-    let state = if stored_state == RemoteDesktopSessionState::Revoked || !approved_node {
-        RemoteDesktopSessionState::Revoked
-    } else if expires_at <= at {
-        RemoteDesktopSessionState::Expired
-    } else {
-        stored_state
-    };
+    let state =
+        if stored_state == RemoteDesktopSessionState::Revoked || !approved_node || !task_active {
+            RemoteDesktopSessionState::Revoked
+        } else if expires_at <= at {
+            RemoteDesktopSessionState::Expired
+        } else {
+            stored_state
+        };
     let view_allowed = state == RemoteDesktopSessionState::Approved;
     let input_allowed = view_allowed
         && control_grant
@@ -262,6 +270,18 @@ impl OrgStore {
         ).map_err(storage)? != 1 {
             return Err(Error::Conflict);
         }
+        tx.execute(
+            "UPDATE remote_desktop_control_grants SET revoked_by=?1,revoked_at=?2,revision=revision+1
+             WHERE revoked_at IS NULL AND session_id IN (SELECT id FROM remote_desktop_sessions WHERE node_id=?3)",
+            params![actor.user_id.to_string(), at, id.to_string()],
+        )
+        .map_err(storage)?;
+        tx.execute(
+            "UPDATE remote_desktop_sessions SET state='revoked',revoked_by=?1,revoked_at=?2,revision=revision+1
+             WHERE node_id=?3 AND state IN ('pending','approved')",
+            params![actor.user_id.to_string(), at, id.to_string()],
+        )
+        .map_err(storage)?;
         audit(
             &tx,
             &actor.user_id.to_string(),
@@ -291,16 +311,25 @@ impl OrgStore {
             .map_err(storage)?;
         validate_actor(&tx, actor)?;
         actor.write()?;
-        let task_owner: Option<String> = tx
+        let task_row: Option<(String, String)> = tx
             .query_row(
-                "SELECT created_by FROM tasks WHERE id=?1",
+                "SELECT created_by,state FROM tasks WHERE id=?1",
                 [task_id.to_string()],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()
             .map_err(storage)?;
-        if task_owner.as_deref() != Some(actor.user_id.to_string().as_str()) {
+        let Some((task_owner, task_state)) = task_row else {
             return Err(Error::NotFound);
+        };
+        if task_owner != actor.user_id.to_string() {
+            return Err(Error::NotFound);
+        }
+        if !matches!(
+            task_state.as_str(),
+            "queued" | "running" | "awaiting_approval"
+        ) {
+            return Err(Error::Conflict);
         }
         if node(&tx, node_id)?.state != RemoteDesktopNodeState::Approved {
             return Err(Error::Forbidden);
@@ -423,7 +452,15 @@ impl OrgStore {
             .map_err(storage)?;
         admin(&tx, actor)?;
         let at = now()?;
-        let current_session = session(&tx, session_id, at)?;
+        let session_task_id: String = tx
+            .query_row(
+                "SELECT task_id FROM remote_desktop_sessions WHERE id=?1",
+                [session_id.to_string()],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(storage)?
+            .ok_or(Error::NotFound)?;
         let grant_scope: Option<(String, String, i64)> = tx
             .query_row(
                 "SELECT session_id,task_id,revision FROM remote_desktop_control_grants WHERE id=?1",
@@ -433,9 +470,7 @@ impl OrgStore {
             .optional()
             .map_err(storage)?;
         let (stored_session, stored_task, revision) = grant_scope.ok_or(Error::NotFound)?;
-        if stored_session != session_id.to_string()
-            || stored_task != current_session.task_id.to_string()
-        {
+        if stored_session != session_id.to_string() || stored_task != session_task_id {
             return Err(Error::NotFound);
         }
         if revision != expected_revision {
@@ -443,7 +478,7 @@ impl OrgStore {
         }
         let changed = tx.execute(
             "UPDATE remote_desktop_control_grants SET revoked_by=?1,revoked_at=?2,revision=revision+1 WHERE id=?3 AND session_id=?4 AND task_id=?5 AND revision=?6 AND revoked_at IS NULL",
-            params![actor.user_id.to_string(), at, grant_id.to_string(), session_id.to_string(), current_session.task_id.to_string(), expected_revision],
+            params![actor.user_id.to_string(), at, grant_id.to_string(), session_id.to_string(), session_task_id, expected_revision],
         ).map_err(storage)?;
         if changed != 1 {
             return Err(Error::Conflict);
@@ -468,8 +503,17 @@ impl OrgStore {
             .map_err(storage)?;
         admin(&tx, actor)?;
         let at = now()?;
-        let current = session(&tx, id, at)?;
-        if current.state == RemoteDesktopSessionState::Revoked {
+        let stored_state: String = tx
+            .query_row(
+                "SELECT state FROM remote_desktop_sessions WHERE id=?1",
+                [id.to_string()],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(storage)?
+            .ok_or(Error::NotFound)?;
+        if stored_state == "revoked" {
+            let current = session(&tx, id, at)?;
             tx.commit().map_err(storage)?;
             return Ok(current);
         }
@@ -479,6 +523,11 @@ impl OrgStore {
         ).map_err(storage)? != 1 {
             return Err(Error::Conflict);
         }
+        tx.execute(
+            "UPDATE remote_desktop_control_grants SET revoked_by=?1,revoked_at=?2,revision=revision+1 WHERE session_id=?3 AND revoked_at IS NULL",
+            params![actor.user_id.to_string(), at, id.to_string()],
+        )
+        .map_err(storage)?;
         audit(
             &tx,
             &actor.user_id.to_string(),
@@ -551,7 +600,8 @@ impl OrgStore {
         {
             return Err(Error::NotFound);
         }
-        let view = value.view_allowed && value.expires_at > at;
+        let caller_may_act = actor.write().is_ok();
+        let view = caller_may_act && value.view_allowed && value.expires_at > at;
         let input = view
             && value
                 .control_grant
@@ -895,10 +945,9 @@ mod tests {
             db.grant_remote_desktop_control(&owner, approved.id, 60),
             Err(Error::Forbidden)
         ));
-        assert!(matches!(
-            db.revoke_remote_desktop_control(&owner, approved.id, grant.id, grant.revision),
-            Err(Error::Forbidden)
-        ));
+        // Admins must still be able to revoke an existing control grant even after task-owner drift.
+        db.revoke_remote_desktop_control(&owner, approved.id, grant.id, grant.revision)
+            .unwrap();
         assert!(matches!(
             db.approve_remote_desktop_session(&owner, pending_reapproval.id),
             Err(Error::Forbidden)

@@ -455,13 +455,7 @@ fn validate_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
     let runner_ledger = object(conn, "table", "runner_lease_ledger")?
         && object(conn, "trigger", "runner_lease_state_transition")?;
 
-    let rich_blocks_col: bool = conn
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('collaboration_messages') WHERE name='rich_blocks_json')",
-            [],
-            |row| row.get(0),
-        )
-        .map_err(storage)?;
+    let rich_blocks_col = has_column(conn, "collaboration_messages", "rich_blocks_json")?;
     let remote_desktop_tables = table(
         conn,
         "remote_desktop_nodes",
@@ -518,20 +512,21 @@ fn validate_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
             ("trigger", "remote_desktop_control_grant_identity_immutable"),
         ],
     )?;
-    let node_cert_tables = table(
-        conn,
-        "approved_node_certificates",
-        &[
-            "node_id",
-            "sha256_fingerprint",
-            "state",
-            "revision",
-            "updated_by",
-            "updated_at",
-            "revoked_by",
-            "revoked_at",
-        ],
-    )? && named_objects(conn, &[("index", "approved_node_certificates_state")])?;
+    let node_cert_tables =
+        table(
+            conn,
+            "approved_node_certificates",
+            &[
+                "node_id",
+                "sha256_fingerprint",
+                "state",
+                "revision",
+                "updated_by",
+                "updated_at",
+                "revoked_by",
+                "revoked_at",
+            ],
+        )? && named_objects(conn, &[("index", "approved_node_certificates_state")])?;
     let remote_artifact_tables = table(
         conn,
         "remote_artifact_grants",
@@ -2556,11 +2551,11 @@ mod tests {
         delegation_schema(&schedule40);
         question_tools_schema(&schedule40);
         assert!(matches!(
-            validate_f3_migration_lineage(&schedule40, 40),
+            validate_migration_lineage(&schedule40, 40),
             Err(Error::MigrationCompatibility)
         ));
         mailbox_schema(&schedule40);
-        assert!(validate_f3_migration_lineage(&schedule40, 40).is_ok());
+        assert!(validate_migration_lineage(&schedule40, 40).is_ok());
 
         let incomplete41 = base();
         result_schema(&incomplete41);
@@ -2569,11 +2564,11 @@ mod tests {
         question_tools_schema(&incomplete41);
         mailbox_schema(&incomplete41);
         assert!(matches!(
-            validate_f3_migration_lineage(&incomplete41, 41),
+            validate_migration_lineage(&incomplete41, 41),
             Err(Error::MigrationCompatibility)
         ));
         mailbox_reservation_schema(&incomplete41);
-        assert!(validate_f3_migration_lineage(&incomplete41, 41).is_ok());
+        assert!(validate_migration_lineage(&incomplete41, 41).is_ok());
 
         let incomplete42 = base();
         result_schema(&incomplete42);
@@ -2583,11 +2578,11 @@ mod tests {
         mailbox_schema(&incomplete42);
         mailbox_reservation_schema(&incomplete42);
         assert!(matches!(
-            validate_f3_migration_lineage(&incomplete42, 42),
+            validate_migration_lineage(&incomplete42, 42),
             Err(Error::MigrationCompatibility)
         ));
         mailbox_task_revision_schema(&incomplete42);
-        assert!(validate_f3_migration_lineage(&incomplete42, 42).is_ok());
+        assert!(validate_migration_lineage(&incomplete42, 42).is_ok());
 
         let wrong = base();
         wrong.execute_batch("CREATE TABLE agent_result_schema_assignments(agent_id,revision,updated_by); CREATE TABLE agent_result_schema_links(agent_id,schema_id); CREATE INDEX agent_result_schema_links_schema ON agent_result_schema_links(schema_id,agent_id);").unwrap();
@@ -2607,64 +2602,67 @@ mod tests {
 
     #[test]
     fn schema41_requires_remote_desktop_session_leases() {
-        let valid = Connection::open_in_memory().unwrap();
-        valid
-            .execute_batch(include_str!(
-                "../migrations/041-remote-desktop-session-leases.sql"
-            ))
+        let (_dir, store, org_id, _token) = fixture();
+        let db = store.open(org_id).unwrap();
+        db.conn
+            .execute_batch(
+                "DROP TABLE remote_artifact_receipts;
+                 DROP TABLE remote_artifact_grants;
+                 DROP TABLE approved_node_certificates;",
+            )
             .unwrap();
-        assert!(validate_migration_lineage(&valid, 41).is_ok());
+        assert!(validate_migration_lineage(&db.conn, 52).is_ok());
 
         let collision = Connection::open_in_memory().unwrap();
         collision
             .execute_batch(
-                "CREATE TABLE remote_artifact_grants(transfer_id TEXT PRIMARY KEY); PRAGMA user_version=41;",
+                "CREATE TABLE remote_artifact_grants(transfer_id TEXT PRIMARY KEY); PRAGMA user_version=52;",
             )
             .unwrap();
         assert!(matches!(
-            validate_migration_lineage(&collision, 41),
+            validate_migration_lineage(&collision, 52),
             Err(Error::MigrationCompatibility)
         ));
     }
 
     #[test]
     fn schema42_requires_approved_node_certificate_fingerprint() {
-        let valid = Connection::open_in_memory().unwrap();
-        valid
-            .execute_batch(include_str!(
-                "../migrations/042-approved-node-certificates.sql"
-            ))
+        let (_dir, store, org_id, _token) = fixture();
+        let db = store.open(org_id).unwrap();
+        db.conn
+            .execute_batch(
+                "DROP TABLE remote_artifact_receipts;
+                 DROP TABLE remote_artifact_grants;",
+            )
             .unwrap();
-        assert!(validate_migration_lineage(&valid, 42).is_ok());
+        assert!(validate_migration_lineage(&db.conn, 53).is_ok());
 
         let collision = Connection::open_in_memory().unwrap();
         collision
             .execute_batch(
-                "CREATE TABLE scheduled_tasks(id TEXT PRIMARY KEY); PRAGMA user_version=42;",
+                "CREATE TABLE scheduled_tasks(id TEXT PRIMARY KEY); PRAGMA user_version=53;",
             )
             .unwrap();
         assert!(matches!(
-            validate_migration_lineage(&collision, 42),
+            validate_migration_lineage(&collision, 53),
             Err(Error::MigrationCompatibility)
         ));
     }
 
     #[test]
     fn schema43_requires_remote_artifact_grant_and_receipt_fingerprints() {
-        let valid = Connection::open_in_memory().unwrap();
-        valid.execute_batch(
-            "CREATE TABLE remote_artifact_grants(transfer_id,source_node_id,source_task_id,destination_node_id,destination_task_id,destination_agent_id,destination_created_by,destination_token_id,sha256,size_bytes,source_pin_revision,destination_pin_revision,granted_by,created_at); CREATE INDEX remote_artifact_grants_destination ON remote_artifact_grants(destination_task_id,sha256); CREATE TABLE remote_artifact_receipts(transfer_id,sha256,size_bytes,received_by,received_at); CREATE TRIGGER remote_artifact_grant_immutable_update BEFORE UPDATE ON remote_artifact_grants BEGIN SELECT 1; END; CREATE TRIGGER remote_artifact_grant_immutable_delete BEFORE DELETE ON remote_artifact_grants BEGIN SELECT 1; END; CREATE TRIGGER remote_artifact_receipt_immutable_update BEFORE UPDATE ON remote_artifact_receipts BEGIN SELECT 1; END; CREATE TRIGGER remote_artifact_receipt_immutable_delete BEFORE DELETE ON remote_artifact_receipts BEGIN SELECT 1; END;",
-        ).unwrap();
-        assert!(validate_migration_lineage(&valid, 43).is_ok());
+        let (_dir, store, org_id, _token) = fixture();
+        let db = store.open(org_id).unwrap();
+        assert!(validate_migration_lineage(&db.conn, 54).is_ok());
 
         let collision = Connection::open_in_memory().unwrap();
         collision
             .execute_batch(
-                "CREATE TABLE remote_artifact_grants(transfer_id); PRAGMA user_version=43;",
+                "CREATE TABLE remote_artifact_grants(transfer_id); PRAGMA user_version=54;",
             )
             .unwrap();
         assert!(matches!(
-            validate_migration_lineage(&collision, 43),
+            validate_migration_lineage(&collision, 54),
             Err(Error::MigrationCompatibility)
         ));
     }

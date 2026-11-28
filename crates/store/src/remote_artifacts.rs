@@ -208,6 +208,17 @@ impl OrgStore {
         {
             return Err(Error::Forbidden);
         }
+        let already_received_precheck: bool = self
+            .conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM remote_artifact_receipts WHERE transfer_id=?1)",
+                [transfer_id.to_string()],
+                |row| row.get(0),
+            )
+            .map_err(storage)?;
+        if already_received_precheck {
+            return Err(Error::Conflict);
+        }
         // put_artifact writes atomically and verifies SHA-256 before a receipt
         // can make the blob visible through task-scoped reads. A concurrent
         // duplicate may leave the same immutable blob, but only one receipt wins.
@@ -220,6 +231,7 @@ impl OrgStore {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage)?;
         validate_actor(&tx, &actor)?;
+        super::collaboration::authorize_collaboration_task(&tx, destination_task_id)?;
         let task = destination_task(&tx, destination_task_id)?;
         if task.state != "running"
             || task.created_by != snapshot.0
