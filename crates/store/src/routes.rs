@@ -1272,7 +1272,6 @@ mod tests {
             )
             .unwrap();
         assert!(has_rule_revision);
->>>>>>> origin/codex/f4-ready
         let question_tables: i64 = migrated
             .conn
             .query_row(
@@ -1410,7 +1409,6 @@ mod tests {
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
         assert_eq!(version, 50);
->>>>>>> origin/codex/f4-ready
         let task_question_tables: i64 = restarted.conn.query_row(
             "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('task_chat_questions','task_chat_question_suspensions')",
             [], |row| row.get(0),

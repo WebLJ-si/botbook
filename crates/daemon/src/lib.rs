@@ -1306,7 +1306,11 @@ mod task_tool_tests {
         let page = org.room_messages(&actor, room, None, 10).unwrap();
         assert_eq!(page.messages.len(), 2);
         assert!(page.messages.iter().any(|message| {
-            message.id == accepted.message_id && message.content == "untrusted report payload"
+            message.id == accepted.message_id
+                && message
+                    .content
+                    .starts_with("Untrusted external webhook payload follows.")
+                && message.content.contains("untrusted report payload")
         }));
         assert!(page.messages.iter().any(|message| {
             message.content == "Stored webhook result"
@@ -1337,6 +1341,5 @@ mod task_tool_tests {
             .unwrap();
         assert!(replay_after_restart.duplicate);
         assert_eq!(replay_after_restart.task_id, accepted.task_id);
->>>>>>> origin/codex/f4-ready
     }
 }

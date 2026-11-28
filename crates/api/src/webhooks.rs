@@ -383,7 +383,7 @@ mod tests {
             .oneshot(cross_org)
             .await
             .unwrap();
-        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
         let other = store.open(other_org).unwrap();
         let other_actor = other.authenticate(&other_token).unwrap();
         assert!(

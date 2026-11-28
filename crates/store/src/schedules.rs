@@ -408,8 +408,20 @@ impl OrgStore {
             .allow_unknown_budget
             .unwrap_or(current.allow_unknown_budget);
         let next_due = if update.enabled {
-            // First occurrence is immediate; subsequent occurrences use the fixed UTC interval.
-            now()?
+            // First occurrence is immediate, avoiding a same-second PRIMARY KEY collision
+            // with an already-dispatched occurrence after rapid disable/re-enable.
+            let latest_scheduled: Option<i64> = tx
+                .query_row(
+                    "SELECT MAX(scheduled_for) FROM scheduled_agent_occurrences WHERE schedule_id=?1",
+                    [id.to_string()],
+                    |row| row.get(0),
+                )
+                .map_err(storage)?;
+            let now_ts = now()?;
+            match latest_scheduled {
+                Some(prev) if prev >= now_ts => prev.checked_add(1).ok_or(Error::Storage)?,
+                _ => now_ts,
+            }
         } else {
             current.next_run_at
         };
@@ -445,9 +457,16 @@ impl OrgStore {
                 super::event(&tx, task, "failed", "scheduled_task_disabled")?;
             }
         }
-        if tx.execute(
-            "UPDATE scheduled_agent_tasks SET enabled=?1,allow_unknown_budget=?2,next_run_at=?3,revision=revision+1 WHERE id=?4 AND revision=?5",
-            params![update.enabled,allow_unknown_budget,next_due,id.to_string(),update.expected_revision],
+        if update.enabled {
+            if tx.execute(
+                "UPDATE scheduled_agent_tasks SET enabled=1,allow_unknown_budget=?1,next_run_at=?2,created_by=?3,authorization_token_id=?4,revision=revision+1 WHERE id=?5 AND revision=?6",
+                params![allow_unknown_budget,next_due,actor.user_id.to_string(),actor.token_id.to_string(),id.to_string(),update.expected_revision],
+            ).map_err(storage)? != 1 {
+                return Err(Error::Conflict);
+            }
+        } else if tx.execute(
+            "UPDATE scheduled_agent_tasks SET enabled=0,allow_unknown_budget=?1,next_run_at=?2,revision=revision+1 WHERE id=?3 AND revision=?4",
+            params![allow_unknown_budget,next_due,id.to_string(),update.expected_revision],
         ).map_err(storage)? != 1 {
             return Err(Error::Conflict);
         }
@@ -479,12 +498,9 @@ impl OrgStore {
     ///
     /// This is also the deterministic clock seam used by daemon-level recovery tests.
     pub fn dispatch_due_scheduled_agent_tasks_at(&mut self, clock: i64) -> Result<usize> {
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(storage)?;
         let ids = {
-            let mut statement = tx
+            let mut statement = self
+                .conn
                 .prepare("SELECT s.id FROM scheduled_agent_tasks s WHERE s.enabled=1 AND s.next_run_at<=?1 AND (SELECT COUNT(*) FROM scheduled_agent_occurrences o WHERE o.schedule_id=s.id AND o.created_at>?1-3600)<s.max_runs_per_hour ORDER BY s.next_run_at,s.id LIMIT ?2")
                 .map_err(storage)?;
             statement
@@ -498,7 +514,26 @@ impl OrgStore {
         let mut dispatched = 0;
         for raw_id in ids {
             let id = uuid(raw_id)?;
+            let tx = self
+                .conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(storage)?;
             let value = schedule(&tx, id)?;
+            if !value.enabled || value.next_run_at > clock {
+                tx.commit().map_err(storage)?;
+                continue;
+            }
+            let recent_runs: i64 = tx
+                .query_row(
+                    "SELECT COUNT(*) FROM scheduled_agent_occurrences WHERE schedule_id=?1 AND created_at>?2-3600",
+                    params![id.to_string(), clock],
+                    |row| row.get(0),
+                )
+                .map_err(storage)?;
+            if recent_runs >= i64::from(value.max_runs_per_hour) {
+                tx.commit().map_err(storage)?;
+                continue;
+            }
             let Some(creator) = collaboration::token_actor(
                 &tx,
                 uuid(
@@ -512,11 +547,13 @@ impl OrgStore {
             )?
             else {
                 disable_stale_schedule(&tx, id)?;
+                tx.commit().map_err(storage)?;
                 continue;
             };
             let (created_by, _) = creator_record(&tx, id)?;
             if creator.user_id.to_string() != created_by || creator.admin().is_err() {
                 disable_stale_schedule(&tx, id)?;
+                tx.commit().map_err(storage)?;
                 continue;
             }
             let Ok((execution_actor, route, paid)) = validate_binding(
@@ -527,9 +564,11 @@ impl OrgStore {
                 value.profile_id,
             ) else {
                 disable_stale_schedule(&tx, id)?;
+                tx.commit().map_err(storage)?;
                 continue;
             };
             if paid && !value.allow_unknown_budget {
+                tx.commit().map_err(storage)?;
                 continue;
             }
 
@@ -616,19 +655,26 @@ impl OrgStore {
                 &task_id.to_string(),
             )?;
             super::event(&tx, task_id, state, "scheduled")?;
-            let mut next_due = scheduled_for;
             let interval = i64::from(value.interval_seconds);
-            while next_due <= clock {
-                next_due = next_due.checked_add(interval).ok_or(Error::Storage)?;
-            }
+            let next_due = if scheduled_for <= clock {
+                let steps = (clock - scheduled_for)
+                    .checked_div(interval)
+                    .and_then(|q| q.checked_add(1))
+                    .ok_or(Error::Storage)?;
+                scheduled_for
+                    .checked_add(steps.checked_mul(interval).ok_or(Error::Storage)?)
+                    .ok_or(Error::Storage)?
+            } else {
+                scheduled_for
+            };
             tx.execute(
                 "UPDATE scheduled_agent_tasks SET next_run_at=?1 WHERE id=?2",
                 params![next_due, id.to_string()],
             )
             .map_err(storage)?;
+            tx.commit().map_err(storage)?;
             dispatched += 1;
         }
-        tx.commit().map_err(storage)?;
         Ok(dispatched)
     }
 }

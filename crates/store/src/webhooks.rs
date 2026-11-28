@@ -218,7 +218,7 @@ impl OrgStore {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage)?;
         validate_actor(&tx, actor)?;
-        let (current, owner, token, _) = read_config(&tx, id)?;
+        let (current, owner, _token, _) = read_config(&tx, id)?;
         if owner != actor.user_id {
             return Err(Error::Forbidden);
         }
@@ -231,9 +231,6 @@ impl OrgStore {
                 || super::collaboration::execution_authority(&tx, current.agent_id, actor)?
                     .is_none()
             {
-                return Err(Error::Forbidden);
-            }
-            if actor.token_id != token {
                 return Err(Error::Forbidden);
             }
         }
@@ -281,6 +278,40 @@ impl OrgStore {
         if now()?.abs_diff(timestamp_value) > MAX_AGE_SECONDS as u64 {
             return Err(Error::Unauthorized);
         }
+        // Verify HMAC signature before acquiring a SQLite write lock or revealing
+        // whether the webhook exists/is enabled (prevents pre-auth write-lock DoS and oracles).
+        let pre_auth: Option<(String, Vec<u8>)> = self
+            .conn
+            .query_row(
+                "SELECT (SELECT id FROM organization LIMIT 1),secret_ciphertext FROM inbound_webhooks WHERE id=?1",
+                [id.to_string()],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(storage)?;
+        let Some((org_raw, pre_ciphertext)) = pre_auth else {
+            return Err(Error::Unauthorized);
+        };
+        let pre_org = uuid(org_raw)?;
+        let pre_secret = self
+            .key
+            .open(&pre_ciphertext, &secret_identity(pre_org, id))?;
+        let mut pre_mac = HmacSha256::new_from_slice(pre_secret.expose().as_bytes())
+            .map_err(|_| Error::Storage)?;
+        pre_mac.update(b"botbook-webhook-v1\n");
+        pre_mac.update(pre_org.to_string().as_bytes());
+        pre_mac.update(b"\n");
+        pre_mac.update(id.to_string().as_bytes());
+        pre_mac.update(b"\n");
+        pre_mac.update(timestamp.as_bytes());
+        pre_mac.update(b"\n");
+        pre_mac.update(event_id.as_bytes());
+        pre_mac.update(b"\n");
+        pre_mac.update(body);
+        pre_mac
+            .verify_slice(&signature_bytes)
+            .map_err(|_| Error::Unauthorized)?;
+
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -290,6 +321,24 @@ impl OrgStore {
             return Err(Error::Unauthorized);
         }
         let (config, owner, token, ciphertext) = read_config(&tx, id)?;
+        let org = super::collaboration::organization_id(&tx)?;
+        if ciphertext != pre_ciphertext {
+            let secret = self.key.open(&ciphertext, &secret_identity(org, id))?;
+            let mut mac = HmacSha256::new_from_slice(secret.expose().as_bytes())
+                .map_err(|_| Error::Storage)?;
+            mac.update(b"botbook-webhook-v1\n");
+            mac.update(org.to_string().as_bytes());
+            mac.update(b"\n");
+            mac.update(id.to_string().as_bytes());
+            mac.update(b"\n");
+            mac.update(timestamp.as_bytes());
+            mac.update(b"\n");
+            mac.update(event_id.as_bytes());
+            mac.update(b"\n");
+            mac.update(body);
+            mac.verify_slice(&signature_bytes)
+                .map_err(|_| Error::Unauthorized)?;
+        }
         if !config.enabled {
             return Err(Error::Forbidden);
         }
@@ -305,22 +354,6 @@ impl OrgStore {
         {
             return Err(Error::Forbidden);
         }
-        let org = super::collaboration::organization_id(&tx)?;
-        let secret = self.key.open(&ciphertext, &secret_identity(org, id))?;
-        let mut mac =
-            HmacSha256::new_from_slice(secret.expose().as_bytes()).map_err(|_| Error::Storage)?;
-        mac.update(b"botbook-webhook-v1\n");
-        mac.update(org.to_string().as_bytes());
-        mac.update(b"\n");
-        mac.update(id.to_string().as_bytes());
-        mac.update(b"\n");
-        mac.update(timestamp.as_bytes());
-        mac.update(b"\n");
-        mac.update(event_id.as_bytes());
-        mac.update(b"\n");
-        mac.update(body);
-        mac.verify_slice(&signature_bytes)
-            .map_err(|_| Error::Unauthorized)?;
         let event_digest = digest(event_id.as_bytes());
         let body_digest = digest(body);
         if let Some((message, task, previous_body)) = tx.query_row("SELECT message_id,task_id,body_digest FROM inbound_webhook_events WHERE webhook_id=?1 AND event_digest=?2",params![id.to_string(),event_digest],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?))).optional().map_err(storage)? {
@@ -450,6 +483,11 @@ mod tests {
                 "sha256=0000000000000000000000000000000000000000000000000000000000000000",
                 malformed
             ),
+            Err(Error::Unauthorized)
+        ));
+        let disabled_sig = signed(secret, org_id, config.id, &timestamp, "evt-1", malformed);
+        assert!(matches!(
+            org.accept_inbound_webhook(config.id, &timestamp, "evt-1", &disabled_sig, malformed),
             Err(Error::Forbidden)
         ));
         let enabled = org
