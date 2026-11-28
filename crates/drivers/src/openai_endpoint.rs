@@ -392,6 +392,8 @@ fn historical_tool_name_arguments(call: &TaskToolCall) -> Result<(String, Value)
                 "ttl_seconds": ttl_seconds,
             }),
         ),
+        TaskToolCall::CreateAgent { name } => ("create_agent", json!({"name":name})),
+        TaskToolCall::RemoveAgent { agent_id } => ("remove_agent", json!({"agent_id":agent_id})),
         TaskToolCall::GrantArtifact {
             recipient_task_id,
             sha256,
@@ -403,6 +405,16 @@ fn historical_tool_name_arguments(call: &TaskToolCall) -> Result<(String, Value)
         TaskToolCall::SubmitResult { collection, value } => (
             "submit_result",
             json!({"collection": collection, "value": value}),
+        ),
+        TaskToolCall::AskQuestion {
+            idempotency_key,
+            spec,
+        } => (
+            "ask_question",
+            json!({
+                "idempotency_key": idempotency_key,
+                "spec": spec,
+            }),
         ),
     };
     Ok((name.into(), arguments))
@@ -438,6 +450,16 @@ fn fixed_tools(tool_access: TaskToolAccess) -> Vec<Value> {
                 }),
             ),
             tool_definition(
+                "create_agent",
+                "Create one bounded child agent using this lead's current profile.",
+                json!({"type":"object","properties":{"name":{"type":"string","minLength":1,"maxLength":200}},"required":["name"],"additionalProperties":false}),
+            ),
+            tool_definition(
+                "remove_agent",
+                "Deactivate a child agent previously created by this lead.",
+                json!({"type":"object","properties":{"agent_id":{"type":"string","format":"uuid"}},"required":["agent_id"],"additionalProperties":false}),
+            ),
+            tool_definition(
                 "grant_artifact",
                 "Grant one published artifact to an exact recipient task in this room.",
                 json!({
@@ -457,6 +479,24 @@ fn fixed_tools(tool_access: TaskToolAccess) -> Vec<Value> {
                     "type":"object",
                     "properties":{"collection":{"type":"string","minLength":1,"maxLength":64},"value":{"type":"object"}},
                     "required":["collection","value"],
+                    "additionalProperties":false
+                }),
+            ),
+            tool_definition(
+                "ask_question",
+                "Ask the humans in this collaboration room one bounded true/false or fixed-choice question.",
+                json!({
+                    "type":"object",
+                    "properties":{
+                        "idempotency_key":{"type":"string","minLength":1,"maxLength":128},
+                        "spec":{"type":"object","properties":{
+                            "prompt":{"type":"string","minLength":1,"maxLength":4096},
+                            "kind":{"type":"string","enum":["boolean","choice"]},
+                            "choices":{"type":"array","items":{"type":"string","minLength":1,"maxLength":64},"maxItems":8},
+                            "ttl_seconds":{"type":"integer","minimum":30,"maximum":86400}
+                        },"required":["prompt","kind","choices","ttl_seconds"],"additionalProperties":false}
+                    },
+                    "required":["idempotency_key","spec"],
                     "additionalProperties":false
                 }),
             ),
@@ -496,8 +536,53 @@ fn fixed_tools(tool_access: TaskToolAccess) -> Vec<Value> {
                         "additionalProperties":false
                     }),
                 ),
+                tool_definition(
+                    "ask_question",
+                    "Ask room members one bounded boolean or fixed-choice question.",
+                    json!({
+                        "type":"object",
+                        "properties":{
+                            "idempotency_key":{"type":"string","minLength":1,"maxLength":128},
+                            "spec":{"type":"object","properties":{"prompt":{"type":"string","minLength":1,"maxLength":4096},"kind":{"type":"string","enum":["boolean","choice"]},"choices":{"type":"array","items":{"type":"string","minLength":1,"maxLength":64},"maxItems":8},"ttl_seconds":{"type":"integer","minimum":30,"maximum":86400}},"required":["prompt","kind","choices","ttl_seconds"],"additionalProperties":false}
+                        },
+                        "required":["idempotency_key","spec"],
+                        "additionalProperties":false
+                    }),
+                ),
             ]
         }
+        TaskToolAccess::CollaborationAwaitingQuestion => vec![
+            tool_definition(
+                "publish_artifact",
+                "Publish bounded artifact bytes for this collaboration task.",
+                json!({
+                    "type":"object",
+                    "properties":{"bytes":{"type":"array","items":{"type":"integer","minimum":0,"maximum":255},"maxItems":32768}},
+                    "required":["bytes"],
+                    "additionalProperties":false
+                }),
+            ),
+            tool_definition(
+                "grant_artifact",
+                "Grant one published artifact to an exact recipient task in this room.",
+                json!({
+                    "type":"object",
+                    "properties":{"recipient_task_id":{"type":"string","format":"uuid"},"sha256":{"type":"string","minLength":64,"maxLength":64}},
+                    "required":["recipient_task_id","sha256"],
+                    "additionalProperties":false
+                }),
+            ),
+            tool_definition(
+                "submit_result",
+                "Submit a structured result to a configured organization collection.",
+                json!({
+                    "type":"object",
+                    "properties":{"collection":{"type":"string","minLength":1,"maxLength":64},"value":{"type":"object"}},
+                    "required":["collection","value"],
+                    "additionalProperties":false
+                }),
+            ),
+        ],
         TaskToolAccess::BusRecipient => vec![
             tool_definition(
                 "read_artifact",
@@ -530,8 +615,11 @@ fn tool_allowed(tool_access: TaskToolAccess, call: &TaskToolCall) -> bool {
             call,
             TaskToolCall::PublishArtifact { .. }
                 | TaskToolCall::SendRequest { .. }
+                | TaskToolCall::CreateAgent { .. }
+                | TaskToolCall::RemoveAgent { .. }
                 | TaskToolCall::GrantArtifact { .. }
                 | TaskToolCall::SubmitResult { .. }
+                | TaskToolCall::AskQuestion { .. }
         ),
         TaskToolAccess::CollaborationAwaitingBus => matches!(
             call,
@@ -540,6 +628,13 @@ fn tool_allowed(tool_access: TaskToolAccess, call: &TaskToolCall) -> bool {
                 | TaskToolCall::SubmitResult { .. }
         ),
         TaskToolAccess::CollaborationContinuation => matches!(
+            call,
+            TaskToolCall::PublishArtifact { .. }
+                | TaskToolCall::GrantArtifact { .. }
+                | TaskToolCall::SubmitResult { .. }
+                | TaskToolCall::AskQuestion { .. }
+        ),
+        TaskToolAccess::CollaborationAwaitingQuestion => matches!(
             call,
             TaskToolCall::PublishArtifact { .. }
                 | TaskToolCall::GrantArtifact { .. }
@@ -986,12 +1081,15 @@ mod tests {
         assert_eq!(request.body["tool_choice"], "auto");
         assert_eq!(request.body["parallel_tool_calls"], false);
         let tools = request.body["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 4);
+        assert_eq!(tools.len(), 7);
         for expected in [
             "publish_artifact",
             "send_request",
+            "create_agent",
+            "remove_agent",
             "grant_artifact",
             "submit_result",
+            "ask_question",
         ] {
             assert!(
                 tools
@@ -1016,6 +1114,55 @@ mod tests {
                 .unwrap()["function"]["parameters"]["properties"]["bytes"]["maxItems"],
             MAX_ENDPOINT_ARTIFACT_BYTES
         );
+    }
+
+    #[test]
+    fn question_tool_has_a_fixed_bounded_schema_and_is_hidden_while_waiting() {
+        let offered = fixed_tools(TaskToolAccess::CollaborationOwner);
+        let ask_question = offered
+            .iter()
+            .find(|tool| tool["function"]["name"] == "ask_question")
+            .expect("owner tasks can ask one bounded room question");
+        let parameters = &ask_question["function"]["parameters"];
+        assert_eq!(parameters["additionalProperties"], false);
+        assert_eq!(
+            parameters["properties"]["spec"]["properties"]["ttl_seconds"]["minimum"],
+            30
+        );
+        assert_eq!(
+            parameters["properties"]["spec"]["properties"]["choices"]["items"]["maxLength"],
+            64
+        );
+
+        let waiting = fixed_tools(TaskToolAccess::CollaborationAwaitingQuestion);
+        assert!(
+            !waiting
+                .iter()
+                .any(|tool| tool["function"]["name"] == "ask_question")
+        );
+
+        let call: TaskToolCall = serde_json::from_value(json!({
+            "tool":"ask_question",
+            "arguments":{
+                "idempotency_key":"question-1",
+                "spec":{
+                    "prompt":"Continue?",
+                    "kind":"choice",
+                    "choices":["yes","later"],
+                    "ttl_seconds":300
+                }
+            }
+        }))
+        .unwrap();
+        assert!(matches!(call, TaskToolCall::AskQuestion { .. }));
+        assert!(tool_allowed(TaskToolAccess::CollaborationOwner, &call));
+        assert!(!tool_allowed(
+            TaskToolAccess::CollaborationAwaitingQuestion,
+            &call
+        ));
+        let (name, arguments) = historical_tool_name_arguments(&call).unwrap();
+        assert_eq!(name, "ask_question");
+        assert_eq!(arguments["spec"]["choices"][1], "later");
     }
 
     #[test]

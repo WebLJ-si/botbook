@@ -55,5 +55,11 @@
   "diagnostics_forwarding_failure": "Dostava diagnostike ni uspela",
   "diagnostics_gateway_failure": "Napaka spletnega prehoda",
   "diagnostics_heartbeat": "Signal delovanja računalnika",
-  "diagnostics_command_failure": "Ukaz ni uspel"
+  "diagnostics_command_failure": "Ukaz ni uspel",
+  "chat_question_yes": "Da",
+  "chat_question_no": "Ne",
+  "chat_question_open": "Odprto",
+  "chat_question_answered": "Odgovorjeno",
+  "chat_question_expired": "Poteklo",
+  "chat_question_submit": "Pošlji odgovor"
 }

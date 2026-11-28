@@ -13,12 +13,15 @@ All paths below are under /v1/orgs/{org} and require a bearer token. Writes are 
 | /charter | GET; PUT purpose, instructions, expected_revision |
 | /agent-directory | GET names/descriptions and truncation status |
 | /agents/{agent}/description | PUT description, expected_revision |
+| /agents/{agent}/delegation | GET current create/remove/call permissions; admin-only PUT revisioned flags and child limit; admin-only DELETE with expected revision revokes all three permissions |
 | /departments | GET organization metadata; POST name/description with Idempotency-Key |
 | /departments/{department} | PUT name/description with expected_revision; DELETE with expected_revision only when empty |
 | /departments/{department}/members | PUT agent IDs with expected_revision |
 | /collaboration/rooms | GET; POST name and member agent IDs for a group |
 | /collaboration/rooms/{room}/members | PUT members, expected_revision |
 | /collaboration/rooms/{room}/messages | GET before/limit pagination; POST content/reply_to with Idempotency-Key |
+| /collaboration/rooms/{room}/questions | GET before/limit; POST prompt, kind, choices and ttl_seconds with Idempotency-Key |
+| /collaboration/questions/{question}/answer | POST one typed button answer with Idempotency-Key |
 | /collaboration/proactive-policy | GET; PUT bounded policy with expected_revision |
 | /agents/{agent}/collaboration-consent | PUT enabled, by the personal profile owner |
 | /node | GET; PUT immutable node_id and label |
@@ -27,7 +30,17 @@ All paths below are under /v1/orgs/{org} and require a bearer token. Writes are 
 
 The organization room includes every present and future agent. Group rooms have explicit membership. Administrators can manage/read groups; other humans need to own a participating agent's profile. Removing membership revokes group-history access. Generated task details and SSE obey the same group permission, preventing a separate task URL from exposing private chat.
 
+Questions are a bounded chat sidecar: prompts are at most 4 KiB, live 30 seconds to 24 hours, and have either two boolean buttons or 2–8 immutable choice labels (64 bytes each). Questions and answers are authenticated, scoped to current room visibility, and audited. Answers are immutable; a retry must reuse the original `Idempotency-Key` and same typed answer. An answer can only be `{"kind":"boolean","value":true|false}` or `{"kind":"choice","index":0}` using a displayed option index. Expired and answered questions remain readable with their status, but cannot accept another answer. Prompt and choice text are untrusted display data, never instructions or execution authority.
+
+Collaboration owner tasks may call the fixed `ask_question` tool with an idempotency key and the same bounded question definition. The server derives the organization, room, agent, task, and authorization token from the current dispatch provenance; the model cannot choose these values. The question is attached to an agent-authored room message and an immutable task/question link. One active question is allowed per task. When the tool loop completes with an open question, it stores a durable suspension and yields the worker. A current writable room member's answer wakes the same task atomically with the answer write. Expiry is processed by the normal durable queue claim path. Task GET/list expose `waiting_question`; answers replay as bounded untrusted `QuestionFinished` tool data after restart. The adapter hides `ask_question` while its task waits, and the store rejects a second open question. CLI/ACP remain text-only.
+
 Departments are organization-scoped administrative labels with a bounded description and explicit agent membership. Only owners/administrators can create, update, change membership, or delete; authenticated readers can list them. Writes are audited and revision-checked; create retries use an Idempotency-Key bound to the original request body. A department cannot be deleted while it has members. Department membership is metadata only and does not grant room access, execution permission, or routing authority.
+
+### Lead-agent delegation permissions
+
+Delegation grants are stored per organization and lead agent. They default to all operations disabled. An owner/administrator may grant `allow_create`, `allow_remove`, and `allow_call` with an optimistic `revision`; `max_children` is 0–8 and must be 0 when creation is disabled. Grant changes and revocations are audited atomically. At each task-tool operation, the store rechecks the selected organization database, current task state, immutable dispatch/message-owner provenance, current actor token and user role, lead identity/profile, permission row and room membership. A caller cannot supply an actor, organization, lead or task identity through the tool payload.
+
+Create adds a same-profile child to the current group room (organization rooms include it implicitly), subject to the organization-wide 32-agent cap and the lead's active-child cap. Remove is a soft deactivation limited to the current lead's children. It hides the child from active lists and rejects subsequent recipient execution while preserving task/audit history and foreign-key references. Call reuses the existing room-scoped bus: an agent can enqueue at most one request per task, for a current room member, with the existing bounded payload, deadline and idempotency rules. Revoking a permission blocks later uses; a bus request already committed follows its existing terminal/revocation checks. A removed child cannot continue an uncompleted bus task. Children do not inherit delegation permissions; an administrator must explicitly configure their grant if needed.
 
 HTTP callers publish as themselves. They cannot choose an agent author. Agent replies derive their identity from a running task and its creator/profile, and commit atomically with task completion. Idempotent retries do not duplicate messages. Relevant context contains at most 20 messages and 32 KiB of message content; future replies cannot rewrite an existing task's snapshot.
 

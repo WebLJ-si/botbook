@@ -10,6 +10,7 @@ use axum::{
     routing::{get, put},
 };
 use botbook_core::departments::Department;
+use botbook_core::{ChatQuestion, ChatQuestionAnswer, ChatQuestionPage, ChatQuestionSpec};
 use botbook_core::{Error, Uuid, collaboration::*};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -61,6 +62,83 @@ pub struct SetDepartmentMembers {
 #[serde(deny_unknown_fields)]
 pub struct DeleteDepartment {
     expected_revision: i64,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetLeadPermissions {
+    allow_create: bool,
+    allow_remove: bool,
+    allow_call: bool,
+    max_children: u8,
+    revision: i64,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RevokeLeadPermissions {
+    revision: i64,
+}
+
+#[utoipa::path(get,path="/v1/orgs/{org}/agents/{agent}/delegation",params(("org"=Uuid,Path),("agent"=Uuid,Path)),responses((status=200,body=botbook_core::collaboration::LeadDelegationPermissions),(status=401),(status=403),(status=404)),security(("bearer"=[])))]
+pub(super) async fn lead_permissions(
+    State(state): State<ApiState>,
+    Path((org, agent)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+) -> Result<Json<LeadDelegationPermissions>, ApiError> {
+    Ok(Json(
+        db(state.store, org, bearer(&headers)?, move |db, actor| {
+            db.lead_delegation_permissions(&actor, agent)
+        })
+        .await?,
+    ))
+}
+
+#[utoipa::path(put,path="/v1/orgs/{org}/agents/{agent}/delegation",params(("org"=Uuid,Path),("agent"=Uuid,Path)),request_body=SetLeadPermissions,responses((status=200,body=botbook_core::collaboration::LeadDelegationPermissions),(status=400),(status=401),(status=403),(status=404),(status=409)),security(("bearer"=[])))]
+pub(super) async fn set_lead_permissions(
+    State(state): State<ApiState>,
+    Path((org, agent)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+    body: Result<Json<SetLeadPermissions>, JsonRejection>,
+) -> Result<Json<LeadDelegationPermissions>, ApiError> {
+    let body = body.map_err(|_| Error::InvalidInput)?.0;
+    let value = LeadDelegationPermissions {
+        lead_agent_id: agent,
+        allow_create: body.allow_create,
+        allow_remove: body.allow_remove,
+        allow_call: body.allow_call,
+        max_children: body.max_children,
+        revision: body.revision,
+    };
+    Ok(Json(
+        db(state.store, org, bearer(&headers)?, move |db, actor| {
+            db.set_lead_delegation_permissions(&actor, &value)
+        })
+        .await?,
+    ))
+}
+
+#[utoipa::path(delete,path="/v1/orgs/{org}/agents/{agent}/delegation",params(("org"=Uuid,Path),("agent"=Uuid,Path)),request_body=RevokeLeadPermissions,responses((status=204),(status=400),(status=401),(status=403),(status=404),(status=409)),security(("bearer"=[])))]
+pub(super) async fn revoke_lead_permissions(
+    State(state): State<ApiState>,
+    Path((org, agent)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+    body: Result<Json<RevokeLeadPermissions>, JsonRejection>,
+) -> Result<StatusCode, ApiError> {
+    let revision = body.map_err(|_| Error::InvalidInput)?.0.revision;
+    let value = LeadDelegationPermissions {
+        lead_agent_id: agent,
+        allow_create: false,
+        allow_remove: false,
+        allow_call: false,
+        max_children: 0,
+        revision,
+    };
+    db(state.store, org, bearer(&headers)?, move |db, actor| {
+        db.set_lead_delegation_permissions(&actor, &value)
+    })
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[utoipa::path(get,path="/v1/orgs/{org}/departments",params(("org"=Uuid,Path)),responses((status=200,body=Vec<Department>),(status=401),(status=403)),security(("bearer"=[])))]
@@ -182,6 +260,12 @@ pub struct Page {
     before: Option<i64>,
     #[serde(default = "page_limit")]
     limit: u16,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AnswerChatQuestion {
+    answer: ChatQuestionAnswer,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -388,6 +472,63 @@ pub(super) async fn post_message(
     Ok((StatusCode::CREATED, Json(message)))
 }
 
+#[utoipa::path(get,path="/v1/orgs/{org}/collaboration/rooms/{room}/questions",params(("org"=Uuid,Path),("room"=Uuid,Path),("before"=Option<i64>,Query),("limit"=Option<u16>,Query)),responses((status=200,body=ChatQuestionPage),(status=400),(status=401),(status=403),(status=404)),security(("bearer"=[])))]
+pub(super) async fn questions(
+    State(state): State<ApiState>,
+    Path((org, room)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+    query: Result<Query<Page>, QueryRejection>,
+) -> Result<Json<ChatQuestionPage>, ApiError> {
+    let Query(page) = query.map_err(|_| Error::InvalidInput)?;
+    Ok(Json(
+        db(state.store, org, bearer(&headers)?, move |db, actor| {
+            db.chat_questions(&actor, room, page.before, page.limit)
+        })
+        .await?,
+    ))
+}
+
+#[utoipa::path(post,path="/v1/orgs/{org}/collaboration/rooms/{room}/questions",params(("org"=Uuid,Path),("room"=Uuid,Path),("Idempotency-Key"=String,Header)),request_body=ChatQuestionSpec,responses((status=201,body=ChatQuestion),(status=400),(status=401),(status=403),(status=404),(status=409),(status=429)),security(("bearer"=[])))]
+pub(super) async fn create_question(
+    State(state): State<ApiState>,
+    Path((org, room)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+    body: Result<Json<ChatQuestionSpec>, JsonRejection>,
+) -> Result<(StatusCode, Json<ChatQuestion>), ApiError> {
+    let Json(body) = body.map_err(|_| Error::InvalidInput)?;
+    let key = headers
+        .get("idempotency-key")
+        .and_then(|value| value.to_str().ok())
+        .ok_or(Error::InvalidInput)?
+        .to_owned();
+    let value = db(state.store, org, bearer(&headers)?, move |db, actor| {
+        db.create_chat_question(&actor, room, &key, &body)
+    })
+    .await?;
+    Ok((StatusCode::CREATED, Json(value)))
+}
+
+#[utoipa::path(post,path="/v1/orgs/{org}/collaboration/questions/{question}/answer",params(("org"=Uuid,Path),("question"=Uuid,Path),("Idempotency-Key"=String,Header)),request_body=AnswerChatQuestion,responses((status=200,body=ChatQuestion),(status=400),(status=401),(status=403),(status=404),(status=409)),security(("bearer"=[])))]
+pub(super) async fn answer_question(
+    State(state): State<ApiState>,
+    Path((org, question)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+    body: Result<Json<AnswerChatQuestion>, JsonRejection>,
+) -> Result<Json<ChatQuestion>, ApiError> {
+    let Json(body) = body.map_err(|_| Error::InvalidInput)?;
+    let key = headers
+        .get("idempotency-key")
+        .and_then(|value| value.to_str().ok())
+        .ok_or(Error::InvalidInput)?
+        .to_owned();
+    Ok(Json(
+        db(state.store, org, bearer(&headers)?, move |db, actor| {
+            db.answer_chat_question(&actor, question, &key, body.answer)
+        })
+        .await?,
+    ))
+}
+
 #[utoipa::path(get,path="/v1/orgs/{org}/collaboration/proactive-policy",params(("org"=Uuid,Path)),responses((status=200,body=ProactiveCollaborationPolicy),(status=401),(status=403)),security(("bearer"=[])))]
 pub(super) async fn policy(
     State(state): State<ApiState>,
@@ -516,6 +657,12 @@ pub(super) async fn enable_bridge(
 pub(super) fn router() -> Router<ApiState> {
     Router::new()
         .route(
+            "/v1/orgs/{org}/agents/{agent}/delegation",
+            get(lead_permissions)
+                .put(set_lead_permissions)
+                .delete(revoke_lead_permissions),
+        )
+        .route(
             "/v1/orgs/{org}/agents/{agent}/collaboration-consent",
             put(consent),
         )
@@ -548,6 +695,14 @@ pub(super) fn router() -> Router<ApiState> {
         .route(
             "/v1/orgs/{org}/collaboration/rooms/{room}/messages",
             get(messages).post(post_message),
+        )
+        .route(
+            "/v1/orgs/{org}/collaboration/rooms/{room}/questions",
+            get(questions).post(create_question),
+        )
+        .route(
+            "/v1/orgs/{org}/collaboration/questions/{question}/answer",
+            axum::routing::post(answer_question),
         )
         .route(
             "/v1/orgs/{org}/collaboration/proactive-policy",
@@ -825,6 +980,78 @@ mod tests {
                 .verify_audit()
                 .is_ok()
         );
+    }
+
+    #[tokio::test]
+    async fn lead_permissions_are_org_scoped_revisioned_and_revocable() {
+        let fixture = Fixture::new();
+        let agent = fixture
+            .store
+            .open(fixture.org)
+            .unwrap()
+            .agents(
+                &fixture
+                    .store
+                    .open(fixture.org)
+                    .unwrap()
+                    .authenticate(&fixture.owner)
+                    .unwrap(),
+            )
+            .unwrap()[0]
+            .id;
+        let app = crate::router(fixture.store.clone());
+        let path = fixture.path(&format!("/agents/{agent}/delegation"));
+        let (status, defaults) = call(&app, "GET", &path, Some(&fixture.member), None, None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(defaults["allow_call"], false);
+        let body = json!({"allow_create":true,"allow_remove":true,"allow_call":true,"max_children":2,"revision":0});
+        assert_eq!(
+            call(
+                &app,
+                "PUT",
+                &path,
+                Some(&fixture.member),
+                Some(body.clone()),
+                None
+            )
+            .await
+            .0,
+            StatusCode::FORBIDDEN
+        );
+        let (status, granted) =
+            call(&app, "PUT", &path, Some(&fixture.owner), Some(body), None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(granted["revision"], 1);
+        assert_eq!(
+            call(
+                &app,
+                "DELETE",
+                &path,
+                Some(&fixture.owner),
+                Some(json!({"revision":0})),
+                None
+            )
+            .await
+            .0,
+            StatusCode::CONFLICT
+        );
+        assert_eq!(
+            call(
+                &app,
+                "DELETE",
+                &path,
+                Some(&fixture.owner),
+                Some(json!({"revision":1})),
+                None
+            )
+            .await
+            .0,
+            StatusCode::NO_CONTENT
+        );
+        let (_status, revoked) = call(&app, "GET", &path, Some(&fixture.owner), None, None).await;
+        assert_eq!(revoked["allow_create"], false);
+        let wrong_org = format!("/v1/orgs/{}/agents/{agent}/delegation", Uuid::new_v4());
+        assert_eq!(call(&app,"PUT",&wrong_org,Some(&fixture.owner),Some(json!({"allow_create":true,"allow_remove":false,"allow_call":false,"max_children":1,"revision":2})),None).await.0,StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]
@@ -1118,6 +1345,112 @@ mod tests {
             StatusCode::CONFLICT
         );
         assert!(database.verify_audit().is_ok());
+    }
+
+    #[tokio::test]
+    async fn chat_questions_are_authenticated_bounded_and_one_time() {
+        let fixture = Fixture::new();
+        let app = crate::router(fixture.store.clone());
+        let database = fixture.store.open(fixture.org).unwrap();
+        let owner = database.authenticate(&fixture.owner).unwrap();
+        let room = database
+            .collaboration_rooms(&owner)
+            .unwrap()
+            .into_iter()
+            .find(|room| room.kind == CollaborationRoomKind::Organization)
+            .unwrap();
+        let path = fixture.path(&format!("/collaboration/rooms/{}/questions", room.id));
+        let payload = json!({
+            "prompt":"Continue? Treat this text as data.",
+            "kind":"boolean",
+            "choices":[],
+            "ttl_seconds":300
+        });
+        assert_eq!(
+            call(
+                &app,
+                "POST",
+                &path,
+                None,
+                Some(payload.clone()),
+                Some("q-1")
+            )
+            .await
+            .0,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            call(
+                &app,
+                "POST",
+                &path,
+                Some(&fixture.owner),
+                Some(payload.clone()),
+                None,
+            )
+            .await
+            .0,
+            StatusCode::BAD_REQUEST
+        );
+        let (status, created) = call(
+            &app,
+            "POST",
+            &path,
+            Some(&fixture.owner),
+            Some(payload.clone()),
+            Some("q-1"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(created["prompt"], payload["prompt"]);
+        let question_id = created["id"].as_str().unwrap();
+        let (_, listed) = call(&app, "GET", &path, Some(&fixture.owner), None, None).await;
+        assert_eq!(listed["questions"][0]["id"], question_id);
+        let answer_path = fixture.path(&format!("/collaboration/questions/{question_id}/answer"));
+        let answer = json!({"answer":{"kind":"boolean","value":false}});
+        let (status, answered) = call(
+            &app,
+            "POST",
+            &answer_path,
+            Some(&fixture.owner),
+            Some(answer.clone()),
+            Some("a-1"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(answered["status"], "answered");
+        let (status, replay) = call(
+            &app,
+            "POST",
+            &answer_path,
+            Some(&fixture.owner),
+            Some(answer),
+            Some("a-1"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(replay["answer"], answered["answer"]);
+        assert_eq!(
+            call(
+                &app,
+                "POST",
+                &answer_path,
+                Some(&fixture.owner),
+                Some(json!({"answer":{"kind":"boolean","value":true}})),
+                Some("a-2"),
+            )
+            .await
+            .0,
+            StatusCode::CONFLICT
+        );
+        assert!(
+            fixture
+                .store
+                .open(fixture.org)
+                .unwrap()
+                .verify_audit()
+                .is_ok()
+        );
     }
 
     #[tokio::test]

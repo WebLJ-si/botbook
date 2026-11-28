@@ -93,7 +93,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             tokio::task::spawn_blocking(move || -> botbook_core::Result<()> {
                 let organization_id = org;
                 let mut org = store.open(org)?;
-                if let Some(task) = org.claim()? {
+                if let Some(claim) = org.claim_for_worker()? {
+                    let (task, attempt_id) = claim.into_parts();
+                    let attempt = botbook_daemon::WorkerAttemptContext::new(task.id, attempt_id);
+                    org.validate_worker_attempt(attempt.task_id(), attempt.attempt_id())?;
                     if matches!(task.execution, Execution::Mock | Execution::Agent) {
                         let (frozen_route, current_index) = org.route_for_running_task(task.id)?;
                         let mut policy_route = frozen_route.clone();
@@ -163,14 +166,17 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                             organization.collaboration =
                                 org.collaboration_context_for_task(task.id)?;
                             match profile.kind {
-                                DriverKind::Mock => botbook_daemon::run_task_tool_loop(
-                                    &mut org,
-                                    task.id,
-                                    &MockDriver,
-                                    &task.input,
-                                    context.as_ref(),
-                                    &organization,
-                                ),
+                                DriverKind::Mock => {
+                                    botbook_daemon::run_task_tool_loop_with_attempt(
+                                        &mut org,
+                                        task.id,
+                                        &MockDriver,
+                                        &task.input,
+                                        context.as_ref(),
+                                        &organization,
+                                        &attempt,
+                                    )
+                                }
                                 DriverKind::OpenAiEndpoint => {
                                     let configuration = org.endpoint_for_task(task.id)?;
                                     let driver =
@@ -183,13 +189,14 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                                 api_key_opt_in: configuration.api_key_opt_in,
                                             },
                                         )?;
-                                    botbook_daemon::run_task_tool_loop(
+                                    botbook_daemon::run_task_tool_loop_with_attempt(
                                         &mut org,
                                         task.id,
                                         &driver,
                                         &task.input,
                                         context.as_ref(),
                                         &organization,
+                                        &attempt,
                                     )
                                 }
                                 DriverKind::ClaudeCli | DriverKind::CodexCli => {
@@ -201,13 +208,14 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                         paths.config,
                                         paths.workspace,
                                     )?;
-                                    botbook_daemon::run_task_tool_loop(
+                                    botbook_daemon::run_task_tool_loop_with_attempt(
                                         &mut org,
                                         task.id,
                                         &driver,
                                         &task.input,
                                         context.as_ref(),
                                         &organization,
+                                        &attempt,
                                     )
                                 }
                                 DriverKind::Acp => {
@@ -219,13 +227,14 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                         paths.config,
                                         paths.workspace,
                                     )?;
-                                    botbook_daemon::run_task_tool_loop(
+                                    botbook_daemon::run_task_tool_loop_with_attempt(
                                         &mut org,
                                         task.id,
                                         &driver,
                                         &task.input,
                                         context.as_ref(),
                                         &organization,
+                                        &attempt,
                                     )
                                 }
                             }
@@ -236,8 +245,14 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                 .map(botbook_daemon::TaskRunOutcome::Complete)
                         }
                     };
+                    match org.validate_worker_attempt(attempt.task_id(), attempt.attempt_id()) {
+                        Ok(()) => {}
+                        Err(Error::Conflict) => return Ok(()),
+                        Err(error) => return Err(error),
+                    }
                     match result {
                         Ok(botbook_daemon::TaskRunOutcome::WaitingForBus) => {}
+                        Ok(botbook_daemon::TaskRunOutcome::WaitingForQuestion) => {}
                         Ok(botbook_daemon::TaskRunOutcome::Complete(response)) => {
                             if let Some(tokens) = response.usage {
                                 org.record_task_tokens(task.id, tokens)?;

@@ -348,7 +348,7 @@ impl OrgStore {
         actor.read(false)?;
         let mut stmt = self
             .conn
-            .prepare("SELECT id,name,profile_id FROM agents ORDER BY id LIMIT 100")
+            .prepare("SELECT a.id,a.name,a.profile_id FROM agents a WHERE NOT EXISTS(SELECT 1 FROM lead_delegation_children c WHERE c.child_agent_id=a.id AND c.active=0) ORDER BY a.id LIMIT 100")
             .map_err(storage)?;
         let rows = stmt
             .query_map([], |r| {

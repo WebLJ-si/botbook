@@ -14,7 +14,7 @@ Authoritative contract, in order:
 2. The current `crates/api/src/` handlers and `crates/core/src/` DTOs.
 3. The feature documents linked below and this guide. If documentation disagrees with executable behavior, record the mismatch and fix it; do not invent a route to make a mockup look functional.
 
-The API appendix at the end was generated from this checkout's OpenAPI: 80 paths / 104 operations. It is a reference snapshot, not a substitute for regenerating the schema when the backend changes. Some response annotations intentionally use generic JSON; inspect the linked handler/feature document for the concrete wrapper.
+The API appendix at the end was generated from this checkout's OpenAPI: 81 paths / 107 operations. It is a reference snapshot, not a substitute for regenerating the schema when the backend changes. Some response annotations intentionally use generic JSON; inspect the linked handler/feature document for the concrete wrapper.
 
 ## 2. Application structure
 
@@ -26,7 +26,7 @@ Provide these areas, with navigation constrained by the authenticated role and s
 | Overview | Observed backend/runtime state, visible tasks, available agent/profile metadata |
 | Tasks | Queue/history, state filter, approvals, details, events and final result |
 | Sessions | Conversation selection, history, composer, summaries and context inspection |
-| Agents | Agent list, bound profile, basic description and supported create/rebind controls |
+| Agents | Agent list, bound profile, basic description, supported create/rebind controls and admin-only lead delegation permissions |
 | Profiles | Personal provider connection, runtime status, explicit consent, endpoint settings |
 | Organization | Shared purpose/instructions, directory and deployment node metadata |
 | Rooms | Organization/group conversations, group membership, bounded proactive policy |
@@ -154,7 +154,7 @@ See [endpoint contract](endpoints.md) for all bounds. Do not offer install/downl
 
 ## 8. Task queue, approval and SSE
 
-List with `GET /tasks?limit=50&state=queued&before=...`. Response is `{tasks,next_before}`; state is optional, limit1–100 and cursor exclusive. Summaries intentionally omit input/output. States are `awaiting_approval`, `waiting_bus`, `queued`, `running`, `completed`, `failed`. A sender waiting on an agent request appears only with `state=waiting_bus`; after a terminal reply, failure, expiry or revocation it emits a `queued` event and resumes as the same task. Fetch selected task detail separately.
+List with `GET /tasks?limit=50&state=queued&before=...`. Response is `{tasks,next_before}`; state is optional, limit1–100 and cursor exclusive. Summaries intentionally omit input/output. States are `awaiting_approval`, `waiting_bus`, `waiting_question`, `queued`, `running`, `completed`, `failed`. A sender waiting on an agent request appears only with `state=waiting_bus`; an owner task awaiting a human button response appears with `state=waiting_question`. A terminal bus result or question answer/expiry emits a `queued` event and resumes the same task. Fetch selected task detail separately.
 
 For a conversation-style task, explicitly select an existing eligible agent and send:
 
@@ -203,6 +203,8 @@ GET/PUT `/charter` reads/updates shared `{purpose,instructions,revision}`; updat
 GET `/agent-directory` returns `{agents,truncated}`. Descriptions update through the documented agent description operation using `{description,expected_revision}`. Show truncation when reported. The runtime currently advertises a32-agent bound; do not assume unlimited directory context.
 
 Department administration uses GET/POST `/departments`, PUT/DELETE `/departments/{department}`, and PUT `/departments/{department}/members`. POST sends `{name,description}` plus Idempotency-Key. PUT sends `expected_revision`; membership sends `{agents:[UUID...],expected_revision}`. DELETE sends `{expected_revision}` and succeeds only for empty departments. Owners/administrators manage metadata; authenticated readers may list it. Membership does not grant access or affect routing.
+
+Admin users may inspect and manage `/agents/{agent}/delegation`. GET reads the current policy (missing policy is all-off, revision 0). PUT sends `{allow_create,allow_remove,allow_call,max_children,revision}` and returns the incremented revision; `max_children` is at most 8 and must be 0 when creation is disabled. DELETE sends `{revision}` and revokes all three permissions. Explain that create uses the lead's existing profile, remove only deactivates its created children, and call creates a bounded room-scoped request. Children do not inherit these permissions. No chat questions/buttons or result-schema lifecycle UI is provided.
 
 GET `/collaboration/rooms` returns visible organization/group rooms. Create groups with POST `{name,members:[agent UUIDs]}`. PUT `/collaboration/rooms/{room}/members` uses `{members,expected_revision}`. Membership is expressed through agents; current owning humans and administrative policy govern group access. Current membership changes affect access to existing group history/tasks.
 
@@ -271,7 +273,7 @@ These limitations must remain visible in development planning. Existing foundati
 | Optional per-bot container orchestration | Not implemented; do not expose Docker socket or claim container lifecycle controls |
 | User preference injection, login-expiry alerts, full version management | Not complete; current binaries are pinned and runtime checks expose availability |
 | Advanced departments/delegation | Existing agents/rooms do not provide full ownership/delegation bus or structured-result workflows |
-| Artifact store, file upload/download, collections, agent question workflow | Admin-only raw binary upload/download exists with a 32 MiB bound and SHA-256 response; task-scoped artifact publish/read tools cap content at 32 KiB and grant access to one exact recipient task. A sender resumes the same task after a terminal bus response; task GET/list expose `waiting_bus`. Admins can configure fixed primitive-field result schemas and page collection documents; current limits are 100 schemas, 10,000 documents and 100,000 task submissions per collection. Running authorized collaboration tasks can submit one schema-validated result per task, atomically upserted by a required string natural key. Schemas freeze after first use; per-agent schema assignment, nested field types, deletion/retention, full task-result workflow, and chat questions/buttons are not implemented |
+| Artifact store, file upload/download, collections, agent question workflow | Admin-only raw binary upload/download exists with a 32 MiB bound and SHA-256 response; task-scoped artifact publish/read tools cap content at 32 KiB and grant access to one exact recipient task. A sender resumes the same task after a terminal bus response; task GET/list expose `waiting_bus`. Admins can configure fixed primitive-field result schemas, assign up to 100 schemas per agent with optimistic revisions, and page collection documents; current limits are 100 schemas, 10,000 documents and 100,000 task submissions per collection. Running tasks can submit a result only when the current executing agent has the schema assigned, using persisted task provenance at submission time; results are atomically upserted by a string natural key and schemas freeze after first use. Lead delegation is admin-granted, default-off, revisioned and audited; create/remove/call permissions are rechecked against live organization/task provenance and bounded to eight children. Human chat supports authenticated bounded boolean or 2–8 choice questions, idempotent answers, expiry, and durable task suspension/restart/resumption on answer. Nested result fields, deletion/retention policy, and complete structured-result workflow remain incomplete.
 | Scheduler and signed webhook triggers | Not implemented as a complete user feature |
 | Server MCP, scripts/skills/compaction and advanced mechanical triggers | Not complete; existing SHA256/JSON operations are a small bounded subset |
 | Weekly usage planner and inefficiency detector | Historical projected need from complete provider-reported weeks and configured-threshold suggestions are available; provider quota, near-duplicate/no-progress/ping-pong signals, and graded actions remain unimplemented |
@@ -345,6 +347,9 @@ All abbreviated feature paths above are relative to `/v1/orgs/{org}` except wher
 | GET | `/v1/orgs/{org}/agents/{agent}/budget/usage` | `—` | 200 |
 | PUT | `/v1/orgs/{org}/agents/{agent}/collaboration-consent` | `AgentConsent` | 204 |
 | PUT | `/v1/orgs/{org}/agents/{agent}/description` | `SetDescription` | 200 |
+| GET | `/v1/orgs/{org}/agents/{agent}/delegation` | `—` | 200 |
+| PUT | `/v1/orgs/{org}/agents/{agent}/delegation` | `SetLeadPermissions` | 200 |
+| DELETE | `/v1/orgs/{org}/agents/{agent}/delegation` | `RevokeLeadPermissions` | 204 |
 | POST | `/v1/orgs/{org}/agents/{agent}/profile` | `Rebind` | 204 |
 | GET | `/v1/orgs/{org}/agents/{agent}/usage` | `—` | 200 |
 | POST | `/v1/orgs/{org}/artifacts` | `octet-stream` | 201 |
@@ -413,6 +418,8 @@ All abbreviated feature paths above are relative to `/v1/orgs/{org}` except wher
 | GET | `/v1/orgs/{org}/profiles/{profile}/usage` | `—` | 200 |
 | GET | `/v1/orgs/{org}/result-schemas` | `—` | 200 |
 | PUT | `/v1/orgs/{org}/result-schemas` | `SetSchema` | 200 |
+| GET | `/v1/orgs/{org}/agents/{agent}/result-schemas` | `—` | 200 |
+| PUT | `/v1/orgs/{org}/agents/{agent}/result-schemas` | `SetAgentSchemas` | 200 |
 | GET | `/v1/orgs/{org}/profiles/{profile}/pricing` | `—` | 200 |
 | PUT | `/v1/orgs/{org}/profiles/{profile}/pricing` | `SetProfileTokenPricing` | 200 |
 | GET | `/v1/orgs/{org}/runtime` | `—` | 200 |

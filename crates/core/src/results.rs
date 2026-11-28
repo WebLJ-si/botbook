@@ -41,6 +41,15 @@ pub struct ResultSchema {
     pub revision: i64,
 }
 
+/// Administrator-managed schemas enabled for one organization-local agent.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AgentResultSchemaAssignment {
+    pub agent_id: Uuid,
+    pub schema_ids: Vec<Uuid>,
+    pub revision: i64,
+}
+
 /// Current collection document; each task's submitted result is retained separately.
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, ToSchema)]
 #[serde(deny_unknown_fields)]

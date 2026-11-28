@@ -40,7 +40,7 @@ const server=http.createServer((req,res)=>{
         tool_contract:turn.organization.collaboration
           ? Array.isArray(body.tools)&&
             body.tools.map(tool=>tool?.function?.name??'').sort().join(',')===
-              'grant_artifact,publish_artifact,send_request,submit_result'&&
+              'ask_question,create_agent,grant_artifact,publish_artifact,remove_agent,send_request,submit_result'&&
             body.tool_choice==='auto'&&body.parallel_tool_calls===false
           : !('tools' in body),
         untrusted_context:turn.trust==='untrusted_data',

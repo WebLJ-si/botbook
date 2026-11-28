@@ -18,6 +18,17 @@ pub struct AgentDirectoryEntry {
     pub revision: i64,
 }
 
+/// Human-issued bounded permissions for one lead agent. All permissions default off.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct LeadDelegationPermissions {
+    pub lead_agent_id: Uuid,
+    pub allow_create: bool,
+    pub allow_remove: bool,
+    pub allow_call: bool,
+    pub max_children: u8,
+    pub revision: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct OrganizationNodeBinding {
     pub organization_id: Uuid,

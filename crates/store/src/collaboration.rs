@@ -53,7 +53,20 @@ fn directory(
     tx: &Transaction<'_>,
     preferred: Option<Uuid>,
 ) -> Result<(Vec<AgentDirectoryEntry>, bool)> {
-    let mut statement = tx.prepare("SELECT a.id,a.name,COALESCE(d.description,''),COALESCE(d.revision,0) FROM agents a LEFT JOIN agent_descriptions d ON d.agent_id=a.id ORDER BY CASE WHEN a.id=?1 THEN 0 ELSE 1 END,a.id LIMIT 33").map_err(storage)?;
+    // Migration010 materializes the first directory before the delegation tables exist.
+    let has_delegation_table: bool = tx
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='lead_delegation_children')",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(storage)?;
+    let query = if has_delegation_table {
+        "SELECT a.id,a.name,COALESCE(d.description,''),COALESCE(d.revision,0) FROM agents a LEFT JOIN agent_descriptions d ON d.agent_id=a.id WHERE NOT EXISTS(SELECT 1 FROM lead_delegation_children c WHERE c.child_agent_id=a.id AND c.active=0) ORDER BY CASE WHEN a.id=?1 THEN 0 ELSE 1 END,a.id LIMIT 33"
+    } else {
+        "SELECT a.id,a.name,COALESCE(d.description,''),COALESCE(d.revision,0) FROM agents a LEFT JOIN agent_descriptions d ON d.agent_id=a.id ORDER BY CASE WHEN a.id=?1 THEN 0 ELSE 1 END,a.id LIMIT 33"
+    };
+    let mut statement = tx.prepare(query).map_err(storage)?;
     let rows = statement
         .query_map([preferred.map(|id| id.to_string())], |r| {
             Ok((r.get::<_, String>(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
@@ -250,6 +263,71 @@ fn replace_members(tx: &Transaction<'_>, id: Uuid, members: &[Uuid]) -> Result<(
 }
 
 impl OrgStore {
+    /// Read a lead's current delegated capabilities; missing rows are fail-closed.
+    pub fn lead_delegation_permissions(
+        &self,
+        actor: &Principal,
+        lead: Uuid,
+    ) -> Result<LeadDelegationPermissions> {
+        let tx = self.collaboration_read(actor)?;
+        let value = tx.query_row(
+            "SELECT allow_create,allow_remove,allow_call,max_children,revision FROM lead_delegation_permissions WHERE lead_agent_id=?1",
+            [lead.to_string()],
+            |row| Ok(LeadDelegationPermissions { lead_agent_id: lead, allow_create: row.get(0)?, allow_remove: row.get(1)?, allow_call: row.get(2)?, max_children: row.get::<_,u8>(3)?, revision: row.get(4)? }),
+        ).optional().map_err(storage)?.unwrap_or(LeadDelegationPermissions { lead_agent_id: lead, allow_create:false, allow_remove:false, allow_call:false, max_children:0, revision:0 });
+        let exists: bool = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM agents WHERE id=?1)",
+                [lead.to_string()],
+                |row| row.get(0),
+            )
+            .map_err(storage)?;
+        if !exists {
+            return Err(Error::NotFound);
+        }
+        tx.commit().map_err(storage)?;
+        Ok(value)
+    }
+
+    /// Admin grants are revisioned and audited in the organization transaction.
+    pub fn set_lead_delegation_permissions(
+        &mut self,
+        actor: &Principal,
+        value: &LeadDelegationPermissions,
+    ) -> Result<LeadDelegationPermissions> {
+        actor.admin()?;
+        if value.revision < 0
+            || value.revision == i64::MAX
+            || value.max_children > 8
+            || (!value.allow_create && value.max_children != 0)
+        {
+            return Err(Error::InvalidInput);
+        }
+        let tx = self.collaboration_write(actor, true)?;
+        let lead: bool = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM agents WHERE id=?1)",
+                [value.lead_agent_id.to_string()],
+                |row| row.get(0),
+            )
+            .map_err(storage)?;
+        if !lead {
+            return Err(Error::NotFound);
+        }
+        if value.revision == 0 {
+            tx.execute("INSERT INTO lead_delegation_permissions(lead_agent_id,allow_create,allow_remove,allow_call,max_children,revision,updated_by,authorization_token_id) VALUES(?1,?2,?3,?4,?5,1,?6,?7)", params![value.lead_agent_id.to_string(),value.allow_create,value.allow_remove,value.allow_call,value.max_children,actor.user_id.to_string(),actor.token_id.to_string()]).map_err(|e| if format!("{e:?}").contains("UNIQUE") { Error::Conflict } else { storage(e) })?;
+        } else if tx.execute("UPDATE lead_delegation_permissions SET allow_create=?1,allow_remove=?2,allow_call=?3,max_children=?4,revision=revision+1,updated_by=?5,authorization_token_id=?6 WHERE lead_agent_id=?7 AND revision=?8", params![value.allow_create,value.allow_remove,value.allow_call,value.max_children,actor.user_id.to_string(),actor.token_id.to_string(),value.lead_agent_id.to_string(),value.revision]).map_err(storage)? != 1 { return Err(Error::Conflict); }
+        audit(
+            &tx,
+            &actor.user_id.to_string(),
+            "collaboration.lead_permissions_updated",
+            &value.lead_agent_id.to_string(),
+        )?;
+        let result = tx.query_row("SELECT allow_create,allow_remove,allow_call,max_children,revision FROM lead_delegation_permissions WHERE lead_agent_id=?1", [value.lead_agent_id.to_string()], |row| Ok(LeadDelegationPermissions { lead_agent_id:value.lead_agent_id,allow_create:row.get(0)?,allow_remove:row.get(1)?,allow_call:row.get(2)?,max_children:row.get(3)?,revision:row.get(4)? })).map_err(storage)?;
+        tx.commit().map_err(storage)?;
+        Ok(result)
+    }
+
     /// Chat privacy follows the generated task and its event stream, not only the room endpoint.
     pub(super) fn authorize_collaboration_task_read(
         &self,
@@ -1022,6 +1100,13 @@ fn origin_authorized(tx: &Transaction<'_>, root: Uuid) -> Result<bool> {
 }
 /// Rechecked before executing and before publishing a reply, including after queue recovery.
 pub(super) fn authorize_collaboration_task(tx: &Transaction<'_>, task: Uuid) -> Result<()> {
+    let removed_child: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM tasks t JOIN lead_delegation_children c ON c.child_agent_id=t.agent_id WHERE t.id=?1 AND c.active=0)",
+        [task.to_string()], |row| row.get(0),
+    ).map_err(storage)?;
+    if removed_child {
+        return Err(Error::Forbidden);
+    }
     let row: Option<(String,String,String,String,String)> = tx.query_row(
         "SELECT d.room_id,d.root_message_id,d.authorization_token_id,t.agent_id,t.profile_id FROM collaboration_dispatch d JOIN tasks t ON t.id=d.task_id WHERE d.task_id=?1",
         [task.to_string()], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?)),
@@ -2745,12 +2830,10 @@ mod tests {
             )
             .unwrap();
         org.conn
-            .execute_batch(
-                "DROP INDEX organization_department_members_agent; DROP TABLE organization_department_members; DROP TABLE organization_departments; DROP INDEX task_tool_calls_pending; DROP TABLE task_tool_calls; DROP TABLE agent_bus_suspensions; DROP INDEX result_collection_documents_task; DROP INDEX task_result_submissions_schema; DROP TABLE result_collection_documents; DROP TABLE task_result_submissions; DROP TABLE task_result_schemas; DROP TRIGGER artifact_task_transfer_immutable_delete; DROP TRIGGER artifact_task_transfer_immutable_update; DROP INDEX artifact_task_transfers_recipient; DROP TABLE artifact_task_transfers; DROP TRIGGER agent_bus_request_immutable_delete; DROP TRIGGER agent_bus_request_response_immutable; DROP TRIGGER agent_bus_request_identity_immutable; DROP INDEX agent_bus_requests_pending_deadline; DROP INDEX agent_bus_requests_task_state; DROP TABLE agent_bus_requests; DROP TRIGGER collaboration_message_owner_immutable_update; DROP TRIGGER collaboration_message_owner_immutable_delete; DROP TABLE collaboration_message_owners; PRAGMA user_version=29;",
+            .execute_batch("DROP TRIGGER task_chat_question_provenance_immutable_delete; DROP TRIGGER task_chat_question_provenance_immutable_update; DROP INDEX task_chat_question_suspensions_question; DROP TABLE task_chat_question_suspensions; DROP INDEX task_chat_questions_task; DROP TABLE task_chat_questions; DROP TRIGGER collaboration_chat_question_answer_immutable; DROP TRIGGER collaboration_chat_question_definition_immutable; DROP INDEX collaboration_chat_questions_expiry; DROP INDEX collaboration_chat_questions_room_message; DROP TABLE collaboration_chat_questions; DROP INDEX lead_delegation_children_active; DROP TABLE lead_delegation_children; DROP TABLE lead_delegation_permissions; DROP INDEX organization_department_members_agent; DROP TABLE organization_department_members; DROP TABLE organization_departments; DROP INDEX task_tool_calls_pending; DROP TABLE task_tool_calls; DROP TABLE agent_bus_suspensions; DROP INDEX agent_result_schema_links_schema; DROP TABLE agent_result_schema_links; DROP TABLE agent_result_schema_assignments; DROP INDEX result_collection_documents_task; DROP INDEX task_result_submissions_schema; DROP TABLE result_collection_documents; DROP TABLE task_result_submissions; DROP TABLE task_result_schemas; DROP TRIGGER artifact_task_transfer_immutable_delete; DROP TRIGGER artifact_task_transfer_immutable_update; DROP INDEX artifact_task_transfers_recipient; DROP TABLE artifact_task_transfers; DROP TRIGGER agent_bus_request_immutable_delete; DROP TRIGGER agent_bus_request_response_immutable; DROP TRIGGER agent_bus_request_identity_immutable; DROP INDEX agent_bus_requests_pending_deadline; DROP INDEX agent_bus_requests_task_state; DROP TABLE agent_bus_requests; DROP TRIGGER collaboration_message_owner_immutable_update; DROP TRIGGER collaboration_message_owner_immutable_delete; DROP TABLE collaboration_message_owners; DROP TRIGGER runner_lease_state_transition; DROP TRIGGER runner_lease_identity_immutable; DROP INDEX runner_lease_ledger_task; DROP TABLE runner_lease_ledger; PRAGMA user_version=29; ",
             )
             .unwrap();
         drop(org);
-
         let org = store.open(id).unwrap();
         let (selected_task, selected_agent): (String, String) = org
             .conn

@@ -108,11 +108,38 @@ const MAX_TASK_TOOL_RESULT_JSON_BYTES: usize = 2 * 1024 * 1024;
 pub enum TaskRunOutcome {
     Complete(botbook_drivers::DriverResponse),
     WaitingForBus,
+    WaitingForQuestion,
+}
+
+/// Internal identity of one claimed execution attempt. This type deliberately
+/// does not implement Serde and is never passed to a driver or model prompt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WorkerAttemptContext {
+    task_id: botbook_core::Uuid,
+    attempt_id: botbook_core::Uuid,
+}
+
+impl WorkerAttemptContext {
+    pub fn new(task_id: botbook_core::Uuid, attempt_id: botbook_core::Uuid) -> Self {
+        Self {
+            task_id,
+            attempt_id,
+        }
+    }
+
+    pub fn task_id(&self) -> botbook_core::Uuid {
+        self.task_id
+    }
+
+    pub fn attempt_id(&self) -> botbook_core::Uuid {
+        self.attempt_id
+    }
 }
 
 /// Run one task's fixed-schema host tools without waiting for other queued
 /// tasks. A sender may finish local handoff work after enqueueing its one bus
 /// request, then suspend the same task while the worker claims the recipient.
+#[cfg(test)]
 pub fn run_task_tool_loop(
     organization: &mut botbook_store::OrgStore,
     task_id: botbook_core::Uuid,
@@ -121,9 +148,54 @@ pub fn run_task_tool_loop(
     session: Option<&botbook_core::SessionContext>,
     context: &botbook_core::OrganizationContext,
 ) -> botbook_core::Result<TaskRunOutcome> {
+    run_task_tool_loop_inner(organization, task_id, driver, input, session, context, None)
+}
+
+/// Run the task tool loop while checking that the internal attempt remains the
+/// active persisted attempt at each worker/side-effect boundary.
+pub fn run_task_tool_loop_with_attempt(
+    organization: &mut botbook_store::OrgStore,
+    task_id: botbook_core::Uuid,
+    driver: &dyn botbook_drivers::AgentDriver,
+    input: &str,
+    session: Option<&botbook_core::SessionContext>,
+    context: &botbook_core::OrganizationContext,
+    attempt: &WorkerAttemptContext,
+) -> botbook_core::Result<TaskRunOutcome> {
+    run_task_tool_loop_inner(
+        organization,
+        task_id,
+        driver,
+        input,
+        session,
+        context,
+        Some(attempt),
+    )
+}
+
+fn run_task_tool_loop_inner(
+    organization: &mut botbook_store::OrgStore,
+    task_id: botbook_core::Uuid,
+    driver: &dyn botbook_drivers::AgentDriver,
+    input: &str,
+    session: Option<&botbook_core::SessionContext>,
+    context: &botbook_core::OrganizationContext,
+    attempt: Option<&WorkerAttemptContext>,
+) -> botbook_core::Result<TaskRunOutcome> {
     use botbook_core::{Error, MAX_TASK_TOOL_CALLS};
     use botbook_drivers::{AgentTurn, ToolObservation};
 
+    let validate_attempt = |organization: &botbook_store::OrgStore| -> botbook_core::Result<()> {
+        if let Some(attempt) = attempt {
+            if attempt.task_id != task_id {
+                return Err(Error::Conflict);
+            }
+            organization.validate_worker_attempt(task_id, attempt.attempt_id)
+        } else {
+            Ok(())
+        }
+    };
+    validate_attempt(organization)?;
     let mut observations = Vec::new();
     let history = organization.task_tool_history(task_id)?;
     if history.len() > MAX_TASK_TOOL_CALLS {
@@ -132,6 +204,7 @@ pub fn run_task_tool_loop(
     let mut calls = history.len();
     let mut usage: Option<botbook_core::usage::TokenUsage> = None;
     for (sequence, checkpoint) in history.into_iter().enumerate() {
+        validate_attempt(organization)?;
         let result = if let Some(result) = checkpoint.result {
             result
         } else {
@@ -149,9 +222,11 @@ pub fn run_task_tool_loop(
         });
     }
     loop {
+        validate_attempt(organization)?;
         let tool_access = organization.task_tool_access(task_id)?;
         let turn =
             driver.turn_with_tools(input, session, Some(context), tool_access, &observations)?;
+        validate_attempt(organization)?;
         match turn {
             AgentTurn::Complete(mut response) => {
                 if let Some(turn_usage) = response.usage {
@@ -206,6 +281,47 @@ pub fn run_task_tool_loop(
                         continue;
                     }
                 }
+                if let Some(question_id) =
+                    observations.iter().rev().find_map(|observation| {
+                        match (&observation.call, &observation.result) {
+                            (
+                                botbook_core::TaskToolCall::AskQuestion { .. },
+                                botbook_core::TaskToolResult::QuestionQueued {
+                                    question_id, ..
+                                },
+                            ) => Some(*question_id),
+                            _ => None,
+                        }
+                    })
+                {
+                    validate_attempt(organization)?;
+                    if organization.suspend_for_chat_question(task_id, question_id, usage)? {
+                        return Ok(TaskRunOutcome::WaitingForQuestion);
+                    }
+                    let refreshed = organization.task_tool_history(task_id)?;
+                    let has_terminal_question = refreshed.iter().any(|checkpoint| {
+                        matches!(
+                            (&checkpoint.call, &checkpoint.result),
+                            (
+                                botbook_core::TaskToolCall::AskQuestion { .. },
+                                Some(botbook_core::TaskToolResult::QuestionFinished { .. })
+                            )
+                        )
+                    });
+                    if !has_terminal_question {
+                        return Err(Error::Conflict);
+                    }
+                    observations = refreshed
+                        .into_iter()
+                        .filter_map(|checkpoint| {
+                            checkpoint.result.map(|result| ToolObservation {
+                                call: checkpoint.call,
+                                result,
+                            })
+                        })
+                        .collect();
+                    continue;
+                }
                 response.usage = usage;
                 return Ok(TaskRunOutcome::Complete(response));
             }
@@ -221,6 +337,7 @@ pub fn run_task_tool_loop(
                 if let Some(turn_usage) = turn_usage {
                     usage = Some(add_usage(usage, turn_usage)?);
                 }
+                validate_attempt(organization)?;
                 let result = match organization.begin_task_tool_call(task_id, sequence, &call)? {
                     Some(result) => result,
                     None => {
@@ -269,7 +386,7 @@ fn add_usage(
 
 #[cfg(test)]
 mod task_tool_tests {
-    use super::run_task_tool_loop;
+    use super::{WorkerAttemptContext, run_task_tool_loop, run_task_tool_loop_with_attempt};
     use botbook_core::{
         DriverKind, Error, Role, Scope, Secret, TaskToolCall, TaskToolResult, Uuid,
         task_list::TaskStateFilter,
@@ -409,7 +526,59 @@ mod task_tool_tests {
         }
     }
 
-    fn setup_room(org: &mut OrgStore, actor: &botbook_core::Principal) -> (Uuid, Uuid) {
+    struct ScriptedQuestion;
+    impl AgentDriver for ScriptedQuestion {
+        fn name(&self) -> &'static str {
+            "scripted_mock_question"
+        }
+        fn answer_with_context(
+            &self,
+            _: &str,
+            _: Option<&botbook_core::SessionContext>,
+        ) -> botbook_core::Result<String> {
+            Err(Error::DriverUnavailable)
+        }
+        fn turn_with_tools(
+            &self,
+            _: &str,
+            _: Option<&botbook_core::SessionContext>,
+            _: Option<&botbook_core::OrganizationContext>,
+            access: botbook_core::TaskToolAccess,
+            observations: &[ToolObservation],
+        ) -> botbook_core::Result<AgentTurn> {
+            if observations.iter().any(|observation| {
+                matches!(observation.result, TaskToolResult::QuestionFinished { .. })
+            }) {
+                return Ok(AgentTurn::Complete(DriverResponse::unmeasured(
+                    "The answer has been received.".into(),
+                )));
+            }
+            if observations.iter().any(|observation| {
+                matches!(observation.result, TaskToolResult::QuestionQueued { .. })
+            }) {
+                return Ok(AgentTurn::Complete(DriverResponse::unmeasured(
+                    "Waiting for a human answer.".into(),
+                )));
+            }
+            if access != botbook_core::TaskToolAccess::CollaborationOwner {
+                return Err(Error::Forbidden);
+            }
+            Ok(AgentTurn::ToolCall {
+                call: TaskToolCall::AskQuestion {
+                    idempotency_key: "decision-1".into(),
+                    spec: botbook_core::ChatQuestionSpec {
+                        prompt: "Proceed with this deployment?".into(),
+                        kind: botbook_core::ChatQuestionKind::Boolean,
+                        choices: Vec::new(),
+                        ttl_seconds: 30,
+                    },
+                },
+                usage: None,
+            })
+        }
+    }
+
+    fn setup_room(org: &mut OrgStore, actor: &botbook_core::Principal) -> (Uuid, Uuid, Uuid) {
         let sender_agent = org.agents(actor).unwrap()[0].id;
         let profile = org
             .create_profile(actor, "scripted-b", DriverKind::Mock, false)
@@ -421,6 +590,20 @@ mod task_tool_tests {
         let room = org
             .create_group_room(actor, "tool-room", &[sender_agent, recipient_agent])
             .unwrap();
+        for lead_agent_id in [sender_agent, recipient_agent] {
+            org.set_lead_delegation_permissions(
+                actor,
+                &botbook_core::collaboration::LeadDelegationPermissions {
+                    lead_agent_id,
+                    allow_create: false,
+                    allow_remove: false,
+                    allow_call: true,
+                    max_children: 0,
+                    revision: 0,
+                },
+            )
+            .unwrap();
+        }
         let mut policy = org.proactive_collaboration_policy(actor).unwrap();
         policy.enabled = true;
         policy.interval_seconds = 3600;
@@ -432,7 +615,7 @@ mod task_tool_tests {
         org.post_human_message(actor, room.id, "tool-root-a", "A task", None)
             .unwrap();
         assert!(org.dispatch_collaboration(None).unwrap() >= 1);
-        (sender_agent, recipient_agent)
+        (sender_agent, recipient_agent, room.id)
     }
 
     #[test]
@@ -450,7 +633,7 @@ mod task_tool_tests {
         let actor = org.authenticate(&token).unwrap();
         assert_eq!(actor.role, Role::Owner);
         assert_eq!(actor.scope, Scope::Admin);
-        let (sender_agent, configured_recipient) = setup_room(&mut org, &actor);
+        let (sender_agent, configured_recipient, _) = setup_room(&mut org, &actor);
 
         let claimed_a = org.claim().unwrap().unwrap();
         assert!(claimed_a.input.contains("A task"));
@@ -586,5 +769,146 @@ mod task_tool_tests {
         assert_eq!(after_restart.id, request_id);
         assert_eq!(after_restart.task_id, claimed_b.id);
         assert_eq!(after_restart.response.unwrap()["ok"], true);
+    }
+
+    #[test]
+    fn task_question_wait_answer_and_restart_resume_the_same_task() {
+        let directory = tempdir().unwrap();
+        let store = Store::new(directory.path()).unwrap();
+        let (org_id, token) = store
+            .bootstrap(
+                "question tool test org",
+                "owner",
+                &Secret::new("correct horse battery staple".into()),
+            )
+            .unwrap();
+        let mut org = store.open(org_id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let (_, _, room_id) = setup_room(&mut org, &actor);
+        let claimed = org.claim().unwrap().unwrap();
+        let task_id = claimed.id;
+        let mut organization = org.organization_context_for_task(task_id).unwrap();
+        organization.collaboration = org.collaboration_context_for_task(task_id).unwrap();
+        let outcome = run_task_tool_loop(
+            &mut org,
+            task_id,
+            &ScriptedQuestion,
+            &claimed.input,
+            None,
+            &organization,
+        )
+        .unwrap();
+        assert!(matches!(outcome, super::TaskRunOutcome::WaitingForQuestion));
+        assert_eq!(org.task(&actor, task_id).unwrap().state, "waiting_question");
+        assert!(
+            org.list_tasks(&actor, None, Some(TaskStateFilter::WaitingQuestion), 100)
+                .unwrap()
+                .tasks
+                .iter()
+                .any(|task| task.id == task_id)
+        );
+        let question = org.chat_questions(&actor, room_id, None, 10).unwrap();
+        let question = question
+            .questions
+            .into_iter()
+            .find(|question| question.created_by == actor.user_id)
+            .expect("task tool should publish one question to the room");
+        let question_id = question.id;
+        drop(org);
+
+        let mut org = store.open(org_id).unwrap();
+        org.recover().unwrap();
+        for _ in 0..16 {
+            let Some(other) = org.claim().unwrap() else {
+                break;
+            };
+            assert_ne!(
+                other.id, task_id,
+                "open question must keep its task unclaimable"
+            );
+            if !org
+                .complete_collaboration_task(other.id, "unrelated queued task")
+                .unwrap()
+            {
+                org.complete(other.id, "unrelated queued task").unwrap();
+            }
+        }
+        assert_eq!(org.task(&actor, task_id).unwrap().state, "waiting_question");
+        let answered = org
+            .answer_chat_question(
+                &actor,
+                question_id,
+                "human-answer-1",
+                botbook_core::ChatQuestionAnswer::Boolean { value: true },
+            )
+            .unwrap();
+        assert_eq!(answered.status, botbook_core::ChatQuestionStatus::Answered);
+        let resumed = org.claim().unwrap().unwrap();
+        assert_eq!(resumed.id, task_id);
+        let mut organization = org.organization_context_for_task(task_id).unwrap();
+        organization.collaboration = org.collaboration_context_for_task(task_id).unwrap();
+        let outcome = run_task_tool_loop(
+            &mut org,
+            task_id,
+            &ScriptedQuestion,
+            &resumed.input,
+            None,
+            &organization,
+        )
+        .unwrap();
+        let super::TaskRunOutcome::Complete(response) = outcome else {
+            panic!("answered question should resume the original task");
+        };
+        assert_eq!(response.answer, "The answer has been received.");
+        assert!(
+            org.complete_collaboration_task(task_id, &response.answer)
+                .unwrap()
+        );
+        assert!(org.verify_audit().unwrap() >= 10);
+    }
+
+    #[test]
+    fn stale_worker_attempt_is_rejected_before_driver_call_after_restart() {
+        let directory = tempdir().unwrap();
+        let store = Store::new(directory.path()).unwrap();
+        let (org_id, token) = store
+            .bootstrap(
+                "attempt context test org",
+                "owner",
+                &Secret::new("correct horse battery staple".into()),
+            )
+            .unwrap();
+        let mut org = store.open(org_id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let task = org
+            .enqueue(&actor, "attempt-bound task", false, false, "attempt-bound")
+            .unwrap();
+        let first_claim = org.claim_for_worker().unwrap().unwrap();
+        let (first_task, first_attempt_id) = first_claim.into_parts();
+        let stale_attempt = WorkerAttemptContext::new(first_task.id, first_attempt_id);
+        drop(org);
+
+        let mut org = store.open(org_id).unwrap();
+        org.recover().unwrap();
+        let current_claim = org.claim_for_worker().unwrap().unwrap();
+        let (current_task, current_attempt_id) = current_claim.into_parts();
+        assert_eq!(current_task.id, task.id);
+        assert_ne!(current_attempt_id, stale_attempt.attempt_id());
+        let mut organization = org.organization_context_for_task(task.id).unwrap();
+        organization.collaboration = org.collaboration_context_for_task(task.id).unwrap();
+        assert!(matches!(
+            run_task_tool_loop_with_attempt(
+                &mut org,
+                task.id,
+                &ScriptedQuestion,
+                &task.input,
+                None,
+                &organization,
+                &stale_attempt,
+            ),
+            Err(Error::Conflict)
+        ));
+        org.validate_worker_attempt(task.id, current_attempt_id)
+            .unwrap();
     }
 }
