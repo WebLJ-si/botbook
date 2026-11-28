@@ -118,7 +118,7 @@ The server freezes the selected route into each new task. Before execution, the 
 
 ## 6. Personal response preferences
 
-The signed-in user can read and update their own typed response-style preferences. These values are suggestions passed to a model as untrusted context; they do not grant roles, tools, profile access, spending authority or execution permissions. Shared automated collaboration does not inherit a human owner's personal preferences. Only ordinary task context snapshots them, so later edits apply to future tasks.
+The signed-in user can read and update their own typed response-style preferences. These values are suggestions only; they do not grant roles, tools, profile access, spending authority or execution permissions. Current status: they are stored and snapshotted into task context, but model drivers do not yet apply them to prompts, and collaboration-dispatched tasks may still snapshot the creator's preferences. Treat the UI as a settings editor only until this is implemented.
 
 - `GET /v1/orgs/{org}/preferences` returns `{ "user_id": "…", "preferred_language": "auto|sl|en", "response_detail": "auto|brief|balanced|detailed", "revision": 0 }`.
 - `PUT /v1/orgs/{org}/preferences` accepts `{ "preferred_language": "sl", "response_detail": "balanced", "expected_revision": 0 }` and returns the saved values with the incremented revision.
