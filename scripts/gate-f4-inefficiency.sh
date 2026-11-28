@@ -57,7 +57,7 @@ if ! check_selector crates/store/src/inefficiency.rs synthetic_repeating_agent_n
     || ! check_selector crates/store/src/budgets.rs weekly_planner_reports_rolling_windows_and_only_suggests_measured_headroom \
     || ! check_selector crates/store/src/budgets.rs weekly_planner_ignores_prior_weeks_with_unmeasured_attempts \
     || ! check_selector crates/api/src/usage.rs weekly_planner_is_admin_only_and_keeps_unmeasured_values_unknown \
-    || ! check_selector crates/store/src/routes.rs migration_22_to_47_restores_route_indexes_and_all_f3_tables_and_skills \
+    || ! check_selector crates/store/src/routes.rs migration_22_to_49_restores_route_indexes_and_all_f3_tables_webhooks_schedules_and_skills \
     || ! check_selector crates/api/src/usage.rs inefficiency_report_is_admin_only_and_never_exposes_task_content; then
     printf '%s\n' 'FAIL: inefficiency selector preflight; Cargo was not invoked.' >&2
     printf '%s\n' 'Rust verification: NOT DONE.' >&2
@@ -92,7 +92,7 @@ cargo test -p botbook-store usage_outcome_report_is_bounded_content_free_and_obs
 cargo test -p botbook-store weekly_planner_reports_rolling_windows_and_only_suggests_measured_headroom
 cargo test -p botbook-store weekly_planner_ignores_prior_weeks_with_unmeasured_attempts
 cargo test -p botbook-api weekly_planner_is_admin_only_and_keeps_unmeasured_values_unknown
-cargo test -p botbook-store migration_22_to_47_restores_route_indexes_and_all_f3_tables_and_skills
+cargo test -p botbook-store migration_22_to_49_restores_route_indexes_and_all_f3_tables_webhooks_schedules_and_skills
 cargo test -p botbook-api inefficiency_report_is_admin_only_and_never_exposes_task_content
 
 printf '%s\n' 'PASS: focused inefficiency selectors completed.'

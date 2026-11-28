@@ -2,10 +2,10 @@
 set -eu
 
 check_selectors() {
-    rg -q 'fn task_list_cli_options_are_bounded_and_strict' crates/daemon/src/serverctl.rs
-    rg -q 'fn task_event_cli_cursor_is_nonnegative_and_strict' crates/daemon/src/serverctl.rs
-    rg -q 'fn script_commands_are_documented_in_both_help_catalogs' crates/daemon/src/serverctl.rs
-    rg -q 'fn event_data_truncation_is_bounded_and_preserves_utf8' crates/daemon/src/serverctl.rs
+    grep -Fq 'fn task_list_cli_options_are_bounded_and_strict' crates/daemon/src/serverctl.rs
+    grep -Fq 'fn task_event_cli_cursor_is_nonnegative_and_strict' crates/daemon/src/serverctl.rs
+    grep -Fq 'fn script_commands_are_documented_in_both_help_catalogs' crates/daemon/src/serverctl.rs
+    grep -Fq 'fn event_data_truncation_is_bounded_and_preserves_utf8' crates/daemon/src/serverctl.rs
     echo "PASS: four script CLI regression selectors are present"
 }
 

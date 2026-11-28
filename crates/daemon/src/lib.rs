@@ -85,6 +85,7 @@ pub fn initialize(
 pub mod channel_supervisor;
 pub mod collaboration_worker;
 pub mod diagnostic_worker;
+pub mod lifecycle_log;
 pub mod mailbox_worker;
 
 /// Install in executable entry points only. Never format a panic's untrusted payload.
@@ -98,7 +99,12 @@ pub fn install_panic_diagnostics(store: &Store) {
             None,
             None,
         );
-        eprintln!("{{\"kind\":\"panic\",\"details\":\"redacted\"}}");
+        lifecycle_log::emit(
+            lifecycle_log::Component::Daemon,
+            lifecycle_log::Event::Panic,
+            lifecycle_log::Outcome::Failure,
+            None,
+        );
     }));
 }
 pub mod wizard;
@@ -313,13 +319,57 @@ fn add_usage(
 mod task_tool_tests {
     use super::run_task_tool_loop;
     use botbook_core::{
-        DriverKind, Error, Role, Scope, Secret, TaskToolCall, TaskToolResult, Uuid,
-        task_list::TaskStateFilter,
+        DriverKind, Error, MAX_TASK_TOOL_CALLS, Role, Scope, Secret, TaskToolCall, TaskToolResult,
+        Uuid, task_list::TaskStateFilter,
     };
     use botbook_drivers::{AgentDriver, AgentTurn, DriverResponse, ToolObservation};
     use botbook_store::{OrgStore, Store};
+    use hmac::{Hmac, KeyInit, Mac};
     use serde_json::json;
+    use sha2::Sha256;
+    use std::time::{SystemTime, UNIX_EPOCH};
     use tempfile::tempdir;
+
+    fn signed_webhook(
+        secret: &str,
+        org: Uuid,
+        webhook: Uuid,
+        timestamp: &str,
+        event_id: &str,
+        body: &[u8],
+    ) -> String {
+        let mut mac = Hmac::<Sha256>::new_from_slice(secret.as_bytes()).unwrap();
+        mac.update(b"botbook-webhook-v1\n");
+        mac.update(org.to_string().as_bytes());
+        mac.update(b"\n");
+        mac.update(webhook.to_string().as_bytes());
+        mac.update(b"\n");
+        mac.update(timestamp.as_bytes());
+        mac.update(b"\n");
+        mac.update(event_id.as_bytes());
+        mac.update(b"\n");
+        mac.update(body);
+        let signature = mac.finalize().into_bytes();
+        let encoded: String = signature.iter().map(|byte| format!("{byte:02x}")).collect();
+        format!("sha256={encoded}")
+    }
+
+    struct WebhookResultDriver;
+    impl AgentDriver for WebhookResultDriver {
+        fn name(&self) -> &'static str {
+            "webhook_result_fixture"
+        }
+        fn answer_with_context(
+            &self,
+            input: &str,
+            _context: Option<&botbook_core::SessionContext>,
+        ) -> botbook_core::Result<String> {
+            if !input.starts_with("Untrusted external webhook payload follows.") {
+                return Err(Error::InvalidInput);
+            }
+            Ok("Stored webhook result".into())
+        }
+    }
 
     struct ScriptedA {
         recipient: Uuid,
@@ -503,6 +553,86 @@ mod task_tool_tests {
         }
     }
 
+    struct ScriptedScheduleTrigger;
+    impl AgentDriver for ScriptedScheduleTrigger {
+        fn name(&self) -> &'static str {
+            "scripted_mock_schedule_trigger"
+        }
+        fn answer_with_context(
+            &self,
+            _: &str,
+            _: Option<&botbook_core::SessionContext>,
+        ) -> botbook_core::Result<String> {
+            Err(Error::DriverUnavailable)
+        }
+        fn turn_with_tools(
+            &self,
+            _: &str,
+            _: Option<&botbook_core::SessionContext>,
+            _: Option<&botbook_core::OrganizationContext>,
+            access: botbook_core::TaskToolAccess,
+            observations: &[ToolObservation],
+        ) -> botbook_core::Result<AgentTurn> {
+            if access != botbook_core::TaskToolAccess::CollaborationOwner {
+                return Err(Error::Forbidden);
+            }
+            if observations.is_empty() {
+                return Ok(AgentTurn::ToolCall {
+                    call: TaskToolCall::RequestScheduledTrigger {
+                        idempotency_key: "daemon-trigger-1".into(),
+                        interval_seconds: 3600,
+                        max_runs_per_hour: 1,
+                        prompt: "Check the current room status".into(),
+                    },
+                    usage: None,
+                });
+            }
+            if observations.len() != 1
+                || !matches!(
+                    observations[0].result,
+                    TaskToolResult::ScheduledTriggerRequested { .. }
+                )
+            {
+                return Err(Error::InvalidInput);
+            }
+            Ok(AgentTurn::Complete(DriverResponse::unmeasured(
+                "The recurring schedule request is waiting for administrator approval.".into(),
+            )))
+        }
+    }
+
+    struct RepeatingArtifact;
+    impl AgentDriver for RepeatingArtifact {
+        fn name(&self) -> &'static str {
+            "repeating_artifact_fixture"
+        }
+        fn answer_with_context(
+            &self,
+            _: &str,
+            _: Option<&botbook_core::SessionContext>,
+        ) -> botbook_core::Result<String> {
+            Err(Error::DriverUnavailable)
+        }
+        fn turn_with_tools(
+            &self,
+            _: &str,
+            _: Option<&botbook_core::SessionContext>,
+            _: Option<&botbook_core::OrganizationContext>,
+            access: botbook_core::TaskToolAccess,
+            _: &[ToolObservation],
+        ) -> botbook_core::Result<AgentTurn> {
+            if access != botbook_core::TaskToolAccess::CollaborationOwner {
+                return Err(Error::Forbidden);
+            }
+            Ok(AgentTurn::ToolCall {
+                call: TaskToolCall::PublishArtifact {
+                    bytes: b"bounded tool-call fixture".to_vec(),
+                },
+                usage: None,
+            })
+        }
+    }
+
     fn setup_room(org: &mut OrgStore, actor: &botbook_core::Principal) -> (Uuid, Uuid, Uuid) {
         let sender_agent = org.agents(actor).unwrap()[0].id;
         let profile = org
@@ -541,6 +671,45 @@ mod task_tool_tests {
             .unwrap();
         assert!(org.dispatch_collaboration(None).unwrap() >= 1);
         (sender_agent, recipient_agent, room.id)
+    }
+
+    #[test]
+    fn bounded_host_tool_turn_budget_is_durable_and_stops_before_extra_side_effect() {
+        let directory = tempdir().unwrap();
+        let store = Store::new(directory.path()).unwrap();
+        let (org_id, token) = store
+            .bootstrap(
+                "bounded tool-turn org",
+                "owner",
+                &Secret::new("correct horse battery staple".into()),
+            )
+            .unwrap();
+        let mut org = store.open(org_id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        setup_room(&mut org, &actor);
+        let claimed = org.claim().unwrap().unwrap();
+        let task_id = claimed.id;
+        let mut organization = org.organization_context_for_task(task_id).unwrap();
+        organization.collaboration = org.collaboration_context_for_task(task_id).unwrap();
+        let audit_before = org.verify_audit().unwrap();
+
+        let result = run_task_tool_loop(
+            &mut org,
+            task_id,
+            &RepeatingArtifact,
+            &claimed.input,
+            None,
+            &organization,
+        );
+        assert!(matches!(result, Err(Error::RateLimited)));
+
+        let history = org.task_tool_history(task_id).unwrap();
+        assert_eq!(history.len(), MAX_TASK_TOOL_CALLS);
+        assert!(history.iter().all(|checkpoint| checkpoint.result.is_some()));
+        assert_eq!(
+            org.verify_audit().unwrap() - audit_before,
+            MAX_TASK_TOOL_CALLS
+        );
     }
 
     #[test]
@@ -790,5 +959,254 @@ mod task_tool_tests {
                 .unwrap()
         );
         assert!(org.verify_audit().unwrap() >= 10);
+    }
+
+    #[test]
+    fn scheduled_trigger_tool_replays_after_restart_and_runs_only_after_admin_enable() {
+        let directory = tempdir().unwrap();
+        let store = Store::new(directory.path()).unwrap();
+        let (org_id, token) = store
+            .bootstrap(
+                "scheduled trigger tool org",
+                "owner",
+                &Secret::new("correct horse battery staple".into()),
+            )
+            .unwrap();
+        let mut org = store.open(org_id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let (_, _, room_id) = setup_room(&mut org, &actor);
+        let claimed = org.claim().unwrap().unwrap();
+        let task_id = claimed.id;
+        let task_agent_id = claimed.agent_id;
+        let call = TaskToolCall::RequestScheduledTrigger {
+            idempotency_key: "daemon-trigger-1".into(),
+            interval_seconds: 3600,
+            max_runs_per_hour: 1,
+            prompt: "Check the current room status".into(),
+        };
+
+        // Simulate process loss after the side effect commits and before the result is journaled.
+        assert_eq!(org.begin_task_tool_call(task_id, 0, &call).unwrap(), None);
+        let first_result = org.execute_task_tool(task_id, call).unwrap();
+        let TaskToolResult::ScheduledTriggerRequested {
+            schedule_id,
+            revision,
+            enabled,
+        } = first_result
+        else {
+            panic!("expected a disabled schedule request");
+        };
+        assert_eq!(revision, 0);
+        assert!(!enabled);
+        let before_restart = org.scheduled_agent_tasks(&actor).unwrap();
+        assert_eq!(before_restart.len(), 1);
+        assert_eq!(before_restart[0].agent_id, task_agent_id);
+        assert_eq!(before_restart[0].room_id, room_id);
+        assert!(!before_restart[0].enabled);
+        assert_eq!(
+            org.dispatch_due_scheduled_agent_tasks_at(before_restart[0].next_run_at + 1)
+                .unwrap(),
+            0
+        );
+        drop(org);
+
+        let mut org = store.open(org_id).unwrap();
+        org.recover().unwrap();
+        let resumed = org.claim().unwrap().unwrap();
+        assert_eq!(resumed.id, task_id);
+        let mut organization = org.organization_context_for_task(task_id).unwrap();
+        organization.collaboration = org.collaboration_context_for_task(task_id).unwrap();
+        let outcome = run_task_tool_loop(
+            &mut org,
+            task_id,
+            &ScriptedScheduleTrigger,
+            &resumed.input,
+            None,
+            &organization,
+        )
+        .unwrap();
+        let super::TaskRunOutcome::Complete(response) = outcome else {
+            panic!("schedule request should complete after durable replay");
+        };
+        let history = org.task_tool_history(task_id).unwrap();
+        assert_eq!(history.len(), 1);
+        assert!(matches!(
+            history[0].result,
+            Some(TaskToolResult::ScheduledTriggerRequested { schedule_id: id, .. }) if id == schedule_id
+        ));
+        assert!(
+            org.complete_collaboration_task(task_id, &response.answer)
+                .unwrap()
+        );
+        assert_eq!(org.scheduled_agent_tasks(&actor).unwrap().len(), 1);
+        let still_disabled = org.scheduled_agent_tasks(&actor).unwrap()[0].clone();
+        assert!(!still_disabled.enabled);
+        assert_eq!(
+            org.dispatch_due_scheduled_agent_tasks_at(still_disabled.next_run_at + 1)
+                .unwrap(),
+            0
+        );
+        let enabled = org
+            .set_scheduled_agent_task_enabled(
+                &actor,
+                schedule_id,
+                botbook_core::SetScheduledAgentTaskEnabled {
+                    enabled: true,
+                    expected_revision: still_disabled.revision,
+                    allow_unknown_budget: None,
+                },
+            )
+            .unwrap();
+        assert!(enabled.enabled);
+        assert_eq!(org.dispatch_due_scheduled_agent_tasks().unwrap(), 1);
+        assert_eq!(org.dispatch_due_scheduled_agent_tasks().unwrap(), 0);
+        let mut scheduled_task = None;
+        for _ in 0..8 {
+            let task = org.claim().unwrap().expect("queued collaboration task");
+            if task.input == "Check the current room status" {
+                scheduled_task = Some(task);
+                break;
+            }
+            assert!(
+                org.complete_collaboration_task(task.id, "baseline test result")
+                    .unwrap()
+            );
+        }
+        let scheduled_task = scheduled_task.expect("scheduled prompt should be claimed");
+        assert!(
+            org.complete_collaboration_task(scheduled_task.id, "room status result")
+                .unwrap()
+        );
+        let messages = org.room_messages(&actor, room_id, None, 20).unwrap();
+        assert!(
+            messages
+                .messages
+                .iter()
+                .any(|message| message.content == "room status result")
+        );
+        org.verify_audit().unwrap();
+    }
+    #[test]
+    fn signed_webhook_task_persists_result_in_bound_room_after_restart() {
+        let directory = tempdir().unwrap();
+        let store = Store::new(directory.path()).unwrap();
+        let (org_id, token) = store
+            .bootstrap(
+                "webhook result test org",
+                "owner",
+                &Secret::new("correct horse battery staple".into()),
+            )
+            .unwrap();
+        let mut org = store.open(org_id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let room = org
+            .collaboration_rooms(&actor)
+            .unwrap()
+            .into_iter()
+            .find(|room| {
+                room.kind == botbook_core::collaboration::CollaborationRoomKind::Organization
+            })
+            .unwrap()
+            .id;
+        let agent = org.agents(&actor).unwrap()[0].id;
+        let secret = "daemon fixture webhook secret with sufficient entropy";
+        let config = org
+            .create_inbound_webhook(
+                &actor,
+                &botbook_store::InboundWebhookSetup {
+                    name: "durable-result",
+                    room_id: room,
+                    agent_id: agent,
+                    signing_secret: &Secret::new(secret.into()),
+                },
+            )
+            .unwrap();
+        org.set_inbound_webhook_enabled(&actor, config.id, true, config.revision)
+            .unwrap();
+
+        let timestamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            .to_string();
+        let event_id = "daemon-result-1";
+        let body = br#"{"text":"untrusted report payload"}"#;
+        let signature = signed_webhook(secret, org_id, config.id, &timestamp, event_id, body);
+        let accepted = org
+            .accept_inbound_webhook(config.id, &timestamp, event_id, &signature, body)
+            .unwrap();
+        assert!(!accepted.duplicate);
+        let replay = org
+            .accept_inbound_webhook(config.id, &timestamp, event_id, &signature, body)
+            .unwrap();
+        assert!(replay.duplicate);
+        assert_eq!(replay.task_id, accepted.task_id);
+        assert_eq!(replay.message_id, accepted.message_id);
+
+        let queued = org.task(&actor, accepted.task_id).unwrap();
+        assert_eq!(queued.agent_id, agent, "routing is fixed by webhook config");
+        if queued.state == "awaiting_approval" {
+            org.approve(&actor, queued.id).unwrap();
+        }
+        let claimed = org.claim().unwrap().unwrap();
+        assert_eq!(claimed.id, accepted.task_id);
+        assert_eq!(claimed.agent_id, agent);
+        let mut context = org.organization_context_for_task(claimed.id).unwrap();
+        context.collaboration = org.collaboration_context_for_task(claimed.id).unwrap();
+        let outcome = run_task_tool_loop(
+            &mut org,
+            claimed.id,
+            &WebhookResultDriver,
+            &claimed.input,
+            None,
+            &context,
+        )
+        .unwrap();
+        let super::TaskRunOutcome::Complete(response) = outcome else {
+            panic!("signed webhook task should complete in the deterministic driver");
+        };
+        assert_eq!(response.answer, "Stored webhook result");
+        assert!(
+            org.complete_collaboration_task(claimed.id, &response.answer)
+                .unwrap()
+        );
+
+        let completed = org.task(&actor, accepted.task_id).unwrap();
+        assert_eq!(completed.state, "completed");
+        assert_eq!(completed.output.as_deref(), Some("Stored webhook result"));
+        let page = org.room_messages(&actor, room, None, 10).unwrap();
+        assert_eq!(page.messages.len(), 2);
+        assert!(page.messages.iter().any(|message| {
+            message.id == accepted.message_id && message.content == "untrusted report payload"
+        }));
+        assert!(page.messages.iter().any(|message| {
+            message.content == "Stored webhook result"
+                && message.root_message_id == accepted.message_id
+                && message.room_id == room
+        }));
+        let events = org.events(&actor, accepted.task_id, 0).unwrap();
+        assert!(events.iter().any(|event| event.kind == "answer"));
+        assert!(events.iter().any(|event| event.kind == "completed"));
+        org.verify_audit().unwrap();
+
+        drop(org);
+        let mut reopened = store.open(org_id).unwrap();
+        reopened.recover().unwrap();
+        let actor = reopened.authenticate(&token).unwrap();
+        assert_eq!(
+            reopened
+                .task(&actor, accepted.task_id)
+                .unwrap()
+                .output
+                .as_deref(),
+            Some("Stored webhook result")
+        );
+        let after_restart = reopened.room_messages(&actor, room, None, 10).unwrap();
+        assert_eq!(after_restart.messages.len(), 2);
+        let replay_after_restart = reopened
+            .accept_inbound_webhook(config.id, &timestamp, event_id, &signature, body)
+            .unwrap();
+        assert!(replay_after_restart.duplicate);
+        assert_eq!(replay_after_restart.task_id, accepted.task_id);
     }
 }

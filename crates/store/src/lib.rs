@@ -32,6 +32,7 @@ mod preferences;
 mod profiles;
 mod results;
 mod routes;
+mod schedules;
 mod sessions;
 mod skills;
 mod task_list;
@@ -39,13 +40,15 @@ mod telegram;
 mod telegram_delivery;
 mod tools;
 mod usage;
+mod webhooks;
 
 pub use botbook_core::MailReceiptReservationStatus;
 pub use mail::{MailDeliveryWrite, MailReceiptWrite};
 pub use skills::AgentSkillInput;
 pub use tools::TaskToolCheckpoint;
+pub use webhooks::{InboundWebhook, InboundWebhookSetup, WebhookAccepted};
 
-const SCHEMA_VERSION: i64 = 47;
+const SCHEMA_VERSION: i64 = 49;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -63,7 +66,12 @@ fn uuid(value: String) -> Result<Uuid> {
 /// Fail closed when the user_version collides with known standalone phase migration branches.
 /// Fingerprints use table columns plus named migration indexes/triggers rather than SQL text formatting.
 fn validate_f3_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
-    if !(36..=38).contains(&version) && !(40..=43).contains(&version) && version != 47 {
+    if !(36..=38).contains(&version)
+        && !(40..=43).contains(&version)
+        && version != 47
+        && version != 48
+        && version != 49
+    {
         return Ok(());
     }
     fn columns(conn: &Connection, table: &str, expected: &[&str]) -> Result<bool> {
@@ -341,12 +349,130 @@ fn validate_f3_migration_lineage(conn: &Connection, version: i64) -> Result<()> 
     let skills_marker = object(conn, "table", "agent_skills")?
         || object(conn, "table", "task_skill_snapshots")?
         || object(conn, "index", "task_skill_snapshots_agent_task")?;
+    let schedule_tables = table(
+        conn,
+        "scheduled_agent_tasks",
+        &[
+            "id",
+            "room_id",
+            "agent_id",
+            "profile_id",
+            "created_by",
+            "authorization_token_id",
+            "prompt",
+            "interval_seconds",
+            "max_runs_per_hour",
+            "allow_unknown_budget",
+            "enabled",
+            "next_run_at",
+            "revision",
+            "created_at",
+        ],
+    )? && table(
+        conn,
+        "scheduled_agent_occurrences",
+        &[
+            "schedule_id",
+            "schedule_revision",
+            "scheduled_for",
+            "task_id",
+            "trigger_message_id",
+            "created_at",
+        ],
+    )? && named_objects(
+        conn,
+        &[
+            ("index", "scheduled_agent_tasks_due"),
+            ("index", "scheduled_agent_occurrences_hourly"),
+            ("index", "collaboration_messages_task_created"),
+            ("index", "execution_attempt_task_state"),
+        ],
+    )?;
+    let schedule_marker = object(conn, "table", "scheduled_agent_tasks")?
+        || object(conn, "table", "scheduled_agent_occurrences")?
+        || object(conn, "index", "scheduled_agent_tasks_due")?
+        || object(conn, "index", "scheduled_agent_occurrences_hourly")?
+        || object(conn, "index", "collaboration_messages_task_created")?
+        || object(conn, "index", "execution_attempt_task_state")?;
+    let webhook_tables = table(
+        conn,
+        "inbound_webhooks",
+        &[
+            "id",
+            "name",
+            "room_id",
+            "agent_id",
+            "owner_user_id",
+            "authorization_token_id",
+            "secret_ciphertext",
+            "enabled",
+            "revision",
+            "created_at",
+        ],
+    )? && table(
+        conn,
+        "inbound_webhook_events",
+        &[
+            "webhook_id",
+            "event_digest",
+            "body_digest",
+            "message_id",
+            "task_id",
+            "accepted_at",
+        ],
+    )? && table(
+        conn,
+        "inbound_webhook_tasks",
+        &[
+            "task_id",
+            "webhook_id",
+            "authorization_token_id",
+            "webhook_revision",
+        ],
+    )? && named_objects(conn, &[("index", "inbound_webhook_events_rate")])?;
+    let webhook_marker = object(conn, "table", "inbound_webhooks")?
+        || object(conn, "table", "inbound_webhook_events")?
+        || object(conn, "table", "inbound_webhook_tasks")?
+        || object(conn, "index", "inbound_webhook_events_rate")?;
 
     let compatible = match version {
-        36 => result && !chat_marker && !delegation_marker && !task_questions && !skills_marker,
-        37 => result && chat && !delegation_marker && !task_questions && !skills_marker,
-        38 => result && chat && delegation && !task_questions && !skills_marker,
-        40 => result && chat && delegation && task_questions && mail && !skills_marker,
+        36 => {
+            result
+                && !chat_marker
+                && !delegation_marker
+                && !task_questions
+                && !skills_marker
+                && !schedule_marker
+                && !webhook_marker
+        }
+        37 => {
+            result
+                && chat
+                && !delegation_marker
+                && !task_questions
+                && !skills_marker
+                && !schedule_marker
+                && !webhook_marker
+        }
+        38 => {
+            result
+                && chat
+                && delegation
+                && !task_questions
+                && !skills_marker
+                && !schedule_marker
+                && !webhook_marker
+        }
+        40 => {
+            result
+                && chat
+                && delegation
+                && task_questions
+                && mail
+                && !skills_marker
+                && !schedule_marker
+                && !webhook_marker
+        }
         41 => {
             result
                 && chat
@@ -355,6 +481,8 @@ fn validate_f3_migration_lineage(conn: &Connection, version: i64) -> Result<()> 
                 && mail
                 && mail_reservations
                 && !skills_marker
+                && !schedule_marker
+                && !webhook_marker
         }
         42 => {
             result
@@ -366,6 +494,8 @@ fn validate_f3_migration_lineage(conn: &Connection, version: i64) -> Result<()> 
                 && mail_task_revision
                 && !mail_message_sources
                 && !skills_marker
+                && !schedule_marker
+                && !webhook_marker
         }
         43 => {
             result
@@ -377,6 +507,8 @@ fn validate_f3_migration_lineage(conn: &Connection, version: i64) -> Result<()> 
                 && mail_task_revision
                 && mail_message_sources
                 && !skills_marker
+                && !schedule_marker
+                && !webhook_marker
         }
         47 => {
             result
@@ -388,6 +520,34 @@ fn validate_f3_migration_lineage(conn: &Connection, version: i64) -> Result<()> 
                 && mail_task_revision
                 && mail_message_sources
                 && skills
+                && !schedule_marker
+                && !webhook_marker
+        }
+        48 => {
+            result
+                && chat
+                && delegation
+                && task_questions
+                && mail
+                && mail_reservations
+                && mail_task_revision
+                && mail_message_sources
+                && skills
+                && schedule_tables
+                && !webhook_marker
+        }
+        49 => {
+            result
+                && chat
+                && delegation
+                && task_questions
+                && mail
+                && mail_reservations
+                && mail_task_revision
+                && mail_message_sources
+                && skills
+                && schedule_tables
+                && webhook_tables
         }
         _ => true,
     };
@@ -779,6 +939,14 @@ impl OrgStore {
             }
             if current < 47 {
                 tx.execute_batch(include_str!("../migrations/047-agent-skills.sql"))
+                    .map_err(storage)?;
+            }
+            if current < 48 {
+                tx.execute_batch(include_str!("../migrations/048-scheduled-agent-tasks.sql"))
+                    .map_err(storage)?;
+            }
+            if current < 49 {
+                tx.execute_batch(include_str!("../migrations/049-inbound-webhooks.sql"))
                     .map_err(storage)?;
             }
             tx.commit().map_err(storage)?;
@@ -1762,7 +1930,9 @@ mod tests {
         {
             let org = store.open(id).unwrap();
             org.conn
-                .execute("DROP TABLE task_skill_snapshots", [])
+                .execute_batch(
+                    "DROP INDEX scheduled_agent_occurrences_hourly; DROP INDEX scheduled_agent_tasks_due; DROP INDEX collaboration_messages_task_created; DROP INDEX execution_attempt_task_state; DROP TABLE scheduled_agent_occurrences; DROP TABLE scheduled_agent_tasks; DROP TABLE task_skill_snapshots; PRAGMA user_version=47;",
+                )
                 .unwrap();
         }
         assert!(matches!(store.open(id), Err(Error::MigrationCompatibility)));
@@ -1775,7 +1945,7 @@ mod tests {
         let version: i64 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, SCHEMA_VERSION);
+        assert_eq!(version, 47);
         let preserved: bool = conn
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='agent_skills')",
@@ -1784,6 +1954,133 @@ mod tests {
             )
             .unwrap();
         assert!(preserved);
+    }
+
+    #[test]
+    fn opening_incomplete_schema_48_fails_closed_without_ddl() {
+        let (_dir, store, id, _token) = fixture();
+        let path = store
+            .root
+            .join("organizations")
+            .join(id.to_string())
+            .join("store.sqlite");
+        {
+            let org = store.open(id).unwrap();
+            org.conn
+                .execute_batch(
+                    "DROP INDEX scheduled_agent_occurrences_hourly; DROP INDEX scheduled_agent_tasks_due; DROP INDEX collaboration_messages_task_created; DROP INDEX execution_attempt_task_state; DROP TABLE scheduled_agent_occurrences; DROP TABLE scheduled_agent_tasks; PRAGMA user_version=48;",
+                )
+                .unwrap();
+        }
+        assert!(matches!(store.open(id), Err(Error::MigrationCompatibility)));
+        let conn = Connection::open(path).unwrap();
+        let current: i64 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(current, 48);
+        assert!(!conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='scheduled_agent_tasks')",
+                [],
+                |row| row.get::<_, bool>(0),
+            )
+            .unwrap());
+    }
+
+    #[test]
+    fn opening_schema_47_with_schedule_migration_markers_fails_before_ddl() {
+        let (_dir, store, id, _token) = fixture();
+        let path = store
+            .root
+            .join("organizations")
+            .join(id.to_string())
+            .join("store.sqlite");
+        {
+            let org = store.open(id).unwrap();
+            org.conn
+                .execute_batch(
+                    "DROP INDEX scheduled_agent_occurrences_hourly; DROP INDEX scheduled_agent_tasks_due; DROP TABLE scheduled_agent_occurrences; DROP TABLE scheduled_agent_tasks; PRAGMA user_version=47;",
+                )
+                .unwrap();
+        }
+        assert!(matches!(store.open(id), Err(Error::MigrationCompatibility)));
+        let conn = Connection::open(path).unwrap();
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 47);
+        assert!(conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='index' AND name='collaboration_messages_task_created')",
+                [],
+                |row| row.get::<_, bool>(0),
+            )
+            .unwrap());
+        assert!(!conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='scheduled_agent_tasks')",
+                [],
+                |row| row.get::<_, bool>(0),
+            )
+            .unwrap());
+    }
+
+    #[test]
+    fn opening_incomplete_schema_49_fails_closed_without_ddl() {
+        let (_dir, store, id, _token) = fixture();
+        let path = store
+            .root
+            .join("organizations")
+            .join(id.to_string())
+            .join("store.sqlite");
+        {
+            let org = store.open(id).unwrap();
+            org.conn
+                .execute_batch(
+                    "DROP INDEX inbound_webhook_events_rate; DROP TABLE inbound_webhook_events; PRAGMA user_version=49;",
+                )
+                .unwrap();
+        }
+        assert!(matches!(store.open(id), Err(Error::MigrationCompatibility)));
+        let conn = Connection::open(path).unwrap();
+        let current: i64 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(current, 49);
+        assert!(!conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='inbound_webhook_events')",
+                [],
+                |row| row.get::<_, bool>(0),
+            )
+            .unwrap());
+    }
+
+    #[test]
+    fn opening_schema_48_with_webhook_markers_fails_before_ddl() {
+        let (_dir, store, id, _token) = fixture();
+        let path = store
+            .root
+            .join("organizations")
+            .join(id.to_string())
+            .join("store.sqlite");
+        {
+            let org = store.open(id).unwrap();
+            org.conn.pragma_update(None, "user_version", 48).unwrap();
+        }
+        assert!(matches!(store.open(id), Err(Error::MigrationCompatibility)));
+        let conn = Connection::open(path).unwrap();
+        let current: i64 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(current, 48);
+        assert!(conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='inbound_webhooks')",
+                [],
+                |row| row.get::<_, bool>(0),
+            )
+            .unwrap());
     }
 
     #[test]

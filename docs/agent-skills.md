@@ -10,8 +10,9 @@ limited to 128 bytes, descriptions to 512 bytes, and bodies to 16 KiB. Each
 agent may have at most 16 skills.
 
 Core-enqueued tasks and the implemented F3 collaboration/bus and current F4
-mail-dispatch task creation paths copy the selected agent's current skill
-definitions into immutable snapshots inside the task-creation transaction.
+mail-dispatch and scheduled-task creation paths copy the selected agent's
+current skill definitions into immutable snapshots inside the task-creation
+transaction.
 Replaying a task idempotency key does not refresh those snapshots. Later edits
 or deletion affect future tasks only. The task creator or an admin can read the captured data at
 `GET /v1/orgs/{org}/tasks/{task}/skills`; other task readers cannot use that
@@ -24,8 +25,8 @@ it. This slice does not inject skills into provider prompts or implement context
 compaction. Any future prompt integration must preserve this trust boundary and
 must continue to apply existing task authorization independently of skill text.
 
-This isolated branch starts from schema 046 and prospectively assigns
-migration 047 to agent skills. That fresh-chain proposal is not reconciled with
-all F2/F4/F5 sibling branches or private persisted databases, so it is not a
-deployment-compatibility claim. Coordinate the final migration order and rerun
-lineage tests before use.
+This integration branch starts from schema 046, assigns migration 047 to agent
+skills, and assigns migration 048 to scheduled agent tasks. This fresh-chain
+proposal is not reconciled with all F2/F4/F5 sibling branches or private
+persisted databases, so it is not a deployment-compatibility claim. Coordinate
+the final migration order and rerun lineage tests before use.

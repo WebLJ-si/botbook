@@ -5,8 +5,9 @@ usage() {
     cat <<'HELP'
 Usage: scripts/gate-f4.sh [--help | --check-only]
 
-Compose the currently available F4 focused gates, including bounded script CLI
-and versioned agent skills, then run workspace verification.
+Compose the currently available F4 focused gates, including bounded script CLI,
+versioned agent skills, approval-gated schedules, signed webhook task flow, and
+content-free lifecycle logs, then run workspace verification.
 This is an intentionally incomplete phase gate: unresolved F4 requirements are
 reported as NOT DONE and the full run exits 1 after successful verification.
 
@@ -29,12 +30,21 @@ esac
 root=${F4_GATE_REPO_ROOT:-$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)}
 run_preflights() {
     CONTEXT_COMPACTION_GATE_ROOT="$root" sh "$root/scripts/gate-f4-context-compaction-design.sh" --check-only || return 1
+    HEALTH_READINESS_GATE_ROOT="$root" sh "$root/scripts/gate-f4-health-readiness-design.sh" --check-only || return 1
+    BACKUP_RETENTION_GATE_ROOT="$root" sh "$root/scripts/gate-f4-backup-retention-design.sh" --check-only || return 1
+    DASHBOARD_WIDGET_GATE_ROOT="$root" sh "$root/scripts/gate-f4-dashboard-widget-design.sh" --check-only || return 1
+    MECHANICAL_TRIGGER_GATE_ROOT="$root" sh "$root/scripts/gate-f4-mechanical-trigger-design.sh" --check-only || return 1
+    SMTP_APPROVAL_GATE_ROOT="$root" sh "$root/scripts/gate-f4-smtp-approval-design.sh" --check-only || return 1
+    STRUCTURED_LOG_GATE_REPO_ROOT="$root" sh "$root/scripts/gate-f4-structured-logs.sh" --check-only || return 1
     DASHBOARD_REFRESH_GATE_ROOT="$root" sh "$root/scripts/gate-f4-dashboard-refresh.sh" --check-only || return 1
     INEFFICIENCY_GATE_REPO_ROOT="$root" sh "$root/scripts/gate-f4-inefficiency.sh" --check-only || return 1
     MAILBOX_GATE_REPO_ROOT="$root" sh "$root/scripts/gate-f4-mailbox.sh" --check-only || return 1
     OBSERVABILITY_GATE_REPO_ROOT="$root" sh "$root/scripts/gate-f4-observability.sh" --check-only || return 1
     (cd "$root" && sh scripts/gate-f4-script-cli.sh --check-selectors) || return 1
     (cd "$root" && sh scripts/gate-f4-agent-skills.sh --check-selectors) || return 1
+    BOTBOOK_ROOT="$root" sh "$root/scripts/gate-f4-schedules.sh" --check-selectors || return 1
+    BOTBOOK_ROOT="$root" sh "$root/scripts/gate-f4-webhook.sh" --check-selectors || return 1
+    F4_AGENT_LOOPS_ROOT="$root" sh "$root/scripts/gate-f4-agent-loops.sh" --check-selectors || return 1
     grep -Fq '## Gate-to-guide matrix' "$root/docs/spikes/f4-gate-composition.md" || return 1
     grep -Fq 'Full F4 status remains NOT DONE.' "$root/docs/spikes/f4-gate-composition.md" || return 1
     grep -Fq 'scripts/gate-f4.sh' "$root/docs/PROGRESS.md" || return 1
@@ -58,12 +68,22 @@ if [ "$available_kb" -lt 5242880 ]; then
 fi
 
 CONTEXT_COMPACTION_GATE_ROOT="$root" sh "$root/scripts/gate-f4-context-compaction-design.sh" --check-only
+HEALTH_READINESS_GATE_ROOT="$root" sh "$root/scripts/gate-f4-health-readiness-design.sh" --check-only
+BACKUP_RETENTION_GATE_ROOT="$root" sh "$root/scripts/gate-f4-backup-retention-design.sh" --check-only
+DASHBOARD_WIDGET_GATE_ROOT="$root" sh "$root/scripts/gate-f4-dashboard-widget-design.sh" --check-only
+MECHANICAL_TRIGGER_GATE_ROOT="$root" sh "$root/scripts/gate-f4-mechanical-trigger-design.sh" --check-only
+SMTP_APPROVAL_GATE_ROOT="$root" sh "$root/scripts/gate-f4-smtp-approval-design.sh" --check-only
+STRUCTURED_LOG_GATE_REPO_ROOT="$root" sh "$root/scripts/gate-f4-structured-logs.sh" --check-only
 DASHBOARD_REFRESH_GATE_ROOT="$root" sh "$root/scripts/gate-f4-dashboard-refresh.sh"
 INEFFICIENCY_GATE_REPO_ROOT="$root" sh "$root/scripts/gate-f4-inefficiency.sh"
 MAILBOX_GATE_REPO_ROOT="$root" sh "$root/scripts/gate-f4-mailbox.sh"
 OBSERVABILITY_GATE_REPO_ROOT="$root" sh "$root/scripts/gate-f4-observability.sh"
+STRUCTURED_LOG_GATE_REPO_ROOT="$root" sh "$root/scripts/gate-f4-structured-logs.sh"
 (cd "$root" && sh scripts/gate-f4-script-cli.sh --run)
 (cd "$root" && sh scripts/gate-f4-agent-skills.sh --run)
+BOTBOOK_ROOT="$root" sh "$root/scripts/gate-f4-schedules.sh"
+BOTBOOK_ROOT="$root" sh "$root/scripts/gate-f4-webhook.sh"
+F4_AGENT_LOOPS_ROOT="$root" sh "$root/scripts/gate-f4-agent-loops.sh" --run
 (cd "$root" && sh scripts/check-core.sh)
 
 cat "$root/docs/spikes/f4-gate-composition.md"

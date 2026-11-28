@@ -552,6 +552,7 @@ mod tests {
                 let body = to_bytes(response.into_body(), 32768).await.unwrap();
                 let json: Value = serde_json::from_slice(&body).unwrap();
                 let serialized = json.to_string();
+                assert_eq!(json["oversized_inputs_skipped"], 0);
                 assert!(!serialized.contains("private repeated input"));
                 assert_eq!(json["usage_outcomes"]["sampled_recent_tasks"], 2);
                 assert_eq!(json["usage_outcomes"]["sampled_completed_tasks"], 0);

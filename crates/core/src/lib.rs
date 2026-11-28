@@ -14,6 +14,7 @@ pub mod mail;
 pub mod preferences;
 pub mod results;
 pub mod routing;
+pub mod schedules;
 pub mod skills;
 pub mod task_list;
 pub mod usage;
@@ -37,6 +38,7 @@ pub use results::{
     AgentResultSchemaAssignment, ResultDocument, ResultFieldDefinition, ResultFieldType,
     ResultSchema, ResultSchemaDefinition,
 };
+pub use schedules::{CreateScheduledAgentTask, ScheduledAgentTask, SetScheduledAgentTaskEnabled};
 pub use skills::{AgentSkill, SkillTrustBoundary, TaskSkillSnapshot};
 /// Keep every configured agent's basic description in the bounded shared context.
 pub const MAX_ORGANIZATION_AGENTS: usize = 32;
@@ -99,6 +101,13 @@ pub enum TaskToolCall {
         idempotency_key: String,
         spec: ChatQuestionSpec,
     },
+    /// Request a bounded, disabled recurring trigger for this task's own room and agent.
+    RequestScheduledTrigger {
+        idempotency_key: String,
+        interval_seconds: u32,
+        max_runs_per_hour: u8,
+        prompt: String,
+    },
 }
 
 /// Typed result from a fixed host tool. Artifact bytes are bounded by the
@@ -152,6 +161,12 @@ pub enum TaskToolResult {
     QuestionFinished {
         status: ChatQuestionStatus,
         answer: Option<ChatQuestionAnswer>,
+    },
+    /// The durable trigger remains disabled until an administrator enables it.
+    ScheduledTriggerRequested {
+        schedule_id: Uuid,
+        revision: i64,
+        enabled: bool,
     },
 }
 
