@@ -25,7 +25,7 @@ case "${1:---run}" in
             composio_policy_arguments_are_fixed_bounded_and_reject_unknown_fields \
             composio_policy_audit_contains_identifiers_only
         do
-            if ! rg -q "fn ${selector}\\(" crates/core/src/composio.rs; then
+            if ! grep -Eq "fn ${selector}\\(" crates/core/src/composio.rs; then
                 printf 'MISSING: %s\n' "$selector" >&2
                 exit 1
             fi

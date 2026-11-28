@@ -26,20 +26,20 @@ check_only() {
         node_transfer_rejects_truncated_payload_and_checksum_mismatch \
         node_transfer_rejects_trailing_bytes_without_exposing_payload \
         configured_transfer_timeout_closes_a_stalled_tls_peer; do
-        rg -q "$selector" crates/daemon/src/node_transport.rs || {
+        grep -Fq "$selector" crates/daemon/src/node_transport.rs || {
             echo "missing focused daemon test selector: $selector" >&2
             return 1
         }
     done
-    rg -q 'node_certificate_lookup_returns_the_current_organization_scoped_pin' \
+    grep -Fq 'node_certificate_lookup_returns_the_current_organization_scoped_pin' \
         crates/store/src/node_certificates.rs || {
         echo 'missing current node-pin lookup test selector' >&2
         return 1
     }
-    rg -q 'SCHEMA_VERSION: i64 = 41' crates/store/src/lib.rs
-    rg -q 'provisional migration041|SCHEMA_VERSION to41' \
+    grep -Fq 'SCHEMA_VERSION: i64 = 43' crates/store/src/lib.rs
+    grep -Eq 'SCHEMA_VERSION` set to `43`|043-remote-artifact-handoff\.sql' \
         docs/spikes/f5-node-mtls-transfer.md
-    rg -q 'loopback' docs/spikes/f5-node-mtls-transfer.md
+    grep -Fq 'loopback' docs/spikes/f5-node-mtls-transfer.md
     echo 'PASS: twelve focused selectors and branch-local migration/loopback disclaimers are present.'
 }
 

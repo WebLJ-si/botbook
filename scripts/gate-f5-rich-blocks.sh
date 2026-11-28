@@ -23,12 +23,12 @@ crates/core/src/rich_blocks.rs|fn text_channels_receive_fallback_and_web_receive
 crates/store/src/collaboration.rs|fn rich_message_blocks_persist_and_participate_in_idempotency
 crates/api/src/collaboration.rs|async fn rich_message_blocks_are_authenticated_bounded_and_round_trip
 crates/api/src/collaboration.rs|fn rich_message_block_schema_is_in_generated_openapi
-crates/store/src/routes.rs|fn migration_22_to_40_restores_route_indexes_f3_tables_and_rich_blocks
+crates/store/src/routes.rs|fn migration_22_to_43_restores_route_indexes_and_all_f3_f5_tables
 crates/store/src/lib.rs|fn opening_sibling_migration_40_without_rich_block_marker_fails_closed
 '
     printf '%s' "$checks" | while IFS='|' read -r path selector; do
         [ -n "$path" ] || continue
-        if ! rg -F -q "$selector" "$path"; then
+        if ! grep -Fq "$selector" "$path"; then
             printf 'FAIL: missing rich-block selector: %s in %s\n' "$selector" "$path" >&2
             exit 1
         fi
@@ -49,7 +49,7 @@ case "${1:---run}" in
         cargo test -p botbook-store rich_message_blocks_persist_and_participate_in_idempotency
         cargo test -p botbook-api rich_message_blocks_are_authenticated_bounded_and_round_trip
         cargo test -p botbook-api rich_message_block_schema_is_in_generated_openapi
-        cargo test -p botbook-store migration_22_to_40_restores_route_indexes_f3_tables_and_rich_blocks
+        cargo test -p botbook-store migration_22_to_43_restores_route_indexes_and_all_f3_f5_tables
         cargo test -p botbook-store opening_sibling_migration_40_without_rich_block_marker_fails_closed
         printf 'PASS: rich-block contract slice; channel delivery/UI integration remains a separate F5 requirement\n'
         ;;

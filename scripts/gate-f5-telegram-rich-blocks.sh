@@ -23,7 +23,7 @@ telegram_rich_renderer_is_deterministic_and_bounded_at_core_message_limit
 check_selectors() {
     printf '%s' "$selectors" | while IFS= read -r selector; do
         [ -n "$selector" ] || continue
-        if ! rg -F -q "fn $selector(" crates/channels/src/telegram_rich.rs; then
+        if ! grep -Fq "fn $selector(" crates/channels/src/telegram_rich.rs; then
             printf 'MISSING: %s\n' "$selector" >&2
             exit 1
         fi

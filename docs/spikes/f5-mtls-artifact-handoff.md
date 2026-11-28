@@ -2,7 +2,7 @@
 
 ## Scope and status
 
-This branch adds an isolated, default-off store/transport proof on top of the loopback-only node mTLS frame. It is not wired into daemon startup and opens no listener. Migration041 / schema41 is provisional and must be inventoried and renumbered with the other F2/F4/F5 branches before integration. No deployed or branch-created database lineage is inferred here.
+This branch adds an isolated, default-off store/transport proof on top of the loopback-only node mTLS frame. It is not wired into daemon startup and opens no listener. On `codex/f5-ready`, Migration043 / schema43 (`043-remote-artifact-handoff.sql`, following `040` rich blocks, `041` remote desktop, `042` node pins) is unified within F5, while remaining separate from the F4/F2 branches outside this branch. No deployed or branch-created database lineage is inferred here.
 
 ## Authorization and wire contract
 
@@ -18,4 +18,4 @@ The storage test checks deny without a grant, exact grant binding, bounded recei
 
 `sh scripts/gate-f5-mtls-artifact-handoff.sh --check-only` checks the focused selectors and source/documentation invariants without invoking Cargo. Cargo verification is pending an explicit exclusive slot. Do not claim these tests pass until run.
 
-The handoff is not operationally enabled: there is no production listener, remote-node enrollment workflow, daemon call site, node address policy, lifecycle supervisor, or revocation-to-active-transfer closure. The receiving administrator grant currently has no API route or expiry policy; grant creation is an internal store operation. Q14 still owns listener direction/network path, CA/key provisioning and rotation, identity-to-node registration policy, and active transfer/session revocation behavior. The store migration041 and schema41 are branch-local only; see Q13 before any integration or durable database migration.
+The handoff is not operationally enabled: there is no production listener, remote-node enrollment workflow, daemon call site, node address policy, lifecycle supervisor, or revocation-to-active-transfer closure. The receiving administrator grant currently has no API route or expiry policy; grant creation is an internal store operation. Q14 still owns listener direction/network path, CA/key provisioning and rotation, identity-to-node registration policy, and active transfer/session revocation behavior. On `codex/f5-ready`, store migration043 and schema43 are unified within the F5 stack (`040..043`) while remaining separate from F4/F2 branches; see Q13 before any cross-phase integration or durable database migration.

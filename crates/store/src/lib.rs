@@ -270,10 +270,7 @@ fn validate_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
                     ("index", "remote_desktop_sessions_task"),
                     ("index", "remote_desktop_control_grants_active"),
                     ("trigger", "remote_desktop_session_task_immutable"),
-                    (
-                        "trigger",
-                        "remote_desktop_control_grant_identity_immutable",
-                    ),
+                    ("trigger", "remote_desktop_control_grant_identity_immutable"),
                 ],
             )? && !object(conn, "table", "remote_artifact_grants")?
         }

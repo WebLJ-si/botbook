@@ -27,12 +27,12 @@ check_selectors() {
         role_bounds_lifetime_and_audit_failure_roll_back_writes \
         current_session_lookup_hides_foreign_requester
     do
-        if ! rg -q "fn[[:space:]]+$selector([[:space:]]*\()" "$STORE_TESTS"; then
+        if ! grep -Eq "fn[[:space:]]+$selector([[:space:]]*\()" "$STORE_TESTS"; then
             echo "missing store test selector: $selector" >&2
             return 1
         fi
     done
-    if ! rg -q 'fn[[:space:]]+node_and_session_api_enforces_org_roles_default_deny_and_separate_control_grant([[:space:]]*\()' "$API_TESTS"; then
+    if ! grep -Eq 'fn[[:space:]]+node_and_session_api_enforces_org_roles_default_deny_and_separate_control_grant([[:space:]]*\()' "$API_TESTS"; then
         echo "missing API test selector: node_and_session_api_enforces_org_roles_default_deny_and_separate_control_grant" >&2
         return 1
     fi

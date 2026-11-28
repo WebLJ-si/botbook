@@ -27,7 +27,7 @@ slack_rich_renderer_is_deterministic_and_stays_within_payload_limits
 check_selectors() {
     printf '%s' "$selectors" | while IFS= read -r selector; do
         [ -n "$selector" ] || continue
-        if ! rg -F -q "fn $selector(" crates/channels/src/slack_rich.rs; then
+        if ! grep -Fq "fn $selector(" crates/channels/src/slack_rich.rs; then
             printf 'MISSING: %s\n' "$selector" >&2
             exit 1
         fi

@@ -1,112 +1,65 @@
-# F5 phase-gate coverage on the current branch
+# F5 phase-gate coverage on `codex/f5-ready`
 
 ## Scope and branch boundary
 
-This gate is based on the pushed F5 phase-gate tip plus the pure Discord and
-Telegram serializers and cross-adapter contract tests added on this branch. It
-only counts files and focused tests present here; it does not inspect, run, or infer
-results from sibling worktrees or feature branches. The source requirements
-are `docs/implementation-guide.md` lines 78–81.
+This gate composes the verified F5 slices integrated onto `codex/f5-ready` on top
+of the F3 schema39 base (`SCHEMA_VERSION = 43`, F5 migrations `040`–`043`),
+along with `scripts/check-core.sh`. It only counts files and focused tests
+present in this branch; separate F4 (`schema 49`) and F2 branches remain outside
+this worktree. The source requirements are `docs/implementation-guide.md` lines
+78–81.
 
-## What the gate can verify here
+## What the gate verifies here
 
-`scripts/gate-f5.sh --run` first checks the selector inventories owned by the
-four present F5 focused gates, then runs:
+`scripts/gate-f5.sh --run` first runs the Cargo-free selector and migration
+lineage preflights across all ten composed F5 sub-gates, then runs:
 
 1. `scripts/gate-f5-rich-blocks.sh --run` for bounded rich-block types,
-   persistence/idempotency, API schema and text fallback contract.
+   persistence/idempotency, API schema, text-fallback contract, and `040`
+   lineage guard.
 2. `scripts/gate-f5-slack-rich-blocks.sh --run` for the pure, bounded Slack
    rich-message serializer.
 3. `scripts/gate-f5-discord-rich-blocks.sh --run` for the pure Discord
-   serializer and shared Slack/Discord fallback, mentions, image-alt,
-   determinism, cap and invalid-input contract.
+   serializer and shared Slack/Discord contract tests.
 4. `scripts/gate-f5-telegram-rich-blocks.sh --run` for the pure Telegram
-   formatter over the validated fallback plus Telegram's existing UTF-16
-   chunking and link-preview suppression.
-5. `scripts/check-core.sh` for mandatory formatting, Clippy, workspace tests,
-   cargo-deny, build and the existing process smoke suite.
+   rich-block fallback formatter over UTF-16 chunking.
+5. `scripts/gate-f5-discord-interactions.sh --run` for default-off Ed25519
+   signed Discord `PING` ingress and bounded guild chat-input command
+   candidate decoding (returns `501` without persistence or dispatch).
+6. `scripts/gate-f5-remote-desktop.sh --run` for task-bound view-first remote
+   desktop lease metadata and separate control grants (`041`).
+7. `scripts/gate-f5-node-certificates.sh` for organization-local approved node
+   certificate SHA-256 fingerprint pins (`042`) and `scripts/check-f5-node-migration-lineage.py`.
+8. `scripts/gate-f5-node-mtls-transfer.sh --run` for loopback Rustls mTLS
+   pin-checked transfer proof.
+9. `scripts/gate-f5-mtls-artifact-handoff.sh --run` for task-scoped `BBAR`
+   remote artifact grants and receipts (`043`) and migration reset (`22 -> 43`).
+10. `scripts/gate-f5-composio-policy.sh --run` for the non-executable,
+    fail-closed Composio action policy contract (Composio disabled for v1 per Q17).
+11. `scripts/check-core.sh` for mandatory formatting, Clippy, workspace tests,
+    cargo-deny, build, and the eight process smokes.
 
-`scripts/gate-f5.sh --check-only` runs only static selector preflights and
-never invokes Cargo. `scripts/test-gate-f5.sh` builds a small temporary fixture
-with a fake Cargo executable to prove that check-only is Cargo-free and that
-removing required Slack, Discord shared-contract, or Telegram selectors fails
-closed.
-The temporary fixture is deleted on exit.
+`scripts/gate-f5.sh --check-only` (alias `--check-selectors`) runs only static
+selector and lineage preflights and never invokes Cargo. `scripts/test-gate-f5.sh`
+and `scripts/test-gate-f5-node-certificates.sh` build temporary fake-Cargo
+fixtures to prove `--check-only` / `--check-selectors` never invoke Cargo and
+fail closed when required selectors or disclaimers are missing.
 
 ## Acceptance still missing on this branch
 
 | Implementation-guide requirement | Current branch evidence | Status |
 | --- | --- | --- |
-| Rich blocks | Schema/persistence and pure Slack/Discord/Telegram formatter gates exist; client sandbox renderer and persisted-message channel delivery do not. | PARTIAL |
-| Browser/computer use | Q15 design packet only; no browser runtime/action contract. | NOT DONE |
-| Remote desktop | No active-session transport/lifecycle gate or complete implementation in this branch. | NOT DONE |
-| Discord | Pure bounded serializer and cross-adapter contract tests are present. Signed ingress, task dispatch, outbound delivery and extension smoke are absent. | PARTIAL |
-| Slack | Pure serializer only; no signed ingress/outbound delivery smoke in this branch. | PARTIAL |
-| Telegram rich-block fallback | Pure formatter composes the shared accessible fallback with existing bounded Telegram text payloads. Delivery of persisted rich blocks and an extension smoke are absent. | PARTIAL |
-| Remote nodes | No node agent/mTLS transfer implementation or checksum smoke in this branch. | NOT DONE |
+| Rich blocks | Schema (`040`), persistence, and pure Slack/Discord/Telegram payload formatters; client sandbox renderer and persisted-message channel delivery are absent. | PARTIAL |
+| Browser/computer use | Q15 answered 2026-11-28 (read/view-first, disabled by default for v1); no browser runtime/tool exists. | NOT DONE |
+| Remote desktop | Task-bound view-first lease and separate control-grant metadata (`041`, Q10 answered 2026-11-28); live RDP/VNC stream, active indicator, and revocation closure are absent. | PARTIAL |
+| Discord | Pure rich-block serializer plus Ed25519 PING and command-candidate decoder (`501`); Q12 answered 2026-11-28 (guild-only allowlist), dispatch/ledger/delivery absent. | PARTIAL |
+| Slack | Pure Block Kit serializer only; signed ingress, delivery, and extension smoke are absent. | PARTIAL |
+| Telegram rich-block fallback | Pure formatter over shared fallback and UTF-16 chunker; persisted rich-block delivery and extension smoke are absent. | PARTIAL |
+| Remote nodes | Approved SHA-256 leaf pins (`042`), loopback mTLS transfer proof, and remote artifact handoff (`043`); Q14 answered 2026-11-28 (outbound mTLS manual pin), daemon listener/key provisioning absent. | PARTIAL |
 | Dashboard agent | Q16 design packet only; no runtime or invocation/data contract. | NOT DONE |
-| Composio | Q17 design packet only; no runtime/action execution. | NOT DONE |
-| Optional module defaults and per-extension smoke | These formatter-focused gates do not establish all module defaults or extension end-to-end smokes. | NOT DONE |
+| Composio | Non-executable fail-closed core policy contract only; Q17 answered 2026-11-28 (disabled for personal-use v1, no adapter/keys). | PARTIAL (disabled v1) |
+| Optional module defaults and per-extension smoke | Focused unit/API/loopback gates do not cover live extension end-to-end runtime smokes. | NOT DONE |
 
-The phase gate exits 1 after successful local checks and prints this
-branch-local NOT DONE matrix. This is intentional: passing workspace and
-focused tests does not satisfy the full F5 guide. Open owner decisions remain
-open and do not authorize runtime behavior.
-
-## Verification boundary
-
-The Discord serializer emits JSON only. The gate does not expose a listener, contact a service, use credentials,
-launch Docker or run any code from another branch. A future integrated F5
-branch must add its own focused selector gates and extension smoke tests, then
-update this matrix from evidence on that integrated branch. Q10, Q12, Q14,
-Q15, Q16 and Q17 remain separate scope/policy inputs where applicable.
-
-## Verification state on this branch
-
-Final verification on the preceding Discord-only base completed:
-
-- `sh scripts/gate-f5-discord-rich-blocks.sh --run` passed six serializer
-  unit selectors and five shared Slack/Discord contract selectors.
-- `cargo fmt --all -- --check`, workspace Clippy with `-D warnings`,
-  `cargo test --workspace` (all unit, integration and doc suites), and
-  `cargo deny check` passed. Cargo-deny emitted existing duplicate-crate and
-  unmatched-license warnings; advisories, bans, licenses and sources are OK.
-- `sh scripts/gate-f3.sh` passed focused selectors, `check-core.sh` and actual
-  process smokes with exit 0.
-- `sh scripts/gate-f5.sh --run` passed all three focused gates on that base,
-  `check-core.sh` and process smokes, printed the branch-local NOT DONE matrix,
-  and exited 1 as intended because F5 acceptance remains incomplete.
-- `sh scripts/gate-f5-discord-rich-blocks.sh --check-only`,
-  `sh scripts/gate-f5.sh --check-only`, `sh scripts/test-gate-f5.sh`, shell
-  syntax checks, `rustfmt --edition 2024 --check`, and `git diff --check`
-  passed.
-
-Cargo used one build job and incremental compilation off, with the assigned
-warm target cache and a temporary local `target` symlink for process-smoke
-paths. The symlink was removed after the gates. Free disk remained above the
-5 GiB floor. No Discord request, credentials, external channel, Docker or
-sibling worktree was used. This verifies payload serialization only; Discord
-signed ingress, dispatch, delivery, artifact URL resolution and an extension
-smoke remain NOT DONE / COULD NOT TEST.
-
-The Telegram adapter added on this branch is not covered by that recorded
-verification. It only creates local `sendMessage` JSON values from the shared
-text fallback and the existing text chunker; no Telegram request, artifact
-resolution, persisted-message delivery wiring, token, or extension smoke is
-included.
-
-## Telegram adapter verification on this branch
-
-On commit `b858e2d`, the four Telegram selectors, `cargo fmt --all -- --check`,
-workspace Clippy (`-D warnings`), `cargo test --workspace`, and `cargo deny
-check` passed. The inherited `scripts/gate-f3.sh` passed selectors,
-`check-core.sh`, and process smokes with exit 0. `scripts/gate-f5.sh --run`
-passed all four focused gates, `check-core.sh`, and process smokes, then exited
-1 only after printing the F5 NOT DONE matrix. `scripts/test-gate-f5.sh`,
-`--check-only`, shell syntax, direct rustfmt checks, and `git diff --check`
-passed. Cargo-deny exited 0 with existing duplicate-crate and unmatched
-license warnings. Verification reused the idle F4 warm target cache with one
-Cargo job and incremental/debug data disabled; free disk stayed above 9 GiB.
-The temporary target symlink was removed. No Telegram request, credential,
-artifact resolution, channel activation, Docker operation, or extension smoke
-was run.
+The phase gate exits 1 after running all local focused gates and `check-core.sh`
+and prints this status matrix. This is intentional: unimplemented runtime
+transports and browser/dashboard runtimes remain NOT DONE / COULD NOT TEST.

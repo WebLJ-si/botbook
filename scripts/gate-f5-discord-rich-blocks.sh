@@ -32,14 +32,14 @@ both_adapters_reject_invalid_shared_contract_values
 check_selectors() {
     printf '%s' "$module_selectors" | while IFS= read -r selector; do
         [ -n "$selector" ] || continue
-        if ! rg -F -q "fn $selector(" crates/channels/src/discord_rich.rs; then
+        if ! grep -Fq "fn $selector(" crates/channels/src/discord_rich.rs; then
             printf 'MISSING: %s\n' "$selector" >&2
             exit 1
         fi
     done
     printf '%s' "$contract_selectors" | while IFS= read -r selector; do
         [ -n "$selector" ] || continue
-        if ! rg -F -q "fn $selector(" crates/channels/tests/rich_adapter_contract.rs; then
+        if ! grep -Fq "fn $selector(" crates/channels/tests/rich_adapter_contract.rs; then
             printf 'MISSING: %s\n' "$selector" >&2
             exit 1
         fi

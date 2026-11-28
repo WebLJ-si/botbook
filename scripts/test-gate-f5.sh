@@ -11,25 +11,52 @@ make_fixture() {
         "$fixture_root/scripts" \
         "$fixture_root/crates/core/src" \
         "$fixture_root/crates/store/src" \
+        "$fixture_root/crates/store/migrations" \
         "$fixture_root/crates/api/src" \
-        "$fixture_root/crates/channels/src"
+        "$fixture_root/crates/channels/src" \
+        "$fixture_root/crates/channels/tests" \
+        "$fixture_root/crates/daemon/src" \
+        "$fixture_root/docs/spikes"
     cp "$ROOT/scripts/gate-f5.sh" \
        "$ROOT/scripts/gate-f5-rich-blocks.sh" \
        "$ROOT/scripts/gate-f5-slack-rich-blocks.sh" \
        "$ROOT/scripts/gate-f5-discord-rich-blocks.sh" \
        "$ROOT/scripts/gate-f5-telegram-rich-blocks.sh" \
-       "$ROOT/scripts/check-core.sh" "$fixture_root/scripts/"
+       "$ROOT/scripts/gate-f5-discord-interactions.sh" \
+       "$ROOT/scripts/gate-f5-remote-desktop.sh" \
+       "$ROOT/scripts/gate-f5-node-certificates.sh" \
+       "$ROOT/scripts/test-gate-f5-node-certificates.sh" \
+       "$ROOT/scripts/gate-f5-node-mtls-transfer.sh" \
+       "$ROOT/scripts/gate-f5-mtls-artifact-handoff.sh" \
+       "$ROOT/scripts/gate-f5-composio-policy.sh" \
+       "$ROOT/scripts/check-f5-node-migration-lineage.py" \
+       "$ROOT/scripts/check-core.sh" \
+       "$ROOT/scripts/gate-f3.sh" "$fixture_root/scripts/"
     cp "$ROOT/crates/core/src/rich_blocks.rs" "$fixture_root/crates/core/src/"
+    cp "$ROOT/crates/core/src/composio.rs" "$fixture_root/crates/core/src/"
     cp "$ROOT/crates/store/src/collaboration.rs" "$fixture_root/crates/store/src/"
     cp "$ROOT/crates/store/src/routes.rs" "$fixture_root/crates/store/src/"
     cp "$ROOT/crates/store/src/lib.rs" "$fixture_root/crates/store/src/"
+    cp "$ROOT/crates/store/src/remote_desktop.rs" "$fixture_root/crates/store/src/"
+    cp "$ROOT/crates/store/src/node_certificates.rs" "$fixture_root/crates/store/src/"
+    cp "$ROOT/crates/store/src/artifacts.rs" "$fixture_root/crates/store/src/"
+    cp "$ROOT/crates/store/migrations/042-approved-node-certificates.sql" \
+       "$ROOT/crates/store/migrations/043-remote-artifact-handoff.sql" \
+       "$fixture_root/crates/store/migrations/"
     cp "$ROOT/crates/api/src/collaboration.rs" "$fixture_root/crates/api/src/"
+    cp "$ROOT/crates/api/src/discord_interactions.rs" "$fixture_root/crates/api/src/"
+    cp "$ROOT/crates/api/src/remote_desktop.rs" "$fixture_root/crates/api/src/"
+    cp "$ROOT/crates/api/src/node_certificates.rs" "$fixture_root/crates/api/src/"
     cp "$ROOT/crates/channels/src/slack_rich.rs" "$fixture_root/crates/channels/src/"
     cp "$ROOT/crates/channels/src/discord_rich.rs" "$fixture_root/crates/channels/src/"
     cp "$ROOT/crates/channels/src/telegram_rich.rs" "$fixture_root/crates/channels/src/"
-    mkdir -p "$fixture_root/crates/channels/tests"
     cp "$ROOT/crates/channels/tests/rich_adapter_contract.rs" \
        "$fixture_root/crates/channels/tests/"
+    cp "$ROOT/crates/daemon/src/node_transport.rs" "$fixture_root/crates/daemon/src/"
+    cp "$ROOT/docs/spikes/f5-node-certificate-fingerprint.md" \
+       "$ROOT/docs/spikes/f5-node-mtls-transfer.md" \
+       "$ROOT/docs/spikes/f5-mtls-artifact-handoff.md" \
+       "$fixture_root/docs/spikes/"
 }
 
 mkdir -p "$TMP/bin"
@@ -52,88 +79,74 @@ if [ -e "$TMP/cargo.log" ]; then
     exit 1
 fi
 
-make_fixture "$TMP/missing"
-python3 - "$TMP/missing/crates/channels/src/slack_rich.rs" <<'PY'
+assert_missing_fails() {
+    case_name=$1
+    rel_path=$2
+    marker=$3
+    expected_msg=$4
+    make_fixture "$TMP/$case_name"
+    python3 - "$TMP/$case_name/$rel_path" "$marker" <<'PY'
 from pathlib import Path
 import sys
 
 path = Path(sys.argv[1])
+marker = sys.argv[2]
 text = path.read_text()
-marker = "fn slack_rich_renderer_is_deterministic_and_stays_within_payload_limits("
 if marker not in text:
-    raise SystemExit("fixture selector marker missing before mutation")
+    raise SystemExit(f"fixture selector marker missing before mutation: {marker}")
 path.write_text(text.replace(marker, "fn removed_selector(", 1))
 PY
-if PATH="$TMP/bin:$PATH" F5_FAKE_CARGO_LOG="$TMP/cargo.log" \
-    sh "$TMP/missing/scripts/gate-f5.sh" --check-only >"$TMP/missing.out" 2>&1; then
-    cat "$TMP/missing.out" >&2
-    printf '%s\n' 'FAIL: missing focused selector unexpectedly passed' >&2
-    exit 1
-fi
-if ! rg -F -q 'MISSING: slack_rich_renderer_is_deterministic_and_stays_within_payload_limits' "$TMP/missing.out"; then
-    cat "$TMP/missing.out" >&2
-    printf '%s\n' 'FAIL: missing-selector failure was not reported precisely' >&2
-    exit 1
-fi
-if [ -e "$TMP/cargo.log" ]; then
-    printf '%s\n' 'FAIL: failed preflight invoked Cargo' >&2
-    exit 1
-fi
+    if PATH="$TMP/bin:$PATH" F5_FAKE_CARGO_LOG="$TMP/cargo.log" \
+        sh "$TMP/$case_name/scripts/gate-f5.sh" --check-only >"$TMP/$case_name.out" 2>&1; then
+        cat "$TMP/$case_name.out" >&2
+        printf 'FAIL: missing %s selector unexpectedly passed\n' "$case_name" >&2
+        exit 1
+    fi
+    if ! grep -Fq "$expected_msg" "$TMP/$case_name.out"; then
+        cat "$TMP/$case_name.out" >&2
+        printf 'FAIL: missing %s selector was not reported precisely\n' "$case_name" >&2
+        exit 1
+    fi
+    if [ -e "$TMP/cargo.log" ]; then
+        printf 'FAIL: failed %s preflight invoked Cargo\n' "$case_name" >&2
+        exit 1
+    fi
+}
 
-make_fixture "$TMP/missing-discord-contract"
-python3 - "$TMP/missing-discord-contract/crates/channels/tests/rich_adapter_contract.rs" <<'PY'
-from pathlib import Path
-import sys
+assert_missing_fails \
+    missing-slack \
+    crates/channels/src/slack_rich.rs \
+    "fn slack_rich_renderer_is_deterministic_and_stays_within_payload_limits(" \
+    "MISSING: slack_rich_renderer_is_deterministic_and_stays_within_payload_limits"
 
-path = Path(sys.argv[1])
-text = path.read_text()
-marker = "fn both_adapters_keep_image_alt_text_without_artifact_url_resolution("
-if marker not in text:
-    raise SystemExit("fixture selector marker missing before mutation")
-path.write_text(text.replace(marker, "fn removed_selector(", 1))
-PY
-if PATH="$TMP/bin:$PATH" F5_FAKE_CARGO_LOG="$TMP/cargo.log" \
-    sh "$TMP/missing-discord-contract/scripts/gate-f5.sh" --check-only >"$TMP/missing-discord-contract.out" 2>&1; then
-    cat "$TMP/missing-discord-contract.out" >&2
-    printf '%s\n' 'FAIL: missing Discord shared-contract selector unexpectedly passed' >&2
-    exit 1
-fi
-if ! rg -F -q 'MISSING: both_adapters_keep_image_alt_text_without_artifact_url_resolution' "$TMP/missing-discord-contract.out"; then
-    cat "$TMP/missing-discord-contract.out" >&2
-    printf '%s\n' 'FAIL: missing Discord contract selector was not reported precisely' >&2
-    exit 1
-fi
-if [ -e "$TMP/cargo.log" ]; then
-    printf '%s\n' 'FAIL: failed Discord preflight invoked Cargo' >&2
-    exit 1
-fi
+assert_missing_fails \
+    missing-discord-contract \
+    crates/channels/tests/rich_adapter_contract.rs \
+    "fn both_adapters_keep_image_alt_text_without_artifact_url_resolution(" \
+    "MISSING: both_adapters_keep_image_alt_text_without_artifact_url_resolution"
 
-make_fixture "$TMP/missing-telegram"
-python3 - "$TMP/missing-telegram/crates/channels/src/telegram_rich.rs" <<'PY'
-from pathlib import Path
-import sys
+assert_missing_fails \
+    missing-telegram \
+    crates/channels/src/telegram_rich.rs \
+    "fn telegram_rich_renderer_keeps_text_literal_and_does_not_resolve_artifacts(" \
+    "MISSING: telegram_rich_renderer_keeps_text_literal_and_does_not_resolve_artifacts"
 
-path = Path(sys.argv[1])
-text = path.read_text()
-marker = "fn telegram_rich_renderer_keeps_text_literal_and_does_not_resolve_artifacts("
-if marker not in text:
-    raise SystemExit("fixture Telegram selector marker missing before mutation")
-path.write_text(text.replace(marker, "fn removed_selector(", 1))
-PY
-if PATH="$TMP/bin:$PATH" F5_FAKE_CARGO_LOG="$TMP/cargo.log" \
-    sh "$TMP/missing-telegram/scripts/gate-f5.sh" --check-only >"$TMP/missing-telegram.out" 2>&1; then
-    cat "$TMP/missing-telegram.out" >&2
-    printf '%s\n' 'FAIL: missing Telegram focused selector unexpectedly passed' >&2
-    exit 1
-fi
-if ! rg -F -q 'MISSING: telegram_rich_renderer_keeps_text_literal_and_does_not_resolve_artifacts' "$TMP/missing-telegram.out"; then
-    cat "$TMP/missing-telegram.out" >&2
-    printf '%s\n' 'FAIL: missing Telegram selector was not reported precisely' >&2
-    exit 1
-fi
-if [ -e "$TMP/cargo.log" ]; then
-    printf '%s\n' 'FAIL: failed Telegram preflight invoked Cargo' >&2
-    exit 1
-fi
+assert_missing_fails \
+    missing-discord-interactions \
+    crates/api/src/discord_interactions.rs \
+    "fn valid_signed_command_returns_candidate_without_persistent_side_effects(" \
+    "MISSING: valid_signed_command_returns_candidate_without_persistent_side_effects"
 
-printf '%s\n' 'PASS: F5 --check-only never invoked Cargo; missing Slack, Discord contract and Telegram selectors failed closed.'
+assert_missing_fails \
+    missing-remote-desktop \
+    crates/store/src/remote_desktop.rs \
+    "fn current_session_lookup_hides_foreign_requester(" \
+    "missing store test selector: current_session_lookup_hides_foreign_requester"
+
+assert_missing_fails \
+    missing-composio \
+    crates/core/src/composio.rs \
+    "fn composio_policy_defaults_to_deny_without_consent(" \
+    "MISSING: composio_policy_defaults_to_deny_without_consent"
+
+printf '%s\n' 'PASS: F5 --check-only never invoked Cargo; missing selectors across all composed F5 sub-gates failed closed.'

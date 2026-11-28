@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""Check only this branch's provisional migration/schema/reset wiring; no DB or Cargo access."""
+"""Check F5 node/artifact migration, schema, lineage-guard, and reset wiring; no DB or Cargo access."""
 import argparse
 import re
 import sys
 from pathlib import Path
 
 
-EXPECTED_VERSION = 41
-CERTIFICATE_MIGRATION_VERSION = 40
-MIGRATION_NAME = "041-remote-artifact-handoff.sql"
-CERTIFICATE_MIGRATION_NAME = "040-approved-node-certificates.sql"
-RESET_SELECTOR = "migration_22_to_41_restores_route_indexes_and_all_f3_f5_tables"
+EXPECTED_VERSION = 43
+CERTIFICATE_MIGRATION_VERSION = 42
+MIGRATION_NAME = "043-remote-artifact-handoff.sql"
+CERTIFICATE_MIGRATION_NAME = "042-approved-node-certificates.sql"
+RESET_SELECTOR = "migration_22_to_43_restores_route_indexes_and_all_f3_f5_tables"
 
 
 def mismatches(values: dict[str, object]) -> list[str]:
@@ -23,14 +23,14 @@ def mismatches(values: dict[str, object]) -> list[str]:
         "loader_threshold": EXPECTED_VERSION,
         "loader_includes_named_migration": True,
         "current_schema_uses_lineage_guard": True,
-        "version40_guard_fingerprints_pin_table": True,
-        "version41_guard_fingerprints_remote_artifact_tables": True,
+        "version42_guard_fingerprints_pin_table": True,
+        "version43_guard_fingerprints_remote_artifact_tables": True,
         "reset_selector_in_test": True,
         "reset_selector_in_f3_gate": True,
         "reset_fixture_drops_pin_table_and_index": True,
         "reset_fixture_drops_remote_artifact_tables": True,
         "reset_fixture_asserts_pin_table": True,
-        "docs_mark_schema41_provisional": True,
+        "docs_record_unified_f5_schema43": True,
     }
     return [key for key, value in expected.items() if values.get(key) != value]
 
@@ -50,7 +50,7 @@ def inspect(root: Path) -> dict[str, object]:
         gate = gate_path.read_text()
         docs = docs_path.read_text()
     except OSError as error:
-        raise SystemExit(f"cannot inspect branch-local migration inputs: {error}") from error
+        raise SystemExit(f"cannot inspect migration lineage inputs: {error}") from error
 
     filename_match = re.match(r"^(\d+)-", migration.name)
     pragma_match = re.search(r"PRAGMA\s+user_version\s*=\s*(\d+)", migration_sql, re.I)
@@ -68,9 +68,9 @@ def inspect(root: Path) -> dict[str, object]:
     return {
         "migration_filename_version": int(filename_match.group(1)) if filename_match else None,
         "migration_pragma_version": int(pragma_match.group(1)) if pragma_match else None,
-        "certificate_migration_filename_version": int(
-            certificate_filename_match.group(1)
-        ) if certificate_filename_match else None,
+        "certificate_migration_filename_version": (
+            int(certificate_filename_match.group(1)) if certificate_filename_match else None
+        ),
         "certificate_migration_pragma_version": (
             int(certificate_pragma_match.group(1)) if certificate_pragma_match else None
         ),
@@ -79,16 +79,16 @@ def inspect(root: Path) -> dict[str, object]:
         "loader_includes_named_migration": loader is not None,
         "current_schema_uses_lineage_guard": bool(
             re.search(
-                r"if version == SCHEMA_VERSION\s*\{\s*validate_migration_lineage\(&conn, version\)",
+                r"validate_migration_lineage\(&conn,\s*version\)\?;",
                 store,
             )
         ),
-        "version40_guard_fingerprints_pin_table": bool(
-            re.search(r"40\s*=>\s*\{.*?approved_node_certificates", store, re.S)
+        "version42_guard_fingerprints_pin_table": bool(
+            re.search(r"42\s*=>\s*\{.*?approved_node_certificates", store, re.S)
             and "approved_node_certificates_state" in store
         ),
-        "version41_guard_fingerprints_remote_artifact_tables": bool(
-            re.search(r"41\s*=>\s*\{.*?remote_artifact_grants", store, re.S)
+        "version43_guard_fingerprints_remote_artifact_tables": bool(
+            re.search(r"43\s*=>\s*\{.*?remote_artifact_grants", store, re.S)
             and "remote_artifact_receipts" in store
         ),
         "reset_selector_in_test": RESET_SELECTOR in routes,
@@ -105,32 +105,31 @@ def inspect(root: Path) -> dict[str, object]:
             "name='approved_node_certificates'" in routes
             and "assert_eq!(node_certificate_tables, 1)" in routes
         ),
-        "docs_mark_schema41_provisional": (
-            "SCHEMA_VERSION=41" in docs
-            and "neither migration is globally integrated" in docs
-            and "final number is unresolved" in docs
+        "docs_record_unified_f5_schema43": (
+            "SCHEMA_VERSION=43" in docs
+            and "Neither `042` nor `043` is globally integrated across F4/main" in docs
         ),
     }
 
 
 def self_test() -> None:
     valid: dict[str, object] = {
-        "migration_filename_version": 41,
-        "migration_pragma_version": 41,
-        "certificate_migration_filename_version": 40,
-        "certificate_migration_pragma_version": 40,
-        "store_schema_version": 41,
-        "loader_threshold": 41,
+        "migration_filename_version": 43,
+        "migration_pragma_version": 43,
+        "certificate_migration_filename_version": 42,
+        "certificate_migration_pragma_version": 42,
+        "store_schema_version": 43,
+        "loader_threshold": 43,
         "loader_includes_named_migration": True,
         "current_schema_uses_lineage_guard": True,
-        "version40_guard_fingerprints_pin_table": True,
-        "version41_guard_fingerprints_remote_artifact_tables": True,
+        "version42_guard_fingerprints_pin_table": True,
+        "version43_guard_fingerprints_remote_artifact_tables": True,
         "reset_selector_in_test": True,
         "reset_selector_in_f3_gate": True,
         "reset_fixture_drops_pin_table_and_index": True,
         "reset_fixture_drops_remote_artifact_tables": True,
         "reset_fixture_asserts_pin_table": True,
-        "docs_mark_schema41_provisional": True,
+        "docs_record_unified_f5_schema43": True,
     }
     if mismatches(valid):
         raise SystemExit("internal migration-lineage self-test rejected its valid fixture")
@@ -160,8 +159,8 @@ def main() -> int:
             print(f"MIGRATION LINEAGE MISMATCH: {name}", file=sys.stderr)
         return 1
     print(
-        "PASS: provisional migration041/schema41 filename, PRAGMA, loader, guard, reset selector/fixture and docs agree. "
-        "Sibling/final integration is unchecked."
+        "PASS: unified F5 migration042–043/schema43 filenames, PRAGMAs, SCHEMA_VERSION, loader, "
+        "guard, reset selector/fixture and docs agree. F4/F2 cross-phase integration remains separate."
     )
     return 0
 
