@@ -20,17 +20,17 @@ check_only() {
         remote_artifact_envelope_rejects_cross_org_and_mismatched_node_binding \
         schema41_requires_remote_artifact_grant_and_receipt_fingerprints \
         migration_22_to_41_restores_route_indexes_and_all_f3_f5_tables; do
-        rg -q "$selector" crates/store/src/artifacts.rs crates/store/src/routes.rs crates/store/src/lib.rs crates/daemon/src/node_transport.rs || {
+        grep -Fq "$selector" crates/store/src/artifacts.rs crates/store/src/routes.rs crates/store/src/lib.rs crates/daemon/src/node_transport.rs || {
             echo "missing focused artifact-handoff selector: $selector" >&2
             return 1
         }
     done
-    rg -q 'SCHEMA_VERSION: i64 = 41' crates/store/src/lib.rs
-    rg -q 'PRAGMA user_version=41' crates/store/migrations/041-remote-artifact-handoff.sql
-    rg -q 'read_artifact_for_task\(actor, source_task_id, sha256\)' crates/daemon/src/node_transport.rs
-    rg -q 'receive_remote_artifact_for_task' crates/daemon/src/node_transport.rs
-    rg -q 'not a globally integrated order|provisional.*schema41|schema41.*provisional' docs/spikes/f5-mtls-artifact-handoff.md
-    rg -q 'Q14 still owns' docs/spikes/f5-mtls-artifact-handoff.md
+    grep -Fq 'SCHEMA_VERSION: i64 = 41' crates/store/src/lib.rs
+    grep -Fq 'PRAGMA user_version=41' crates/store/migrations/041-remote-artifact-handoff.sql
+    grep -Fq 'read_artifact_for_task(actor, source_task_id, sha256)' crates/daemon/src/node_transport.rs
+    grep -Fq 'receive_remote_artifact_for_task' crates/daemon/src/node_transport.rs
+    grep -Eq 'not a globally integrated order|provisional.*schema41|schema41.*provisional' docs/spikes/f5-mtls-artifact-handoff.md
+    grep -Fq 'Q14 still owns' docs/spikes/f5-mtls-artifact-handoff.md
     echo 'PASS: six focused selectors, source read authorization, destination receipt path and provisional migration/Q14 disclaimers are present.'
 }
 
