@@ -94,9 +94,12 @@ impl OrgStore {
             if task_state != "completed" {
                 continue;
             }
-            let agent_id: String = agent_statement
+            let agent_id: Option<String> = agent_statement
                 .query_row([task_id.to_string()], |row| row.get(0))
                 .map_err(storage)?;
+            let Some(agent_id) = agent_id else {
+                continue;
+            };
             let agent_id = uuid(agent_id)?;
             let mut events = progress_statement
                 .query(params![task_id.to_string(), MAX_RECENT_PROGRESS_EVENTS])
@@ -170,12 +173,13 @@ impl OrgStore {
             let recipient_task_id = uuid(row.get(4).map_err(storage)?)?;
             let has_owner_dispatch: bool = row.get(5).map_err(storage)?;
             let has_message_owner: bool = row.get(6).map_err(storage)?;
-            let task_sender_agent_id: String = row.get(7).map_err(storage)?;
-            let task_recipient_agent_id: String = row.get(8).map_err(storage)?;
+            let task_sender_agent_id: Option<String> = row.get(7).map_err(storage)?;
+            let task_recipient_agent_id: Option<String> = row.get(8).map_err(storage)?;
             if has_owner_dispatch
                 && has_message_owner
-                && task_sender_agent_id == sender_agent_id.to_string()
-                && task_recipient_agent_id == recipient_agent_id.to_string()
+                && task_sender_agent_id.as_deref() == Some(sender_agent_id.to_string().as_str())
+                && task_recipient_agent_id.as_deref()
+                    == Some(recipient_agent_id.to_string().as_str())
             {
                 bus_requests.push((
                     room_id,

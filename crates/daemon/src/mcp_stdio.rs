@@ -256,6 +256,17 @@ fn handle_request_line(store: &Store, org_id: Uuid, token: &Secret, line: &str) 
 
     let request_id = id?;
 
+    if matches!(method, "initialize" | "ping" | "tools/list") {
+        let auth_ok = store
+            .open(org_id)
+            .and_then(|db| db.authenticate(token))
+            .and_then(|actor| actor.read(false))
+            .is_ok();
+        if !auth_ok {
+            return Some(jsonrpc_error(request_id, -32001, "unauthorized"));
+        }
+    }
+
     match method {
         "initialize" => Some(handle_initialize(request_id, params)),
         "ping" => Some(jsonrpc_result(request_id, json!({}))),

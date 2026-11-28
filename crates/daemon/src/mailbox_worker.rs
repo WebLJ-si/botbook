@@ -303,7 +303,48 @@ pub async fn poll_once<C: MailboxConnector>(
     {
         Timed::Cancelled => return Ok(PollOutcome::Cancelled),
         Timed::Elapsed => return Err(Error::ChannelUnavailable),
-        Timed::Done(result) => result?,
+        Timed::Done(Ok(())) => {}
+        Timed::Done(Err(Error::InvalidInput)) => {
+            drop(session);
+            if stop_requested(stop) {
+                return Ok(PollOutcome::Cancelled);
+            }
+            let reservation = MailReceiptReservationInput {
+                rule_id,
+                expected_revision: rule.revision,
+                expected_uidvalidity: Some(rule.uidvalidity),
+                expected_cursor_uid: rule.cursor_uid,
+                uidvalidity: rule.uidvalidity,
+                uid,
+                raw_size_bytes: 0,
+                raw_sha256: [0_u8; 32],
+            };
+            let status = store_operation(store.clone(), org, move |db| {
+                db.reserve_mail_receipt(&reservation)
+            })
+            .await?;
+            if status == MailReceiptReservationStatus::AlreadyCommitted {
+                return Ok(PollOutcome::Replayed { uid });
+            }
+            let reason = MailReceiptReason::UnsupportedMessage;
+            let receipt = MailReceiptInput {
+                rule_id,
+                expected_revision: rule.revision,
+                uidvalidity: rule.uidvalidity,
+                uid,
+                raw_size_bytes: 0,
+                raw_sha256: [0_u8; 32],
+                outcome: MailReceiptOutcome::Rejected,
+                reason,
+                task_id: None,
+            };
+            store_operation(store.clone(), org, move |db| {
+                db.record_mail_parser_result(&receipt)
+            })
+            .await?;
+            return Ok(PollOutcome::Rejected { uid, reason });
+        }
+        Timed::Done(Err(err)) => return Err(err),
     }
     drop(session);
     if stop_requested(stop) {
@@ -341,13 +382,33 @@ pub async fn poll_once<C: MailboxConnector>(
                 return Ok(PollOutcome::Cancelled);
             }
             let receipt = accepted_receipt(&rule, uid, raw_size_bytes, raw_sha256);
-            let result = store_operation(store.clone(), org, move |db| {
+            match store_operation(store.clone(), org, move |db| {
                 db.dispatch_mail_task(&receipt, &parsed)
             })
-            .await?;
-            match result {
-                MailDeliveryWrite::Recorded { .. } => Ok(PollOutcome::Delivered { uid }),
-                MailDeliveryWrite::Replayed { .. } => Ok(PollOutcome::Replayed { uid }),
+            .await
+            {
+                Ok(MailDeliveryWrite::Recorded { .. }) => Ok(PollOutcome::Delivered { uid }),
+                Ok(MailDeliveryWrite::Replayed { .. }) => Ok(PollOutcome::Replayed { uid }),
+                Err(Error::InvalidInput) => {
+                    let reason = MailReceiptReason::UnsupportedMessage;
+                    let rejected = MailReceiptInput {
+                        rule_id,
+                        expected_revision: rule.revision,
+                        uidvalidity: rule.uidvalidity,
+                        uid,
+                        raw_size_bytes,
+                        raw_sha256,
+                        outcome: MailReceiptOutcome::Rejected,
+                        reason,
+                        task_id: None,
+                    };
+                    store_operation(store.clone(), org, move |db| {
+                        db.record_mail_parser_result(&rejected)
+                    })
+                    .await?;
+                    Ok(PollOutcome::Rejected { uid, reason })
+                }
+                Err(err) => Err(err),
             }
         }
         Err(error) => {

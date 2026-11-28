@@ -132,6 +132,24 @@ fn valid_hostname(host: &str) -> bool {
     {
         return false;
     }
+    let lower = host.to_ascii_lowercase();
+    if lower.ends_with(".localhost")
+        || lower.ends_with(".local")
+        || lower.ends_with(".internal")
+        || lower.ends_with(".home.arpa")
+    {
+        return false;
+    }
+    let labels: Vec<&str> = lower.split('.').collect();
+    // Reject numeric/hex/octal IPv4 encodings such as 0x7f.0.0.1 or 169.254.169.0xfe.
+    if labels.iter().all(|label| {
+        label.bytes().all(|b| b.is_ascii_digit())
+            || (label.starts_with("0x")
+                && label.len() > 2
+                && label[2..].bytes().all(|b| b.is_ascii_hexdigit()))
+    }) {
+        return false;
+    }
     host.split('.').all(|label| {
         !label.is_empty()
             && label.len() <= 63
