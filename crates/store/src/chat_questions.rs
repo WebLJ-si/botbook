@@ -346,7 +346,10 @@ impl OrgStore {
             .optional()
             .map_err(storage)?;
         if let Some((Some(stored_key), Some(stored_hash))) = previous_answer {
-            if stored_key == idempotency_key && stored_hash == answer_hash {
+            if stored_key == idempotency_key
+                && stored_hash == answer_hash
+                && question.answered_by == Some(actor.user_id)
+            {
                 tx.commit().map_err(storage)?;
                 return Ok(question);
             }
@@ -542,23 +545,26 @@ fn wake_answered_task_question(tx: &Transaction<'_>, question: Uuid, clock: i64)
         .map_err(storage)?;
     if let Some(task) = task {
         let task_id = uuid(task.clone())?;
-        tx.execute(
-            "UPDATE tasks SET state='queued',not_before=?1,wake_reason='' WHERE id=?2 AND state='queued'",
-            params![clock, task],
-        )
-        .map_err(storage)?;
+        let updated = tx
+            .execute(
+                "UPDATE tasks SET state='queued',not_before=?1,wake_reason='' WHERE id=?2 AND state='queued'",
+                params![clock, task],
+            )
+            .map_err(storage)?;
         tx.execute(
             "DELETE FROM task_chat_question_suspensions WHERE task_id=?1",
             [task],
         )
         .map_err(storage)?;
-        audit(
-            tx,
-            "daemon",
-            "collaboration.question_task_resumed",
-            &question.to_string(),
-        )?;
-        super::event(tx, task_id, "queued", "collaboration_question_answered")?;
+        if updated == 1 {
+            audit(
+                tx,
+                "daemon",
+                "collaboration.question_task_resumed",
+                &question.to_string(),
+            )?;
+            super::event(tx, task_id, "queued", "collaboration_question_answered")?;
+        }
     }
     Ok(())
 }
@@ -580,23 +586,26 @@ pub(super) fn wake_expired_task_questions(tx: &Transaction<'_>, clock: i64) -> R
     drop(statement);
     for (task, question) in expired {
         let task_id = uuid(task.clone())?;
-        tx.execute(
-            "UPDATE tasks SET not_before=?1,wake_reason='' WHERE id=?2 AND state='queued'",
-            params![clock, task],
-        )
-        .map_err(storage)?;
+        let updated = tx
+            .execute(
+                "UPDATE tasks SET not_before=?1,wake_reason='' WHERE id=?2 AND state='queued'",
+                params![clock, task],
+            )
+            .map_err(storage)?;
         tx.execute(
             "DELETE FROM task_chat_question_suspensions WHERE task_id=?1",
             [task],
         )
         .map_err(storage)?;
-        audit(
-            tx,
-            "daemon",
-            "collaboration.question_task_expired",
-            &question,
-        )?;
-        super::event(tx, task_id, "queued", "collaboration_question_expired")?;
+        if updated == 1 {
+            audit(
+                tx,
+                "daemon",
+                "collaboration.question_task_expired",
+                &question,
+            )?;
+            super::event(tx, task_id, "queued", "collaboration_question_expired")?;
+        }
     }
     Ok(())
 }

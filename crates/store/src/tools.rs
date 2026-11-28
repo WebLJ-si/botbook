@@ -94,6 +94,13 @@ impl OrgStore {
             tx.commit().map_err(storage)?;
             return Ok(result);
         }
+        if (access == TaskToolAccess::CollaborationAwaitingQuestion
+            && matches!(call, TaskToolCall::AskQuestion { .. }))
+            || (access == TaskToolAccess::CollaborationAwaitingBus
+                && matches!(call, TaskToolCall::SendRequest { .. }))
+        {
+            return Err(Error::Forbidden);
+        }
         let expected: i64 = tx
             .query_row(
                 "SELECT COUNT(*) FROM task_tool_calls WHERE task_id=?1",
@@ -539,10 +546,34 @@ impl OrgStore {
         let Some((lead, profile, room)) = row else {
             return Err(Error::Forbidden);
         };
-        let allowed: Option<(u8,i64)> = tx.query_row("SELECT p.max_children,(SELECT COUNT(*) FROM lead_delegation_children c WHERE c.lead_agent_id=p.lead_agent_id AND c.active=1) FROM lead_delegation_permissions p JOIN users u ON u.id=p.updated_by WHERE p.lead_agent_id=?1 AND p.allow_create=1 AND u.role IN('owner','admin')",[lead.as_str()],|r|Ok((r.get(0)?,r.get(1)?))).optional().map_err(storage)?;
-        let Some((max, count)) = allowed else {
+        let allowed: Option<(u8, i64, String, String)> = tx
+            .query_row(
+                "SELECT p.max_children,(SELECT COUNT(*) FROM lead_delegation_children c WHERE c.lead_agent_id=p.lead_agent_id AND c.active=1),p.updated_by,p.authorization_token_id FROM lead_delegation_permissions p JOIN users u ON u.id=p.updated_by WHERE p.lead_agent_id=?1 AND p.allow_create=1 AND u.role IN('owner','admin')",
+                [lead.as_str()],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .optional()
+            .map_err(storage)?;
+        let Some((max, count, grant_user, grant_token)) = allowed else {
             return Err(Error::Forbidden);
         };
+        validate_lead_delegation_grant(&tx, &grant_user, &grant_token)?;
+        let existing_child: Option<String> = tx
+            .query_row(
+                "SELECT c.child_agent_id FROM lead_delegation_children c JOIN agents a ON a.id=c.child_agent_id WHERE c.lead_agent_id=?1 AND c.created_by_task_id=?2 AND a.name=?3",
+                params![lead.as_str(), task_id.to_string(), name.trim()],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(storage)?;
+        if let Some(existing_id) = existing_child {
+            let id = Uuid::parse_str(&existing_id).map_err(storage)?;
+            tx.commit().map_err(storage)?;
+            return Ok(TaskToolResult::AgentCreated {
+                agent_id: id,
+                name: name.trim().to_owned(),
+            });
+        }
         if count >= i64::from(max) {
             return Err(Error::RateLimited);
         }
@@ -604,11 +635,49 @@ impl OrgStore {
         let Some(lead) = lead else {
             return Err(Error::Forbidden);
         };
-        let allowed:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM lead_delegation_permissions p JOIN users u ON u.id=p.updated_by WHERE p.lead_agent_id=?1 AND p.allow_remove=1 AND u.role IN('owner','admin'))",[lead.as_str()],|r|r.get(0)).map_err(storage)?;
-        if !allowed {
+        let allowed: Option<(String, String)> = tx
+            .query_row(
+                "SELECT p.updated_by,p.authorization_token_id FROM lead_delegation_permissions p JOIN users u ON u.id=p.updated_by WHERE p.lead_agent_id=?1 AND p.allow_remove=1 AND u.role IN('owner','admin')",
+                [lead.as_str()],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(storage)?;
+        let Some((grant_user, grant_token)) = allowed else {
+            return Err(Error::Forbidden);
+        };
+        validate_lead_delegation_grant(&tx, &grant_user, &grant_token)?;
+        if tx
+            .execute(
+                "UPDATE lead_delegation_children SET active=0,removed_at=?1 WHERE lead_agent_id=?2 AND child_agent_id=?3 AND active=1",
+                params![crate::now()?, lead, child.to_string()],
+            )
+            .map_err(storage)?
+            != 1
+        {
+            let already_removed: bool = tx
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM lead_delegation_children WHERE lead_agent_id=?1 AND child_agent_id=?2 AND active=0)",
+                    params![lead, child.to_string()],
+                    |r| r.get(0),
+                )
+                .map_err(storage)?;
+            let remove_call_json =
+                serde_json::to_string(&TaskToolCall::RemoveAgent { agent_id: child })
+                    .map_err(storage)?;
+            let pending_remove_intent: bool = tx
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM task_tool_calls WHERE task_id=?1 AND call_json=?2 AND result_json IS NULL)",
+                    params![task_id.to_string(), remove_call_json],
+                    |r| r.get(0),
+                )
+                .map_err(storage)?;
+            if already_removed && pending_remove_intent {
+                tx.commit().map_err(storage)?;
+                return Ok(TaskToolResult::AgentRemoved { agent_id: child });
+            }
             return Err(Error::Forbidden);
         }
-        if tx.execute("UPDATE lead_delegation_children SET active=0,removed_at=?1 WHERE lead_agent_id=?2 AND child_agent_id=?3 AND active=1",params![crate::now()?,lead,child.to_string()]).map_err(storage)? != 1 { return Err(Error::Forbidden); }
         crate::audit(
             &tx,
             &actor.user_id.to_string(),
@@ -669,10 +738,10 @@ impl OrgStore {
             tx.commit().map_err(storage)?;
             return Ok((
                 actor,
-                if resumed {
-                    TaskToolAccess::CollaborationContinuation
-                } else if awaiting_question {
+                if awaiting_question {
                     TaskToolAccess::CollaborationAwaitingQuestion
+                } else if resumed {
+                    TaskToolAccess::CollaborationContinuation
                 } else if awaiting_bus {
                     TaskToolAccess::CollaborationAwaitingBus
                 } else {
@@ -713,6 +782,18 @@ fn current_tool_actor(tx: &rusqlite::Transaction<'_>, token: &str) -> Result<Pri
     actor.write()?;
     validate_actor(tx, &actor)?;
     Ok(actor)
+}
+
+fn validate_lead_delegation_grant(
+    tx: &rusqlite::Transaction<'_>,
+    grant_user: &str,
+    grant_token: &str,
+) -> Result<()> {
+    let grant_actor =
+        collaboration::token_actor(tx, Uuid::parse_str(grant_token).map_err(storage)?)?
+            .filter(|current| current.admin().is_ok() && current.user_id.to_string() == grant_user)
+            .ok_or(Error::Forbidden)?;
+    validate_actor(tx, &grant_actor)
 }
 
 pub(super) fn validate_task_question_link(

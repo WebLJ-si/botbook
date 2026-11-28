@@ -163,13 +163,21 @@ impl OrgStore {
             return Err(Error::Forbidden);
         }
         collaboration::authorize_collaboration_task(&tx, sender_task_id)?;
-        let may_call: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM lead_delegation_permissions p JOIN users u ON u.id=p.updated_by WHERE p.lead_agent_id=?1 AND p.allow_call=1 AND u.role IN('owner','admin'))",
-            [sender_agent.as_str()], |row| row.get(0),
-        ).map_err(storage)?;
-        if !may_call {
+        let call_grant: Option<(String, String)> = tx
+            .query_row(
+                "SELECT p.updated_by,p.authorization_token_id FROM lead_delegation_permissions p JOIN users u ON u.id=p.updated_by WHERE p.lead_agent_id=?1 AND p.allow_call=1 AND u.role IN('owner','admin')",
+                [sender_agent.as_str()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(storage)?;
+        let Some((grant_user, grant_token)) = call_grant else {
             return Err(Error::Forbidden);
-        }
+        };
+        let grant_actor = collaboration::token_actor(&tx, uuid(grant_token)?)?
+            .filter(|current| current.admin().is_ok() && current.user_id.to_string() == grant_user)
+            .ok_or(Error::Forbidden)?;
+        validate_actor(&tx, &grant_actor)?;
         if recipient_agent_id.to_string() == sender_agent {
             return Err(Error::InvalidInput);
         }
@@ -213,6 +221,16 @@ impl OrgStore {
             return Err(Error::RateLimited);
         }
         let room = uuid(room_id)?;
+        let recipient_removed: bool = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM lead_delegation_children WHERE child_agent_id=?1 AND active=0)",
+                [recipient_agent_id.to_string()],
+                |row| row.get(0),
+            )
+            .map_err(storage)?;
+        if recipient_removed {
+            return Err(Error::Forbidden);
+        }
         if !collaboration::member_agent(&tx, room, recipient_agent_id)? {
             return Err(Error::Forbidden);
         }

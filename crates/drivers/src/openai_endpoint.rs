@@ -501,7 +501,42 @@ fn fixed_tools(tool_access: TaskToolAccess) -> Vec<Value> {
                 }),
             ),
         ],
-        TaskToolAccess::CollaborationAwaitingBus | TaskToolAccess::CollaborationContinuation => {
+        TaskToolAccess::CollaborationAwaitingBus => vec![
+            tool_definition(
+                "publish_artifact",
+                "Publish bounded artifact bytes for this collaboration task.",
+                json!({
+                    "type":"object",
+                    "properties":{"bytes":{"type":"array","items":{"type":"integer","minimum":0,"maximum":255},"maxItems":32768}},
+                    "required":["bytes"],
+                    "additionalProperties":false
+                }),
+            ),
+            tool_definition(
+                "grant_artifact",
+                "Grant one published artifact to an exact recipient task in this room.",
+                json!({
+                    "type":"object",
+                    "properties":{
+                        "recipient_task_id":{"type":"string","format":"uuid"},
+                        "sha256":{"type":"string","minLength":64,"maxLength":64}
+                    },
+                    "required":["recipient_task_id","sha256"],
+                    "additionalProperties":false
+                }),
+            ),
+            tool_definition(
+                "submit_result",
+                "Submit a structured result to a configured organization collection.",
+                json!({
+                    "type":"object",
+                    "properties":{"collection":{"type":"string","minLength":1,"maxLength":64},"value":{"type":"object"}},
+                    "required":["collection","value"],
+                    "additionalProperties":false
+                }),
+            ),
+        ],
+        TaskToolAccess::CollaborationContinuation => {
             vec![
                 tool_definition(
                     "publish_artifact",

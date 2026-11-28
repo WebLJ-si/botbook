@@ -234,6 +234,7 @@ fn run_task_tool_loop_inner(
                 }
                 let access = organization.task_tool_access(task_id)?;
                 if access == botbook_core::TaskToolAccess::CollaborationAwaitingBus {
+                    validate_attempt(organization)?;
                     let recipient_task = observations.iter().find_map(|observation| {
                         match (&observation.call, &observation.result) {
                             (
@@ -299,15 +300,21 @@ fn run_task_tool_loop_inner(
                         return Ok(TaskRunOutcome::WaitingForQuestion);
                     }
                     let refreshed = organization.task_tool_history(task_id)?;
-                    let has_terminal_question = refreshed.iter().any(|checkpoint| {
-                        matches!(
-                            (&checkpoint.call, &checkpoint.result),
-                            (
-                                botbook_core::TaskToolCall::AskQuestion { .. },
+                    let has_terminal_question = refreshed
+                        .iter()
+                        .rev()
+                        .find(|checkpoint| {
+                            matches!(
+                                checkpoint.call,
+                                botbook_core::TaskToolCall::AskQuestion { .. }
+                            )
+                        })
+                        .is_some_and(|checkpoint| {
+                            matches!(
+                                checkpoint.result,
                                 Some(botbook_core::TaskToolResult::QuestionFinished { .. })
                             )
-                        )
-                    });
+                        });
                     if !has_terminal_question {
                         return Err(Error::Conflict);
                     }

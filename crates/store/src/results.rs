@@ -282,12 +282,12 @@ impl OrgStore {
             .map_err(storage)?;
         validate_actor(&tx, actor)?;
         let current = load_agent_schema_assignment(&tx, agent_id)?;
+        if current.revision != expected_revision {
+            return Err(Error::Conflict);
+        }
         if current.schema_ids == desired {
             tx.commit().map_err(storage)?;
             return Ok(current);
-        }
-        if current.revision != expected_revision {
-            return Err(Error::Conflict);
         }
         for schema_id in &desired {
             let schema_exists: bool = tx

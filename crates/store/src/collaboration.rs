@@ -277,7 +277,7 @@ impl OrgStore {
         ).optional().map_err(storage)?.unwrap_or(LeadDelegationPermissions { lead_agent_id: lead, allow_create:false, allow_remove:false, allow_call:false, max_children:0, revision:0 });
         let exists: bool = tx
             .query_row(
-                "SELECT EXISTS(SELECT 1 FROM agents WHERE id=?1)",
+                "SELECT EXISTS(SELECT 1 FROM agents WHERE id=?1 AND NOT EXISTS(SELECT 1 FROM lead_delegation_children c WHERE c.child_agent_id=agents.id AND c.active=0))",
                 [lead.to_string()],
                 |row| row.get(0),
             )
@@ -306,7 +306,7 @@ impl OrgStore {
         let tx = self.collaboration_write(actor, true)?;
         let lead: bool = tx
             .query_row(
-                "SELECT EXISTS(SELECT 1 FROM agents WHERE id=?1)",
+                "SELECT EXISTS(SELECT 1 FROM agents WHERE id=?1 AND NOT EXISTS(SELECT 1 FROM lead_delegation_children c WHERE c.child_agent_id=agents.id AND c.active=0))",
                 [value.lead_agent_id.to_string()],
                 |row| row.get(0),
             )
