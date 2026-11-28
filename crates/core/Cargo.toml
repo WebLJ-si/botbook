@@ -13,6 +13,3 @@ uuid.workspace = true
 utoipa.workspace = true
 zeroize.workspace = true
 ring.workspace = true
-
-[dev-dependencies]
-serde_json.workspace = true

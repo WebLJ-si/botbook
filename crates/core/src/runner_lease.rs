@@ -400,7 +400,7 @@ impl<'de> Deserialize<'de> for RunnerClaimsFingerprint {
 
 /// Payload that a separately trusted issuer signs for a broker.
 /// This claims struct contains no signing key or authorization policy.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RunnerCapabilityClaims {
     /// Version 2 adds the execution-attempt binding to the signed scope.
@@ -420,6 +420,16 @@ pub struct RunnerCapabilityClaims {
     pub expires_at_unix_seconds: u64,
 }
 
+impl fmt::Debug for RunnerCapabilityClaims {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RunnerCapabilityClaims")
+            .field("version", &self.version)
+            .field("policy_id", &self.policy_id)
+            .field("claims", &"[REDACTED]")
+            .finish()
+    }
+}
+
 impl RunnerCapabilityClaims {
     /// Check claim shape, broker audience, expected request binding, and time.
     /// This does not verify a signature or prove that any field was authorized.
@@ -430,6 +440,7 @@ impl RunnerCapabilityClaims {
         now_unix_seconds: u64,
     ) -> Result<()> {
         if self.version != 2
+            || expected_audience.is_nil()
             || self.audience.is_nil()
             || self.jti.is_nil()
             || self.organization_id.is_nil()
@@ -485,6 +496,9 @@ impl RunnerCapabilitySignature {
     fn decode(&self) -> Result<[u8; 64]> {
         let mut output = [0_u8; 64];
         let bytes = self.0.as_bytes();
+        if bytes.len() != 128 {
+            return Err(Error::InvalidInput);
+        }
         for (index, pair) in bytes.as_chunks::<2>().0.iter().enumerate() {
             output[index] = (hex_nibble(pair[0])? << 4) | hex_nibble(pair[1])?;
         }
@@ -551,11 +565,6 @@ impl SignedRunnerCapability {
         expected_request_fingerprint: &RunnerClaimsFingerprint,
         now_unix_seconds: u64,
     ) -> Result<&RunnerCapabilityClaims> {
-        self.claims.validate_for(
-            expected_audience,
-            expected_request_fingerprint,
-            now_unix_seconds,
-        )?;
         if expected_key_id.is_nil() || self.key_id != expected_key_id {
             return Err(Error::Unauthorized);
         }
@@ -565,6 +574,11 @@ impl SignedRunnerCapability {
         ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, pinned_public_key)
             .verify(&message, &self.signature.decode()?)
             .map_err(|_| Error::Unauthorized)?;
+        self.claims.validate_for(
+            expected_audience,
+            expected_request_fingerprint,
+            now_unix_seconds,
+        )?;
         Ok(&self.claims)
     }
 }
@@ -710,7 +724,6 @@ impl SignedRunnerLeaseOperationGrant {
         expected: &RunnerLeaseOperationContext,
         now_unix_seconds: u64,
     ) -> Result<&RunnerLeaseOperationClaims> {
-        self.claims.validate_for(expected, now_unix_seconds)?;
         if expected_key_id.is_nil() || self.key_id != expected_key_id {
             return Err(Error::Unauthorized);
         }
@@ -718,6 +731,7 @@ impl SignedRunnerLeaseOperationGrant {
         ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, pinned_public_key)
             .verify(&message, &self.signature.decode()?)
             .map_err(|_| Error::Unauthorized)?;
+        self.claims.validate_for(expected, now_unix_seconds)?;
         Ok(&self.claims)
     }
 }
@@ -881,7 +895,12 @@ impl RunnerLease {
     ) -> Result<Self> {
         self.validate_shape()?;
         if self.state.is_active() && now_unix_seconds >= self.expires_at_unix_seconds {
-            return self.with_state(RunnerLeaseState::Expired);
+            return match command {
+                RunnerLeaseCommand::MarkRunning => Err(Error::Conflict),
+                RunnerLeaseCommand::Stop
+                | RunnerLeaseCommand::Revoke
+                | RunnerLeaseCommand::Expire => self.with_state(RunnerLeaseState::Expired),
+            };
         }
 
         let next = match (self.state, command) {
@@ -898,10 +917,7 @@ impl RunnerLease {
             }
             (RunnerLeaseState::Revoked, RunnerLeaseCommand::Revoke) => return Ok(self.clone()),
             (RunnerLeaseState::Pending | RunnerLeaseState::Running, RunnerLeaseCommand::Expire) => {
-                if now_unix_seconds < self.expires_at_unix_seconds {
-                    return Err(Error::Conflict);
-                }
-                RunnerLeaseState::Expired
+                return Err(Error::Conflict);
             }
             (RunnerLeaseState::Expired, RunnerLeaseCommand::Expire) => return Ok(self.clone()),
             (RunnerLeaseState::Expired, RunnerLeaseCommand::Stop | RunnerLeaseCommand::Revoke) => {
@@ -2093,8 +2109,13 @@ mod tests {
             .unwrap();
         assert_eq!(before_boundary.state, RunnerLeaseState::Running);
 
+        assert!(matches!(
+            lease.transition_at(RunnerLeaseCommand::MarkRunning, 400),
+            Err(Error::Conflict)
+        ));
+
         let at_boundary = lease
-            .transition_at(RunnerLeaseCommand::MarkRunning, 400)
+            .transition_at(RunnerLeaseCommand::Expire, 400)
             .unwrap();
         assert_eq!(at_boundary.state, RunnerLeaseState::Expired);
         assert_eq!(at_boundary.revision, lease.revision + 1);

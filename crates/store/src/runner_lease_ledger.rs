@@ -165,10 +165,17 @@ fn scope_for_task(tx: &Transaction<'_>, claims: &RunnerCapabilityClaims) -> Resu
     let route: botbook_core::routing::AgentRouteConfig =
         serde_json::from_str(&snapshot).map_err(storage)?;
     let selected = if route.links.is_empty() {
+        if route_index != 0 {
+            return Err(Error::Conflict);
+        }
         uuid(primary_profile)?
     } else {
         let index = usize::try_from(route_index).map_err(storage)?;
-        route.links.get(index).ok_or(Error::Conflict)?.profile_id
+        let link = route.links.get(index).ok_or(Error::Conflict)?;
+        if link.mode == botbook_core::routing::LinkMode::Never {
+            return Err(Error::Conflict);
+        }
+        link.profile_id
     };
     if selected != claims.profile_id {
         return Err(Error::Forbidden);
@@ -193,6 +200,63 @@ fn scope_for_task(tx: &Transaction<'_>, claims: &RunnerCapabilityClaims) -> Resu
 fn ensure_actor(tx: &Transaction<'_>, actor: &Principal) -> Result<()> {
     actor.admin()?;
     validate_actor(tx, actor)
+}
+
+pub(super) fn recover(tx: &Transaction<'_>) -> Result<()> {
+    let clock = now()?;
+    let mut stmt = tx
+        .prepare("SELECT lease_id FROM runner_lease_ledger WHERE state IN ('pending','running')")
+        .map_err(storage)?;
+    let lease_ids: Vec<String> = stmt
+        .query_map([], |r| r.get(0))
+        .map_err(storage)?
+        .map(|r| r.map_err(storage))
+        .collect::<Result<Vec<_>>>()?;
+    drop(stmt);
+    for lease_id in lease_ids {
+        let changed = tx
+            .execute(
+                "UPDATE runner_lease_ledger
+                 SET state='revoked',revision=revision+1,updated_at=MAX(updated_at,?1)
+                 WHERE lease_id=?2 AND state IN ('pending','running')",
+                params![clock, lease_id],
+            )
+            .map_err(storage)?;
+        if changed == 1 {
+            audit(tx, "daemon", "runner_lease.revoked", &lease_id)?;
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn revoke_active_for_task(tx: &Transaction<'_>, task_id: Uuid) -> Result<()> {
+    let clock = now()?;
+    let mut stmt = tx
+        .prepare(
+            "SELECT lease_id FROM runner_lease_ledger
+             WHERE task_id=?1 AND state IN ('pending','running')",
+        )
+        .map_err(storage)?;
+    let lease_ids: Vec<String> = stmt
+        .query_map([task_id.to_string()], |r| r.get(0))
+        .map_err(storage)?
+        .map(|r| r.map_err(storage))
+        .collect::<Result<Vec<_>>>()?;
+    drop(stmt);
+    for lease_id in lease_ids {
+        let changed = tx
+            .execute(
+                "UPDATE runner_lease_ledger
+                 SET state='revoked',revision=revision+1,updated_at=MAX(updated_at,?1)
+                 WHERE lease_id=?2 AND state IN ('pending','running')",
+                params![clock, lease_id],
+            )
+            .map_err(storage)?;
+        if changed == 1 {
+            audit(tx, "daemon", "runner_lease.revoked", &lease_id)?;
+        }
+    }
+    Ok(())
 }
 
 impl OrgStore {
@@ -276,7 +340,7 @@ impl OrgStore {
                 .transition_at(RunnerLeaseCommand::Expire, current_u64)?;
             let changed = tx
                 .execute(
-                    "UPDATE runner_lease_ledger SET state='expired',revision=?1,updated_at=?2
+                    "UPDATE runner_lease_ledger SET state='expired',revision=?1,updated_at=MAX(updated_at,?2)
                      WHERE lease_id=?3 AND revision=?4",
                     params![
                         i64::try_from(expired.revision).map_err(storage)?,
@@ -333,11 +397,28 @@ impl OrgStore {
         if before.lease.revision != expected_revision {
             return Err(Error::Conflict);
         }
+        if command == RunnerLeaseCommand::MarkRunning {
+            let attempt_running: bool = tx
+                .query_row(
+                    "SELECT EXISTS(
+                        SELECT 1 FROM tasks t
+                        JOIN execution_attempts a ON a.task_id=t.id
+                        WHERE t.id=?1 AND t.state='running'
+                          AND a.id=?2 AND a.state='running'
+                    )",
+                    params![before.task_id.to_string(), before.attempt_id.to_string()],
+                    |r| r.get(0),
+                )
+                .map_err(storage)?;
+            if !attempt_running {
+                return Err(Error::Conflict);
+            }
+        }
         let after = before.lease.transition_at(command, current_u64)?;
         if after != before.lease {
             let changed = tx
                 .execute(
-                    "UPDATE runner_lease_ledger SET state=?1,revision=?2,updated_at=?3
+                    "UPDATE runner_lease_ledger SET state=?1,revision=?2,updated_at=MAX(updated_at,?3)
                      WHERE lease_id=?4 AND revision=?5",
                     params![
                         state_key(after.state),
@@ -420,7 +501,7 @@ fn start_in_transaction(
                 .transition_at(RunnerLeaseCommand::Expire, now_unix_seconds)?;
             let changed = tx
                 .execute(
-                    "UPDATE runner_lease_ledger SET state='expired',revision=?1,updated_at=?2
+                    "UPDATE runner_lease_ledger SET state='expired',revision=?1,updated_at=MAX(updated_at,?2)
                      WHERE lease_id=?3 AND revision=?4",
                     params![
                         i64::try_from(expired.revision).map_err(storage)?,
@@ -452,6 +533,16 @@ fn start_in_transaction(
         )
         .map_err(storage)?;
     if jti_exists {
+        return Err(Error::Conflict);
+    }
+    let active_for_attempt: bool = tx
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM runner_lease_ledger WHERE attempt_id=?1 AND state IN ('pending','running'))",
+            [attempt_id.to_string()],
+            |r| r.get(0),
+        )
+        .map_err(storage)?;
+    if active_for_attempt {
         return Err(Error::Conflict);
     }
     let lease_id = Uuid::new_v4();

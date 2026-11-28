@@ -35,6 +35,9 @@ CREATE TABLE runner_lease_ledger (
     UNIQUE (organization_id,jti)
 );
 CREATE INDEX runner_lease_ledger_task ON runner_lease_ledger(task_id,created_at);
+CREATE UNIQUE INDEX runner_lease_ledger_attempt_active
+ON runner_lease_ledger(attempt_id)
+WHERE state IN ('pending','running');
 
 CREATE TRIGGER runner_lease_identity_immutable
 BEFORE UPDATE OF lease_id,organization_id,audience_id,task_id,attempt_id,profile_id,
@@ -42,6 +45,12 @@ BEFORE UPDATE OF lease_id,organization_id,audience_id,task_id,attempt_id,profile
 ON runner_lease_ledger
 BEGIN
     SELECT RAISE(ABORT,'immutable_runner_lease_identity');
+END;
+
+CREATE TRIGGER runner_lease_immutable_delete
+BEFORE DELETE ON runner_lease_ledger
+BEGIN
+    SELECT RAISE(ABORT,'immutable_runner_lease_delete');
 END;
 
 CREATE TRIGGER runner_lease_state_transition

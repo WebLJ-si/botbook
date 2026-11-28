@@ -192,10 +192,14 @@ fn validate_f3_migration_lineage(conn: &Connection, version: i64) -> Result<()> 
             "task_chat_question_provenance_immutable_delete",
         )?;
 
+    let runner_ledger = object(conn, "table", "runner_lease_ledger")?
+        && object(conn, "trigger", "runner_lease_state_transition")?;
+
     let compatible = match version {
         36 => result && !chat_marker && !delegation_marker && !task_questions,
         37 => result && chat && !delegation_marker && !task_questions,
         38 => result && chat && delegation && !task_questions,
+        40 => result && chat && delegation && task_questions && runner_ledger,
         _ => true,
     };
     if compatible {
@@ -209,7 +213,7 @@ fn private_dir(path: &Path) -> Result<()> {
     if let Ok(metadata) = fs::symlink_metadata(path)
         && !metadata.file_type().is_dir()
     {
-        return Err(Error::MigrationCompatibility);
+        return Err(Error::Storage);
     }
     fs::create_dir_all(path).map_err(storage)?;
     #[cfg(unix)]
@@ -387,6 +391,9 @@ impl OrgStore {
             .map_err(storage)?;
         if version > SCHEMA_VERSION {
             return Err(Error::MigrationCompatibility);
+        }
+        if version == SCHEMA_VERSION {
+            validate_f3_migration_lineage(&conn, version)?;
         }
         if version < SCHEMA_VERSION {
             let tx = conn
@@ -863,6 +870,7 @@ impl OrgStore {
             .map_err(storage)?;
         bus::recover(&tx)?;
         usage::recover(&tx)?;
+        runner_lease_ledger::recover(&tx)?;
         if n > 0 {
             audit(&tx, "daemon", "queue.recovered", &n.to_string())?;
         }
@@ -1124,6 +1132,7 @@ impl OrgStore {
                 &task.to_string(),
             )?;
             usage::finish(&tx, task, "failed")?;
+            runner_lease_ledger::revoke_active_for_task(&tx, task)?;
             event(&tx, task, "failed", "agent_bus_expired")?;
             tx.commit().map_err(storage)?;
             return Ok(());
@@ -1140,6 +1149,7 @@ impl OrgStore {
         }
         audit(&tx, "daemon", "task.completed", &task.to_string())?;
         usage::finish(&tx, task, "completed")?;
+        runner_lease_ledger::revoke_active_for_task(&tx, task)?;
         tx.execute("INSERT INTO session_messages(session_id,task_id,role,content) SELECT session_id,id,'assistant',?1 FROM tasks WHERE id=?2 AND session_id IS NOT NULL",params![output,task.to_string()]).map_err(storage)?;
         tx.execute("UPDATE sessions SET revision=revision+1 WHERE id=(SELECT session_id FROM tasks WHERE id=?1)",[task.to_string()]).map_err(storage)?;
         event(&tx, task, "answer", output)?;
@@ -1164,6 +1174,7 @@ impl OrgStore {
         }
         audit(&tx, "daemon", "task.profile_busy", &task.to_string())?;
         usage::finish(&tx, task, "deferred")?;
+        runner_lease_ledger::revoke_active_for_task(&tx, task)?;
         event(&tx, task, "waiting", "profile_busy")?;
         tx.commit().map_err(storage)
     }
@@ -1199,6 +1210,7 @@ impl OrgStore {
         }
         audit(&tx, "daemon", "task.route_deferred", &task.to_string())?;
         usage::finish(&tx, task, "deferred")?;
+        runner_lease_ledger::revoke_active_for_task(&tx, task)?;
         event(&tx, task, "waiting", "route_unavailable")?;
         tx.commit().map_err(storage)
     }
@@ -1220,6 +1232,7 @@ impl OrgStore {
         }
         audit(&tx, "daemon", "task.failed", &task.to_string())?;
         usage::finish(&tx, task, "failed")?;
+        runner_lease_ledger::revoke_active_for_task(&tx, task)?;
         event(&tx, task, "failed", &error.to_string())?;
         tx.commit().map_err(storage)
     }
@@ -1242,7 +1255,7 @@ impl OrgStore {
             .query_row("PRAGMA integrity_check", [], |r| r.get(0))
             .map_err(storage)?;
         if check != "ok" {
-            return Err(Error::MigrationCompatibility);
+            return Err(Error::Storage);
         }
         Ok(())
     }
