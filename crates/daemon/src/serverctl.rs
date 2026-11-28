@@ -42,29 +42,8 @@ struct TaskListOptions {
     limit: u16,
 }
 
-const MAX_SCRIPT_EVENT_DATA_BYTES: usize = 16 * 1024;
-
-fn script_event(mut event: Event) -> (serde_json::Value, bool) {
-    let data_truncated = if event.data.len() > MAX_SCRIPT_EVENT_DATA_BYTES {
-        let mut boundary = MAX_SCRIPT_EVENT_DATA_BYTES;
-        while !event.data.is_char_boundary(boundary) {
-            boundary -= 1;
-        }
-        event.data.truncate(boundary);
-        true
-    } else {
-        false
-    };
-    (
-        serde_json::json!({
-            "id": event.id,
-            "task_id": event.task_id,
-            "kind": event.kind,
-            "data": event.data,
-            "data_truncated": data_truncated,
-        }),
-        data_truncated,
-    )
+fn script_event(event: Event) -> (serde_json::Value, bool) {
+    botbook_daemon::mcp_stdio::format_bounded_event(event)
 }
 
 fn parse_task_list_options(args: &[&str]) -> Result<TaskListOptions, Error> {
@@ -187,6 +166,23 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         );
         return Ok(());
     }
+    if args.first().is_some_and(|arg| arg == "mcp-stdio") {
+        let values = args[1..].iter().map(String::as_str).collect::<Vec<_>>();
+        let options = botbook_daemon::mcp_stdio::parse_cli_options(&values)?;
+        let env_token = std::env::var_os("BOTBOOK_MCP_TOKEN")
+            .map(|raw| {
+                raw.into_string()
+                    .map(Secret::new)
+                    .map_err(|_| Error::InvalidInput)
+            })
+            .transpose()?;
+        let stdin = io::stdin();
+        let stdout = io::stdout();
+        let mut reader = stdin.lock();
+        let mut writer = stdout.lock();
+        botbook_daemon::mcp_stdio::run_stdio(&store, options, env_token, &mut reader, &mut writer)?;
+        return Ok(());
+    }
     match args
         .iter()
         .map(String::as_str)
@@ -260,6 +256,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod script_cli_tests {
     use super::*;
+    const MAX_SCRIPT_EVENT_DATA_BYTES: usize = botbook_daemon::mcp_stdio::MAX_MCP_EVENT_DATA_BYTES;
 
     #[test]
     fn task_list_cli_options_are_bounded_and_strict() {

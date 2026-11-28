@@ -54,6 +54,14 @@ if F4_GATE_REPO_ROOT="$temp/fixture" sh "$temp/fixture/scripts/gate-f4.sh" --che
 fi
 [ ! -e "$F4_FAKE_CARGO_MARKER" ]
 cp "$root/crates/daemon/src/lib.rs" "$temp/fixture/crates/daemon/src/lib.rs"
+sed 's/tool_request_rejects_more_than_eight_observations_before_serializing_history/openai_bounds_selector_removed/' \
+    "$root/crates/drivers/src/openai_endpoint.rs" > "$temp/fixture/crates/drivers/src/openai_endpoint.rs"
+if F4_GATE_REPO_ROOT="$temp/fixture" sh "$temp/fixture/scripts/gate-f4.sh" --check-only >/dev/null 2>&1; then
+    printf '%s\n' 'FAIL: missing OpenAI bounds selector unexpectedly passed preflight.' >&2
+    exit 1
+fi
+[ ! -e "$F4_FAKE_CARGO_MARKER" ]
+cp "$root/crates/drivers/src/openai_endpoint.rs" "$temp/fixture/crates/drivers/src/openai_endpoint.rs"
 sed 's/dashboard_refresh_streams_are_bounded_per_process/dashboard_refresh_selector_removed/' \
     "$root/crates/api/src/dashboard.rs" > "$temp/fixture/crates/api/src/dashboard.rs"
 if F4_GATE_REPO_ROOT="$temp/fixture" sh "$temp/fixture/scripts/gate-f4.sh" --check-only >/dev/null 2>&1; then

@@ -30,3 +30,13 @@ failures exit nonzero.
 This local helper does not start a server, execute task content, or add a remote
 listener. It does not replace the API's per-request authorization model for
 remote clients.
+
+## Read-only local MCP stdio server (`serverctl mcp-stdio`)
+
+`serverctl mcp-stdio [--org <org-id>] [--token-stdin]` runs a default-off,
+read-only MCP server over newline-delimited JSON-RPC 2.0 on stdin/stdout for
+local tools such as Claude Code and Codex. It authenticates using either
+`BOTBOOK_MCP_TOKEN` or `--token-stdin` (first stdin line, never as a CLI
+argument) and exposes only `list_tasks` and `list_task_events` using the same
+bounded metadata/event limits and visibility checks above. Write MCP tools and
+remote HTTP MCP transport remain unimplemented.

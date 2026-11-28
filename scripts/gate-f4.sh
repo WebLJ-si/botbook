@@ -6,8 +6,8 @@ usage() {
 Usage: scripts/gate-f4.sh [--help | --check-only]
 
 Compose the currently available F4 focused gates, including bounded script CLI,
-versioned agent skills, approval-gated schedules, signed webhook task flow, and
-content-free lifecycle logs, then run workspace verification.
+versioned agent skills, approval-gated schedules, signed webhook task flow,
+content-free lifecycle logs, and OpenAI endpoint bounds, then run workspace verification.
 This is an intentionally incomplete phase gate: unresolved F4 requirements are
 reported as NOT DONE and the full run exits 1 after successful verification.
 
@@ -45,6 +45,7 @@ run_preflights() {
     BOTBOOK_ROOT="$root" sh "$root/scripts/gate-f4-schedules.sh" --check-selectors || return 1
     BOTBOOK_ROOT="$root" sh "$root/scripts/gate-f4-webhook.sh" --check-selectors || return 1
     F4_AGENT_LOOPS_ROOT="$root" sh "$root/scripts/gate-f4-agent-loops.sh" --check-selectors || return 1
+    (cd "$root" && sh scripts/gate-f4-openai-bounds.sh --check-selectors) || return 1
     grep -Fq '## Gate-to-guide matrix' "$root/docs/spikes/f4-gate-composition.md" || return 1
     grep -Fq 'Full F4 status remains NOT DONE.' "$root/docs/spikes/f4-gate-composition.md" || return 1
     grep -Fq 'scripts/gate-f4.sh' "$root/docs/PROGRESS.md" || return 1
@@ -84,6 +85,7 @@ STRUCTURED_LOG_GATE_REPO_ROOT="$root" sh "$root/scripts/gate-f4-structured-logs.
 BOTBOOK_ROOT="$root" sh "$root/scripts/gate-f4-schedules.sh"
 BOTBOOK_ROOT="$root" sh "$root/scripts/gate-f4-webhook.sh"
 F4_AGENT_LOOPS_ROOT="$root" sh "$root/scripts/gate-f4-agent-loops.sh" --run
+(cd "$root" && sh scripts/gate-f4-openai-bounds.sh --run)
 (cd "$root" && sh scripts/check-core.sh)
 
 cat "$root/docs/spikes/f4-gate-composition.md"

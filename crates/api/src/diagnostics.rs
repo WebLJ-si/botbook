@@ -63,7 +63,7 @@ pub(super) async fn observe(
         RouteClass::Bridges
     } else if path.contains("/runtime") {
         RouteClass::Runtime
-    } else if path == "/health" {
+    } else if path == "/health" || path == "/livez" {
         RouteClass::Health
     } else {
         RouteClass::Other

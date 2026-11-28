@@ -296,6 +296,14 @@ async fn task_events(
     };
     Ok(Sse::new(stream).keep_alive(KeepAlive::default()))
 }
+#[utoipa::path(get,path="/livez",responses((status=200,description="Unauthenticated constant process liveness")))]
+async fn livez() -> (StatusCode, [(&'static str, &'static str); 1], Json<Value>) {
+    (
+        StatusCode::OK,
+        [("cache-control", "no-store")],
+        Json(json!({"status":"ok"})),
+    )
+}
 #[utoipa::path(get,path="/health",params(("X-Organization-ID"=Uuid,Header)),responses((status=200),(status=401),(status=403)),security(("bearer"=[])))]
 async fn health(
     State(state): State<ApiState>,
@@ -349,7 +357,7 @@ async fn spec(
     Ok(Json(openapi()))
 }
 #[derive(OpenApi)]
-#[openapi(paths(create_task,get_task,approve_task,task_events,dashboard::refresh_events,health,metrics,spec,identity::login,identity::list_tokens,identity::create_token,identity::rotate,identity::revoke,identity::logout,mfa::begin,mfa::confirm,mfa::disable,profiles::profiles,profiles::create_profile,profiles::agents,profiles::create_agent,profiles::rebind,profiles::consent,routes::read,routes::update,sessions::list,sessions::create,sessions::session,sessions::messages,sessions::send,sessions::summary,sessions::context,sessions::task_context,skills::list_agent_skills,skills::set_agent_skill,skills::delete_agent_skill,skills::task_skill_snapshots,channels::list,channels::create,channels::channel,channels::rotate,channels::enable,channels::deliveries,channels::resolve,approvals::reject,browser::me,browser::login,profile_runtime::capabilities,profile_runtime::status,connections::start,connections::view,connections::code,connections::cancel,collaboration::charter,collaboration::set_charter,collaboration::directory,collaboration::description,collaboration::departments,collaboration::create_department,collaboration::update_department,collaboration::department_members,collaboration::delete_department,collaboration::rooms,collaboration::create_room,collaboration::members,collaboration::messages,collaboration::post_message,collaboration::policy,collaboration::set_policy,collaboration::node,collaboration::bind_node,collaboration::bridges,collaboration::create_bridge,collaboration::enable_bridge,collaboration::consent,bridges::grant,bridges::revoke,bridges::receive,bridges::inbox,bridges::review,bridges::target,bridges::prepare,bridges::outbox,bridges::retry,bridges::reconcile,bridges::send,usage::profile,usage::agent,usage::planner,usage::inefficiency,usage::pricing,usage::set_pricing,usage::upload_artifact,usage::download_artifact,budgets::organization,budgets::update_organization,budgets::agent,budgets::update_agent,budgets::organization_usage,budgets::agent_usage,endpoints::endpoint,endpoints::configure,mail::list,mail::create,mail::status,mail::enable,mail::disable,mail::rotate_credential,mail::reset_cursor,task_list::list,diagnostics::list,diagnostics::issue,diagnostics::grants,diagnostics::revoke,diagnostics::configure,diagnostics::target,diagnostics::ingest,preferences::read,preferences::update,results::list_schemas,results::set_schema,results::agent_schemas,results::set_agent_schemas,results::records,collaboration::questions,collaboration::create_question,collaboration::answer_question,collaboration::lead_permissions,collaboration::set_lead_permissions,collaboration::revoke_lead_permissions,collaboration::scheduled_tasks,collaboration::create_scheduled_task,collaboration::set_scheduled_task_enabled,webhooks::list,webhooks::create,webhooks::enabled,webhooks::receive),components(schemas(CreateTask,Task,browser::BrowserIdentity,browser::BrowserActor,browser::BrowserOrganization,profile_runtime::RuntimeCapabilities,profile_runtime::ProfileRuntime,connections::Connection,connections::SubmitCode,skills::SetSkill,botbook_core::AgentSkill,botbook_core::TaskSkillSnapshot,botbook_core::SkillTrustBoundary,botbook_core::departments::Department,collaboration::CreateDepartment,collaboration::UpdateDepartment,collaboration::SetDepartmentMembers,collaboration::DeleteDepartment,botbook_core::budgets::TokenBudgetPolicy,botbook_core::budgets::SevenDayTokenUsage,botbook_core::budgets::WeeklyUsageWindow,botbook_core::budgets::ProfileUsagePattern,botbook_core::budgets::UsagePlannerSuggestion,botbook_core::inefficiency::InefficiencyReport,botbook_core::inefficiency::UsageOutcomeReport,botbook_core::inefficiency::AgentUsageOutcome,botbook_core::inefficiency::InefficiencySignal,usage::ArtifactUpload,usage::SetProfileTokenPricing,botbook_core::usage::ProfileTokenPricing,botbook_core::usage::TokenPriceRates,botbook_core::usage::TokenPriceSnapshot,botbook_core::AgentResultSchemaAssignment,botbook_core::ResultFieldType,botbook_core::ResultFieldDefinition,botbook_core::ResultSchemaDefinition,botbook_core::ResultSchema,botbook_core::ResultDocument,results::SetSchema,results::SetAgentSchemas,collaboration::AnswerChatQuestion,botbook_core::ChatQuestionSpec,botbook_core::ChatQuestion,botbook_core::ChatQuestionAnswer,botbook_core::ChatQuestionKind,botbook_core::ChatQuestionStatus,botbook_core::ChatQuestionPage,collaboration::SetLeadPermissions,collaboration::RevokeLeadPermissions,botbook_core::collaboration::LeadDelegationPermissions,mail::CreateMailRule,mail::EnableMailRule,mail::DisableMailRule,mail::RotateMailCredential,mail::ResetMailCursor,botbook_core::MailRuleView,botbook_core::MailTransport,botbook_core::ScheduledAgentTask,botbook_core::CreateScheduledAgentTask,botbook_core::SetScheduledAgentTaskEnabled,webhooks::CreateWebhook,webhooks::SetWebhookEnabled,webhooks::WebhookView,webhooks::WebhookAcceptedView,webhooks::WebhookPayload)),modifiers(&Security))]
+#[openapi(paths(create_task,get_task,approve_task,task_events,dashboard::refresh_events,livez,health,metrics,spec,identity::login,identity::list_tokens,identity::create_token,identity::rotate,identity::revoke,identity::logout,mfa::begin,mfa::confirm,mfa::disable,profiles::profiles,profiles::create_profile,profiles::agents,profiles::create_agent,profiles::rebind,profiles::consent,routes::read,routes::update,sessions::list,sessions::create,sessions::session,sessions::messages,sessions::send,sessions::summary,sessions::context,sessions::task_context,skills::list_agent_skills,skills::set_agent_skill,skills::delete_agent_skill,skills::task_skill_snapshots,channels::list,channels::create,channels::channel,channels::rotate,channels::enable,channels::deliveries,channels::resolve,approvals::reject,browser::me,browser::login,profile_runtime::capabilities,profile_runtime::status,connections::start,connections::view,connections::code,connections::cancel,collaboration::charter,collaboration::set_charter,collaboration::directory,collaboration::description,collaboration::departments,collaboration::create_department,collaboration::update_department,collaboration::department_members,collaboration::delete_department,collaboration::rooms,collaboration::create_room,collaboration::members,collaboration::messages,collaboration::post_message,collaboration::policy,collaboration::set_policy,collaboration::node,collaboration::bind_node,collaboration::bridges,collaboration::create_bridge,collaboration::enable_bridge,collaboration::consent,bridges::grant,bridges::revoke,bridges::receive,bridges::inbox,bridges::review,bridges::target,bridges::prepare,bridges::outbox,bridges::retry,bridges::reconcile,bridges::send,usage::profile,usage::agent,usage::planner,usage::inefficiency,usage::pricing,usage::set_pricing,usage::upload_artifact,usage::download_artifact,budgets::organization,budgets::update_organization,budgets::agent,budgets::update_agent,budgets::organization_usage,budgets::agent_usage,endpoints::endpoint,endpoints::configure,mail::list,mail::create,mail::status,mail::enable,mail::disable,mail::rotate_credential,mail::reset_cursor,task_list::list,diagnostics::list,diagnostics::issue,diagnostics::grants,diagnostics::revoke,diagnostics::configure,diagnostics::target,diagnostics::ingest,preferences::read,preferences::update,results::list_schemas,results::set_schema,results::agent_schemas,results::set_agent_schemas,results::records,collaboration::questions,collaboration::create_question,collaboration::answer_question,collaboration::lead_permissions,collaboration::set_lead_permissions,collaboration::revoke_lead_permissions,collaboration::scheduled_tasks,collaboration::create_scheduled_task,collaboration::set_scheduled_task_enabled,webhooks::list,webhooks::create,webhooks::enabled,webhooks::receive),components(schemas(CreateTask,Task,browser::BrowserIdentity,browser::BrowserActor,browser::BrowserOrganization,profile_runtime::RuntimeCapabilities,profile_runtime::ProfileRuntime,connections::Connection,connections::SubmitCode,skills::SetSkill,botbook_core::AgentSkill,botbook_core::TaskSkillSnapshot,botbook_core::SkillTrustBoundary,botbook_core::departments::Department,collaboration::CreateDepartment,collaboration::UpdateDepartment,collaboration::SetDepartmentMembers,collaboration::DeleteDepartment,botbook_core::budgets::TokenBudgetPolicy,botbook_core::budgets::SevenDayTokenUsage,botbook_core::budgets::WeeklyUsageWindow,botbook_core::budgets::ProfileUsagePattern,botbook_core::budgets::UsagePlannerSuggestion,botbook_core::inefficiency::InefficiencyReport,botbook_core::inefficiency::UsageOutcomeReport,botbook_core::inefficiency::AgentUsageOutcome,botbook_core::inefficiency::InefficiencySignal,usage::ArtifactUpload,usage::SetProfileTokenPricing,botbook_core::usage::ProfileTokenPricing,botbook_core::usage::TokenPriceRates,botbook_core::usage::TokenPriceSnapshot,botbook_core::AgentResultSchemaAssignment,botbook_core::ResultFieldType,botbook_core::ResultFieldDefinition,botbook_core::ResultSchemaDefinition,botbook_core::ResultSchema,botbook_core::ResultDocument,results::SetSchema,results::SetAgentSchemas,collaboration::AnswerChatQuestion,botbook_core::ChatQuestionSpec,botbook_core::ChatQuestion,botbook_core::ChatQuestionAnswer,botbook_core::ChatQuestionKind,botbook_core::ChatQuestionStatus,botbook_core::ChatQuestionPage,collaboration::SetLeadPermissions,collaboration::RevokeLeadPermissions,botbook_core::collaboration::LeadDelegationPermissions,mail::CreateMailRule,mail::EnableMailRule,mail::DisableMailRule,mail::RotateMailCredential,mail::ResetMailCursor,botbook_core::MailRuleView,botbook_core::MailTransport,botbook_core::ScheduledAgentTask,botbook_core::CreateScheduledAgentTask,botbook_core::SetScheduledAgentTaskEnabled,webhooks::CreateWebhook,webhooks::SetWebhookEnabled,webhooks::WebhookView,webhooks::WebhookAcceptedView,webhooks::WebhookPayload)),modifiers(&Security))]
 struct ApiDoc;
 struct Security;
 impl utoipa::Modify for Security {
@@ -411,6 +419,7 @@ pub fn router_with_services(
         .merge(skills::router())
         .merge(webhooks::router())
         .merge(dashboard::router())
+        .route("/livez", get(livez))
         .route("/health", get(health))
         .route("/metrics", get(metrics))
         .route("/v1/orgs/{org}/openapi.json", get(spec))
@@ -714,5 +723,78 @@ mod tests {
         assert_eq!(body.matches("botbook_http_requests_total{").count(), 48);
         assert_eq!(body.matches("duration_seconds_bucket{").count(), 12);
         assert!(openapi()["paths"]["/metrics"]["get"].is_object());
+    }
+
+    #[tokio::test]
+    async fn livez_is_unauthenticated_and_returns_ok_without_touching_health() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::new(directory.path()).unwrap();
+        let (org, owner) = store
+            .bootstrap(
+                "Livez",
+                "owner",
+                &Secret::new("livez owner password".into()),
+            )
+            .unwrap();
+        let app = router(store);
+
+        let livez_response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/livez")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(livez_response.status(), StatusCode::OK);
+        assert_eq!(
+            livez_response.headers().get("cache-control").unwrap(),
+            "no-store"
+        );
+        let livez_body: Value =
+            serde_json::from_slice(&to_bytes(livez_response.into_body(), 4096).await.unwrap())
+                .unwrap();
+        assert_eq!(livez_body, json!({"status":"ok"}));
+
+        let unauthenticated_health = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/health")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(unauthenticated_health.status(), StatusCode::UNAUTHORIZED);
+
+        let authenticated_health = app
+            .oneshot(
+                Request::builder()
+                    .uri("/health")
+                    .header("authorization", format!("Bearer {}", owner.expose()))
+                    .header("x-organization-id", org.to_string())
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(authenticated_health.status(), StatusCode::OK);
+        let health_body: Value = serde_json::from_slice(
+            &to_bytes(authenticated_health.into_body(), 4096)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            health_body,
+            json!({"status":"ok","driver":"mock","production_ready":false})
+        );
+
+        let livez_spec = &openapi()["paths"]["/livez"]["get"];
+        assert!(livez_spec.is_object());
+        assert!(livez_spec.get("security").is_none());
     }
 }

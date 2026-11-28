@@ -4,6 +4,7 @@ All tenant routes require `Authorization: Bearer <token>` and operate on the dat
 
 | Method | Path | Policy |
 |---|---|---|
+| GET | `/livez` | Unauthenticated constant process liveness (`200 OK {"status":"ok"}`); opens no organization store and does not report readiness |
 | GET | `/health` | Bearer token + X-Organization-ID header; non-guest read; reports mock/non-production |
 | GET | `/metrics` | Server-owner bearer token + X-Organization-ID; process-wide fixed method/status counters and uptime; no route or tenant labels |
 | GET | `/v1/orgs/{org}/openapi.json` | Authenticated, non-guest read |

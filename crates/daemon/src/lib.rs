@@ -87,6 +87,7 @@ pub mod collaboration_worker;
 pub mod diagnostic_worker;
 pub mod lifecycle_log;
 pub mod mailbox_worker;
+pub mod mcp_stdio;
 
 /// Install in executable entry points only. Never format a panic's untrusted payload.
 pub fn install_panic_diagnostics(store: &Store) {
