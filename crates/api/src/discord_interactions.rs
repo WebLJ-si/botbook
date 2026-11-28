@@ -1,4 +1,4 @@
-//! Default-off, bounded Discord interaction ingress. No task or store operation is performed.
+//! Default-off, bounded Discord interaction ingress: PING and bounded guild command candidate decoding returning 501 without persistence or dispatch.
 use super::ApiState;
 use axum::{
     Router,
@@ -10,12 +10,242 @@ use axum::{
 };
 use botbook_core::Error;
 use ring::signature::{ED25519, UnparsedPublicKey};
+use serde::de::{self, MapAccess, SeqAccess, Visitor};
+use serde::{Deserialize, Deserializer};
 use serde_json::Value;
+use std::{collections::HashSet, fmt};
 
 pub(super) const ROUTE: &str = "/v1/discord/interactions";
 const MAX_BODY_BYTES: usize = 64 * 1024;
 const MAX_TIMESTAMP_SKEW_SECONDS: u64 = 300;
 const MAX_TIMESTAMP_DIGITS: usize = 20;
+const MAX_COMMAND_OPTIONS: usize = 25;
+const MAX_INTERACTION_NAME_CHARS: usize = 32;
+const MAX_OPTION_VALUE_UTF16_UNITS: usize = 6_000;
+
+/// JSON value parser that rejects repeated object keys before fields can be selected.
+struct UniqueJson(Value);
+
+impl<'de> Deserialize<'de> for UniqueJson {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        deserializer.deserialize_any(UniqueJsonVisitor)
+    }
+}
+
+struct UniqueJsonVisitor;
+
+impl<'de> Visitor<'de> for UniqueJsonVisitor {
+    type Value = UniqueJson;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("a JSON value without duplicate object keys")
+    }
+
+    fn visit_bool<E>(self, value: bool) -> Result<Self::Value, E> {
+        Ok(UniqueJson(Value::Bool(value)))
+    }
+
+    fn visit_i64<E>(self, value: i64) -> Result<Self::Value, E> {
+        Ok(UniqueJson(Value::Number(value.into())))
+    }
+
+    fn visit_u64<E>(self, value: u64) -> Result<Self::Value, E> {
+        Ok(UniqueJson(Value::Number(value.into())))
+    }
+
+    fn visit_f64<E>(self, value: f64) -> Result<Self::Value, E>
+    where
+        E: de::Error,
+    {
+        serde_json::Number::from_f64(value)
+            .map(Value::Number)
+            .map(UniqueJson)
+            .ok_or_else(|| E::custom("non-finite JSON number"))
+    }
+
+    fn visit_str<E>(self, value: &str) -> Result<Self::Value, E> {
+        Ok(UniqueJson(Value::String(value.to_owned())))
+    }
+
+    fn visit_string<E>(self, value: String) -> Result<Self::Value, E> {
+        Ok(UniqueJson(Value::String(value)))
+    }
+
+    fn visit_unit<E>(self) -> Result<Self::Value, E> {
+        Ok(UniqueJson(Value::Null))
+    }
+
+    fn visit_none<E>(self) -> Result<Self::Value, E> {
+        Ok(UniqueJson(Value::Null))
+    }
+
+    fn visit_seq<A>(self, mut sequence: A) -> Result<Self::Value, A::Error>
+    where
+        A: SeqAccess<'de>,
+    {
+        let mut values = Vec::with_capacity(sequence.size_hint().unwrap_or(0).min(64));
+        while let Some(UniqueJson(value)) = sequence.next_element()? {
+            values.push(value);
+        }
+        Ok(UniqueJson(Value::Array(values)))
+    }
+
+    fn visit_map<A>(self, mut object: A) -> Result<Self::Value, A::Error>
+    where
+        A: MapAccess<'de>,
+    {
+        let mut values = serde_json::Map::new();
+        let mut keys = HashSet::new();
+        while let Some(key) = object.next_key::<String>()? {
+            if !keys.insert(key.clone()) {
+                return Err(de::Error::custom("duplicate JSON object key"));
+            }
+            let UniqueJson(value) = object.next_value()?;
+            values.insert(key, value);
+        }
+        Ok(UniqueJson(Value::Object(values)))
+    }
+}
+
+fn parse_unique_json(body: &[u8]) -> serde_json::Result<Value> {
+    serde_json::from_slice::<UniqueJson>(body).map(|UniqueJson(value)| value)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct DiscordSnowflake(String);
+
+impl DiscordSnowflake {
+    fn parse(value: &Value) -> Option<Self> {
+        let value = value.as_str()?;
+        if value.is_empty()
+            || value.len() > 20
+            || (value.len() > 1 && value.starts_with('0'))
+            || !value.bytes().all(|byte| byte.is_ascii_digit())
+        {
+            return None;
+        }
+        let numeric = value.parse::<u64>().ok()?;
+        (numeric > 0).then(|| Self(value.to_owned()))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct DiscordCommandOption {
+    name: String,
+    value: String,
+}
+
+/// Bounded, untrusted data extracted from a signature-verified guild slash command.
+/// It contains no Botbook principal, organization, task, or authorization decision.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct DiscordCommandCandidate {
+    application_id: DiscordSnowflake,
+    guild_id: DiscordSnowflake,
+    channel_id: DiscordSnowflake,
+    interaction_id: DiscordSnowflake,
+    command_id: DiscordSnowflake,
+    user_id: DiscordSnowflake,
+    command_name: String,
+    options: Vec<DiscordCommandOption>,
+}
+
+fn object_field<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
+    value.as_object()?.get(key)
+}
+
+fn required_snowflake(value: &Value, key: &str) -> botbook_core::Result<DiscordSnowflake> {
+    object_field(value, key)
+        .and_then(DiscordSnowflake::parse)
+        .ok_or(Error::InvalidInput)
+}
+
+fn valid_interaction_name(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    (1..=MAX_INTERACTION_NAME_CHARS).contains(&bytes.len())
+        && bytes.iter().all(|byte| {
+            byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(*byte, b'_' | b'-')
+        })
+}
+
+fn decode_command_option(value: &Value) -> botbook_core::Result<DiscordCommandOption> {
+    let option_type = object_field(value, "type").and_then(Value::as_u64);
+    let name = object_field(value, "name").and_then(Value::as_str);
+    let text = object_field(value, "value").and_then(Value::as_str);
+    if option_type != Some(3)
+        || object_field(value, "options").is_some()
+        || !name.is_some_and(valid_interaction_name)
+        || !text.is_some_and(|text| text.encode_utf16().count() <= MAX_OPTION_VALUE_UTF16_UNITS)
+    {
+        return Err(Error::InvalidInput);
+    }
+    Ok(DiscordCommandOption {
+        name: name.ok_or(Error::InvalidInput)?.to_owned(),
+        value: text.ok_or(Error::InvalidInput)?.to_owned(),
+    })
+}
+
+fn decode_command_candidate(value: &Value) -> botbook_core::Result<DiscordCommandCandidate> {
+    if object_field(value, "type").and_then(Value::as_u64) != Some(2)
+        || object_field(value, "version").and_then(Value::as_u64) != Some(1)
+    {
+        return Err(Error::InvalidInput);
+    }
+    if object_field(value, "context").is_some_and(|context| context.as_u64() != Some(0)) {
+        return Err(Error::InvalidInput);
+    }
+
+    let application_id = required_snowflake(value, "application_id")?;
+    let guild_id = required_snowflake(value, "guild_id")?;
+    let channel_id = required_snowflake(value, "channel_id")?;
+    let interaction_id = required_snowflake(value, "id")?;
+    let member = object_field(value, "member").ok_or(Error::InvalidInput)?;
+    let member_user = object_field(member, "user").ok_or(Error::InvalidInput)?;
+    let user_id = required_snowflake(member_user, "id")?;
+    let data = object_field(value, "data").ok_or(Error::InvalidInput)?;
+    let command_id = required_snowflake(data, "id")?;
+    if object_field(data, "type").and_then(Value::as_u64) != Some(1) {
+        return Err(Error::InvalidInput);
+    }
+    if let Some(registration_guild) = object_field(data, "guild_id")
+        && DiscordSnowflake::parse(registration_guild).as_ref() != Some(&guild_id)
+    {
+        return Err(Error::InvalidInput);
+    }
+    let command_name = object_field(data, "name")
+        .and_then(Value::as_str)
+        .filter(|name| valid_interaction_name(name))
+        .ok_or(Error::InvalidInput)?
+        .to_owned();
+    let mut options = Vec::new();
+    let mut option_names = HashSet::new();
+    if let Some(raw_options) = object_field(data, "options") {
+        let raw_options = raw_options.as_array().ok_or(Error::InvalidInput)?;
+        if raw_options.len() > MAX_COMMAND_OPTIONS {
+            return Err(Error::InvalidInput);
+        }
+        options.reserve(raw_options.len());
+        for raw_option in raw_options {
+            let option = decode_command_option(raw_option)?;
+            if !option_names.insert(option.name.clone()) {
+                return Err(Error::InvalidInput);
+            }
+            options.push(option);
+        }
+    }
+    Ok(DiscordCommandCandidate {
+        application_id,
+        guild_id,
+        channel_id,
+        interaction_id,
+        command_id,
+        user_id,
+        command_name,
+        options,
+    })
+}
 
 #[derive(Clone)]
 pub struct DiscordApplicationKey([u8; 32]);
@@ -156,18 +386,24 @@ async fn receive(State(state): State<ApiState>, request: Request<Body>) -> Respo
     if !verify_signature(&key, &timestamp, &signature, &body) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    let Ok(value) = serde_json::from_slice::<Value>(&body) else {
+    let Ok(value) = parse_unique_json(&body) else {
         return StatusCode::BAD_REQUEST.into_response();
     };
-    if value.get("type").and_then(Value::as_u64) != Some(1) {
-        return StatusCode::NOT_IMPLEMENTED.into_response();
+    match value.get("type").and_then(Value::as_u64) {
+        Some(1) => (
+            StatusCode::OK,
+            [(header::CONTENT_TYPE, "application/json")],
+            axum::Json(serde_json::json!({ "type": 1 })),
+        )
+            .into_response(),
+        Some(2) => {
+            if decode_command_candidate(&value).is_err() {
+                return StatusCode::BAD_REQUEST.into_response();
+            }
+            StatusCode::NOT_IMPLEMENTED.into_response()
+        }
+        _ => StatusCode::NOT_IMPLEMENTED.into_response(),
     }
-    (
-        StatusCode::OK,
-        [(header::CONTENT_TYPE, "application/json")],
-        axum::Json(serde_json::json!({ "type": 1 })),
-    )
-        .into_response()
 }
 
 #[cfg(test)]
@@ -206,6 +442,14 @@ mod tests {
             .unwrap()
     }
 
+    fn valid_command_body() -> Vec<u8> {
+        br#"{"type":2,"version":1,"id":"1001","application_id":"2002","guild_id":"3003","channel_id":"4004","context":0,"member":{"user":{"id":"5005","username":"member"},"permissions":"0","roles":["6006"]},"data":{"id":"7007","name":"task","type":1,"options":[{"type":3,"name":"text","value":"hello"}]}}"#.to_vec()
+    }
+
+    fn valid_command_value() -> Value {
+        serde_json::from_slice(&valid_command_body()).unwrap()
+    }
+
     fn hex_encode(bytes: &[u8]) -> String {
         const DIGITS: &[u8; 16] = b"0123456789abcdef";
         let mut out = String::with_capacity(bytes.len() * 2);
@@ -231,7 +475,7 @@ mod tests {
         store: &botbook_store::Store,
         org: botbook_core::Uuid,
         token: &Secret,
-    ) -> (usize, usize) {
+    ) -> (usize, usize, usize) {
         let diagnostics = store.diagnostics().page(None, 100).unwrap().events.len();
         let database = store.open(org).unwrap();
         let actor = database.authenticate(token).unwrap();
@@ -240,7 +484,8 @@ mod tests {
             .unwrap()
             .tasks
             .len();
-        (tasks, diagnostics)
+        let audit_entries = database.verify_audit().unwrap();
+        (tasks, diagnostics, audit_entries)
     }
 
     #[test]
@@ -466,7 +711,7 @@ mod tests {
         let (key, pair) = key_pair();
         let app = app(store.clone(), Some(key));
         let before = task_and_diagnostic_counts(&store, org, &token);
-        let non_ping = signed_request(&pair, &now().to_string(), br#"{"type":2}"#);
+        let non_ping = signed_request(&pair, &now().to_string(), br#"{"type":3}"#);
         assert_eq!(
             send(app.clone(), non_ping).await.status(),
             StatusCode::NOT_IMPLEMENTED
@@ -474,5 +719,215 @@ mod tests {
         let malformed = signed_request(&pair, &now().to_string(), b"{");
         assert_eq!(send(app, malformed).await.status(), StatusCode::BAD_REQUEST);
         assert_eq!(task_and_diagnostic_counts(&store, org, &token), before);
+    }
+
+    #[test]
+    fn command_candidate_decoder_returns_typed_bounded_values() {
+        let payload = parse_unique_json(&valid_command_body()).unwrap();
+        let candidate = decode_command_candidate(&payload).unwrap();
+        assert_eq!(candidate.application_id.0, "2002");
+        assert_eq!(candidate.guild_id.0, "3003");
+        assert_eq!(candidate.channel_id.0, "4004");
+        assert_eq!(candidate.interaction_id.0, "1001");
+        assert_eq!(candidate.command_id.0, "7007");
+        assert_eq!(candidate.user_id.0, "5005");
+        assert_eq!(candidate.command_name, "task");
+        assert_eq!(
+            candidate.options,
+            vec![DiscordCommandOption {
+                name: "text".into(),
+                value: "hello".into(),
+            }]
+        );
+
+        let mut boundary = valid_command_value();
+        boundary["application_id"] = serde_json::json!("18446744073709551615");
+        boundary.as_object_mut().unwrap().remove("context");
+        boundary["data"]["options"][0]["value"] = serde_json::json!("😀".repeat(3_000));
+        let boundary = decode_command_candidate(&boundary).unwrap();
+        assert_eq!(boundary.application_id.0, "18446744073709551615");
+        assert_eq!(boundary.options[0].value.encode_utf16().count(), 6_000);
+    }
+
+    #[tokio::test]
+    async fn valid_signed_command_returns_candidate_without_persistent_side_effects() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = botbook_store::Store::new(directory.path()).unwrap();
+        let (org, token) = store
+            .bootstrap(
+                "Discord",
+                "owner",
+                &Secret::new("owner test password".into()),
+            )
+            .unwrap();
+        let (key, pair) = key_pair();
+        let app = app(store.clone(), Some(key));
+        let before = task_and_diagnostic_counts(&store, org, &token);
+        let response = send(
+            app,
+            signed_request(&pair, &now().to_string(), &valid_command_body()),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::NOT_IMPLEMENTED);
+        assert!(
+            to_bytes(response.into_body(), 128)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(task_and_diagnostic_counts(&store, org, &token), before);
+    }
+
+    #[tokio::test]
+    async fn signed_malformed_command_shapes_fail_without_store_writes() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = botbook_store::Store::new(directory.path()).unwrap();
+        let (org, token) = store
+            .bootstrap(
+                "Discord",
+                "owner",
+                &Secret::new("owner test password".into()),
+            )
+            .unwrap();
+        let (key, pair) = key_pair();
+        let app = app(store.clone(), Some(key));
+        let before = task_and_diagnostic_counts(&store, org, &token);
+        let mut malformed = Vec::new();
+
+        let mut payload = valid_command_value();
+        payload.as_object_mut().unwrap().remove("member");
+        malformed.push(serde_json::to_vec(&payload).unwrap());
+
+        let mut payload = valid_command_value();
+        payload["member"]["user"]
+            .as_object_mut()
+            .unwrap()
+            .remove("id");
+        malformed.push(serde_json::to_vec(&payload).unwrap());
+
+        let mut payload = valid_command_value();
+        payload["context"] = serde_json::json!(2);
+        malformed.push(serde_json::to_vec(&payload).unwrap());
+
+        let mut payload = valid_command_value();
+        payload["version"] = serde_json::json!(2);
+        malformed.push(serde_json::to_vec(&payload).unwrap());
+
+        let mut payload = valid_command_value();
+        payload["data"]["type"] = serde_json::json!(2);
+        malformed.push(serde_json::to_vec(&payload).unwrap());
+
+        let mut payload = valid_command_value();
+        payload["data"]["guild_id"] = serde_json::json!("8008");
+        malformed.push(serde_json::to_vec(&payload).unwrap());
+
+        for invalid_id in ["01", "0", "１２", "18446744073709551616"] {
+            let mut payload = valid_command_value();
+            payload["guild_id"] = serde_json::json!(invalid_id);
+            malformed.push(serde_json::to_vec(&payload).unwrap());
+        }
+        let mut payload = valid_command_value();
+        payload["application_id"] = serde_json::json!(2002);
+        malformed.push(serde_json::to_vec(&payload).unwrap());
+
+        let mut payload = valid_command_value();
+        payload["data"]["name"] = serde_json::json!("x".repeat(33));
+        malformed.push(serde_json::to_vec(&payload).unwrap());
+
+        let mut payload = valid_command_value();
+        payload["data"]["name"] = serde_json::json!("café");
+        malformed.push(serde_json::to_vec(&payload).unwrap());
+
+        let mut payload = valid_command_value();
+        payload["data"]["options"][0]["options"] = serde_json::json!([]);
+        malformed.push(serde_json::to_vec(&payload).unwrap());
+
+        let mut payload = valid_command_value();
+        payload["data"]["options"][0]["value"] = serde_json::json!("😀".repeat(3_001));
+        malformed.push(serde_json::to_vec(&payload).unwrap());
+
+        let mut payload = valid_command_value();
+        payload["data"]["options"][0]["type"] = serde_json::json!(4);
+        malformed.push(serde_json::to_vec(&payload).unwrap());
+
+        let mut payload = valid_command_value();
+        payload["data"]["options"][0]["value"] = serde_json::json!(true);
+        malformed.push(serde_json::to_vec(&payload).unwrap());
+
+        let mut payload = valid_command_value();
+        payload["data"]["options"] = serde_json::json!(
+            (0..=MAX_COMMAND_OPTIONS)
+                .map(|index| {
+                    serde_json::json!({"type":3,"name":format!("opt{index}"),"value":"x"})
+                })
+                .collect::<Vec<_>>()
+        );
+        malformed.push(serde_json::to_vec(&payload).unwrap());
+
+        let mut payload = valid_command_value();
+        payload["data"]["options"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!({
+                "type":3,"name":"text","value":"second"
+            }));
+        malformed.push(serde_json::to_vec(&payload).unwrap());
+
+        let mut deep = vec![b'['; 160];
+        deep.extend_from_slice(br#"{"type":2}"#);
+        deep.extend(std::iter::repeat_n(b']', 160));
+        malformed.push(deep);
+        malformed.push(vec![0xff]);
+
+        for body in malformed {
+            assert_eq!(
+                send(
+                    app.clone(),
+                    signed_request(&pair, &now().to_string(), &body),
+                )
+                .await
+                .status(),
+                StatusCode::BAD_REQUEST
+            );
+            assert_eq!(task_and_diagnostic_counts(&store, org, &token), before);
+        }
+    }
+
+    #[tokio::test]
+    async fn signed_duplicate_json_keys_fail_without_store_writes() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = botbook_store::Store::new(directory.path()).unwrap();
+        let (org, token) = store
+            .bootstrap(
+                "Discord",
+                "owner",
+                &Secret::new("owner test password".into()),
+            )
+            .unwrap();
+        let (key, pair) = key_pair();
+        let app = app(store.clone(), Some(key));
+        let before = task_and_diagnostic_counts(&store, org, &token);
+        let valid = String::from_utf8(valid_command_body()).unwrap();
+        let prefix = "{\"type\":2,";
+        let escaped_duplicate = format!("{prefix}\"\\u0074ype\":2,{}", &valid[prefix.len()..]);
+        let nested_duplicate = valid.replace(
+            "\"value\":\"hello\"",
+            "\"value\":\"hello\",\"value\":\"overwritten\"",
+        );
+        for body in [
+            escaped_duplicate.into_bytes(),
+            nested_duplicate.into_bytes(),
+        ] {
+            assert_eq!(
+                send(
+                    app.clone(),
+                    signed_request(&pair, &now().to_string(), &body),
+                )
+                .await
+                .status(),
+                StatusCode::BAD_REQUEST
+            );
+            assert_eq!(task_and_diagnostic_counts(&store, org, &token), before);
+        }
     }
 }

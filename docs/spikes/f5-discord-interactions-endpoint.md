@@ -1,8 +1,10 @@
-# F5 Discord interaction PING endpoint
+# F5 Discord interaction endpoint (PING and bounded command candidate ingress)
 
-Status: bounded, default-off PING ingress implemented and verified. Commands,
-task dispatch and a publicly reachable Discord endpoint remain NOT DONE /
-COULD NOT TEST.
+Status: bounded, default-off PING ingress and signed, side-effect-free guild
+chat-input command candidate decoding (returning `501` without persistence or
+dispatch) are implemented and locally verified. Command authorization,
+dispatch, replay persistence and a publicly reachable Discord endpoint remain
+NOT DONE / COULD NOT TEST.
 
 ## Contract
 
@@ -22,13 +24,23 @@ body reader caps raw data at 64 KiB before JSON parsing; a valid declared
 streaming body reader also enforces the cap if length is absent. The Ed25519 signature
 is checked using the configured public key over the exact timestamp bytes
 followed by the exact raw body bytes. Only after a valid signature does the
-handler parse enough JSON to recognize integer `type: 1`. It returns only
-`{"type":1}` (PONG); valid non-PING interactions get `501`, malformed signed
-JSON gets `400`, bad/missing/stale signature data gets `401`, and oversized
-bodies get `413`. It never echoes request fields, logs request payloads, creates
-tasks, calls a provider, accesses a bot token, or performs application database
-operations. The global HTTP failure diagnostic middleware explicitly skips
-this path so unauthenticated failures also have no diagnostic DB writes.
+handler parse JSON with duplicate-key rejection. It returns only `{"type":1}`
+(PONG) for PING. A type-2 application command is decoded as a candidate only
+when it is version 1, guild-scoped, chat-input, has canonical decimal-string
+snowflakes and a guild `member.user.id`, and contains at most 25 unique flat
+string options. Command and option names use a bounded lowercase ASCII subset;
+option strings are limited to 6,000 UTF-16 code units. An optional supplied
+interaction context must be GUILD, and an optional command-registration guild
+ID must match the interaction guild. Candidate decoding carries external IDs
+and bounded text only; it does not establish an app/org binding, authorization,
+command allowlist, or task destination. Valid candidates still receive `501`
+because dispatch is unimplemented. Malformed signed JSON or command shapes get
+`400`, unsupported interaction types get `501`, bad/missing/stale signature data
+gets `401`, and oversized bodies get `413`. The route does not echo request
+fields, log payloads, create tasks, call a provider, access a bot token, or
+perform application database operations. The global HTTP failure diagnostic
+middleware explicitly skips this path so unauthenticated failures also have no
+diagnostic DB writes.
 
 The API uses the already-locked workspace `ring 0.17.14` Ed25519 verifier. The
 only new runtime configuration is a public verification key, not a bot token.
@@ -47,17 +59,24 @@ public listener, proxy configuration, TLS termination, rate limit, or durable
 interaction replay ledger. A deployer still needs a reviewed secure public
 ingress path. The timestamp bound prevents old captures but does not deduplicate
 valid requests inside the window; this is acceptable only for the side-effect
-free PING response. Any future commands need durable interaction-ID/digest
-claims before dispatch and separate authorization/tenant binding.
+free PING response. Candidate decoding is not command authorization. Q12 must
+select the exact command/option schema and allowlist, guild/app-to-organization
+binding, user and role policy, destination, replay/idempotency ledger and crash
+recovery, and the initial/follow-up response contract before any task dispatch
+or durable write is implemented.
 
-`sh scripts/gate-f5-discord-interactions.sh --check-only` verifies all eight
-focused API selectors without Cargo. `--run` passed those selectors. Tests use
-a deterministic in-memory Ed25519 key and assert PONG output, default-off
-behavior, strict key/header parsing, exact signed bytes, stale timestamp denial,
-size bounds, malformed JSON/signature order, unsupported interaction rejection,
-no task creation, and no diagnostic events. Final checks passed:
-`cargo fmt --all -- --check`, workspace Clippy (`-D warnings`),
-`cargo test --workspace`, `cargo deny check`, this focused gate, and
-`scripts/gate-f3.sh` including its process smokes. Cargo deny emitted existing
-duplicate-crate and unmatched-license warnings; advisories, bans, licenses and
-sources passed.
+## Verification
+
+`sh scripts/gate-f5-discord-interactions.sh --check-only` verifies all twelve
+focused API selectors without invoking Cargo, and
+`sh scripts/gate-f5-discord-interactions.sh --run` passes all twelve selectors
+using deterministic in-memory Ed25519 keys. The tests cover application key
+parsing, PING→PONG without store writes, typed bounded guild command candidate
+extraction, signed candidate `501` responses without persistence, malformed
+command shape rejections, duplicate JSON key rejections, default-disabled `404`
+behavior, signature/header failures before JSON parse, stale/duplicate
+signature headers, oversized body/content-length rejections, and non-PING /
+malformed JSON rejections. Workspace verification passes `cargo fmt --all --
+--check`, `cargo clippy --workspace --all-targets -- -D warnings`,
+`cargo test --workspace`, and `cargo deny check` (with existing duplicate-crate
+and unmatched-license warnings; advisories, bans, licenses, and sources pass).
