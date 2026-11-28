@@ -5,7 +5,7 @@ check_selectors() {
     grep -Fq 'fn agent_skills_are_admin_scoped_versioned_bounded_and_audited' crates/store/src/skills.rs
     grep -Fq 'fn task_skill_snapshots_are_creator_scoped_immutable_and_replay_safe' crates/store/src/skills.rs
     grep -Fq 'async fn agent_skills_require_admin_and_task_snapshots_are_immutable' crates/api/src/skills.rs
-    grep -Fq 'fn migration_22_to_50_restores_route_indexes_and_all_f3_tables_webhooks_schedules_and_skills' crates/store/src/routes.rs
+    grep -Fq 'fn migration_22_to_54_restores_route_indexes_and_all_f3_f4_f5_tables' crates/store/src/routes.rs
     grep -Fq 'fn opening_incomplete_schema_47_fails_closed_without_ddl' crates/store/src/lib.rs
     grep -Fq 'fn opening_incomplete_schema_48_fails_closed_without_ddl' crates/store/src/lib.rs
     grep -Fq 'fn durable_dispatch_freezes_room_context_and_completes_with_task_provenance' crates/store/src/collaboration.rs
@@ -26,7 +26,7 @@ case "${1:-}" in
         cargo test -p botbook-store agent_skills_are_admin_scoped_versioned_bounded_and_audited
         cargo test -p botbook-store task_skill_snapshots_are_creator_scoped_immutable_and_replay_safe
         cargo test -p botbook-api agent_skills_require_admin_and_task_snapshots_are_immutable
-        cargo test -p botbook-store migration_22_to_50_restores_route_indexes_and_all_f3_tables_webhooks_schedules_and_skills
+        cargo test -p botbook-store migration_22_to_54_restores_route_indexes_and_all_f3_f4_f5_tables
         cargo test -p botbook-store opening_incomplete_schema_47_fails_closed_without_ddl
         cargo test -p botbook-store opening_incomplete_schema_48_fails_closed_without_ddl
         cargo test -p botbook-store durable_dispatch_freezes_room_context_and_completes_with_task_provenance

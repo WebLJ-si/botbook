@@ -43,23 +43,32 @@ check_selectors() {
     require_source 'migration042 table' 'CREATE TABLE approved_node_certificates' crates/store/migrations/042-approved-node-certificates.sql
     require_source 'migration042 user_version' 'PRAGMA user_version=42' crates/store/migrations/042-approved-node-certificates.sql
     require_source 'migration042 reset fixture' 'DROP INDEX approved_node_certificates_state; DROP TABLE approved_node_certificates' crates/store/src/routes.rs
-    require_source 'migration22-to-43 test and gate selector' 'migration_22_to_43_restores_route_indexes_and_all_f3_f5_tables' crates/store/src/routes.rs scripts/gate-f3.sh
+    require_source 'migration22-to-43 test and gate selector' 'migration_22_to_54_restores_route_indexes_and_all_f3_f4_f5_tables' crates/store/src/routes.rs scripts/gate-f3.sh
     require_source 'migration042/043 cross-phase separation' 'Neither `042` nor `043` is globally integrated across F4/main' docs/spikes/f5-node-certificate-fingerprint.md
     require_source 'cross-phase integration steps remain documented' 'If integrating F5 with F4' docs/spikes/f5-node-certificate-fingerprint.md
     echo 'PASS: all seven focused selectors are present.'
     echo 'PASS: unified F5 schema43/migration042–043/reset preflight passed; F4/F2 cross-phase migrations remain separate.'
 }
-if [ "${1:-}" = "--check-selectors-internal" ]; then
-    check_selectors
-    exit 0
-fi
-if [ "${1:-}" = "--check-selectors" ]; then
-    check_selectors
-    if [ "${BOTBOOK_F5_NODE_GATE_META_TEST:-0}" != 1 ]; then
-        sh scripts/test-gate-f5-node-certificates.sh
-    fi
-    exit 0
-fi
+case "${1:-}" in
+    --check-selectors-internal)
+        check_selectors
+        exit 0
+        ;;
+    --check-selectors|--check-only)
+        check_selectors
+        if [ "${BOTBOOK_F5_NODE_GATE_META_TEST:-0}" != 1 ]; then
+            sh scripts/test-gate-f5-node-certificates.sh
+        fi
+        exit 0
+        ;;
+    ""|--run)
+        check_selectors
+        ;;
+    *)
+        printf 'Unknown option: %s\n' "$1" >&2
+        exit 2
+        ;;
+esac
 cargo test -p botbook-store enrollment_rotation_and_revocation_are_admin_only_revisioned_and_audited
 cargo test -p botbook-store pin_rotation_revocation_fails_closed_for_stale_revision_and_scope
 cargo test -p botbook-store fingerprint_format_and_current_admin_are_revalidated

@@ -19,7 +19,7 @@ check_only() {
         remote_artifact_envelope_rejects_declared_size_and_digest_mismatch \
         remote_artifact_envelope_rejects_cross_org_and_mismatched_node_binding \
         schema43_requires_remote_artifact_grant_and_receipt_fingerprints \
-        migration_22_to_43_restores_route_indexes_and_all_f3_f5_tables; do
+        migration_22_to_54_restores_route_indexes_and_all_f3_f4_f5_tables; do
         grep -Fq "$selector" crates/store/src/artifacts.rs crates/store/src/routes.rs crates/store/src/lib.rs crates/daemon/src/node_transport.rs || {
             echo "missing focused artifact-handoff selector: $selector" >&2
             return 1
@@ -45,7 +45,7 @@ case "${1:-}" in
         cargo test -p botbook-daemon remote_artifact_envelope_rejects_declared_size_and_digest_mismatch
         cargo test -p botbook-daemon remote_artifact_envelope_rejects_cross_org_and_mismatched_node_binding
         cargo test -p botbook-store schema43_requires_remote_artifact_grant_and_receipt_fingerprints
-        cargo test -p botbook-store migration_22_to_43_restores_route_indexes_and_all_f3_f5_tables
+        cargo test -p botbook-store migration_22_to_54_restores_route_indexes_and_all_f3_f4_f5_tables
         ;;
     *) usage >&2; exit 2 ;;
 esac
