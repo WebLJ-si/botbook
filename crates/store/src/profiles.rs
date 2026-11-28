@@ -750,4 +750,46 @@ mod tests {
         std::os::unix::fs::symlink(target.path(), &paths.home).unwrap();
         assert!(db.profile_paths(&actor, profile.id).is_err());
     }
+
+    #[test]
+    fn antigravity_cli_profile_and_execution_attempt_round_trip() {
+        let (_dir, store, id, token) = fixture();
+        let mut db = store.open(id).unwrap();
+        let actor = db.authenticate(&token).unwrap();
+        let profile = db
+            .create_profile(
+                &actor,
+                "antigravity-main",
+                DriverKind::AntigravityCli,
+                false,
+            )
+            .unwrap();
+        assert_eq!(profile.kind, DriverKind::AntigravityCli);
+        assert_eq!(profile.kind.key(), "antigravity_cli");
+        assert_eq!(
+            "antigravity_cli".parse::<DriverKind>().unwrap(),
+            DriverKind::AntigravityCli
+        );
+        let agent = db.create_agent(&actor, "agy-agent", profile.id).unwrap();
+        let task = db
+            .enqueue(
+                &actor,
+                "Check antigravity attempt",
+                false,
+                false,
+                "agy-attempt-test",
+            )
+            .unwrap();
+        db.conn
+            .execute(
+                "INSERT INTO execution_attempts(id,task_id,agent_id,profile_id,driver_kind,state,started_at,finished_at,measurement,input_tokens,cached_input_tokens,output_tokens) VALUES(?1,?2,?3,?4,'antigravity_cli','completed',10,20,'provider_reported',10,2,5)",
+                rusqlite::params![
+                    Uuid::new_v4().to_string(),
+                    task.id.to_string(),
+                    agent.id.to_string(),
+                    profile.id.to_string(),
+                ],
+            )
+            .unwrap();
+    }
 }

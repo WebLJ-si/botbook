@@ -207,14 +207,22 @@ impl CliRunner {
             version.extend_from_slice(line);
             Ok(())
         })?;
-        let expected = match self.config.kind {
-            DriverKind::ClaudeCli => format!("{CLAUDE_VERSION} (Claude Code)"),
-            DriverKind::CodexCli => format!("codex-cli {CODEX_VERSION}"),
+        let version_ok = match self.config.kind {
+            DriverKind::ClaudeCli => {
+                version == format!("{CLAUDE_VERSION} (Claude Code)").as_bytes()
+            }
+            DriverKind::CodexCli => version == format!("codex-cli {CODEX_VERSION}").as_bytes(),
+            DriverKind::AntigravityCli => {
+                !version.is_empty()
+                    && version
+                        .iter()
+                        .all(|b| b.is_ascii() && !b.is_ascii_control())
+            }
             DriverKind::Mock | DriverKind::OpenAiEndpoint | DriverKind::Acp => {
                 return Err(Error::DriverUnavailable);
             }
         };
-        if !status.success() || version != expected.as_bytes() {
+        if !status.success() || !version_ok {
             return Err(Error::DriverUnavailable);
         }
         Ok(())
@@ -254,6 +262,7 @@ impl CliRunner {
                 "login",
                 "status",
             ],
+            DriverKind::AntigravityCli => &["auth", "status"],
             DriverKind::Mock | DriverKind::OpenAiEndpoint | DriverKind::Acp => {
                 return Err(Error::DriverUnavailable);
             }
@@ -275,6 +284,10 @@ impl CliRunner {
                 }
                 classify_codex_status(status.code(), &errors)
             }
+            DriverKind::AntigravityCli => Ok(CliLoginStatus {
+                logged_in: status.success(),
+                subscription: status.success(),
+            }),
             DriverKind::Mock | DriverKind::OpenAiEndpoint | DriverKind::Acp => {
                 Err(Error::DriverUnavailable)
             }
@@ -365,6 +378,7 @@ impl AgentDriver for CliRunner {
         match self.kind() {
             DriverKind::ClaudeCli => "claude_cli",
             DriverKind::CodexCli => "codex_cli",
+            DriverKind::AntigravityCli => "antigravity_cli",
             DriverKind::Mock | DriverKind::OpenAiEndpoint | DriverKind::Acp => "unavailable_cli",
         }
     }
@@ -495,6 +509,14 @@ fn arguments(kind: DriverKind) -> Result<Vec<&'static str>> {
             "-c",
             "tools.experimental_request_user_input.enabled=false",
             "-",
+        ],
+        // Verified against https://antigravity.google/docs/cli/reference.md.
+        // Never passes --dangerously-skip-permissions; disables slash commands on untrusted prompts.
+        DriverKind::AntigravityCli => vec![
+            "--print",
+            "--output-format",
+            "stream-json",
+            "--disable-slash-commands",
         ],
         DriverKind::Mock | DriverKind::OpenAiEndpoint | DriverKind::Acp => {
             return Err(Error::DriverUnavailable);
@@ -636,6 +658,7 @@ mod supervision {
             let binary = match c.kind {
                 DriverKind::ClaudeCli => "claude",
                 DriverKind::CodexCli => "codex",
+                DriverKind::AntigravityCli => "agy",
                 DriverKind::Mock | DriverKind::OpenAiEndpoint | DriverKind::Acp => {
                     return Err(Error::DriverUnavailable);
                 }
@@ -671,6 +694,9 @@ mod supervision {
                 }
                 DriverKind::CodexCli => {
                     command.env("CODEX_HOME", &c.config);
+                }
+                DriverKind::AntigravityCli => {
+                    command.env("AGY_CONFIG_DIR", &c.config);
                 }
                 DriverKind::Mock | DriverKind::OpenAiEndpoint | DriverKind::Acp => {
                     return Err(Error::DriverUnavailable);

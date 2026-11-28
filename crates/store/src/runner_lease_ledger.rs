@@ -1096,7 +1096,7 @@ mod tests {
             .conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 54);
+        assert_eq!(version, 55);
         let table_exists: bool = reopened
             .conn
             .query_row(

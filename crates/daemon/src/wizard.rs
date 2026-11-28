@@ -148,6 +148,7 @@ fn run_interaction<R: BufRead, W: Write>(
         "" | "mock" => DriverKind::Mock,
         "claude" => DriverKind::ClaudeCli,
         "codex" => DriverKind::CodexCli,
+        "antigravity" | "agy" => DriverKind::AntigravityCli,
         _ => return Err(Error::InvalidInput),
     };
     // All answers have been validated before the first organization/profile write.
@@ -244,6 +245,8 @@ mod tests {
         for (choice, kind) in [
             ("claude", DriverKind::ClaudeCli),
             ("codex", DriverKind::CodexCli),
+            ("antigravity", DriverKind::AntigravityCli),
+            ("agy", DriverKind::AntigravityCli),
         ] {
             let directory = tempfile::tempdir().unwrap();
             let store = Store::new(directory.path()).unwrap();

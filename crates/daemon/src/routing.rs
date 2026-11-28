@@ -64,7 +64,7 @@ pub fn observe_route_profiles(
                 None => ProfileSource::Local,
             },
             DriverKind::Acp => ProfileSource::Local,
-            kind @ (DriverKind::ClaudeCli | DriverKind::CodexCli) => {
+            kind @ (DriverKind::ClaudeCli | DriverKind::CodexCli | DriverKind::AntigravityCli) => {
                 ProfileSource::SubscriptionCli(kind)
             }
         };
@@ -90,7 +90,7 @@ pub fn observe_route_profiles(
                 observed.logged_in = runtime.acp_available();
                 observed.available = runtime.acp_available();
             }
-            DriverKind::ClaudeCli | DriverKind::CodexCli => {
+            DriverKind::ClaudeCli | DriverKind::CodexCli | DriverKind::AntigravityCli => {
                 if runtime.sandbox_available()
                     && (profile.kind != DriverKind::ClaudeCli || profile.subscription_opt_in)
                 {

@@ -1168,7 +1168,10 @@ pub(super) fn execution_authority(
         if !eligible {
             return Ok(None);
         }
-    } else if !matches!(kind.as_str(), "claude_cli" | "codex_cli") {
+    } else if !matches!(
+        kind.as_str(),
+        "claude_cli" | "codex_cli" | "antigravity_cli"
+    ) {
         return Ok(None);
     }
     let grant: Option<(String,String,String,bool)> = tx.query_row(

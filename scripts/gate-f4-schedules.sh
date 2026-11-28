@@ -7,7 +7,7 @@ cd "$ROOT"
 check_selectors() {
     grep -Fq 'PRAGMA user_version=48;' crates/store/migrations/048-scheduled-agent-tasks.sql
     grep -Fq 'CREATE INDEX collaboration_messages_task_created' crates/store/migrations/048-scheduled-agent-tasks.sql
-    grep -Fq 'const SCHEMA_VERSION: i64 = 54;' crates/store/src/lib.rs
+    grep -Fq 'const SCHEMA_VERSION: i64 = 55;' crates/store/src/lib.rs
     grep -Fq '048-scheduled-agent-tasks.sql' crates/store/src/lib.rs
     grep -Fq 'migration_22_to_54_restores_route_indexes_and_all_f3_f4_f5_tables' crates/store/src/routes.rs
     grep -Fq "pragma_table_info('scheduled_agent_occurrences') WHERE name='schedule_revision'" crates/store/src/routes.rs

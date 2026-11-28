@@ -410,7 +410,7 @@ pub fn launch(request: Launch) -> Result<()> {
     )?;
     if !matches!(
         request.driver.as_str(),
-        "claude" | "codex" | "botbook-acp-agent"
+        "claude" | "codex" | "agy" | "botbook-acp-agent"
     ) {
         return Err(SandboxError::InvalidInput);
     }
@@ -437,10 +437,10 @@ pub fn launch(request: Launch) -> Result<()> {
         .env("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1")
         .current_dir(&paths.workspace)
         .env(
-            if request.driver == "claude" {
-                "CLAUDE_CONFIG_DIR"
-            } else {
-                "CODEX_HOME"
+            match request.driver.as_str() {
+                "claude" => "CLAUDE_CONFIG_DIR",
+                "agy" => "AGY_CONFIG_DIR",
+                _ => "CODEX_HOME",
             },
             &paths.config,
         );

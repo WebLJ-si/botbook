@@ -27,7 +27,7 @@
   "wizard_owner": "Owner username:",
   "wizard_password": "Owner password (hidden in a terminal):",
   "wizard_confirm_password": "Confirm owner password:",
-  "wizard_driver": "Initial driver [mock/claude/codex, default mock]:",
+  "wizard_driver": "Initial driver [mock/claude/codex/antigravity, default mock]:",
   "wizard_mock_ready": "Setup complete. The lead agent uses the local mock driver.",
   "wizard_cli_unavailable": "Setup complete. The lead agent uses the selected CLI profile metadata. Real CLI execution is unavailable. Subscription use is disabled; no provider login or credential import was performed.",
   "wizard_profile_failed": "The organization was initialized, but profile setup failed. Use the initial token or sign in with the owner password to finish configuration.",

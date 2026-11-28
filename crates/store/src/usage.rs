@@ -191,7 +191,7 @@ pub(super) fn record_task_tokens(
         old.ok_or(Error::Conflict)?;
     if !matches!(
         kind.as_str(),
-        "codex_cli" | "claude_cli" | "openai_endpoint"
+        "codex_cli" | "claude_cli" | "antigravity_cli" | "openai_endpoint"
     ) {
         return Err(Error::InvalidInput);
     }

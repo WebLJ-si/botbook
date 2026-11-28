@@ -472,6 +472,7 @@ pub enum DriverKind {
     Mock,
     ClaudeCli,
     CodexCli,
+    AntigravityCli,
     #[serde(rename = "openai_endpoint")]
     OpenAiEndpoint,
     Acp,
@@ -482,6 +483,7 @@ impl DriverKind {
             Self::Mock => "mock",
             Self::ClaudeCli => "claude_cli",
             Self::CodexCli => "codex_cli",
+            Self::AntigravityCli => "antigravity_cli",
             Self::OpenAiEndpoint => "openai_endpoint",
             Self::Acp => "acp",
         }
@@ -494,6 +496,7 @@ impl std::str::FromStr for DriverKind {
             "mock" => Ok(Self::Mock),
             "claude_cli" => Ok(Self::ClaudeCli),
             "codex_cli" => Ok(Self::CodexCli),
+            "antigravity_cli" => Ok(Self::AntigravityCli),
             "openai_endpoint" => Ok(Self::OpenAiEndpoint),
             "acp" => Ok(Self::Acp),
             _ => Err(Error::InvalidInput),

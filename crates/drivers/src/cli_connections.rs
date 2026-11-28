@@ -169,6 +169,9 @@ impl CliConnections {
                         "--claudeai",
                     ]);
                 }
+                DriverKind::AntigravityCli => {
+                    command.args(["auth", "login"]);
+                }
                 DriverKind::Mock | DriverKind::OpenAiEndpoint | DriverKind::Acp => {
                     return Err(Error::DriverUnavailable);
                 }
@@ -436,6 +439,22 @@ fn claude_url(value: &str) -> bool {
         })
 }
 
+fn antigravity_url(value: &str) -> bool {
+    let Ok(url) = url::Url::parse(value) else {
+        return false;
+    };
+    value.len() <= MAX_LINE
+        && url.scheme() == "https"
+        && matches!(
+            url.host_str(),
+            Some("accounts.google.com" | "antigravity.google")
+        )
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.port().is_none()
+        && url.fragment().is_none()
+}
+
 impl Prompt {
     fn push(&mut self, bytes: &[u8]) -> Result<()> {
         let line = plain_line(bytes)?;
@@ -473,6 +492,19 @@ impl Prompt {
                     }
                 }
             }
+            DriverKind::AntigravityCli => {
+                for candidate in line
+                    .split_whitespace()
+                    .filter(|word| word.starts_with("https://"))
+                {
+                    if antigravity_url(candidate) {
+                        if self.url.as_deref().is_some_and(|url| url != candidate) {
+                            return Err(Error::DriverUnavailable);
+                        }
+                        self.url = Some(candidate.to_owned());
+                    }
+                }
+            }
             DriverKind::Mock | DriverKind::OpenAiEndpoint | DriverKind::Acp => {
                 return Err(Error::DriverUnavailable);
             }
@@ -481,7 +513,11 @@ impl Prompt {
     }
 
     fn ready(&self) -> bool {
-        self.url.is_some() && (self.kind == DriverKind::ClaudeCli || self.code.is_some())
+        self.url.is_some()
+            && (matches!(
+                self.kind,
+                DriverKind::ClaudeCli | DriverKind::AntigravityCli
+            ) || self.code.is_some())
     }
 }
 
@@ -1075,5 +1111,26 @@ printf '%s\n' "$@" > "$workspace/login-args"
             Err(Error::Conflict)
         ));
         assert!(!fixture.root.join("data/workspace/login-args").exists());
+    }
+
+    #[test]
+    fn antigravity_login_url_validation_accepts_official_hosts_only() {
+        assert!(antigravity_url(
+            "https://accounts.google.com/o/oauth2/v2/auth?client_id=test"
+        ));
+        assert!(antigravity_url("https://antigravity.google/auth/cli"));
+        assert!(!antigravity_url(
+            "http://accounts.google.com/o/oauth2/v2/auth"
+        ));
+        assert!(!antigravity_url("https://evil.example/o/oauth2/v2/auth"));
+        assert!(!antigravity_url(
+            "https://user:pass@accounts.google.com/o/oauth2/v2/auth"
+        ));
+        assert!(!antigravity_url(
+            "https://accounts.google.com:8443/o/oauth2/v2/auth"
+        ));
+        assert!(!antigravity_url(
+            "https://accounts.google.com/o/oauth2/v2/auth#fragment"
+        ));
     }
 }

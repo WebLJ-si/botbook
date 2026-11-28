@@ -14,7 +14,7 @@ fn migration_22_to_54_restores_route_indexes_and_all_f3_f4_f5_tables() {}
 pragma_table_info('scheduled_agent_occurrences') WHERE name='schedule_revision'
 EOF
 cat >"$temporary/crates/store/src/lib.rs" <<'EOF'
-const SCHEMA_VERSION: i64 = 54;
+const SCHEMA_VERSION: i64 = 55;
 "../migrations/048-scheduled-agent-tasks.sql";
 fn opening_incomplete_schema_47_fails_closed_without_ddl() {}
 fn opening_incomplete_schema_48_fails_closed_without_ddl() {}

@@ -56,7 +56,7 @@ pub use skills::AgentSkillInput;
 pub use tools::TaskToolCheckpoint;
 pub use webhooks::{InboundWebhook, InboundWebhookSetup, WebhookAccepted};
 
-const SCHEMA_VERSION: i64 = 54;
+const SCHEMA_VERSION: i64 = 55;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -76,7 +76,7 @@ fn uuid(value: String) -> Result<Uuid> {
 fn validate_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
     if !(36..=38).contains(&version)
         && !(40..=43).contains(&version)
-        && !(47..=54).contains(&version)
+        && !(47..=55).contains(&version)
     {
         return Ok(());
     }
@@ -757,7 +757,7 @@ fn validate_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
                 && node_cert_tables
                 && !remote_artifact_tables
         }
-        54 => {
+        54 | 55 => {
             result
                 && chat
                 && delegation
@@ -969,6 +969,10 @@ impl OrgStore {
         }
         validate_migration_lineage(&conn, version)?;
         if version < SCHEMA_VERSION {
+            if version < 55 {
+                conn.pragma_update(None, "foreign_keys", false)
+                    .map_err(storage)?;
+            }
             let tx = conn
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(storage)?;
@@ -1225,7 +1229,23 @@ impl OrgStore {
                 ))
                 .map_err(storage)?;
             }
+            if current < 55 {
+                tx.execute_batch(include_str!("../migrations/055-antigravity-cli-driver.sql"))
+                    .map_err(storage)?;
+            }
             tx.commit().map_err(storage)?;
+            if version < 55 {
+                let fk_violations: i64 = conn
+                    .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |r| {
+                        r.get(0)
+                    })
+                    .map_err(storage)?;
+                if fk_violations != 0 {
+                    return Err(Error::Storage);
+                }
+                conn.pragma_update(None, "foreign_keys", true)
+                    .map_err(storage)?;
+            }
         }
         Ok(Self {
             conn,

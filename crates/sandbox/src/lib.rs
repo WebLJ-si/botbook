@@ -128,7 +128,7 @@ pub fn parse_launch(args: &[OsString]) -> Result<Launch> {
         return Err(SandboxError::InvalidInput);
     }
     let driver = args[7].to_str().ok_or(SandboxError::InvalidInput)?;
-    if matches!(driver, "claude" | "codex") {
+    if matches!(driver, "claude" | "codex" | "agy") {
         // Existing fixed CLI launchers have their own bounded argv policies.
     } else if driver == "botbook-acp-agent" && args.len() == 9 && args[8] == "--stdio" {
         // The only ACP identity is operator-provisioned and has one fixed transport argument.
@@ -247,6 +247,8 @@ mod tests {
         ];
         assert!(parse_launch(&args).is_err());
         args[7] = "claude".into();
+        assert!(parse_launch(&args).is_ok());
+        args[7] = "agy".into();
         assert!(parse_launch(&args).is_ok());
         args[7] = "botbook-acp-agent".into();
         assert!(parse_launch(&args).is_err());

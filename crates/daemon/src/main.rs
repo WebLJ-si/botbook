@@ -220,7 +220,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                         &attempt,
                                     )
                                 }
-                                DriverKind::ClaudeCli | DriverKind::CodexCli => {
+                                DriverKind::ClaudeCli
+                                | DriverKind::CodexCli
+                                | DriverKind::AntigravityCli => {
                                     let paths = org.task_profile_paths(task.id)?;
                                     let driver = runtime.runner(
                                         store.root(),

@@ -76,7 +76,10 @@ pub(super) async fn start(
     let view = db(state.store, org, bearer(&headers)?, move |db, actor| {
         let _permit = permit;
         let metadata = db.owned_profile(&actor, profile)?;
-        if !matches!(metadata.kind, DriverKind::ClaudeCli | DriverKind::CodexCli) {
+        if !matches!(
+            metadata.kind,
+            DriverKind::ClaudeCli | DriverKind::CodexCli | DriverKind::AntigravityCli
+        ) {
             return Err(Error::InvalidInput);
         }
         let paths = db.owned_profile_paths(&actor, profile)?;

@@ -76,7 +76,10 @@ pub(super) async fn status(
                 execution_available: profile.kind == DriverKind::Mock,
                 requires_sandbox: matches!(
                     profile.kind,
-                    DriverKind::ClaudeCli | DriverKind::CodexCli | DriverKind::Acp
+                    DriverKind::ClaudeCli
+                        | DriverKind::CodexCli
+                        | DriverKind::AntigravityCli
+                        | DriverKind::Acp
                 ),
                 status_source: if profile.kind == DriverKind::Mock {
                     "mock"

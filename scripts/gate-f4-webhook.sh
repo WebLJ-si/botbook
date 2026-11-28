@@ -6,7 +6,7 @@ cd "$ROOT"
 
 check_selectors() {
     check_contains crates/store/migrations/049-inbound-webhooks.sql 'PRAGMA user_version=49;' || return 1
-    check_contains crates/store/src/lib.rs 'const SCHEMA_VERSION: i64 = 54;' || return 1
+    check_contains crates/store/src/lib.rs 'const SCHEMA_VERSION: i64 = 55;' || return 1
     check_contains crates/store/src/lib.rs '049-inbound-webhooks.sql' || return 1
     check_contains crates/store/migrations/049-inbound-webhooks.sql 'webhook_revision INTEGER NOT NULL' || return 1
     check_contains crates/store/src/routes.rs 'migration_22_to_54_restores_route_indexes_and_all_f3_f4_f5_tables' || return 1

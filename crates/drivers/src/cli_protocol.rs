@@ -95,6 +95,7 @@ impl Decoder {
         match self.kind {
             DriverKind::ClaudeCli => self.claude(&event, event_type),
             DriverKind::CodexCli => self.codex(&event, event_type),
+            DriverKind::AntigravityCli => self.claude(&event, event_type),
             DriverKind::Mock | DriverKind::OpenAiEndpoint | DriverKind::Acp => {
                 Err(Error::DriverUnavailable)
             }
@@ -264,22 +265,27 @@ mod tests {
     }
     #[test]
     fn claude_accepts_single_json_result_or_stream_final_and_ignores_partial_text() {
-        for stream in [false, true] {
-            let mut decoder = Decoder::new(DriverKind::ClaudeCli).unwrap();
-            if stream {
-                decoder
-                    .push_line(
-                        &json!({"type":"system","subtype":"init","session_id":SESSION}).to_string(),
-                    )
-                    .unwrap();
-                decoder
-                    .push_line(r#"{"type":"stream_event","event":{"delta":{"text":"partial"}}}"#)
-                    .unwrap();
+        for kind in [DriverKind::ClaudeCli, DriverKind::AntigravityCli] {
+            for stream in [false, true] {
+                let mut decoder = Decoder::new(kind).unwrap();
+                if stream {
+                    decoder
+                        .push_line(
+                            &json!({"type":"system","subtype":"init","session_id":SESSION})
+                                .to_string(),
+                        )
+                        .unwrap();
+                    decoder
+                        .push_line(
+                            r#"{"type":"stream_event","event":{"delta":{"text":"partial"}}}"#,
+                        )
+                        .unwrap();
+                }
+                decoder.push_line(&claude_success()).unwrap();
+                let result = decoder.finish(0).unwrap();
+                assert_eq!(result.answer, "final answer");
+                assert!(result.usage.is_none());
             }
-            decoder.push_line(&claude_success()).unwrap();
-            let result = decoder.finish(0).unwrap();
-            assert_eq!(result.answer, "final answer");
-            assert!(result.usage.is_none());
         }
     }
     #[test]

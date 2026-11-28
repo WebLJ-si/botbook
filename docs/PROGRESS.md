@@ -22,7 +22,7 @@ Status vocabulary: DONE only with evidence; PARTIAL; NOT DONE; COULD NOT TEST (e
 - [x] SQLite migrations, per-organization stores, online backup (four store tests).
 - [x] Argon2id login, persistent throttling, scoped token lifecycle, TOTP MFA/recovery, audit verification (19 tests + core/MFA process smoke).
 - [x] REST, SSE and generated OpenAPI (API integration + actual-process smoke).
-- [ ] Mock and real constrained Claude/Codex invocation implemented with personal profiles/login checks; actual provider-account response/resume/approval/MCP verification COULD NOT TEST.
+- [ ] Mock and real constrained Claude/Codex/Antigravity (`antigravity_cli` / `agy`, migration `055`, sandboxed `AGY_CONFIG_DIR`/`HOME`, stream-json decoder, wizard/API/routing integration) invocation implemented with personal profiles/login checks; actual provider-account response/resume/approval/MCP verification and live `agy` CLI execution COULD NOT TEST (`agy` binary not installed in local environment).
 - [x] Linux Landlock ABI6/seccomp helper with fixed self-test: native Linux CI verifies enforcement. Local LinuxKit lacks the kernel feature and correctly fails closed; vendor startup compatibility is tracked separately below.
 - [x] Default-off Telegram channel: encrypted configuration, explicit activation, scoped service identity, durable ingest/outbox, supervised polling/delivery and uncertainty resolution (fake/local transport tests; real account COULD NOT TEST).
 - [ ] Mock daemon, localized setup, profile/agent metadata, separate private directories and real runner configuration/provider onboarding are implemented. Actual isolated provider-account login and response remain COULD NOT TEST.
