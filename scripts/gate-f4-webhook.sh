@@ -6,10 +6,10 @@ cd "$ROOT"
 
 check_selectors() {
     check_contains crates/store/migrations/049-inbound-webhooks.sql 'PRAGMA user_version=49;' || return 1
-    check_contains crates/store/src/lib.rs 'const SCHEMA_VERSION: i64 = 49;' || return 1
+    check_contains crates/store/src/lib.rs 'const SCHEMA_VERSION: i64 = 50;' || return 1
     check_contains crates/store/src/lib.rs '049-inbound-webhooks.sql' || return 1
     check_contains crates/store/migrations/049-inbound-webhooks.sql 'webhook_revision INTEGER NOT NULL' || return 1
-    check_contains crates/store/src/routes.rs 'migration_22_to_49_restores_route_indexes_and_all_f3_tables_webhooks_schedules_and_skills' || return 1
+    check_contains crates/store/src/routes.rs 'migration_22_to_50_restores_route_indexes_and_all_f3_tables_webhooks_schedules_and_skills' || return 1
     check_contains crates/store/src/lib.rs 'opening_incomplete_schema_49_fails_closed_without_ddl' || return 1
     check_contains crates/store/src/lib.rs 'opening_schema_48_with_webhook_markers_fails_before_ddl' || return 1
     check_contains crates/store/src/webhooks.rs 'signed_webhook_is_disabled_by_default_and_replay_is_idempotent' || return 1
@@ -60,7 +60,7 @@ cargo test -p botbook-api webhook_ingress_limit_fails_fast_before_blocking_work
 cargo test -p botbook-api public_webhook_route_rejects_bad_signature_before_json_parse
 cargo test -p botbook-api public_webhook_route_replays_the_same_fixed_destination_task
 cargo test -p botbook-daemon signed_webhook_task_persists_result_in_bound_room_after_restart
-cargo test -p botbook-store migration_22_to_49_restores_route_indexes_and_all_f3_tables_webhooks_schedules_and_skills
+cargo test -p botbook-store migration_22_to_50_restores_route_indexes_and_all_f3_tables_webhooks_schedules_and_skills
 cargo test -p botbook-store opening_incomplete_schema_49_fails_closed_without_ddl
 cargo test -p botbook-store opening_schema_48_with_webhook_markers_fails_before_ddl
 printf '%s\n' 'PASS: focused F4 webhook tests completed.'

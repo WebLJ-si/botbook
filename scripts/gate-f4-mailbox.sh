@@ -55,7 +55,7 @@ if ! check_selector crates/store/src/mail.rs mail_rule_is_default_off_encrypted_
     || ! check_selector crates/api/src/mail.rs mailbox_rule_activation_requires_explicit_cursor_and_admin \
     || ! check_selector crates/api/src/mail.rs mail_credential_rotation_is_admin_only_and_write_only \
     || ! check_selector crates/api/src/mail.rs mail_rule_cursor_reset_is_admin_revision_and_source_bound \
-    || ! check_selector crates/store/src/routes.rs migration_22_to_49_restores_route_indexes_and_all_f3_tables_webhooks_schedules_and_skills \
+    || ! check_selector crates/store/src/routes.rs migration_22_to_50_restores_route_indexes_and_all_f3_tables_webhooks_schedules_and_skills \
     || ! check_selector crates/store/src/lib.rs f3_lineage_fingerprint_fails_closed_on_sibling_migration_collisions \
     || ! check_selector crates/drivers/tests/imap_protocol_preflight.rs io_imap_capability_discovery_uses_scripted_greeting_without_opening_network \
     || ! check_selector crates/drivers/tests/imap_protocol_preflight.rs io_imap_fetch_literal_over_limit_errors_before_body_yield \
@@ -121,7 +121,7 @@ cargo test -p botbook-api mailbox_rule_routes_are_admin_only_default_off_and_nev
 cargo test -p botbook-api mailbox_rule_activation_requires_explicit_cursor_and_admin
 cargo test -p botbook-api mail_credential_rotation_is_admin_only_and_write_only
 cargo test -p botbook-api mail_rule_cursor_reset_is_admin_revision_and_source_bound
-cargo test -p botbook-store migration_22_to_49_restores_route_indexes_and_all_f3_tables_webhooks_schedules_and_skills
+cargo test -p botbook-store migration_22_to_50_restores_route_indexes_and_all_f3_tables_webhooks_schedules_and_skills
 cargo test -p botbook-store f3_lineage_fingerprint_fails_closed_on_sibling_migration_collisions
 cargo test -p botbook-drivers io_imap_capability_discovery_uses_scripted_greeting_without_opening_network
 cargo test -p botbook-drivers io_imap_fetch_literal_over_limit_errors_before_body_yield

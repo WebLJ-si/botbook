@@ -7,9 +7,9 @@ cd "$ROOT"
 check_selectors() {
     grep -Fq 'PRAGMA user_version=48;' crates/store/migrations/048-scheduled-agent-tasks.sql
     grep -Fq 'CREATE INDEX collaboration_messages_task_created' crates/store/migrations/048-scheduled-agent-tasks.sql
-    grep -Fq 'const SCHEMA_VERSION: i64 = 49;' crates/store/src/lib.rs
+    grep -Fq 'const SCHEMA_VERSION: i64 = 50;' crates/store/src/lib.rs
     grep -Fq '048-scheduled-agent-tasks.sql' crates/store/src/lib.rs
-    grep -Fq 'migration_22_to_49_restores_route_indexes_and_all_f3_tables_webhooks_schedules_and_skills' crates/store/src/routes.rs
+    grep -Fq 'migration_22_to_50_restores_route_indexes_and_all_f3_tables_webhooks_schedules_and_skills' crates/store/src/routes.rs
     grep -Fq "pragma_table_info('scheduled_agent_occurrences') WHERE name='schedule_revision'" crates/store/src/routes.rs
     grep -Fq 'opening_incomplete_schema_48_fails_closed_without_ddl' crates/store/src/lib.rs
     grep -Fq 'opening_incomplete_schema_47_fails_closed_without_ddl' crates/store/src/lib.rs
@@ -53,7 +53,7 @@ cargo test -p botbook-store agent_schedule_trigger_request_is_disabled_fixed_sco
 cargo test -p botbook-store unknown_budget_consent_can_only_be_set_with_an_admin_enable
 cargo test -p botbook-store agent_trigger_audit_failure_rolls_back_request_and_keeps_intent_retryable
 cargo test -p botbook-store agent_trigger_limits_are_rechecked_by_the_store
-cargo test -p botbook-store migration_22_to_49_restores_route_indexes_and_all_f3_tables_webhooks_schedules_and_skills
+cargo test -p botbook-store migration_22_to_50_restores_route_indexes_and_all_f3_tables_webhooks_schedules_and_skills
 cargo test -p botbook-store opening_incomplete_schema_48_fails_closed_without_ddl
 cargo test -p botbook-store opening_schema_47_with_schedule_migration_markers_fails_before_ddl
 cargo test -p botbook-daemon scheduled_trigger_tool_replays_after_restart_and_runs_only_after_admin_enable

@@ -21,7 +21,7 @@ sh "$root/scripts/gate-f4.sh" --check-only >/dev/null
 [ ! -e "$F4_FAKE_CARGO_MARKER" ]
 
 mkdir -p "$temp/fixture"
-cp -R "$root/scripts" "$root/crates" "$root/docs" "$temp/fixture/"
+cp -R "$root/scripts" "$root/crates" "$root/docs" "$root/Dockerfile" "$temp/fixture/"
 sed 's/schedule_is_default_off_durable_idempotent_and_posts_completion_to_room/scheduled_task_selector_removed/' \
     "$root/crates/store/src/schedules.rs" > "$temp/fixture/crates/store/src/schedules.rs"
 if F4_GATE_REPO_ROOT="$temp/fixture" sh "$temp/fixture/scripts/gate-f4.sh" --check-only >/dev/null 2>&1; then

@@ -10,11 +10,11 @@ CREATE INDEX collaboration_messages_task_created ON collaboration_messages(task_
 PRAGMA user_version=48;
 EOF
 cat >"$temporary/crates/store/src/routes.rs" <<'EOF'
-fn migration_22_to_49_restores_route_indexes_and_all_f3_tables_webhooks_schedules_and_skills() {}
+fn migration_22_to_50_restores_route_indexes_and_all_f3_tables_webhooks_schedules_and_skills() {}
 pragma_table_info('scheduled_agent_occurrences') WHERE name='schedule_revision'
 EOF
 cat >"$temporary/crates/store/src/lib.rs" <<'EOF'
-const SCHEMA_VERSION: i64 = 49;
+const SCHEMA_VERSION: i64 = 50;
 "../migrations/048-scheduled-agent-tasks.sql";
 fn opening_incomplete_schema_47_fails_closed_without_ddl() {}
 fn opening_incomplete_schema_48_fails_closed_without_ddl() {}

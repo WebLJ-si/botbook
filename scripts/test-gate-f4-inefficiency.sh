@@ -26,7 +26,7 @@ fn repeated_runs_without_structured_outcomes_are_observed_without_action() {}
 fn repeated_failures_and_oversized_inputs_are_metadata_only_and_observe_only() {}
 fn inefficiency_sample_is_capped_and_marks_truncation() {}
 fn usage_outcome_report_is_bounded_content_free_and_observe_only() {}
-fn migration_22_to_49_restores_route_indexes_and_all_f3_tables_webhooks_schedules_and_skills() {}
+fn migration_22_to_50_restores_route_indexes_and_all_f3_tables_webhooks_schedules_and_skills() {}
 EOF
 cat >"$tmp/repo/crates/store/src/budgets.rs" <<'EOF'
 fn weekly_planner_reports_rolling_windows_and_only_suggests_measured_headroom() {}
@@ -38,7 +38,7 @@ fn weekly_planner_is_admin_only_and_keeps_unmeasured_values_unknown() {}
 EOF
 mkdir -p "$tmp/repo/crates/store/src"
 cat >"$tmp/repo/crates/store/src/routes.rs" <<'EOF'
-fn migration_22_to_49_restores_route_indexes_and_all_f3_tables_webhooks_schedules_and_skills() {}
+fn migration_22_to_50_restores_route_indexes_and_all_f3_tables_webhooks_schedules_and_skills() {}
 EOF
 "$gate" --check-only >/dev/null
 [ ! -e "$CARGO_MARKER" ] || { printf '%s\n' 'FAIL: check-only invoked Cargo.' >&2; exit 1; }
