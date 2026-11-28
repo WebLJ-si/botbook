@@ -1182,7 +1182,7 @@ mod tests {
     }
 
     #[test]
-    fn migration_22_to_50_restores_route_indexes_and_all_f3_tables_webhooks_schedules_and_skills() {
+    fn migration_22_to_54_restores_route_indexes_and_all_f3_f4_f5_tables() {
         let (_dir, store, org_id, token) = crate::tests::fixture();
         let mut org = store.open(org_id).unwrap();
         let actor = org.authenticate(&token).unwrap();
@@ -1202,7 +1202,7 @@ mod tests {
             .unwrap()
             .id;
         org.conn
-            .execute_batch("DROP TRIGGER runner_lease_immutable_delete; DROP TRIGGER runner_lease_state_transition; DROP TRIGGER runner_lease_identity_immutable; DROP INDEX runner_lease_ledger_attempt_active; DROP INDEX runner_lease_ledger_task; DROP TABLE runner_lease_ledger; DROP TABLE inbound_webhook_events; DROP TABLE inbound_webhook_tasks; DROP TABLE inbound_webhooks; DROP TABLE task_skill_snapshots; DROP TABLE agent_skills; DROP INDEX execution_attempt_task_sequence; DROP INDEX scheduled_agent_occurrences_hourly; DROP INDEX collaboration_messages_task_created; DROP INDEX execution_attempt_task_state; DROP TABLE scheduled_agent_occurrences; DROP INDEX scheduled_agent_tasks_due; DROP TABLE scheduled_agent_tasks; DROP TRIGGER collaboration_mail_source_no_delete; DROP TRIGGER collaboration_mail_source_identity_immutable; DROP TRIGGER collaboration_mail_source_must_match_message; DROP TABLE collaboration_mail_message_sources; DROP TABLE mailbox_rule_receipt_reservations; DROP INDEX mailbox_rules_source; DROP INDEX mailbox_rules_room; DROP INDEX mailbox_rule_uidvalidity_history_rule; DROP TABLE mailbox_rule_uidvalidity_history; DROP TABLE mailbox_rule_receipts; DROP TABLE mailbox_rules; DROP INDEX lead_delegation_children_active; DROP TABLE lead_delegation_children; DROP TABLE lead_delegation_permissions; DROP INDEX organization_department_members_agent; DROP TABLE organization_department_members; DROP TABLE organization_departments; DROP INDEX task_tool_calls_pending; DROP TABLE task_tool_calls; DROP TABLE agent_bus_suspensions; DROP INDEX agent_result_schema_links_schema; DROP TABLE agent_result_schema_links; DROP TABLE agent_result_schema_assignments; DROP INDEX result_collection_documents_task; DROP INDEX task_result_submissions_schema; DROP TABLE result_collection_documents; DROP TABLE task_result_submissions; DROP TABLE task_result_schemas; DROP TRIGGER artifact_task_transfer_immutable_delete; DROP TRIGGER artifact_task_transfer_immutable_update; DROP INDEX artifact_task_transfers_recipient; DROP TABLE artifact_task_transfers; DROP TRIGGER agent_bus_request_immutable_delete; DROP TRIGGER agent_bus_request_response_immutable; DROP TRIGGER agent_bus_request_identity_immutable; DROP INDEX agent_bus_requests_completed_recent; DROP INDEX agent_bus_requests_pending_deadline; DROP INDEX agent_bus_requests_task_state; DROP TABLE agent_bus_requests; DROP TRIGGER collaboration_message_owner_immutable_update; DROP TRIGGER collaboration_message_owner_immutable_delete; DROP TABLE collaboration_message_owners; DROP TRIGGER execution_attempt_pricing_immutable; DROP TRIGGER execution_attempt_priced_cost_immutable; DROP TABLE profile_token_prices; ALTER TABLE execution_attempts DROP COLUMN cost_eur; ALTER TABLE execution_attempts DROP COLUMN output_eur_micros_per_million; ALTER TABLE execution_attempts DROP COLUMN cached_input_eur_micros_per_million; ALTER TABLE execution_attempts DROP COLUMN input_eur_micros_per_million; ALTER TABLE execution_attempts DROP COLUMN pricing_revision; DROP INDEX execution_attempt_profile_active; DROP INDEX execution_attempt_agent_measured_started; DROP INDEX tasks_created_at_id; ALTER TABLE agents DROP COLUMN default_route_selection; ALTER TABLE tasks DROP COLUMN wake_reason; ALTER TABLE tasks DROP COLUMN is_deferrable; ALTER TABLE tasks DROP COLUMN least_busy_deferrals; PRAGMA user_version=22; DROP TRIGGER task_chat_question_provenance_immutable_delete; DROP TRIGGER task_chat_question_provenance_immutable_update; DROP INDEX task_chat_question_suspensions_question; DROP TABLE task_chat_question_suspensions; DROP INDEX task_chat_questions_task; DROP TABLE task_chat_questions; DROP TRIGGER collaboration_chat_question_answer_immutable; DROP TRIGGER collaboration_chat_question_definition_immutable; DROP INDEX collaboration_chat_questions_expiry; DROP INDEX collaboration_chat_questions_room_message; DROP TABLE collaboration_chat_questions;")
+            .execute_batch("DROP TRIGGER remote_artifact_receipt_immutable_delete; DROP TRIGGER remote_artifact_receipt_immutable_update; DROP TRIGGER remote_artifact_grant_immutable_delete; DROP TRIGGER remote_artifact_grant_immutable_update; DROP TABLE remote_artifact_receipts; DROP INDEX remote_artifact_grants_destination; DROP TABLE remote_artifact_grants; DROP INDEX approved_node_certificates_state; DROP TABLE approved_node_certificates; DROP TRIGGER remote_desktop_control_grant_identity_immutable; DROP TRIGGER remote_desktop_session_task_immutable; DROP INDEX remote_desktop_control_grants_active; DROP TABLE remote_desktop_control_grants; DROP INDEX remote_desktop_sessions_requester; DROP INDEX remote_desktop_sessions_node; DROP INDEX remote_desktop_sessions_task; DROP TABLE remote_desktop_sessions; DROP INDEX remote_desktop_nodes_state; DROP TABLE remote_desktop_nodes; DROP TRIGGER runner_lease_immutable_delete; DROP TRIGGER runner_lease_state_transition; DROP TRIGGER runner_lease_identity_immutable; DROP INDEX runner_lease_ledger_attempt_active; DROP INDEX runner_lease_ledger_task; DROP TABLE runner_lease_ledger; DROP TABLE inbound_webhook_events; DROP TABLE inbound_webhook_tasks; DROP TABLE inbound_webhooks; DROP TABLE task_skill_snapshots; DROP TABLE agent_skills; DROP INDEX execution_attempt_task_sequence; DROP INDEX scheduled_agent_occurrences_hourly; DROP INDEX collaboration_messages_task_created; DROP INDEX execution_attempt_task_state; DROP TABLE scheduled_agent_occurrences; DROP INDEX scheduled_agent_tasks_due; DROP TABLE scheduled_agent_tasks; DROP TRIGGER collaboration_mail_source_no_delete; DROP TRIGGER collaboration_mail_source_identity_immutable; DROP TRIGGER collaboration_mail_source_must_match_message; DROP TABLE collaboration_mail_message_sources; DROP TABLE mailbox_rule_receipt_reservations; DROP INDEX mailbox_rules_source; DROP INDEX mailbox_rules_room; DROP INDEX mailbox_rule_uidvalidity_history_rule; DROP TABLE mailbox_rule_uidvalidity_history; DROP TABLE mailbox_rule_receipts; DROP TABLE mailbox_rules; DROP INDEX lead_delegation_children_active; DROP TABLE lead_delegation_children; DROP TABLE lead_delegation_permissions; DROP INDEX organization_department_members_agent; DROP TABLE organization_department_members; DROP TABLE organization_departments; DROP INDEX task_tool_calls_pending; DROP TABLE task_tool_calls; DROP TABLE agent_bus_suspensions; DROP INDEX agent_result_schema_links_schema; DROP TABLE agent_result_schema_links; DROP TABLE agent_result_schema_assignments; DROP INDEX result_collection_documents_task; DROP INDEX task_result_submissions_schema; DROP TABLE result_collection_documents; DROP TABLE task_result_submissions; DROP TABLE task_result_schemas; DROP TRIGGER artifact_task_transfer_immutable_delete; DROP TRIGGER artifact_task_transfer_immutable_update; DROP INDEX artifact_task_transfers_recipient; DROP TABLE artifact_task_transfers; DROP TRIGGER agent_bus_request_immutable_delete; DROP TRIGGER agent_bus_request_response_immutable; DROP TRIGGER agent_bus_request_identity_immutable; DROP INDEX agent_bus_requests_completed_recent; DROP INDEX agent_bus_requests_pending_deadline; DROP INDEX agent_bus_requests_task_state; DROP TABLE agent_bus_requests; DROP TRIGGER collaboration_message_owner_immutable_update; DROP TRIGGER collaboration_message_owner_immutable_delete; DROP TABLE collaboration_message_owners; DROP TRIGGER execution_attempt_pricing_immutable; DROP TRIGGER execution_attempt_priced_cost_immutable; DROP TABLE profile_token_prices; ALTER TABLE execution_attempts DROP COLUMN cost_eur; ALTER TABLE execution_attempts DROP COLUMN output_eur_micros_per_million; ALTER TABLE execution_attempts DROP COLUMN cached_input_eur_micros_per_million; ALTER TABLE execution_attempts DROP COLUMN input_eur_micros_per_million; ALTER TABLE execution_attempts DROP COLUMN pricing_revision; DROP INDEX execution_attempt_profile_active; DROP INDEX execution_attempt_agent_measured_started; DROP INDEX tasks_created_at_id; ALTER TABLE agents DROP COLUMN default_route_selection; ALTER TABLE tasks DROP COLUMN wake_reason; ALTER TABLE tasks DROP COLUMN is_deferrable; ALTER TABLE tasks DROP COLUMN least_busy_deferrals; ALTER TABLE collaboration_messages DROP COLUMN rich_blocks_json; PRAGMA user_version=22; DROP TRIGGER task_chat_question_provenance_immutable_delete; DROP TRIGGER task_chat_question_provenance_immutable_update; DROP INDEX task_chat_question_suspensions_question; DROP TABLE task_chat_question_suspensions; DROP INDEX task_chat_questions_task; DROP TABLE task_chat_questions; DROP TRIGGER collaboration_chat_question_answer_immutable; DROP TRIGGER collaboration_chat_question_definition_immutable; DROP INDEX collaboration_chat_questions_expiry; DROP INDEX collaboration_chat_questions_room_message; DROP TABLE collaboration_chat_questions;")
             .unwrap();
         drop(org);
 
@@ -1235,7 +1235,7 @@ mod tests {
             .conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 50);
+        assert_eq!(version, 54);
         let mail_tables: i64 = migrated
             .conn
             .query_row(
@@ -1272,6 +1272,12 @@ mod tests {
             )
             .unwrap();
         assert!(has_rule_revision);
+        let rich_blocks_column: i64 = migrated.conn.query_row(
+            "SELECT COUNT(*) FROM pragma_table_info('collaboration_messages') WHERE name='rich_blocks_json'",
+            [],
+            |row| row.get(0),
+        ).unwrap();
+        assert_eq!(rich_blocks_column, 1);
         let question_tables: i64 = migrated
             .conn
             .query_row(
@@ -1335,6 +1341,16 @@ mod tests {
             [], |row| row.get(0),
         ).unwrap();
         assert!(schedule_hourly_index);
+        let node_certificate_tables: i64 = migrated.conn.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='approved_node_certificates'",
+            [], |row| row.get(0),
+        ).unwrap();
+        assert_eq!(node_certificate_tables, 1);
+        let remote_artifact_tables: i64 = migrated.conn.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('remote_artifact_grants','remote_artifact_receipts')",
+            [], |row| row.get(0),
+        ).unwrap();
+        assert_eq!(remote_artifact_tables, 2);
         let department_tables: i64 = migrated
             .conn
             .query_row(
@@ -1344,6 +1360,11 @@ mod tests {
             )
             .unwrap();
         assert_eq!(department_tables, 2);
+        let remote_desktop_tables: i64 = migrated.conn.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('remote_desktop_nodes','remote_desktop_sessions','remote_desktop_control_grants')",
+            [], |row| row.get(0),
+        ).unwrap();
+        assert_eq!(remote_desktop_tables, 3);
         let result_tables: i64 = migrated
             .conn
             .query_row(
@@ -1408,7 +1429,7 @@ mod tests {
             .conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 50);
+        assert_eq!(version, 54);
         let task_question_tables: i64 = restarted.conn.query_row(
             "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('task_chat_questions','task_chat_question_suspensions')",
             [], |row| row.get(0),

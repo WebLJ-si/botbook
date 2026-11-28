@@ -1060,7 +1060,27 @@ mod tests {
         let db = store.open(org_id).unwrap();
         db.conn
             .execute_batch(
-                "DROP TRIGGER runner_lease_immutable_delete;
+                "DROP TRIGGER remote_artifact_receipt_immutable_delete;
+             DROP TRIGGER remote_artifact_receipt_immutable_update;
+             DROP TRIGGER remote_artifact_grant_immutable_delete;
+             DROP TRIGGER remote_artifact_grant_immutable_update;
+             DROP TABLE remote_artifact_receipts;
+             DROP INDEX remote_artifact_grants_destination;
+             DROP TABLE remote_artifact_grants;
+             DROP INDEX approved_node_certificates_state;
+             DROP TABLE approved_node_certificates;
+             DROP TRIGGER remote_desktop_control_grant_identity_immutable;
+             DROP TRIGGER remote_desktop_session_task_immutable;
+             DROP INDEX remote_desktop_control_grants_active;
+             DROP TABLE remote_desktop_control_grants;
+             DROP INDEX remote_desktop_sessions_requester;
+             DROP INDEX remote_desktop_sessions_node;
+             DROP INDEX remote_desktop_sessions_task;
+             DROP TABLE remote_desktop_sessions;
+             DROP INDEX remote_desktop_nodes_state;
+             DROP TABLE remote_desktop_nodes;
+             ALTER TABLE collaboration_messages DROP COLUMN rich_blocks_json;
+             DROP TRIGGER runner_lease_immutable_delete;
              DROP TRIGGER runner_lease_state_transition;
              DROP TRIGGER runner_lease_identity_immutable;
              DROP INDEX runner_lease_ledger_attempt_active;
@@ -1076,7 +1096,7 @@ mod tests {
             .conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 50);
+        assert_eq!(version, 54);
         let table_exists: bool = reopened
             .conn
             .query_row(

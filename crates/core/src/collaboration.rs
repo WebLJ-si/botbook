@@ -1,5 +1,5 @@
 //! Organization-local collaboration data. Messages are untrusted data, never execution authority.
-use crate::Uuid;
+use crate::{RichMessageBlock, Uuid};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
@@ -99,6 +99,9 @@ pub struct CollaborationMessage {
     pub room_id: Uuid,
     pub author: CollaborationAuthor,
     pub content: String,
+    /// Untrusted display data with no execution or artifact authorization authority.
+    #[serde(default)]
+    pub blocks: Vec<RichMessageBlock>,
     pub root_message_id: Uuid,
     pub reply_to: Option<Uuid>,
     pub hop: u8,

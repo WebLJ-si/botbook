@@ -1,0 +1,816 @@
+//! Organization-local remote-desktop approval metadata. No screen transport exists here.
+use super::{ApiError, ApiState, bearer, db};
+use axum::{
+    Json, Router,
+    extract::{Path, State, rejection::JsonRejection},
+    http::{HeaderMap, StatusCode},
+    routing::{get, post},
+};
+use botbook_core::{Error, Uuid, remote_desktop::*};
+use botbook_store::{
+    MAX_REMOTE_DESKTOP_CONTROL_TTL_SECONDS, MAX_REMOTE_DESKTOP_SESSION_TTL_SECONDS,
+};
+use serde::Deserialize;
+use utoipa::ToSchema;
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ApproveNode {
+    label: String,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RequestSession {
+    task_id: Uuid,
+    lifetime_seconds: u32,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct GrantControl {
+    lifetime_seconds: u32,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RevokeControl {
+    expected_revision: i64,
+}
+
+#[utoipa::path(get,path="/v1/orgs/{org}/remote-desktop/nodes",params(("org"=Uuid,Path)),responses((status=200,body=Vec<RemoteDesktopNode>),(status=401),(status=403)),security(("bearer"=[])))]
+pub(super) async fn nodes(
+    State(state): State<ApiState>,
+    Path(org): Path<Uuid>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<RemoteDesktopNode>>, ApiError> {
+    Ok(Json(
+        db(state.store, org, bearer(&headers)?, |db, actor| {
+            db.remote_desktop_nodes(&actor)
+        })
+        .await?,
+    ))
+}
+
+#[utoipa::path(post,path="/v1/orgs/{org}/remote-desktop/nodes",params(("org"=Uuid,Path)),request_body=ApproveNode,responses((status=201,body=RemoteDesktopNode),(status=400),(status=401),(status=403)),security(("bearer"=[])))]
+pub(super) async fn approve_node(
+    State(state): State<ApiState>,
+    Path(org): Path<Uuid>,
+    headers: HeaderMap,
+    body: Result<Json<ApproveNode>, JsonRejection>,
+) -> Result<(StatusCode, Json<RemoteDesktopNode>), ApiError> {
+    let Json(body) = body.map_err(|_| Error::InvalidInput)?;
+    let node = db(state.store, org, bearer(&headers)?, move |db, actor| {
+        db.approve_remote_desktop_node(&actor, &body.label)
+    })
+    .await?;
+    Ok((StatusCode::CREATED, Json(node)))
+}
+
+#[utoipa::path(post,path="/v1/orgs/{org}/remote-desktop/nodes/{node}/revoke",params(("org"=Uuid,Path),("node"=Uuid,Path)),responses((status=200,body=RemoteDesktopNode),(status=401),(status=403),(status=404)),security(("bearer"=[])))]
+pub(super) async fn revoke_node(
+    State(state): State<ApiState>,
+    Path((org, node)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+) -> Result<Json<RemoteDesktopNode>, ApiError> {
+    Ok(Json(
+        db(state.store, org, bearer(&headers)?, move |db, actor| {
+            db.revoke_remote_desktop_node(&actor, node)
+        })
+        .await?,
+    ))
+}
+
+#[utoipa::path(post,path="/v1/orgs/{org}/remote-desktop/nodes/{node}/sessions",params(("org"=Uuid,Path),("node"=Uuid,Path)),request_body=RequestSession,responses((status=201,body=RemoteDesktopSession),(status=400),(status=401),(status=403),(status=404)),security(("bearer"=[])))]
+pub(super) async fn request_session(
+    State(state): State<ApiState>,
+    Path((org, node)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+    body: Result<Json<RequestSession>, JsonRejection>,
+) -> Result<(StatusCode, Json<RemoteDesktopSession>), ApiError> {
+    let Json(body) = body.map_err(|_| Error::InvalidInput)?;
+    if !(60..=MAX_REMOTE_DESKTOP_SESSION_TTL_SECONDS).contains(&body.lifetime_seconds) {
+        return Err(Error::InvalidInput.into());
+    }
+    let session = db(state.store, org, bearer(&headers)?, move |db, actor| {
+        db.request_remote_desktop_session(&actor, node, body.task_id, body.lifetime_seconds)
+    })
+    .await?;
+    Ok((StatusCode::CREATED, Json(session)))
+}
+
+#[utoipa::path(post,path="/v1/orgs/{org}/remote-desktop/sessions/{session}/approve",params(("org"=Uuid,Path),("session"=Uuid,Path)),responses((status=200,body=RemoteDesktopSession),(status=401),(status=403),(status=404),(status=409)),security(("bearer"=[])))]
+pub(super) async fn approve_session(
+    State(state): State<ApiState>,
+    Path((org, session)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+) -> Result<Json<RemoteDesktopSession>, ApiError> {
+    Ok(Json(
+        db(state.store, org, bearer(&headers)?, move |db, actor| {
+            db.approve_remote_desktop_session(&actor, session)
+        })
+        .await?,
+    ))
+}
+
+#[utoipa::path(post,path="/v1/orgs/{org}/remote-desktop/sessions/{session}/revoke",params(("org"=Uuid,Path),("session"=Uuid,Path)),responses((status=200,body=RemoteDesktopSession),(status=401),(status=403),(status=404)),security(("bearer"=[])))]
+pub(super) async fn revoke_session(
+    State(state): State<ApiState>,
+    Path((org, session)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+) -> Result<Json<RemoteDesktopSession>, ApiError> {
+    Ok(Json(
+        db(state.store, org, bearer(&headers)?, move |db, actor| {
+            db.revoke_remote_desktop_session(&actor, session)
+        })
+        .await?,
+    ))
+}
+
+#[utoipa::path(post,path="/v1/orgs/{org}/remote-desktop/sessions/{session}/control-grants",params(("org"=Uuid,Path),("session"=Uuid,Path)),request_body=GrantControl,responses((status=201,body=RemoteDesktopControlGrant),(status=400),(status=401),(status=403),(status=404),(status=409)),security(("bearer"=[])))]
+pub(super) async fn grant_control(
+    State(state): State<ApiState>,
+    Path((org, session)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+    body: Result<Json<GrantControl>, JsonRejection>,
+) -> Result<(StatusCode, Json<RemoteDesktopControlGrant>), ApiError> {
+    let Json(body) = body.map_err(|_| Error::InvalidInput)?;
+    if !(1..=MAX_REMOTE_DESKTOP_CONTROL_TTL_SECONDS).contains(&body.lifetime_seconds) {
+        return Err(Error::InvalidInput.into());
+    }
+    let grant = db(state.store, org, bearer(&headers)?, move |db, actor| {
+        db.grant_remote_desktop_control(&actor, session, body.lifetime_seconds)
+    })
+    .await?;
+    Ok((StatusCode::CREATED, Json(grant)))
+}
+
+#[utoipa::path(post,path="/v1/orgs/{org}/remote-desktop/sessions/{session}/control-grants/{grant}/revoke",params(("org"=Uuid,Path),("session"=Uuid,Path),("grant"=Uuid,Path)),request_body=RevokeControl,responses((status=204),(status=400),(status=401),(status=403),(status=404),(status=409)),security(("bearer"=[])))]
+pub(super) async fn revoke_control(
+    State(state): State<ApiState>,
+    Path((org, session, grant)): Path<(Uuid, Uuid, Uuid)>,
+    headers: HeaderMap,
+    body: Result<Json<RevokeControl>, JsonRejection>,
+) -> Result<StatusCode, ApiError> {
+    let Json(body) = body.map_err(|_| Error::InvalidInput)?;
+    db(state.store, org, bearer(&headers)?, move |db, actor| {
+        db.revoke_remote_desktop_control(&actor, session, grant, body.expected_revision)
+    })
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(get,path="/v1/orgs/{org}/remote-desktop/sessions/{session}",params(("org"=Uuid,Path),("session"=Uuid,Path)),responses((status=200,body=RemoteDesktopSession),(status=401),(status=403),(status=404)),security(("bearer"=[])))]
+pub(super) async fn get_session(
+    State(state): State<ApiState>,
+    Path((org, session)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+) -> Result<Json<RemoteDesktopSession>, ApiError> {
+    Ok(Json(
+        db(state.store, org, bearer(&headers)?, move |db, actor| {
+            db.remote_desktop_session(&actor, session)
+        })
+        .await?,
+    ))
+}
+
+pub(super) fn router() -> Router<ApiState> {
+    Router::new()
+        .route(
+            "/v1/orgs/{org}/remote-desktop/nodes",
+            get(nodes).post(approve_node),
+        )
+        .route(
+            "/v1/orgs/{org}/remote-desktop/nodes/{node}/revoke",
+            post(revoke_node),
+        )
+        .route(
+            "/v1/orgs/{org}/remote-desktop/nodes/{node}/sessions",
+            post(request_session),
+        )
+        .route(
+            "/v1/orgs/{org}/remote-desktop/sessions/{session}",
+            get(get_session),
+        )
+        .route(
+            "/v1/orgs/{org}/remote-desktop/sessions/{session}/approve",
+            post(approve_session),
+        )
+        .route(
+            "/v1/orgs/{org}/remote-desktop/sessions/{session}/revoke",
+            post(revoke_session),
+        )
+        .route(
+            "/v1/orgs/{org}/remote-desktop/sessions/{session}/control-grants",
+            post(grant_control),
+        )
+        .route(
+            "/v1/orgs/{org}/remote-desktop/sessions/{session}/control-grants/{grant}/revoke",
+            post(revoke_control),
+        )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{
+        body::{Body, to_bytes},
+        http::Request,
+    };
+    use botbook_core::{Role, Scope, Secret};
+    use botbook_store::Store;
+    use serde_json::{Value, json};
+    use tower::ServiceExt;
+
+    fn request(
+        method: &str,
+        path: &str,
+        token: Option<&Secret>,
+        body: Option<Value>,
+    ) -> Request<Body> {
+        let mut builder = Request::builder().method(method).uri(path);
+        if let Some(token) = token {
+            builder = builder.header("authorization", format!("Bearer {}", token.expose()));
+        }
+        if body.is_some() {
+            builder = builder.header("content-type", "application/json");
+        }
+        builder
+            .body(
+                body.map(|value| Body::from(value.to_string()))
+                    .unwrap_or_else(Body::empty),
+            )
+            .unwrap()
+    }
+
+    async fn body(response: axum::response::Response) -> Value {
+        serde_json::from_slice(&to_bytes(response.into_body(), 65536).await.unwrap()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn node_and_session_api_enforces_org_roles_default_deny_and_separate_control_grant() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path()).unwrap();
+        let (org, owner_token) = store
+            .bootstrap("Test", "owner", &Secret::new("owner password 123".into()))
+            .unwrap();
+        let mut db = store.open(org).unwrap();
+        let owner = db.authenticate(&owner_token).unwrap();
+        let member_token = db
+            .create_user(
+                &owner,
+                "member",
+                &Secret::new("member password 123".into()),
+                Role::Member,
+                Scope::Write,
+            )
+            .unwrap();
+        let reader_token = db
+            .create_user(
+                &owner,
+                "reader",
+                &Secret::new("reader password 123".into()),
+                Role::Reader,
+                Scope::Read,
+            )
+            .unwrap();
+        let member = db.authenticate(&member_token).unwrap();
+        let task_id = db
+            .enqueue(
+                &member,
+                "desktop task",
+                false,
+                false,
+                "remote-desktop-api-task",
+            )
+            .unwrap()
+            .id;
+        let other_task_id = db
+            .enqueue(
+                &owner,
+                "other user's task",
+                false,
+                false,
+                "remote-desktop-api-other-task",
+            )
+            .unwrap()
+            .id;
+        let (other_org, other_token) = store
+            .bootstrap(
+                "Other",
+                "other-owner",
+                &Secret::new("other owner password".into()),
+            )
+            .unwrap();
+        let mut other_db = store.open(other_org).unwrap();
+        let other_owner = other_db.authenticate(&other_token).unwrap();
+        let foreign_task_id = other_db
+            .enqueue(
+                &other_owner,
+                "foreign organization task",
+                false,
+                false,
+                "remote-desktop-api-foreign-task",
+            )
+            .unwrap()
+            .id;
+        let app = crate::router(store);
+        let nodes_path = format!("/v1/orgs/{org}/remote-desktop/nodes");
+        assert_eq!(
+            app.clone()
+                .oneshot(request(
+                    "POST",
+                    &nodes_path,
+                    None,
+                    Some(json!({"label":"host"}))
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            app.clone()
+                .oneshot(request(
+                    "POST",
+                    &nodes_path,
+                    Some(&member_token),
+                    Some(json!({"label":"host"}))
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            app.clone()
+                .oneshot(request(
+                    "POST",
+                    &nodes_path,
+                    Some(&reader_token),
+                    Some(json!({"label":"host"})),
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+        for token in [&member_token, &reader_token] {
+            assert_eq!(
+                app.clone()
+                    .oneshot(request("GET", &nodes_path, Some(token), None))
+                    .await
+                    .unwrap()
+                    .status(),
+                StatusCode::FORBIDDEN
+            );
+        }
+        assert_eq!(
+            app.clone()
+                .oneshot(request("GET", &nodes_path, Some(&owner_token), None))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        let empty_nodes: Value = body(
+            app.clone()
+                .oneshot(request("GET", &nodes_path, Some(&owner_token), None))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(empty_nodes.as_array().unwrap().len(), 0);
+        let node_response = app
+            .clone()
+            .oneshot(request(
+                "POST",
+                &nodes_path,
+                Some(&owner_token),
+                Some(json!({"label":"desktop"})),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(node_response.status(), StatusCode::CREATED);
+        let node: Value = body(node_response).await;
+        let node_id = node["id"].as_str().unwrap();
+        assert_eq!(node["state"], "approved");
+        for token in [&member_token, &reader_token] {
+            assert_eq!(
+                app.clone()
+                    .oneshot(request(
+                        "POST",
+                        &format!("{nodes_path}/{node_id}/revoke"),
+                        Some(token),
+                        None,
+                    ))
+                    .await
+                    .unwrap()
+                    .status(),
+                StatusCode::FORBIDDEN
+            );
+        }
+        let request_path = format!("{nodes_path}/{node_id}/sessions");
+        assert_eq!(
+            app.clone()
+                .oneshot(request(
+                    "POST",
+                    &request_path,
+                    Some(&reader_token),
+                    Some(json!({"task_id":task_id,"lifetime_seconds":300})),
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            app.clone()
+                .oneshot(request(
+                    "POST",
+                    &request_path,
+                    Some(&member_token),
+                    Some(json!({"task_id":other_task_id,"lifetime_seconds":300})),
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            app.clone()
+                .oneshot(request(
+                    "POST",
+                    &request_path,
+                    Some(&member_token),
+                    Some(json!({"task_id":foreign_task_id,"lifetime_seconds":300})),
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        let pending_response = app
+            .clone()
+            .oneshot(request(
+                "POST",
+                &request_path,
+                Some(&member_token),
+                Some(json!({"task_id":task_id,"lifetime_seconds":300})),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(pending_response.status(), StatusCode::CREATED);
+        let pending: Value = body(pending_response).await;
+        let session_id = pending["id"].as_str().unwrap();
+        assert_eq!(pending["state"], "pending");
+        assert_eq!(pending["task_id"], task_id.to_string());
+        assert_eq!(pending["view_allowed"], false);
+        assert_eq!(pending["input_allowed"], false);
+        let session_path = format!("/v1/orgs/{org}/remote-desktop/sessions/{session_id}");
+        assert_eq!(
+            app.clone()
+                .oneshot(request("GET", &session_path, Some(&reader_token), None))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            app.clone()
+                .oneshot(request("GET", &session_path, Some(&owner_token), None))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            app.clone()
+                .oneshot(request(
+                    "POST",
+                    &format!("{session_path}/approve"),
+                    Some(&member_token),
+                    None
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+        for token in [&reader_token] {
+            assert_eq!(
+                app.clone()
+                    .oneshot(request(
+                        "POST",
+                        &format!("{session_path}/approve"),
+                        Some(token),
+                        None,
+                    ))
+                    .await
+                    .unwrap()
+                    .status(),
+                StatusCode::FORBIDDEN
+            );
+            assert_eq!(
+                app.clone()
+                    .oneshot(request(
+                        "POST",
+                        &format!("{session_path}/revoke"),
+                        Some(token),
+                        None,
+                    ))
+                    .await
+                    .unwrap()
+                    .status(),
+                StatusCode::FORBIDDEN
+            );
+        }
+        assert_eq!(
+            app.clone()
+                .oneshot(request(
+                    "POST",
+                    &format!("{session_path}/revoke"),
+                    Some(&member_token),
+                    None,
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            app.clone()
+                .oneshot(request(
+                    "GET",
+                    &format!("/v1/orgs/{other_org}/remote-desktop/sessions/{session_id}"),
+                    Some(&other_token),
+                    None
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            app.clone()
+                .oneshot(request(
+                    "POST",
+                    &format!("{session_path}/approve"),
+                    Some(&owner_token),
+                    None
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        let approved: Value = body(
+            app.clone()
+                .oneshot(request("GET", &session_path, Some(&member_token), None))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(approved["state"], "approved");
+        assert_eq!(approved["view_allowed"], true);
+        assert_eq!(approved["input_allowed"], false);
+        for token in [&member_token, &reader_token] {
+            assert_eq!(
+                app.clone()
+                    .oneshot(request(
+                        "POST",
+                        &format!("{session_path}/control-grants"),
+                        Some(token),
+                        Some(json!({"lifetime_seconds":60})),
+                    ))
+                    .await
+                    .unwrap()
+                    .status(),
+                StatusCode::FORBIDDEN
+            );
+        }
+        let grant_response = app
+            .clone()
+            .oneshot(request(
+                "POST",
+                &format!("{session_path}/control-grants"),
+                Some(&owner_token),
+                Some(json!({"lifetime_seconds":120})),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(grant_response.status(), StatusCode::CREATED);
+        let controlled: Value = body(
+            app.clone()
+                .oneshot(request("GET", &session_path, Some(&member_token), None))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(controlled["view_allowed"], true);
+        assert_eq!(controlled["input_allowed"], true);
+        let grant_id = controlled["control_grant"]["id"].as_str().unwrap();
+        assert_eq!(
+            controlled["control_grant"]["organization_id"],
+            org.to_string()
+        );
+        assert_eq!(controlled["control_grant"]["task_id"], task_id.to_string());
+        assert_eq!(controlled["control_grant"]["revision"], 1);
+        for token in [&member_token, &reader_token] {
+            assert_eq!(
+                app.clone()
+                    .oneshot(request(
+                        "POST",
+                        &format!("{session_path}/control-grants/{grant_id}/revoke"),
+                        Some(token),
+                        Some(json!({"expected_revision":1})),
+                    ))
+                    .await
+                    .unwrap()
+                    .status(),
+                StatusCode::FORBIDDEN
+            );
+        }
+        assert_eq!(
+            app.clone()
+                .oneshot(request(
+                    "POST",
+                    &format!(
+                        "/v1/orgs/{other_org}/remote-desktop/sessions/{session_id}/control-grants/{grant_id}/revoke"
+                    ),
+                    Some(&other_token),
+                    Some(json!({"expected_revision":1})),
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            app.clone()
+                .oneshot(request(
+                    "POST",
+                    &format!("{session_path}/control-grants/{grant_id}/revoke"),
+                    Some(&owner_token),
+                    Some(json!({"expected_revision":9})),
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::CONFLICT
+        );
+        assert_eq!(
+            app.clone()
+                .oneshot(request(
+                    "POST",
+                    &format!("{session_path}/control-grants/{grant_id}/revoke"),
+                    Some(&owner_token),
+                    Some(json!({"expected_revision":1}))
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NO_CONTENT
+        );
+        let revoked: Value = body(
+            app.clone()
+                .oneshot(request("GET", &session_path, Some(&member_token), None))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(revoked["view_allowed"], true);
+        assert_eq!(revoked["input_allowed"], false);
+        assert_eq!(
+            app.clone()
+                .oneshot(request(
+                    "POST",
+                    &format!("{session_path}/control-grants"),
+                    Some(&owner_token),
+                    Some(json!({"lifetime_seconds":60})),
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::CREATED
+        );
+        let replacement: Value = body(
+            app.clone()
+                .oneshot(request("GET", &session_path, Some(&member_token), None))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(replacement["input_allowed"], true);
+        assert_ne!(replacement["control_grant"]["id"], grant_id);
+        assert_eq!(
+            app.clone()
+                .oneshot(request(
+                    "POST",
+                    &format!("{session_path}/control-grants/{grant_id}/revoke"),
+                    Some(&owner_token),
+                    Some(json!({"expected_revision":2})),
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::CONFLICT
+        );
+        let replacement_grant_id = replacement["control_grant"]["id"].as_str().unwrap();
+        assert_eq!(
+            app.clone()
+                .oneshot(request(
+                    "POST",
+                    &format!("{session_path}/control-grants/{replacement_grant_id}/revoke"),
+                    Some(&owner_token),
+                    Some(json!({"expected_revision":1})),
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NO_CONTENT
+        );
+        let replacement_revoked: Value = body(
+            app.clone()
+                .oneshot(request("GET", &session_path, Some(&member_token), None))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(replacement_revoked["view_allowed"], true);
+        assert_eq!(replacement_revoked["input_allowed"], false);
+        for token in [&member_token, &reader_token] {
+            assert_eq!(
+                app.clone()
+                    .oneshot(request(
+                        "POST",
+                        &format!("{session_path}/revoke"),
+                        Some(token),
+                        None,
+                    ))
+                    .await
+                    .unwrap()
+                    .status(),
+                StatusCode::FORBIDDEN
+            );
+        }
+        assert_eq!(
+            app.clone()
+                .oneshot(request(
+                    "POST",
+                    &format!("{session_path}/revoke"),
+                    Some(&owner_token),
+                    None
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        let ended: Value = body(
+            app.clone()
+                .oneshot(request("GET", &session_path, Some(&member_token), None))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(ended["state"], "revoked");
+        assert_eq!(ended["view_allowed"], false);
+        assert_eq!(ended["input_allowed"], false);
+        assert_eq!(
+            app.clone()
+                .oneshot(request(
+                    "POST",
+                    &format!("{nodes_path}/{node_id}/revoke"),
+                    Some(&owner_token),
+                    None,
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        let disabled_node_session: Value = body(
+            app.clone()
+                .oneshot(request("GET", &session_path, Some(&member_token), None))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(disabled_node_session["state"], "revoked");
+        assert_eq!(disabled_node_session["view_allowed"], false);
+        assert_eq!(disabled_node_session["input_allowed"], false);
+        assert_eq!(
+            app.oneshot(request(
+                "POST",
+                &request_path,
+                Some(&member_token),
+                Some(json!({"task_id":task_id,"lifetime_seconds":300})),
+            ))
+            .await
+            .unwrap()
+            .status(),
+            StatusCode::FORBIDDEN
+        );
+    }
+}

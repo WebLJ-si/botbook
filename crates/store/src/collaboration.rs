@@ -1,6 +1,12 @@
 //! Organization-local collaboration storage and bounded durable dispatch. No model or network calls.
 use super::{OrgStore, audit, now, storage, uuid, validate_actor};
-use botbook_core::{Error, Principal, Result, Uuid, collaboration::*};
+use botbook_core::{
+    Error, Principal, Result, Uuid,
+    collaboration::*,
+    rich_blocks::{
+        MAX_COLLABORATION_MESSAGE_CONTENT_BYTES, RichMessageBlock, validate_rich_blocks,
+    },
+};
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 
 const DIRECTORY_LIMIT: usize = botbook_core::MAX_ORGANIZATION_AGENTS;
@@ -587,6 +593,7 @@ struct StoredMessage {
     agent: Option<String>,
     task: Option<String>,
     content: String,
+    blocks_json: String,
     root: String,
     reply: Option<String>,
     hop: u8,
@@ -606,13 +613,14 @@ impl StoredMessage {
             agent: row.get(5)?,
             task: row.get(6)?,
             content: row.get(7)?,
-            root: row.get(8)?,
-            reply: row.get(9)?,
-            hop: row.get(10)?,
-            expires: row.get(11)?,
-            created: row.get(12)?,
-            mail_rule: row.get(13)?,
-            mail_configured_by: row.get(14)?,
+            blocks_json: row.get(8)?,
+            root: row.get(9)?,
+            reply: row.get(10)?,
+            hop: row.get(11)?,
+            expires: row.get(12)?,
+            created: row.get(13)?,
+            mail_rule: row.get(14)?,
+            mail_configured_by: row.get(15)?,
         })
     }
     fn decode(self) -> Result<CollaborationMessage> {
@@ -638,12 +646,16 @@ impl StoredMessage {
             },
             _ => return Err(Error::Storage),
         };
+        let blocks: Vec<RichMessageBlock> =
+            serde_json::from_str(&self.blocks_json).map_err(storage)?;
+        validate_rich_blocks(&blocks).map_err(storage)?;
         Ok(CollaborationMessage {
             id: uuid(self.id)?,
             sequence: self.sequence,
             room_id: uuid(self.room)?,
             author,
             content: self.content,
+            blocks,
             root_message_id: uuid(self.root)?,
             reply_to: self.reply.map(uuid).transpose()?,
             hop: self.hop,
@@ -652,7 +664,7 @@ impl StoredMessage {
         })
     }
 }
-const MESSAGE_COLUMNS: &str = "m.id,m.sequence,m.room_id,m.author_kind,m.user_id,m.agent_id,m.task_id,m.content,m.root_message_id,m.reply_to,m.hop,m.expires_at,m.created_at,p.rule_id,p.configured_by";
+const MESSAGE_COLUMNS: &str = "m.id,m.sequence,m.room_id,m.author_kind,m.user_id,m.agent_id,m.task_id,m.content,m.rich_blocks_json,m.root_message_id,m.reply_to,m.hop,m.expires_at,m.created_at,p.rule_id,p.configured_by";
 fn message(tx: &Transaction<'_>, id: Uuid) -> Result<CollaborationMessage> {
     tx.query_row(
         &format!("SELECT {MESSAGE_COLUMNS} FROM collaboration_messages m LEFT JOIN collaboration_mail_message_sources p ON p.message_id=m.id WHERE m.id=?1"),
@@ -673,11 +685,50 @@ pub(super) fn post(
     reply_to: Option<Uuid>,
     authorization_token: Option<Uuid>,
 ) -> Result<CollaborationMessage> {
+    post_with_blocks(
+        tx,
+        PostMessage {
+            room,
+            author,
+            key,
+            content,
+            blocks: &[],
+            reply_to,
+            authorization_token,
+        },
+    )
+}
+
+pub(super) struct PostMessage<'a> {
+    room: Uuid,
+    author: CollaborationAuthor,
+    key: &'a str,
+    content: &'a str,
+    blocks: &'a [RichMessageBlock],
+    reply_to: Option<Uuid>,
+    authorization_token: Option<Uuid>,
+}
+
+pub(super) fn post_with_blocks(
+    tx: &Transaction<'_>,
+    input: PostMessage<'_>,
+) -> Result<CollaborationMessage> {
+    let PostMessage {
+        room,
+        author,
+        key,
+        content,
+        blocks,
+        reply_to,
+        authorization_token,
+    } = input;
     bounded(key, 128, false)?;
     if key.chars().any(char::is_control) {
         return Err(Error::InvalidInput);
     }
-    bounded(content, 32768, false)?;
+    bounded(content, MAX_COLLABORATION_MESSAGE_CONTENT_BYTES, false)?;
+    validate_rich_blocks(blocks).map_err(|_| Error::InvalidInput)?;
+    let blocks_json = serde_json::to_string(blocks).map_err(storage)?;
     let (kind, author_key, user, agent, task) = match &author {
         CollaborationAuthor::Human { user_id } => {
             ("human", user_id.to_string(), *user_id, None, None)
@@ -708,6 +759,7 @@ pub(super) fn post(
     if let Some(existing) = existing {
         let existing = message(tx, uuid(existing)?)?;
         return if existing.content == content
+            && existing.blocks.as_slice() == blocks
             && existing.reply_to == reply_to
             && existing.author == author
         {
@@ -727,7 +779,7 @@ pub(super) fn post(
     } else {
         (id, 0, created + MESSAGE_TTL)
     };
-    tx.execute("INSERT INTO collaboration_messages(id,room_id,author_kind,author_key,user_id,agent_id,task_id,idempotency_key,content,root_message_id,reply_to,hop,expires_at,created_at,authorization_token_id) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",params![id.to_string(),room.to_string(),kind,author_key,user.to_string(),agent,task,key,content,root.to_string(),reply_to.map(|id|id.to_string()),hop,expires,created,authorization_token.map(|id|id.to_string())]).map_err(storage)?;
+    tx.execute("INSERT INTO collaboration_messages(id,room_id,author_kind,author_key,user_id,agent_id,task_id,idempotency_key,content,rich_blocks_json,root_message_id,reply_to,hop,expires_at,created_at,authorization_token_id) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)",params![id.to_string(),room.to_string(),kind,author_key,user.to_string(),agent,task,key,content,blocks_json,root.to_string(),reply_to.map(|id|id.to_string()),hop,expires,created,authorization_token.map(|id|id.to_string())]).map_err(storage)?;
     if let CollaborationAuthor::Mail {
         rule_id,
         configured_by,
@@ -802,18 +854,33 @@ impl OrgStore {
         content: &str,
         reply_to: Option<Uuid>,
     ) -> Result<CollaborationMessage> {
+        self.post_human_message_with_blocks(actor, room, key, content, &[], reply_to)
+    }
+
+    pub fn post_human_message_with_blocks(
+        &mut self,
+        actor: &Principal,
+        room: Uuid,
+        key: &str,
+        content: &str,
+        blocks: &[RichMessageBlock],
+        reply_to: Option<Uuid>,
+    ) -> Result<CollaborationMessage> {
         let tx = self.collaboration_write(actor, false)?;
         human_room(&tx, actor, room)?;
-        let result = post(
+        let result = post_with_blocks(
             &tx,
-            room,
-            CollaborationAuthor::Human {
-                user_id: actor.user_id,
+            PostMessage {
+                room,
+                author: CollaborationAuthor::Human {
+                    user_id: actor.user_id,
+                },
+                key,
+                content,
+                blocks,
+                reply_to,
+                authorization_token: Some(actor.token_id),
             },
-            key,
-            content,
-            reply_to,
-            Some(actor.token_id),
         )?;
         tx.commit().map_err(storage)?;
         Ok(result)
@@ -2053,6 +2120,42 @@ mod tests {
     }
 
     #[test]
+    fn rich_message_blocks_persist_and_participate_in_idempotency() {
+        let (_temp, store, id, token) = crate::tests::fixture();
+        let mut org = store.open(id).unwrap();
+        let owner = org.authenticate(&token).unwrap();
+        let room = organization_room(&org, &owner);
+        let blocks = vec![RichMessageBlock::Image {
+            artifact_id: Uuid::new_v4(),
+            alt_text: "Design diagram".into(),
+        }];
+        let first = org
+            .post_human_message_with_blocks(&owner, room, "rich-one", "Review", &blocks, None)
+            .unwrap();
+        assert_eq!(first.blocks, blocks);
+        assert_eq!(
+            org.post_human_message_with_blocks(&owner, room, "rich-one", "Review", &blocks, None)
+                .unwrap(),
+            first
+        );
+        let changed = vec![RichMessageBlock::Image {
+            artifact_id: Uuid::new_v4(),
+            alt_text: "Different diagram".into(),
+        }];
+        assert!(matches!(
+            org.post_human_message_with_blocks(&owner, room, "rich-one", "Review", &changed, None),
+            Err(Error::Conflict)
+        ));
+        drop(org);
+        let org = store.open(id).unwrap();
+        let owner = org.authenticate(&token).unwrap();
+        assert_eq!(
+            org.room_messages(&owner, room, None, 10).unwrap().messages[0].blocks,
+            blocks
+        );
+    }
+
+    #[test]
     fn current_group_membership_grants_history_and_removal_revokes_it() {
         let (_temp, store, id, token) = crate::tests::fixture();
         let mut org = store.open(id).unwrap();
@@ -3096,7 +3199,7 @@ mod tests {
             )
             .unwrap();
         org.conn
-            .execute_batch("DROP TRIGGER runner_lease_immutable_delete; DROP TRIGGER runner_lease_state_transition; DROP TRIGGER runner_lease_identity_immutable; DROP INDEX runner_lease_ledger_attempt_active; DROP INDEX runner_lease_ledger_task; DROP TABLE runner_lease_ledger; DROP TABLE inbound_webhook_events; DROP TABLE inbound_webhook_tasks; DROP TABLE inbound_webhooks; DROP INDEX collaboration_messages_task_created; DROP INDEX execution_attempt_task_state; DROP INDEX scheduled_agent_occurrences_hourly; DROP TABLE scheduled_agent_occurrences; DROP INDEX scheduled_agent_tasks_due; DROP TABLE scheduled_agent_tasks; DROP INDEX execution_attempt_task_sequence; DROP TRIGGER task_chat_question_provenance_immutable_delete; DROP TRIGGER task_chat_question_provenance_immutable_update; DROP INDEX task_chat_question_suspensions_question; DROP TABLE task_chat_question_suspensions; DROP INDEX task_chat_questions_task; DROP TABLE task_chat_questions; DROP TRIGGER collaboration_chat_question_answer_immutable; DROP TRIGGER collaboration_chat_question_definition_immutable; DROP INDEX collaboration_chat_questions_expiry; DROP INDEX collaboration_chat_questions_room_message; DROP TABLE collaboration_chat_questions; DROP INDEX lead_delegation_children_active; DROP TABLE lead_delegation_children; DROP TABLE lead_delegation_permissions; DROP INDEX organization_department_members_agent; DROP TABLE organization_department_members; DROP TABLE organization_departments; DROP INDEX task_tool_calls_pending; DROP TABLE task_tool_calls; DROP TABLE agent_bus_suspensions; DROP INDEX agent_result_schema_links_schema; DROP TABLE agent_result_schema_links; DROP TABLE agent_result_schema_assignments; DROP INDEX result_collection_documents_task; DROP INDEX task_result_submissions_schema; DROP TABLE result_collection_documents; DROP TABLE task_result_submissions; DROP TABLE task_result_schemas; DROP TRIGGER artifact_task_transfer_immutable_delete; DROP TRIGGER artifact_task_transfer_immutable_update; DROP INDEX artifact_task_transfers_recipient; DROP TABLE artifact_task_transfers; DROP TRIGGER agent_bus_request_immutable_delete; DROP TRIGGER agent_bus_request_response_immutable; DROP TRIGGER agent_bus_request_identity_immutable; DROP INDEX agent_bus_requests_pending_deadline; DROP INDEX agent_bus_requests_task_state; DROP TABLE agent_bus_requests; DROP TRIGGER collaboration_message_owner_immutable_update; DROP TRIGGER collaboration_message_owner_immutable_delete; DROP TABLE collaboration_message_owners; DROP TRIGGER collaboration_mail_source_no_delete; DROP TRIGGER collaboration_mail_source_identity_immutable; DROP TRIGGER collaboration_mail_source_must_match_message; DROP TABLE collaboration_mail_message_sources; DROP TABLE mailbox_rule_receipt_reservations; DROP INDEX mailbox_rule_uidvalidity_history_rule; DROP TABLE mailbox_rule_uidvalidity_history; DROP TABLE mailbox_rule_receipts; DROP INDEX mailbox_rules_source; DROP INDEX mailbox_rules_room; DROP TABLE mailbox_rules; DROP TABLE task_skill_snapshots; DROP TABLE agent_skills; PRAGMA user_version=29; ",
+            .execute_batch("DROP TRIGGER remote_artifact_receipt_immutable_delete; DROP TRIGGER remote_artifact_receipt_immutable_update; DROP TRIGGER remote_artifact_grant_immutable_delete; DROP TRIGGER remote_artifact_grant_immutable_update; DROP TABLE remote_artifact_receipts; DROP INDEX remote_artifact_grants_destination; DROP TABLE remote_artifact_grants; DROP INDEX approved_node_certificates_state; DROP TABLE approved_node_certificates; DROP TRIGGER remote_desktop_control_grant_identity_immutable; DROP TRIGGER remote_desktop_session_task_immutable; DROP INDEX remote_desktop_control_grants_active; DROP TABLE remote_desktop_control_grants; DROP INDEX remote_desktop_sessions_requester; DROP INDEX remote_desktop_sessions_node; DROP INDEX remote_desktop_sessions_task; DROP TABLE remote_desktop_sessions; DROP INDEX remote_desktop_nodes_state; DROP TABLE remote_desktop_nodes; DROP TRIGGER runner_lease_immutable_delete; DROP TRIGGER runner_lease_state_transition; DROP TRIGGER runner_lease_identity_immutable; DROP INDEX runner_lease_ledger_attempt_active; DROP INDEX runner_lease_ledger_task; DROP TABLE runner_lease_ledger; DROP TABLE inbound_webhook_events; DROP TABLE inbound_webhook_tasks; DROP TABLE inbound_webhooks; DROP INDEX collaboration_messages_task_created; DROP INDEX execution_attempt_task_state; DROP INDEX scheduled_agent_occurrences_hourly; DROP TABLE scheduled_agent_occurrences; DROP INDEX scheduled_agent_tasks_due; DROP TABLE scheduled_agent_tasks; DROP INDEX execution_attempt_task_sequence; DROP TRIGGER task_chat_question_provenance_immutable_delete; DROP TRIGGER task_chat_question_provenance_immutable_update; DROP INDEX task_chat_question_suspensions_question; DROP TABLE task_chat_question_suspensions; DROP INDEX task_chat_questions_task; DROP TABLE task_chat_questions; DROP TRIGGER collaboration_chat_question_answer_immutable; DROP TRIGGER collaboration_chat_question_definition_immutable; DROP INDEX collaboration_chat_questions_expiry; DROP INDEX collaboration_chat_questions_room_message; DROP TABLE collaboration_chat_questions; DROP INDEX lead_delegation_children_active; DROP TABLE lead_delegation_children; DROP TABLE lead_delegation_permissions; DROP INDEX organization_department_members_agent; DROP TABLE organization_department_members; DROP TABLE organization_departments; DROP INDEX task_tool_calls_pending; DROP TABLE task_tool_calls; DROP TABLE agent_bus_suspensions; DROP INDEX agent_result_schema_links_schema; DROP TABLE agent_result_schema_links; DROP TABLE agent_result_schema_assignments; DROP INDEX result_collection_documents_task; DROP INDEX task_result_submissions_schema; DROP TABLE result_collection_documents; DROP TABLE task_result_submissions; DROP TABLE task_result_schemas; DROP TRIGGER artifact_task_transfer_immutable_delete; DROP TRIGGER artifact_task_transfer_immutable_update; DROP INDEX artifact_task_transfers_recipient; DROP TABLE artifact_task_transfers; DROP TRIGGER agent_bus_request_immutable_delete; DROP TRIGGER agent_bus_request_response_immutable; DROP TRIGGER agent_bus_request_identity_immutable; DROP INDEX agent_bus_requests_pending_deadline; DROP INDEX agent_bus_requests_task_state; DROP TABLE agent_bus_requests; DROP TRIGGER collaboration_message_owner_immutable_update; DROP TRIGGER collaboration_message_owner_immutable_delete; DROP TABLE collaboration_message_owners; DROP TRIGGER collaboration_mail_source_no_delete; DROP TRIGGER collaboration_mail_source_identity_immutable; DROP TRIGGER collaboration_mail_source_must_match_message; DROP TABLE collaboration_mail_message_sources; DROP TABLE mailbox_rule_receipt_reservations; DROP INDEX mailbox_rule_uidvalidity_history_rule; DROP TABLE mailbox_rule_uidvalidity_history; DROP TABLE mailbox_rule_receipts; DROP INDEX mailbox_rules_source; DROP INDEX mailbox_rules_room; DROP TABLE mailbox_rules; DROP TABLE task_skill_snapshots; DROP TABLE agent_skills; ALTER TABLE collaboration_messages DROP COLUMN rich_blocks_json; PRAGMA user_version=29; ",
             )
             .unwrap();
         drop(org);

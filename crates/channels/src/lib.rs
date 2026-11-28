@@ -2,8 +2,11 @@
 use botbook_core::{ContextTrust, Result};
 use serde::{Deserialize, Serialize};
 
+pub mod discord_rich;
 pub mod organization_bridge;
+pub mod slack_rich;
 pub mod telegram;
+pub mod telegram_rich;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct IncomingMessage {
     pub update_id: i64,

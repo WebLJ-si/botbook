@@ -6,13 +6,17 @@ pub use uuid::Uuid;
 pub mod budgets;
 pub mod chat_questions;
 pub mod collaboration;
+pub mod composio;
 pub mod departments;
 pub mod diagnostics;
 pub mod endpoint;
 pub mod inefficiency;
 pub mod mail;
+pub mod node_certificates;
 pub mod preferences;
+pub mod remote_desktop;
 pub mod results;
+pub mod rich_blocks;
 pub mod routing;
 pub mod runner_lease;
 pub mod schedules;
@@ -35,12 +39,22 @@ pub use mail::{
     MailRuleActivation, MailRuleCreate, MailRuleView, MailTransport, MailWorkerRule,
     ParsedMailMessage, UntrustedMailText, bounded_raw_mail_fingerprint, parse_bounded_mail,
 };
+pub use composio::{
+    ComposioActionArguments, ComposioActionAudit, ComposioActionConsent, ComposioActionDecision,
+    ComposioActionId, ComposioActionPolicy, ComposioTaskProvenance, ComposioTaskState,
+    authorize_composio_action,
+};
 pub use results::{
     AgentResultSchemaAssignment, ResultDocument, ResultFieldDefinition, ResultFieldType,
     ResultSchema, ResultSchemaDefinition,
 };
 pub use schedules::{CreateScheduledAgentTask, ScheduledAgentTask, SetScheduledAgentTaskEnabled};
 pub use skills::{AgentSkill, SkillTrustBoundary, TaskSkillSnapshot};
+pub use rich_blocks::{
+    MAX_COLLABORATION_MESSAGE_CONTENT_BYTES, RenderedRichMessage, RichChartSeries,
+    RichCustomElement, RichKeyValue, RichMessageBlock, RichMessageChannel, RichStatus,
+    render_rich_message, validate_rich_blocks,
+};
 /// Keep every configured agent's basic description in the bounded shared context.
 pub const MAX_ORGANIZATION_AGENTS: usize = 32;
 /// Maximum host tool turns exposed by the task runtime.

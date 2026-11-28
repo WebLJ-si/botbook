@@ -27,6 +27,11 @@ pub(super) async fn observe(
     request: Request,
     next: Next,
 ) -> Response {
+    // Signed Discord ingress deliberately has no persistent request diagnostics: invalid or
+    // unsupported unauthenticated packets must not create database side effects.
+    if request.uri().path() == "/v1/discord/interactions" {
+        return next.run(request).await;
+    }
     let id = Uuid::new_v4();
     let request_method = request.method().clone();
     let method = match request.method().as_str() {
