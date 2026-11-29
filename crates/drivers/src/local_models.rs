@@ -7,11 +7,19 @@ use botbook_core::{
         LocalModelsStatus, validate_endpoint,
     },
 };
-use serde::Deserialize;
-use serde_json::json;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct OllamaRuntimeStatus {
+    pub state: String,
+    pub progress_percent: u8,
+    pub message: String,
+    pub logs: String,
+}
 
 const ENV_ORIGIN: &str = "BOTBOOK_LOCAL_MODEL_ORIGIN";
 const ENV_DATA_DIR: &str = "DATA_DIR";
@@ -254,6 +262,204 @@ pub fn start_runtime(use_gpu: bool, gpu_vendor: &str) -> Result<()> {
         return Err(Error::DriverUnavailable);
     }
     Ok(())
+}
+
+/// Inspects live state, progress percentage, and recent logs/reasons of the self-managed Ollama runtime.
+pub fn runtime_status() -> OllamaRuntimeStatus {
+    if !crate::desktop_containers::is_enabled() {
+        return OllamaRuntimeStatus {
+            state: "disabled".to_owned(),
+            progress_percent: 0,
+            message: "Lokalni runtime ni vklopljen.".to_owned(),
+            logs: String::new(),
+        };
+    }
+    if is_k8s_environment() {
+        let Some((http, base, ns, token)) = k8s_client() else {
+            return OllamaRuntimeStatus {
+                state: "error".to_owned(),
+                progress_percent: 0,
+                message: "k3s API ni dosegljiv.".to_owned(),
+                logs: String::new(),
+            };
+        };
+        let dep_resp = http
+            .get(format!(
+                "{base}/apis/apps/v1/namespaces/{ns}/deployments/{OLLAMA_NAME}"
+            ))
+            .bearer_auth(&token)
+            .send();
+        let Ok(dep_resp) = dep_resp else {
+            return OllamaRuntimeStatus {
+                state: "stopped".to_owned(),
+                progress_percent: 0,
+                message: "Ollama strežnik še ni ustvarjen.".to_owned(),
+                logs: String::new(),
+            };
+        };
+        if !dep_resp.status().is_success() {
+            return OllamaRuntimeStatus {
+                state: "stopped".to_owned(),
+                progress_percent: 0,
+                message: "Ollama strežnik je ustavljen (klikni Zaženi).".to_owned(),
+                logs: String::new(),
+            };
+        }
+        let dep: Value = dep_resp.json().unwrap_or(Value::Null);
+        let desired = dep
+            .pointer("/spec/replicas")
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
+        let ready = dep
+            .pointer("/status/readyReplicas")
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
+        if desired == 0 {
+            return OllamaRuntimeStatus {
+                state: "stopped".to_owned(),
+                progress_percent: 0,
+                message: "Ollama strežnik je ustavljen (0 RAM/VRAM).".to_owned(),
+                logs: String::new(),
+            };
+        }
+
+        let mut phase = String::new();
+        let mut detail = String::new();
+        let mut logs = String::new();
+        if let Ok(pods_resp) = http
+            .get(format!(
+                "{base}/api/v1/namespaces/{ns}/pods?labelSelector=app.botbook.io/ollama=true"
+            ))
+            .bearer_auth(&token)
+            .send()
+            && pods_resp.status().is_success()
+            && let Ok(pods) = pods_resp.json::<Value>()
+            && let Some(pod) = pods.pointer("/items/0")
+        {
+            phase = pod
+                .pointer("/status/phase")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned();
+            if let Some(reason) = pod
+                .pointer("/status/containerStatuses/0/state/waiting/reason")
+                .and_then(Value::as_str)
+            {
+                let msg = pod
+                    .pointer("/status/containerStatuses/0/state/waiting/message")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                detail = if msg.is_empty() {
+                    reason.to_owned()
+                } else {
+                    format!("{reason}: {msg}")
+                };
+            } else if let Some(conds) = pod.pointer("/status/conditions").and_then(Value::as_array)
+            {
+                for c in conds {
+                    if c.get("status").and_then(Value::as_str) == Some("False")
+                        && let Some(msg) = c.get("message").and_then(Value::as_str)
+                    {
+                        detail = msg.to_owned();
+                        break;
+                    }
+                }
+            }
+            if let Some(pod_name) = pod.pointer("/metadata/name").and_then(Value::as_str)
+                && let Ok(log_resp) = http
+                    .get(format!(
+                        "{base}/api/v1/namespaces/{ns}/pods/{pod_name}/log?tailLines=25"
+                    ))
+                    .bearer_auth(&token)
+                    .send()
+                && log_resp.status().is_success()
+                && let Ok(text) = log_resp.text()
+            {
+                logs = text;
+            }
+        }
+
+        if ready > 0 {
+            return OllamaRuntimeStatus {
+                state: "running".to_owned(),
+                progress_percent: 100,
+                message: format!("Aktiven (k3s {ready}/{desired} ready)"),
+                logs,
+            };
+        }
+        let lower = detail.to_ascii_lowercase();
+        if lower.contains("insufficient")
+            || lower.contains("backoff")
+            || lower.contains("errimagepull")
+            || lower.contains("failed")
+        {
+            return OllamaRuntimeStatus {
+                state: "error".to_owned(),
+                progress_percent: 35,
+                message: format!("Napaka pri zagonu: {detail}"),
+                logs: if logs.is_empty() { detail } else { logs },
+            };
+        }
+        let (pct, msg) = if lower.contains("containercreating") || phase == "Pending" {
+            (
+                50,
+                if detail.is_empty() {
+                    "Prenašam Ollama sliko / zaganjam pod...".to_owned()
+                } else {
+                    format!("Se prižiga: {detail}")
+                },
+            )
+        } else if phase == "Running" {
+            (
+                80,
+                "Kontejner teče, čakam na pripravljenost HTTP API...".to_owned(),
+            )
+        } else {
+            (25, "Ustvarjam Ollama pod v k3s...".to_owned())
+        };
+        return OllamaRuntimeStatus {
+            state: "starting".to_owned(),
+            progress_percent: pct,
+            message: msg,
+            logs,
+        };
+    }
+
+    // Docker fallback
+    let inspect = Command::new("docker")
+        .args(["inspect", "--format", "{{.State.Status}}", OLLAMA_NAME])
+        .output();
+    let logs = Command::new("docker")
+        .args(["logs", "--tail", "25", OLLAMA_NAME])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default();
+    match inspect {
+        Ok(o) if o.status.success() => {
+            let st = String::from_utf8_lossy(&o.stdout).trim().to_owned();
+            if st == "running" {
+                OllamaRuntimeStatus {
+                    state: "running".to_owned(),
+                    progress_percent: 100,
+                    message: "Ollama kontejner teče".to_owned(),
+                    logs,
+                }
+            } else {
+                OllamaRuntimeStatus {
+                    state: "stopped".to_owned(),
+                    progress_percent: 0,
+                    message: format!("Ollama kontejner: {st}"),
+                    logs,
+                }
+            }
+        }
+        _ => OllamaRuntimeStatus {
+            state: "stopped".to_owned(),
+            progress_percent: 0,
+            message: "Ollama kontejner še ni zagnan.".to_owned(),
+            logs: String::new(),
+        },
+    }
 }
 
 /// Scales the self-managed Ollama runtime down to 0 (frees 100% of VRAM and RAM).

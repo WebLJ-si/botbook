@@ -325,16 +325,26 @@ fn k8s_create(name: &str, cpus: u8, memory_mb: u32, port: u16, host_mount: &str)
                         },
                         "volumeMounts": [
                             { "name": "desktop-data", "mountPath": "/config" },
-                            { "name": "desktop-data", "mountPath": "/data" }
+                            { "name": "desktop-data", "mountPath": "/data" },
+                            { "name": "dshm", "mountPath": "/dev/shm" }
                         ]
                     }],
-                    "volumes": [{
-                        "name": "desktop-data",
-                        "hostPath": {
-                            "path": host_mount,
-                            "type": "DirectoryOrCreate"
+                    "volumes": [
+                        {
+                            "name": "desktop-data",
+                            "hostPath": {
+                                "path": host_mount,
+                                "type": "DirectoryOrCreate"
+                            }
+                        },
+                        {
+                            "name": "dshm",
+                            "emptyDir": {
+                                "medium": "Memory",
+                                "sizeLimit": "1Gi"
+                            }
                         }
-                    }]
+                    ]
                 }
             }
         }
@@ -593,6 +603,8 @@ pub fn create(label: &str, cpus: u8, memory_mb: u32, port: u16) -> Result<String
             &cpus.to_string(),
             "--memory",
             &format!("{memory_mb}m"),
+            "--shm-size",
+            "1g",
             "--security-opt",
             "no-new-privileges:true",
             "-p",

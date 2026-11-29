@@ -261,9 +261,13 @@
     inefficiency: null,
     runtimeCaps: null,
     localModelsStatus: null,
+    ollamaRuntime: { state: "stopped", progress_percent: 0, message: "", logs: "" },
+    ollamaPollTimer: null,
     localModelBusy: null,
     useGpu: false,
     gpuVendor: "nvidia",
+    vaultsState: { vaults: [], universal_skill: null },
+    catalogItems: [],
     passkeys: [],
     totpEnrollment: null,
     taskFilter: "all",
@@ -615,7 +619,7 @@ try {
         me, profs, agents, taskPage, sessions, presets,
         runtimeCaps, charter, node, depts, rooms, scheds,
         bridges, tg, mail, hooks, rdNodes,
-        tokens, diags, prefs, budget, budgetUsage, planner, ineff, localModStatus, usersList, backupsList, sandboxBindings, desktopStatus, passkeysList
+        tokens, diags, prefs, budget, budgetUsage, planner, ineff, localModStatus, usersList, backupsList, sandboxBindings, desktopStatus, passkeysList, ollamaRt, vaultsData, catalogData
       ] = await Promise.all([
         apiFetch(`/v1/orgs/${o}/auth/me`).then((r) => r.data),
         safeGet(`/v1/orgs/${o}/profiles`, []),
@@ -646,7 +650,10 @@ try {
         safeGet(`/v1/orgs/${o}/backups`, []),
         safeGet(`/v1/orgs/${o}/sandbox-bindings`, { agents: {}, departments: {} }),
         safeGet(`/v1/orgs/${o}/desktop-containers`, { enabled: false, docker_reachable: false, containers: [] }),
-        safeGet(`/v1/orgs/${o}/auth/passkeys`, [])
+        safeGet(`/v1/orgs/${o}/auth/passkeys`, []),
+        safeGet(`/v1/orgs/${o}/local-models/runtime`, { state: "stopped", progress_percent: 0, message: "", logs: "" }),
+        safeGet(`/v1/orgs/${o}/vaults`, { vaults: [], universal_skill: null }),
+        safeGet(`/v1/orgs/${o}/catalog`, [])
       ]);
 
       if (me && me.organization) {
@@ -673,6 +680,17 @@ try {
       state.remoteNodes = Array.isArray(rdNodes) ? rdNodes : [];
       state.desktopContainers = desktopStatus || { enabled: false, docker_reachable: false, containers: [] };
       state.passkeys = Array.isArray(passkeysList) ? passkeysList : [];
+      state.ollamaRuntime = ollamaRt || { state: "stopped", progress_percent: 0, message: "", logs: "" };
+      state.vaultsState = vaultsData && Array.isArray(vaultsData.vaults) ? vaultsData : { vaults: [], universal_skill: null };
+      state.catalogItems = Array.isArray(catalogData) ? catalogData : [];
+      if (state.ollamaRuntime.state === "starting") {
+        if (!state.ollamaPollTimer) {
+          state.ollamaPollTimer = setTimeout(() => { state.ollamaPollTimer = null; refreshFromApi(); }, 3000);
+        }
+      } else if (state.ollamaPollTimer) {
+        clearTimeout(state.ollamaPollTimer);
+        state.ollamaPollTimer = null;
+      }
       state.tokens = Array.isArray(tokens) ? tokens : [];
       state.diagnostics = Array.isArray(diags) ? diags : [];
       if (prefs) state.preferences = prefs;
@@ -869,6 +887,7 @@ try {
         title: tr("navCollab"),
         items: [
           { id: "rooms", label: tr("rooms"), icon: "users" },
+          { id: "vaults", label: "Vaulti & Skilli", icon: "key" },
           { id: "integrations", label: tr("integrations"), icon: "link" }
         ]
       },
@@ -1171,6 +1190,27 @@ try {
                 ${state.profiles.map((p) => `<option value="${esc(p.id)}" ${p.id === ag.profileId ? "selected" : ""}>${esc(p.name)} (${esc(p.model)})</option>`).join("")}
               </select>
               <button class="btn primary sm" type="submit">Zamenjaj profil</button>
+            </form>
+          ` : ""}
+          ${((state.vaultsState.vaults || []).length || (state.catalogItems || []).length) ? `
+            <form id="agent-resources-form" data-agent-id="${esc(ag.id)}" style="display:flex;flex-direction:column;gap:8px;padding-top:8px;border-top:1px solid var(--border-soft)">
+              ${(state.vaultsState.vaults || []).length ? `
+                <div>
+                  <span class="eyebrow">Obsidian Vaulti agenta</span>
+                  <div style="display:flex;flex-direction:column;gap:4px;margin-top:4px">
+                    ${state.vaultsState.vaults.map((v) => `<label style="display:flex;align-items:center;gap:6px;font-size:12px"><input type="checkbox" name="ed-vaults" value="${esc(v.id)}" ${(v.assigned_agent_ids || []).includes(ag.id) ? "checked" : ""}> 📓 ${esc(v.name)}</label>`).join("")}
+                  </div>
+                </div>
+              ` : ""}
+              ${(state.catalogItems || []).length ? `
+                <div>
+                  <span class="eyebrow">Univerzalni Skilli & Plugini</span>
+                  <div style="display:flex;flex-direction:column;gap:4px;margin-top:4px;max-height:130px;overflow:auto">
+                    ${state.catalogItems.map((it) => `<label style="display:flex;align-items:center;gap:6px;font-size:12px"><input type="checkbox" name="ed-catalog" value="${esc(it.id)}" ${(it.assigned_agent_ids || []).includes(ag.id) ? "checked" : ""}> ${it.kind === "plugin" ? "🔌" : "⚡"} ${esc(it.name)}</label>`).join("")}
+                  </div>
+                </div>
+              ` : ""}
+              <button class="btn sm" type="submit">Shrani Vaulte & Skille agenta</button>
             </form>
           ` : ""}
           <div>
@@ -1541,6 +1581,29 @@ try {
               ${state.localModelsStatus.reachable ? `<button id="btn-lm-runtime-stop" class="btn sm" ${state.localModelBusy === "runtime" ? "disabled" : ""} type="button">Ustavi strežnik (0 RAM/VRAM)</button>` : ""}
             </div>
             <p class="muted small" style="margin:0">Modeli se shranjujejo v <code>/data/models/ollama</code>. Če GPU nima dovolj VRAM za cel model, Ollama samodejno razdeli plasti med GPU in sistemski RAM ter model po 5 min neaktivnosti sam izprazni.</p>
+            ${(() => {
+              const rt = state.ollamaRuntime || { state: "stopped", progress_percent: 0, message: "", logs: "" };
+              const pct = state.localModelsStatus.reachable ? 100 : (rt.progress_percent || 0);
+              const tone = rt.state === "error" ? "var(--bad)" : (state.localModelsStatus.reachable || rt.state === "running") ? "var(--ok)" : "var(--brand)";
+              const label = state.localModelsStatus.reachable ? "Prižgan in pripravljen (100%)" : (rt.message || (rt.state === "starting" ? "Se prižiga..." : "Ustavljen"));
+              return `
+                <div style="display:flex;flex-direction:column;gap:6px;padding:10px 12px;background:#fff;border:1px solid var(--border-soft);border-radius:10px">
+                  <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px">
+                    <span><b>Stanje Ollama strežnika:</b> ${esc(label)}</span>
+                    <span class="mono">${pct}%</span>
+                  </div>
+                  <div style="height:8px;background:#E8ECF8;border-radius:999px;overflow:hidden">
+                    <div style="height:100%;width:${pct}%;background:${tone};transition:width 0.4s ease"></div>
+                  </div>
+                  ${rt.logs ? `
+                    <details ${rt.state === "error" || rt.state === "starting" ? "open" : ""}>
+                      <summary class="muted small" style="cursor:pointer">Logi Ollama strežnika</summary>
+                      <pre style="margin:6px 0 0;padding:8px;background:#0F172A;color:#E2E8F0;border-radius:8px;font-size:11px;max-height:180px;overflow:auto;white-space:pre-wrap">${esc(rt.logs)}</pre>
+                    </details>
+                  ` : ""}
+                </div>
+              `;
+            })()}
           ` : ""}
           <div class="model-grid">
             ${state.presets.map((pr) => {
@@ -1960,6 +2023,121 @@ try {
   }
 
   // 9. SECURITY & PREFERENCES
+  function viewVaultsCatalog() {
+    const vaults = (state.vaultsState && state.vaultsState.vaults) || [];
+    const uSkill = state.vaultsState && state.vaultsState.universal_skill;
+    const items = state.catalogItems || [];
+    const agentName = (id) => (state.agents.find((a) => a.id === id) || {}).name || String(id).slice(0, 8);
+    const deptName = (id) => (state.departments.find((d) => d.id === id) || {}).name || String(id).slice(0, 8);
+    return `
+      <div class="page"><div class="page-inner">
+        <div>
+          <h1>Obsidian Vaulti, Univerzalni Skilli & Plugini</h1>
+          <p class="muted">Univerzalni Obsidian vaulti, skupni Obsidian skill ter knjižnica skillov in pluginov, ki jih lahko dodajajo in dodeljujejo ljudje ali agenti.</p>
+        </div>
+
+        <div class="two-col">
+          <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+              <h2>Obsidian Vaulti (${vaults.length})</h2>
+            </div>
+            ${vaults.length ? vaults.map((v) => `
+              <div class="card" style="padding:12px;background:#F9FAFF;display:flex;flex-direction:column;gap:6px">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                  <b>📓 ${esc(v.name)}</b>
+                  <span class="chip ${v.access_mode === "read_only" ? "t-warn" : "t-ok"}">${v.access_mode === "read_only" ? "Samo branje" : "Branje & pisanje"}</span>
+                </div>
+                <div class="mono small muted">${esc(v.path)}</div>
+                ${v.description ? `<div class="small muted">${esc(v.description)}</div>` : ""}
+                <div style="display:flex;gap:4px;flex-wrap:wrap">
+                  ${(v.assigned_agent_ids || []).map((id) => `<span class="chip t-info">🤖 ${esc(agentName(id))}</span>`).join("")}
+                  ${(v.assigned_department_ids || []).map((id) => `<span class="chip t-mute">📁 ${esc(deptName(id))}</span>`).join("")}
+                  ${(!v.assigned_agent_ids?.length && !v.assigned_department_ids?.length) ? `<span class="small muted">Ni še dodeljen agentom</span>` : ""}
+                </div>
+                <div style="display:flex;gap:6px;margin-top:4px">
+                  <button class="btn sm" data-edit-vault="${esc(v.id)}" type="button">Uredi dostope</button>
+                  <button class="btn sm" data-del-vault="${esc(v.id)}" type="button">Odstrani</button>
+                </div>
+              </div>
+            `).join("") : `<p class="muted small">Nimaš še dodanega Obsidian vaulta. Ustvari ga spodaj — shranjen bo v <code>/data/vaults/...</code> ali na izbrani poti pod <code>/hdd/...</code>.</p>`}
+
+            <form id="vault-create-form" style="display:flex;flex-direction:column;gap:8px;padding-top:10px;border-top:1px solid var(--border-soft)">
+              <span class="eyebrow">+ Nov Obsidian Vault</span>
+              <input id="vf-name" class="input" required placeholder="Ime vaulta (npr. Podjetje Wiki)">
+              <input id="vf-path" class="input mono" placeholder="Pot (prazno = /data/vaults/<ime>, ali npr. /hdd/obsidian)">
+              <input id="vf-desc" class="input" placeholder="Kratek opis vsebine">
+              <select id="vf-mode" class="input">
+                <option value="read_write">Branje in pisanje (read_write)</option>
+                <option value="read_only">Samo branje (read_only)</option>
+              </select>
+              <button class="btn primary sm" type="submit">Ustvari Vault</button>
+            </form>
+          </section>
+
+          <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px">
+            <h2>Univerzalni Obsidian Skill</h2>
+            <p class="muted small">Naloži en skupni Obsidian skill (<code>.md</code> / <code>.txt</code>), ki ga samodejno uporabljajo vsi agenti z dostopom do Obsidian vaultov.</p>
+            ${uSkill ? `
+              <div class="card" style="padding:12px;background:#F9FAFF;display:flex;flex-direction:column;gap:6px">
+                <div style="display:flex;justify-content:space-between;align-items:center">
+                  <b>${esc(uSkill.name)}</b>
+                  <span class="chip t-ok">${esc(uSkill.filename)}</span>
+                </div>
+                <pre style="margin:0;padding:8px;background:#fff;border:1px solid var(--border-soft);border-radius:8px;font-size:11px;max-height:180px;overflow:auto;white-space:pre-wrap">${esc(uSkill.content.slice(0, 1200))}${uSkill.content.length > 1200 ? "\n…" : ""}</pre>
+              </div>
+            ` : `<div class="chip t-mute">Univerzalni Obsidian skill še ni naložen.</div>`}
+            <form id="obsidian-skill-form" style="display:flex;flex-direction:column;gap:8px;padding-top:8px;border-top:1px solid var(--border-soft)">
+              <input id="os-name" class="input" required value="${esc(uSkill ? uSkill.name : "Univerzalni Obsidian Skill")}" placeholder="Ime skilla">
+              <input id="os-file" class="input" type="file" accept=".md,.txt,.markdown">
+              <textarea id="os-content" class="input mono" rows="4" placeholder="Ali pa prilepi vsebino Obsidian skilla neposredno sem...">${esc(uSkill ? uSkill.content : "")}</textarea>
+              <button class="btn primary sm" type="submit">Shrani / Naloži univerzalni Obsidian skill</button>
+            </form>
+          </section>
+        </div>
+
+        <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px">
+          <h2>Univerzalni Skilli in Plugini (${items.length})</h2>
+          <p class="muted small">Skupna knjižnica skillov in pluginov, ki jih lahko dodajajo uporabniki ali agenti ter jih dodeljujejo poljubnim agentom ob ustvarjanju ali urejanju.</p>
+          <div class="model-grid">
+            ${items.length ? items.map((it) => `
+              <div class="card" style="padding:14px;display:flex;flex-direction:column;gap:8px">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+                  <b>${it.kind === "plugin" ? "🔌" : "⚡"} ${esc(it.name)}</b>
+                  <span class="chip ${it.kind === "plugin" ? "t-info" : "t-ok"}">${esc(it.kind)}</span>
+                </div>
+                ${it.description ? `<div class="small muted">${esc(it.description)}</div>` : ""}
+                <div class="small muted">Dodal: <b>${esc(it.created_by)}</b></div>
+                <div style="display:flex;gap:4px;flex-wrap:wrap">
+                  ${(it.assigned_agent_ids || []).map((id) => `<span class="chip t-info">🤖 ${esc(agentName(id))}</span>`).join("")}
+                  ${(it.assigned_department_ids || []).map((id) => `<span class="chip t-mute">📁 ${esc(deptName(id))}</span>`).join("")}
+                </div>
+                <div style="display:flex;gap:6px;margin-top:auto">
+                  <button class="btn sm" data-edit-catalog="${esc(it.id)}" type="button">Dodeli agentom</button>
+                  <button class="btn sm" data-del-catalog="${esc(it.id)}" type="button">Odstrani</button>
+                </div>
+              </div>
+            `).join("") : `<p class="muted small">Knjižnica je še prazna — dodaj prvi univerzalni skill ali plugin spodaj.</p>`}
+          </div>
+
+          <form id="catalog-create-form" style="display:flex;flex-direction:column;gap:8px;padding-top:12px;border-top:1px solid var(--border-soft)">
+            <span class="eyebrow">+ Dodaj univerzalni Skill ali Plugin</span>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <select id="cat-kind" class="input" style="width:160px">
+                <option value="skill">Skill (navodila .md)</option>
+                <option value="plugin">Plugin (orodje / .json)</option>
+              </select>
+              <input id="cat-name" class="input" required placeholder="Ime (npr. GitHub PR Reviewer, PDF Parser)" style="flex:1;min-width:200px">
+            </div>
+            <input id="cat-desc" class="input" placeholder="Kratek opis, čemu služi">
+            <input id="cat-file" class="input" type="file" accept=".md,.txt,.json,.yaml,.yml">
+            <textarea id="cat-content" class="input mono" rows="4" placeholder="Vsebina skilla ali konfiguracija plugina (ali naloži datoteko zgoraj)..."></textarea>
+            <div><button class="btn primary sm" type="submit">Dodaj v univerzalno knjižnico</button></div>
+          </form>
+        </section>
+      </div></div>
+    `;
+  }
+
   function viewSecurity() {
     return `
       <div class="page"><div class="page-inner">
@@ -2237,6 +2415,22 @@ try {
             ${state.remoteNodes.map((n) => `<option value="${esc(n.id)}">🖥 ${esc(n.label)}</option>`).join("")}
           </select>
         </div>
+        ${(state.vaultsState.vaults || []).length ? `
+          <div>
+            <span class="eyebrow">Obsidian Vaulti</span>
+            <div style="display:flex;flex-direction:column;gap:4px;margin-top:4px">
+              ${state.vaultsState.vaults.map((v) => `<label style="display:flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" name="ag-vaults" value="${esc(v.id)}"> 📓 ${esc(v.name)}</label>`).join("")}
+            </div>
+          </div>
+        ` : ""}
+        ${(state.catalogItems || []).length ? `
+          <div>
+            <span class="eyebrow">Univerzalni Skilli & Plugini</span>
+            <div style="display:flex;flex-direction:column;gap:4px;margin-top:4px;max-height:140px;overflow:auto">
+              ${state.catalogItems.map((it) => `<label style="display:flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" name="ag-catalog" value="${esc(it.id)}"> ${it.kind === "plugin" ? "🔌" : "⚡"} ${esc(it.name)}</label>`).join("")}
+            </div>
+          </div>
+        ` : ""}
         <div class="modal-foot" style="padding:10px 0 0;border-top:0">
           <button class="btn ghost" data-close-modal type="button">${esc(tr("close"))}</button>
           <button class="btn primary" type="submit">${esc(tr("save"))}</button>
@@ -2305,6 +2499,7 @@ try {
     else if (state.view === "profiles") main.innerHTML = viewProfiles();
     else if (state.view === "tasks") main.innerHTML = viewTasks();
     else if (state.view === "rooms") main.innerHTML = viewRooms();
+    else if (state.view === "vaults") main.innerHTML = viewVaultsCatalog();
     else if (state.view === "integrations") main.innerHTML = viewIntegrations();
     else if (state.view === "machines") main.innerHTML = viewMachines();
     else if (state.view === "agent_dashboard") main.innerHTML = viewAgentDashboard();
@@ -2592,6 +2787,95 @@ try {
         showToast("TOTP 2FA vklopljen! Shrani obnovitvene kode.");
         if (codes) window.alert(`Shrani obnovitvene kode za 2FA (prikažejo se samo enkrat):\n\n${codes}`);
         await refreshFromApi();
+      } catch (err) { showToast(err.message); }
+      return;
+    }
+
+    const editVaultBtn = e.target.closest("[data-edit-vault]");
+    if (editVaultBtn && state.token && state.orgId) {
+      const vid = editVaultBtn.getAttribute("data-edit-vault");
+      const v = (state.vaultsState.vaults || []).find((x) => x.id === vid);
+      if (!v) return;
+      openModal(`
+        <div class="modal-head"><h2>Dostopi za Vault: ${esc(v.name)}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+        <form id="vault-assign-form" data-vault-id="${esc(v.id)}" class="modal-body">
+          <div>
+            <label class="eyebrow" for="va-mode">Način dostopa</label>
+            <select id="va-mode" class="input">
+              <option value="read_write" ${v.access_mode !== "read_only" ? "selected" : ""}>Branje in pisanje (read_write)</option>
+              <option value="read_only" ${v.access_mode === "read_only" ? "selected" : ""}>Samo branje (read_only)</option>
+            </select>
+          </div>
+          <div>
+            <span class="eyebrow">Agenti z dostopom</span>
+            <div style="display:flex;flex-direction:column;gap:4px;margin-top:4px">
+              ${state.agents.map((a) => `<label style="display:flex;align-items:center;gap:6px"><input type="checkbox" name="va-agents" value="${esc(a.id)}" ${(v.assigned_agent_ids || []).includes(a.id) ? "checked" : ""}> 🤖 ${esc(a.name)}</label>`).join("")}
+            </div>
+          </div>
+          ${state.departments.length ? `
+            <div>
+              <span class="eyebrow">Oddelki z dostopom</span>
+              <div style="display:flex;flex-direction:column;gap:4px;margin-top:4px">
+                ${state.departments.map((d) => `<label style="display:flex;align-items:center;gap:6px"><input type="checkbox" name="va-depts" value="${esc(d.id)}" ${(v.assigned_department_ids || []).includes(d.id) ? "checked" : ""}> 📁 ${esc(d.name)}</label>`).join("")}
+              </div>
+            </div>
+          ` : ""}
+          <div class="modal-foot" style="padding:10px 0 0;border-top:0">
+            <button class="btn ghost" data-close-modal type="button">${esc(tr("close"))}</button>
+            <button class="btn primary" type="submit">${esc(tr("save"))}</button>
+          </div>
+        </form>
+      `);
+      return;
+    }
+
+    const delVaultBtn = e.target.closest("[data-del-vault]");
+    if (delVaultBtn && state.token && state.orgId) {
+      const vid = delVaultBtn.getAttribute("data-del-vault");
+      try {
+        await apiFetch(`/v1/orgs/${state.orgId}/vaults/${vid}`, { method: "DELETE" });
+        showToast("Obsidian Vault odstranjen"); await refreshFromApi();
+      } catch (err) { showToast(err.message); }
+      return;
+    }
+
+    const editCatBtn = e.target.closest("[data-edit-catalog]");
+    if (editCatBtn && state.token && state.orgId) {
+      const cid = editCatBtn.getAttribute("data-edit-catalog");
+      const it = (state.catalogItems || []).find((x) => x.id === cid);
+      if (!it) return;
+      openModal(`
+        <div class="modal-head"><h2>Dodeli: ${esc(it.name)}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+        <form id="catalog-assign-form" data-catalog-id="${esc(it.id)}" class="modal-body">
+          <div>
+            <span class="eyebrow">Dodeljeni agenti</span>
+            <div style="display:flex;flex-direction:column;gap:4px;margin-top:4px">
+              ${state.agents.map((a) => `<label style="display:flex;align-items:center;gap:6px"><input type="checkbox" name="ca-agents" value="${esc(a.id)}" ${(it.assigned_agent_ids || []).includes(a.id) ? "checked" : ""}> 🤖 ${esc(a.name)}</label>`).join("")}
+            </div>
+          </div>
+          ${state.departments.length ? `
+            <div>
+              <span class="eyebrow">Dodeljeni oddelki</span>
+              <div style="display:flex;flex-direction:column;gap:4px;margin-top:4px">
+                ${state.departments.map((d) => `<label style="display:flex;align-items:center;gap:6px"><input type="checkbox" name="ca-depts" value="${esc(d.id)}" ${(it.assigned_department_ids || []).includes(d.id) ? "checked" : ""}> 📁 ${esc(d.name)}</label>`).join("")}
+              </div>
+            </div>
+          ` : ""}
+          <div class="modal-foot" style="padding:10px 0 0;border-top:0">
+            <button class="btn ghost" data-close-modal type="button">${esc(tr("close"))}</button>
+            <button class="btn primary" type="submit">${esc(tr("save"))}</button>
+          </div>
+        </form>
+      `);
+      return;
+    }
+
+    const delCatBtn = e.target.closest("[data-del-catalog]");
+    if (delCatBtn && state.token && state.orgId) {
+      const cid = delCatBtn.getAttribute("data-del-catalog");
+      try {
+        await apiFetch(`/v1/orgs/${state.orgId}/catalog/${cid}`, { method: "DELETE" });
+        showToast("Element odstranjen iz knjižnice"); await refreshFromApi();
       } catch (err) { showToast(err.message); }
       return;
     }
@@ -3027,18 +3311,145 @@ try {
       return;
     }
 
+    if (e.target.id === "vault-create-form" && state.token && state.orgId) {
+      e.preventDefault();
+      const name = document.getElementById("vf-name").value.trim();
+      const path = document.getElementById("vf-path").value.trim() || null;
+      const description = document.getElementById("vf-desc").value.trim();
+      const access_mode = document.getElementById("vf-mode").value;
+      try {
+        await apiFetch(`/v1/orgs/${state.orgId}/vaults`, { method: "POST", body: { name, path, description, access_mode } });
+        showToast("Obsidian Vault ustvarjen"); await refreshFromApi();
+      } catch (err) { showToast(err.message); }
+      return;
+    }
+
+    if (e.target.id === "vault-assign-form" && state.token && state.orgId) {
+      e.preventDefault();
+      const vid = e.target.getAttribute("data-vault-id");
+      const access_mode = document.getElementById("va-mode").value;
+      const assigned_agent_ids = Array.from(e.target.querySelectorAll('input[name="va-agents"]:checked')).map((el) => el.value);
+      const assigned_department_ids = Array.from(e.target.querySelectorAll('input[name="va-depts"]:checked')).map((el) => el.value);
+      try {
+        await apiFetch(`/v1/orgs/${state.orgId}/vaults/${vid}`, { method: "PUT", body: { access_mode, assigned_agent_ids, assigned_department_ids } });
+        closeModal(); showToast("Dostopi Vaulta shranjeni"); await refreshFromApi();
+      } catch (err) { showToast(err.message); }
+      return;
+    }
+
+    if (e.target.id === "obsidian-skill-form" && state.token && state.orgId) {
+      e.preventDefault();
+      const name = document.getElementById("os-name").value.trim() || "Univerzalni Obsidian Skill";
+      const fileInput = document.getElementById("os-file");
+      let filename = "obsidian-skill.md";
+      let content = document.getElementById("os-content").value.trim();
+      try {
+        if (fileInput && fileInput.files && fileInput.files[0]) {
+          filename = fileInput.files[0].name;
+          content = await fileInput.files[0].text();
+        }
+        if (!content) { showToast("Naloži .md datoteko ali prilepi vsebino skilla."); return; }
+        await apiFetch(`/v1/orgs/${state.orgId}/vaults/universal-skill`, { method: "PUT", body: { name, filename, content } });
+        showToast("Univerzalni Obsidian skill shranjen!"); await refreshFromApi();
+      } catch (err) { showToast(err.message); }
+      return;
+    }
+
+    if (e.target.id === "catalog-create-form" && state.token && state.orgId) {
+      e.preventDefault();
+      const kind = document.getElementById("cat-kind").value;
+      const name = document.getElementById("cat-name").value.trim();
+      const description = document.getElementById("cat-desc").value.trim();
+      const fileInput = document.getElementById("cat-file");
+      let content = document.getElementById("cat-content").value.trim();
+      try {
+        if (fileInput && fileInput.files && fileInput.files[0]) {
+          content = await fileInput.files[0].text();
+        }
+        if (!content) { showToast("Naloži datoteko ali vnesi vsebino skilla/plugina."); return; }
+        await apiFetch(`/v1/orgs/${state.orgId}/catalog`, {
+          method: "POST",
+          body: { kind, name, description, content, created_by: state.userName || "admin" }
+        });
+        showToast("Dodano v univerzalno knjižnico!"); await refreshFromApi();
+      } catch (err) { showToast(err.message); }
+      return;
+    }
+
+    if (e.target.id === "catalog-assign-form" && state.token && state.orgId) {
+      e.preventDefault();
+      const cid = e.target.getAttribute("data-catalog-id");
+      const assigned_agent_ids = Array.from(e.target.querySelectorAll('input[name="ca-agents"]:checked')).map((el) => el.value);
+      const assigned_department_ids = Array.from(e.target.querySelectorAll('input[name="ca-depts"]:checked')).map((el) => el.value);
+      try {
+        await apiFetch(`/v1/orgs/${state.orgId}/catalog/${cid}`, { method: "PUT", body: { assigned_agent_ids, assigned_department_ids } });
+        closeModal(); showToast("Dodelitve shranjene"); await refreshFromApi();
+      } catch (err) { showToast(err.message); }
+      return;
+    }
+
+    if (e.target.id === "agent-resources-form" && state.token && state.orgId) {
+      e.preventDefault();
+      const agentId = e.target.getAttribute("data-agent-id");
+      const checkedVaults = new Set(Array.from(e.target.querySelectorAll('input[name="ed-vaults"]:checked')).map((el) => el.value));
+      const checkedCat = new Set(Array.from(e.target.querySelectorAll('input[name="ed-catalog"]:checked')).map((el) => el.value));
+      try {
+        for (const v of (state.vaultsState.vaults || [])) {
+          const had = (v.assigned_agent_ids || []).includes(agentId);
+          const want = checkedVaults.has(v.id);
+          if (had !== want) {
+            const next = want ? [...(v.assigned_agent_ids || []), agentId] : (v.assigned_agent_ids || []).filter((id) => id !== agentId);
+            await apiFetch(`/v1/orgs/${state.orgId}/vaults/${v.id}`, { method: "PUT", body: { assigned_agent_ids: next } });
+          }
+        }
+        for (const it of (state.catalogItems || [])) {
+          const had = (it.assigned_agent_ids || []).includes(agentId);
+          const want = checkedCat.has(it.id);
+          if (had !== want) {
+            const next = want ? [...(it.assigned_agent_ids || []), agentId] : (it.assigned_agent_ids || []).filter((id) => id !== agentId);
+            await apiFetch(`/v1/orgs/${state.orgId}/catalog/${it.id}`, { method: "PUT", body: { assigned_agent_ids: next } });
+          }
+        }
+        showToast("Vaulti & Skilli agenta posodobljeni"); await refreshFromApi();
+      } catch (err) { showToast(err.message); }
+      return;
+    }
+
     if (e.target.id === "agent-form" && state.token && state.orgId) {
       e.preventDefault();
       const name = document.getElementById("ag-name").value.trim();
       const profile_id = document.getElementById("ag-prof").value;
       const deskId = (document.getElementById("ag-desk") || {}).value || "";
+      const selVaults = Array.from(e.target.querySelectorAll('input[name="ag-vaults"]:checked')).map((el) => el.value);
+      const selCat = Array.from(e.target.querySelectorAll('input[name="ag-catalog"]:checked')).map((el) => el.value);
       try {
         const res = await apiFetch(`/v1/orgs/${state.orgId}/agents`, { method: "POST", body: { name, profile_id } });
-        if (res.data && res.data.id && deskId) {
-          await apiFetch(`/v1/orgs/${state.orgId}/agents/${res.data.id}/sandbox-node`, {
+        const aid = res.data && res.data.id;
+        if (aid && deskId) {
+          await apiFetch(`/v1/orgs/${state.orgId}/agents/${aid}/sandbox-node`, {
             method: "PUT",
             body: { node_id: deskId }
           });
+        }
+        if (aid) {
+          for (const vid of selVaults) {
+            const v = (state.vaultsState.vaults || []).find((x) => x.id === vid);
+            if (v) {
+              await apiFetch(`/v1/orgs/${state.orgId}/vaults/${vid}`, {
+                method: "PUT",
+                body: { assigned_agent_ids: [...new Set([...(v.assigned_agent_ids || []), aid])] }
+              });
+            }
+          }
+          for (const cid of selCat) {
+            const it = (state.catalogItems || []).find((x) => x.id === cid);
+            if (it) {
+              await apiFetch(`/v1/orgs/${state.orgId}/catalog/${cid}`, {
+                method: "PUT",
+                body: { assigned_agent_ids: [...new Set([...(it.assigned_agent_ids || []), aid])] }
+              });
+            }
+          }
         }
         closeModal(); showToast("Agent ustvarjen"); await refreshFromApi();
       } catch (err) { showToast(err.message); }

@@ -11,8 +11,16 @@ use botbook_core::{
     endpoint::{LocalModelsStatus, find_local_model_preset},
 };
 use botbook_drivers::local_models;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct OllamaRuntimeStatusView {
+    pub state: String,
+    pub progress_percent: u8,
+    pub message: String,
+    pub logs: String,
+}
 
 #[derive(Debug, Default, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -81,6 +89,27 @@ pub(super) async fn stop(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(get,path="/v1/orgs/{org}/local-models/runtime",params(("org"=Uuid,Path)),responses((status=200,body=OllamaRuntimeStatusView),(status=401),(status=403)),security(("bearer"=[])))]
+pub(super) async fn runtime_status(
+    State(state): State<ApiState>,
+    Path(org): Path<Uuid>,
+    headers: HeaderMap,
+) -> Result<Json<OllamaRuntimeStatusView>, ApiError> {
+    db(state.store, org, bearer(&headers)?, |_, actor| {
+        actor.read(false)
+    })
+    .await?;
+    let st = tokio::task::spawn_blocking(local_models::runtime_status)
+        .await
+        .map_err(|_| Error::DriverUnavailable)?;
+    Ok(Json(OllamaRuntimeStatusView {
+        state: st.state,
+        progress_percent: st.progress_percent,
+        message: st.message,
+        logs: st.logs,
+    }))
+}
+
 #[utoipa::path(post,path="/v1/orgs/{org}/local-models/runtime/start",params(("org"=Uuid,Path)),request_body=StartRuntimeRequest,responses((status=204),(status=400),(status=401),(status=403),(status=503)),security(("bearer"=[])))]
 pub(super) async fn runtime_start(
     State(state): State<ApiState>,
@@ -119,6 +148,7 @@ pub(super) async fn runtime_stop(
 pub(super) fn router() -> Router<ApiState> {
     Router::new()
         .route("/v1/orgs/{org}/local-models/status", get(status))
+        .route("/v1/orgs/{org}/local-models/runtime", get(runtime_status))
         .route(
             "/v1/orgs/{org}/local-models/runtime/start",
             post(runtime_start),
