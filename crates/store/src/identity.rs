@@ -111,6 +111,77 @@ impl OrgStore {
         tx.commit().map_err(storage)?;
         Ok(grant)
     }
+    pub fn user_id_for_username(&self, username: &str) -> Result<Option<Uuid>> {
+        if username.is_empty() || username.len() > 200 {
+            return Ok(None);
+        }
+        let found: Option<String> = self
+            .conn
+            .query_row("SELECT id FROM users WHERE name=?1", [username], |r| {
+                r.get(0)
+            })
+            .optional()
+            .map_err(storage)?;
+        found.map(uuid).transpose()
+    }
+    /// Completes a 2FA login after the caller has cryptographically verified a WebAuthn Passkey
+    /// assertion for `username`. Still verifies the Argon2 password and enforces login rate limits.
+    pub fn login_with_verified_passkey(
+        &mut self,
+        username: &str,
+        password: &Secret,
+    ) -> Result<TokenGrant> {
+        let time = now()?;
+        if username.is_empty() || username.len() > 200 || password.expose().len() > 1024 {
+            return Err(Error::Unauthorized);
+        }
+        self.reserve_login(username, time)?;
+        let account: Option<(String, String, String)> = self
+            .conn
+            .query_row(
+                "SELECT id,password_hash,role FROM users WHERE name=?1",
+                [username],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()
+            .map_err(storage)?;
+        let fallback: String = self
+            .conn
+            .query_row(
+                "SELECT password_hash FROM users WHERE role='owner' LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(storage)?;
+        let hash = Secret::new(account.as_ref().map(|a| a.1.clone()).unwrap_or(fallback));
+        let valid = verify_password(password, &hash).is_ok() && account.is_some();
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        if !valid {
+            audit(
+                &tx,
+                "anonymous",
+                "login.denied",
+                &digest(username.as_bytes()),
+            )?;
+            tx.commit().map_err(storage)?;
+            return Err(Error::Unauthorized);
+        }
+        let (user, _, role) = account.ok_or(Error::Unauthorized)?;
+        let role: Role = role.parse()?;
+        let user = uuid(user)?;
+        let grant = issue_until(&tx, user, role.max_scope(), time + 86400)?;
+        audit(
+            &tx,
+            &user.to_string(),
+            "login.passkey_2fa",
+            &grant.info.id.to_string(),
+        )?;
+        tx.commit().map_err(storage)?;
+        Ok(grant)
+    }
     pub(super) fn reserve_login(&mut self, username: &str, time: i64) -> Result<()> {
         let tx = self
             .conn

@@ -2,7 +2,7 @@
 use super::{ApiError, ApiState, bearer, db};
 use axum::{
     Json, Router,
-    extract::{Path, State},
+    extract::{Path, State, rejection::JsonRejection},
     http::{HeaderMap, StatusCode},
     routing::{get, post},
 };
@@ -11,6 +11,17 @@ use botbook_core::{
     endpoint::{LocalModelsStatus, find_local_model_preset},
 };
 use botbook_drivers::local_models;
+use serde::Deserialize;
+use utoipa::ToSchema;
+
+#[derive(Debug, Default, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StartRuntimeRequest {
+    #[serde(default)]
+    pub use_gpu: bool,
+    #[serde(default)]
+    pub gpu_vendor: Option<String>,
+}
 
 #[utoipa::path(get,path="/v1/orgs/{org}/local-models/status",params(("org"=Uuid,Path)),responses((status=200,body=LocalModelsStatus),(status=401),(status=403)),security(("bearer"=[])))]
 pub(super) async fn status(
@@ -70,9 +81,52 @@ pub(super) async fn stop(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(post,path="/v1/orgs/{org}/local-models/runtime/start",params(("org"=Uuid,Path)),request_body=StartRuntimeRequest,responses((status=204),(status=400),(status=401),(status=403),(status=503)),security(("bearer"=[])))]
+pub(super) async fn runtime_start(
+    State(state): State<ApiState>,
+    Path(org): Path<Uuid>,
+    headers: HeaderMap,
+    body: Result<Json<StartRuntimeRequest>, JsonRejection>,
+) -> Result<StatusCode, ApiError> {
+    let req = body.map(|Json(b)| b).unwrap_or_default();
+    db(state.store, org, bearer(&headers)?, move |db, actor| {
+        db.record_local_model_action(&actor, "ollama-runtime", "local_model.runtime_start")
+    })
+    .await?;
+    let vendor = req.gpu_vendor.unwrap_or_else(|| "nvidia".to_owned());
+    tokio::task::spawn_blocking(move || local_models::start_runtime(req.use_gpu, &vendor))
+        .await
+        .map_err(|_| Error::DriverUnavailable)??;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(post,path="/v1/orgs/{org}/local-models/runtime/stop",params(("org"=Uuid,Path)),responses((status=204),(status=401),(status=403),(status=503)),security(("bearer"=[])))]
+pub(super) async fn runtime_stop(
+    State(state): State<ApiState>,
+    Path(org): Path<Uuid>,
+    headers: HeaderMap,
+) -> Result<StatusCode, ApiError> {
+    db(state.store, org, bearer(&headers)?, move |db, actor| {
+        db.record_local_model_action(&actor, "ollama-runtime", "local_model.runtime_stop")
+    })
+    .await?;
+    tokio::task::spawn_blocking(local_models::stop_runtime)
+        .await
+        .map_err(|_| Error::DriverUnavailable)??;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub(super) fn router() -> Router<ApiState> {
     Router::new()
         .route("/v1/orgs/{org}/local-models/status", get(status))
+        .route(
+            "/v1/orgs/{org}/local-models/runtime/start",
+            post(runtime_start),
+        )
+        .route(
+            "/v1/orgs/{org}/local-models/runtime/stop",
+            post(runtime_stop),
+        )
         .route(
             "/v1/orgs/{org}/local-models/{preset}/install",
             post(install),

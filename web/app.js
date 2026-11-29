@@ -262,6 +262,10 @@
     runtimeCaps: null,
     localModelsStatus: null,
     localModelBusy: null,
+    useGpu: true,
+    gpuVendor: "nvidia",
+    passkeys: [],
+    totpEnrollment: null,
     taskFilter: "all",
     sseController: null,
     tpmSeries: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -271,6 +275,61 @@
     tasks: [],
     attempts: []
   };
+
+  const SESSION_KEY = "botbook_session_v1";
+
+  function saveSession() {
+    try {
+      if (state.token && state.orgId) {
+        localStorage.setItem(SESSION_KEY, JSON.stringify({
+          token: state.token,
+          orgId: state.orgId,
+          userName: state.userName || "",
+          view: state.view || "main_chat"
+        }));
+      } else {
+        localStorage.removeItem(SESSION_KEY);
+      }
+    } catch (_) {}
+  }
+
+  function clearSession() {
+    state.token = null;
+    state.orgId = null;
+    state.previewMode = false;
+    try { localStorage.removeItem(SESSION_KEY); } catch (_) {}
+  }
+
+  function restoreSession() {
+    try {
+      const raw = localStorage.getItem(SESSION_KEY);
+      if (!raw) return false;
+      const saved = JSON.parse(raw);
+      if (saved && saved.token && saved.orgId) {
+        state.token = saved.token;
+        state.orgId = saved.orgId;
+        state.userName = saved.userName || "";
+        if (saved.view) state.view = saved.view;
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  function b64uToBytes(s) {
+    const pad = s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4);
+    const bin = atob(pad);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  function bytesToB64u(buf) {
+    const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+    let bin = "";
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
 
   function tr(key) { return (T[state.lang] && T[state.lang][key]) || T.sl[key] || key; }
 
@@ -556,7 +615,7 @@ try {
         me, profs, agents, taskPage, sessions, presets,
         runtimeCaps, charter, node, depts, rooms, scheds,
         bridges, tg, mail, hooks, rdNodes,
-        tokens, diags, prefs, budget, budgetUsage, planner, ineff, localModStatus, usersList, backupsList, sandboxBindings, desktopStatus
+        tokens, diags, prefs, budget, budgetUsage, planner, ineff, localModStatus, usersList, backupsList, sandboxBindings, desktopStatus, passkeysList
       ] = await Promise.all([
         apiFetch(`/v1/orgs/${o}/auth/me`).then((r) => r.data),
         safeGet(`/v1/orgs/${o}/profiles`, []),
@@ -586,7 +645,8 @@ try {
         safeGet(`/v1/orgs/${o}/users`, []),
         safeGet(`/v1/orgs/${o}/backups`, []),
         safeGet(`/v1/orgs/${o}/sandbox-bindings`, { agents: {}, departments: {} }),
-        safeGet(`/v1/orgs/${o}/desktop-containers`, { enabled: false, docker_reachable: false, containers: [] })
+        safeGet(`/v1/orgs/${o}/desktop-containers`, { enabled: false, docker_reachable: false, containers: [] }),
+        safeGet(`/v1/orgs/${o}/auth/passkeys`, [])
       ]);
 
       if (me && me.organization) {
@@ -612,6 +672,7 @@ try {
       state.webhooks = Array.isArray(hooks) ? hooks : [];
       state.remoteNodes = Array.isArray(rdNodes) ? rdNodes : [];
       state.desktopContainers = desktopStatus || { enabled: false, docker_reachable: false, containers: [] };
+      state.passkeys = Array.isArray(passkeysList) ? passkeysList : [];
       state.tokens = Array.isArray(tokens) ? tokens : [];
       state.diagnostics = Array.isArray(diags) ? diags : [];
       if (prefs) state.preferences = prefs;
@@ -752,6 +813,12 @@ try {
       state.tpmSeries = state.tpmSeries.slice(1).concat([m.tpm]);
       render();
     } catch (err) {
+      if (String(err.message || "").includes("401") || String(err.message || "").toLowerCase().includes("unauthorized")) {
+        stopSse();
+        clearSession();
+        render();
+        return;
+      }
       showToast(err.message);
     }
   }
@@ -1452,13 +1519,28 @@ try {
             ${state.localModelsStatus ? `
               <span class="chip ${state.localModelsStatus.reachable ? "t-ok" : (state.localModelsStatus.enabled ? "t-warn" : "t-mute")}">
                 ${state.localModelsStatus.reachable
-                  ? `Docker / lokalni runtime aktiven · auto-izklop ${esc(state.localModelsStatus.auto_unload_idle)}`
+                  ? `Lokalni AI strežnik aktiven · auto-izklop ${esc(state.localModelsStatus.auto_unload_idle)}`
                   : state.localModelsStatus.enabled
-                    ? "Lokalni runtime ni dosegljiv"
-                    : "Lokalni runtime izklopljen (zaženi compose.local-models.yaml)"}
+                    ? "Lokalni AI strežnik ustavljen"
+                    : "Lokalni runtime izklopljen"}
               </span>
             ` : ""}
           </div>
+          ${state.token && state.localModelsStatus && state.localModelsStatus.enabled ? `
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 12px;background:#fff;border:1px solid var(--border-soft);border-radius:10px">
+              <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer">
+                <input id="chk-ollama-gpu" type="checkbox" ${state.useGpu ? "checked" : ""}>
+                <span>Uporabi GPU (tudi delna razbremenitev VRAM + RAM)</span>
+              </label>
+              <select id="sel-ollama-gpu-vendor" class="input" style="width:auto;min-height:32px;padding:4px 8px;font-size:12px">
+                <option value="nvidia" ${state.gpuVendor === "nvidia" ? "selected" : ""}>NVIDIA GPU</option>
+                <option value="amd" ${state.gpuVendor === "amd" ? "selected" : ""}>AMD GPU</option>
+              </select>
+              <button id="btn-lm-runtime-start" class="btn primary sm" ${state.localModelBusy === "runtime" ? "disabled" : ""} type="button">${state.localModelBusy === "runtime" ? "Zaganjam Ollama..." : (state.localModelsStatus.reachable ? "Ponovno zaženi z nastavitvami" : "Zaženi lokalni AI strežnik (Ollama)")}</button>
+              ${state.localModelsStatus.reachable ? `<button id="btn-lm-runtime-stop" class="btn sm" ${state.localModelBusy === "runtime" ? "disabled" : ""} type="button">Ustavi strežnik (0 RAM/VRAM)</button>` : ""}
+            </div>
+            <p class="muted small" style="margin:0">Modeli se shranjujejo v <code>/data/models/ollama</code>. Če GPU nima dovolj VRAM za cel model, Ollama samodejno razdeli plasti med GPU in sistemski RAM ter model po 5 min neaktivnosti sam izprazni.</p>
+          ` : ""}
           <div class="model-grid">
             ${state.presets.map((pr) => {
               const lm = state.localModelsStatus && Array.isArray(state.localModelsStatus.models)
@@ -1929,6 +2011,44 @@ try {
         ${state.token ? `
           <div class="two-col">
             <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                <h2>Passkey za 2FA (Touch ID / Face ID / YubiKey)</h2>
+                <button id="btn-add-passkey" class="btn primary sm" type="button">${svgIcon("plus", 14)} Dodaj Passkey</button>
+              </div>
+              ${!window.isSecureContext ? `<div class="chip t-warn" style="white-space:normal">Opomba: Brskalnik zahteva HTTPS (ali localhost) za WebAuthn Passkey. Prek navadnega HTTP lahko uporabiš TOTP 2FA desno.</div>` : ""}
+              ${state.passkeys.length ? state.passkeys.map((k) => `
+                <div class="kv">
+                  <div>
+                    <b>${esc(k.label)}</b>
+                    <div class="small muted mono">${esc(k.id.slice(0, 18))}…</div>
+                  </div>
+                  <button class="btn sm" data-delete-passkey="${esc(k.id)}" type="button">Odstrani</button>
+                </div>
+              `).join("") : `<p class="muted small">Nimaš še dodanega Passkey ključa. Klikni <b>+ Dodaj Passkey</b> za prijavo s prstnim odtisom, Face ID ali YubiKey kot 2FA.</p>`}
+            </section>
+
+            <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px">
+              <h2>TOTP 2FA (Authenticator aplikacija)</h2>
+              <p class="muted small">Deluje tudi prek lokalnega HTTP (npr. Google Authenticator, 1Password, Apple Passwords).</p>
+              ${state.totpEnrollment ? `
+                <div class="card" style="padding:12px;background:#F9FAFF;display:flex;flex-direction:column;gap:8px">
+                  <div class="small"><b>Skrivni ključ (vnesi v Authenticator):</b></div>
+                  <code class="mono" style="word-break:break-all;font-size:12px">${esc(state.totpEnrollment.secret)}</code>
+                  <input id="totp-confirm-pass" class="input" type="password" placeholder="Tvoje geslo">
+                  <input id="totp-confirm-code" class="input mono" inputmode="numeric" placeholder="6-mestna koda iz aplikacije">
+                  <button id="btn-totp-confirm" class="btn primary sm" type="button">Potrdi in vklopi TOTP 2FA</button>
+                </div>
+              ` : `
+                <div style="display:flex;gap:8px;flex-wrap:wrap">
+                  <input id="totp-enroll-pass" class="input" type="password" placeholder="Geslo za vklop TOTP 2FA" style="flex:1;min-width:180px">
+                  <button id="btn-totp-enroll" class="btn sm" type="button">Vklopi TOTP 2FA</button>
+                </div>
+              `}
+            </section>
+          </div>
+
+          <div class="two-col">
+            <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px">
               <h2>Uporabniki in pravice (/users)</h2>
               ${state.users.length ? state.users.map((u) => `
                 <div class="kv">
@@ -2203,6 +2323,7 @@ try {
       if (target === "more") { openMoreSheet(); return; }
       if (navBtn.hasAttribute("data-close-modal")) closeModal();
       state.view = target;
+      saveSession();
       render();
       return;
     }
@@ -2310,6 +2431,170 @@ try {
 
     const profBtn = e.target.closest("[data-open-profile-modal]");
     if (profBtn) { openProfileModal(profBtn.getAttribute("data-open-profile-modal")); return; }
+    if (e.target.closest("#btn-lm-runtime-start") && state.token && state.orgId) {
+      const gpuChk = document.getElementById("chk-ollama-gpu");
+      const vendorSel = document.getElementById("sel-ollama-gpu-vendor");
+      state.useGpu = gpuChk ? gpuChk.checked : state.useGpu;
+      state.gpuVendor = vendorSel ? vendorSel.value : state.gpuVendor;
+      state.localModelBusy = "runtime";
+      render();
+      try {
+        await apiFetch(`/v1/orgs/${state.orgId}/local-models/runtime/start`, {
+          method: "POST",
+          body: { use_gpu: state.useGpu, gpu_vendor: state.gpuVendor }
+        });
+        showToast(state.useGpu ? `Lokalni AI strežnik (Ollama + ${state.gpuVendor.toUpperCase()} GPU) se zaganja...` : "Lokalni AI strežnik (Ollama CPU/RAM) se zaganja...");
+        setTimeout(() => refreshFromApi(), 4000);
+      } catch (err) { showToast(`Zagon Ollame ni uspel: ${err.message}`); }
+      finally { state.localModelBusy = null; await refreshFromApi(); }
+      return;
+    }
+
+    if (e.target.closest("#btn-lm-runtime-stop") && state.token && state.orgId) {
+      state.localModelBusy = "runtime";
+      render();
+      try {
+        await apiFetch(`/v1/orgs/${state.orgId}/local-models/runtime/stop`, { method: "POST" });
+        showToast("Lokalni AI strežnik (Ollama) ustavljen — ves VRAM in RAM sta sproščena");
+      } catch (err) { showToast(err.message); }
+      finally { state.localModelBusy = null; await refreshFromApi(); }
+      return;
+    }
+
+    if (e.target.closest("#btn-add-passkey") && state.token && state.orgId) {
+      if (!window.isSecureContext || !navigator.credentials || !navigator.credentials.create) {
+        showToast("Passkey zahteva HTTPS ali localhost v brskalniku.");
+        return;
+      }
+      const label = window.prompt("Poimenuj svoj Passkey (npr. MacBook Touch ID, iPhone Face ID):", "Moj Passkey");
+      if (!label || !label.trim()) return;
+      try {
+        const begin = await apiFetch(`/v1/orgs/${state.orgId}/auth/passkeys/register/begin`, { method: "POST" });
+        const d = begin.data;
+        const cred = await navigator.credentials.create({
+          publicKey: {
+            challenge: b64uToBytes(d.challenge),
+            rp: { name: "Botbook", id: window.location.hostname },
+            user: { id: b64uToBytes(d.user_id), name: d.user_name, displayName: d.user_name },
+            pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+            excludeCredentials: (d.existing_credential_ids || []).map((id) => ({ type: "public-key", id: b64uToBytes(id) })),
+            authenticatorSelection: { userVerification: "preferred" },
+            timeout: 60000
+          }
+        });
+        if (!cred || !cred.response || typeof cred.response.getPublicKey !== "function") {
+          throw new Error("Brskalnik ne podpira izvoza javnega ključa (getPublicKey).");
+        }
+        const spki = cred.response.getPublicKey();
+        if (!spki) throw new Error("Javni ključ Passkeyja ni na voljo.");
+        await apiFetch(`/v1/orgs/${state.orgId}/auth/passkeys/register/finish`, {
+          method: "POST",
+          body: {
+            label: label.trim(),
+            credential_id: bytesToB64u(cred.rawId),
+            public_key_spki_b64: bytesToB64u(spki),
+            client_data_json_b64: bytesToB64u(cred.response.clientDataJSON)
+          }
+        });
+        showToast("Passkey uspešno dodan!");
+        await refreshFromApi();
+      } catch (err) { showToast(`Passkey napaka: ${err.message}`); }
+      return;
+    }
+
+    const delPkBtn = e.target.closest("[data-delete-passkey]");
+    if (delPkBtn && state.token && state.orgId) {
+      const id = delPkBtn.getAttribute("data-delete-passkey");
+      try {
+        await apiFetch(`/v1/orgs/${state.orgId}/auth/passkeys/${encodeURIComponent(id)}`, { method: "DELETE" });
+        showToast("Passkey odstranjen");
+        await refreshFromApi();
+      } catch (err) { showToast(err.message); }
+      return;
+    }
+
+    if (e.target.closest("#btn-lg-passkey")) {
+      const username = (document.getElementById("lg-user")?.value || "").trim();
+      const password = document.getElementById("lg-pass")?.value || "";
+      const errBox = document.getElementById("login-error");
+      if (errBox) { errBox.hidden = true; errBox.textContent = ""; }
+      if (!username || !password) {
+        if (errBox) { errBox.textContent = "Za 2FA prijavo s Passkey najprej vnesi uporabniško ime in geslo."; errBox.hidden = false; }
+        return;
+      }
+      if (!window.isSecureContext || !navigator.credentials || !navigator.credentials.get) {
+        if (errBox) { errBox.textContent = "Passkey zahteva HTTPS (ali localhost)."; errBox.hidden = false; }
+        return;
+      }
+      try {
+        const begin = await apiFetch("/v1/auth/passkey/begin", { method: "POST", body: { username } });
+        const d = begin.data;
+        const assertion = await navigator.credentials.get({
+          publicKey: {
+            challenge: b64uToBytes(d.challenge),
+            rpId: window.location.hostname,
+            allowCredentials: (d.allow_credential_ids || []).map((id) => ({ type: "public-key", id: b64uToBytes(id) })),
+            userVerification: "preferred",
+            timeout: 60000
+          }
+        });
+        const res = await apiFetch("/v1/auth/passkey/finish", {
+          method: "POST",
+          body: {
+            username,
+            password,
+            credential_id: bytesToB64u(assertion.rawId),
+            authenticator_data_b64: bytesToB64u(assertion.response.authenticatorData),
+            client_data_json_b64: bytesToB64u(assertion.response.clientDataJSON),
+            signature_b64: bytesToB64u(assertion.response.signature)
+          }
+        });
+        state.token = res.data.token;
+        state.orgId = res.headers.get("x-organization-id");
+        state.userName = username;
+        state.previewMode = false;
+        document.getElementById("lg-pass").value = "";
+        showToast("Uspešna 2FA prijava s Passkey!");
+        state.view = "main_chat";
+        saveSession();
+        await refreshFromApi();
+        startSse();
+      } catch (err) {
+        if (errBox) { errBox.textContent = `Passkey prijava ni uspela: ${err.message}`; errBox.hidden = false; }
+      }
+      return;
+    }
+
+    if (e.target.closest("#btn-totp-enroll") && state.token && state.orgId) {
+      const password = document.getElementById("totp-enroll-pass")?.value || "";
+      if (!password) { showToast("Vnesi geslo"); return; }
+      try {
+        const res = await apiFetch(`/v1/orgs/${state.orgId}/auth/totp/enroll`, { method: "POST", body: { password } });
+        state.totpEnrollment = res.data;
+        render();
+      } catch (err) { showToast(err.message); }
+      return;
+    }
+
+    if (e.target.closest("#btn-totp-confirm") && state.token && state.orgId) {
+      const password = document.getElementById("totp-confirm-pass")?.value || "";
+      const code = (document.getElementById("totp-confirm-code")?.value || "").trim();
+      if (!password || !code) { showToast("Vnesi geslo in 6-mestno kodo"); return; }
+      try {
+        const res = await apiFetch(`/v1/orgs/${state.orgId}/auth/totp/confirm`, { method: "POST", body: { password, code } });
+        if (res.data?.authentication?.token) {
+          state.token = res.data.authentication.token;
+          saveSession();
+        }
+        state.totpEnrollment = null;
+        const codes = (res.data?.recovery_codes || []).join(", ");
+        showToast("TOTP 2FA vklopljen! Shrani obnovitvene kode.");
+        if (codes) window.alert(`Shrani obnovitvene kode za 2FA (prikažejo se samo enkrat):\n\n${codes}`);
+        await refreshFromApi();
+      } catch (err) { showToast(err.message); }
+      return;
+    }
+
     const lmBtn = e.target.closest("[data-lm-action]");
     if (lmBtn && state.token && state.orgId) {
       const action = lmBtn.getAttribute("data-lm-action");
@@ -2466,7 +2751,13 @@ try {
     if (e.target.closest("#btn-refresh-usage")) { if (state.token) await refreshFromApi(); else render(); return; }
     if (e.target.closest("#btn-logout")) {
       if (state.token && state.orgId) apiFetch(`/v1/orgs/${state.orgId}/auth/logout`, { method: "POST" }).catch(() => {});
-      stopSse(); state.token = null; state.orgId = null; state.previewMode = false; showToast("Odjavljeno"); render();
+      const tok = state.token;
+      const oid = state.orgId;
+      stopSse(); clearSession();
+      if (tok && oid) {
+        fetch(`/v1/orgs/${oid}/auth/logout`, { method: "POST", headers: { Authorization: `Bearer ${tok}` }, credentials: "omit" }).catch(() => {});
+      }
+      showToast("Odjavljeno"); render();
     }
   });
 
@@ -2558,6 +2849,7 @@ try {
         state.previewMode = false;
         showToast("Organizacija ustvarjena!");
         state.view = "main_chat";
+        saveSession();
         await refreshFromApi();
         startSse();
       } catch (err) {
@@ -2603,6 +2895,7 @@ try {
         if (isMain) document.getElementById("lg-pass").value = "";
         showToast(state.lang === "sl" ? "Uspešna prijava" : "Signed in");
         state.view = "overview";
+        saveSession();
         await refreshFromApi();
         startSse();
       } catch (err) {
@@ -2892,13 +3185,26 @@ try {
     if (layer) layer.style.transform = `translate(${state.worldPanX}px,${state.worldPanY}px) scale(${state.worldZoom})`;
   }, { passive: false });
 
-  // Check first-run setup status on boot
+  // Restore persisted session before first render so page refresh never forces re-login
+  const hadSavedSession = restoreSession();
   apiFetch("/v1/setup/status").then((res) => {
     if (res.data && typeof res.data.initialized === "boolean") {
       state.setupInitialized = res.data.initialized;
+      if (!state.setupInitialized && state.token) {
+        clearSession();
+      }
       syncLoginScreen();
     }
   }).catch(() => {});
+
+  if (hadSavedSession) {
+    refreshFromApi().then(() => {
+      if (state.token) startSse();
+    }).catch(() => {
+      clearSession();
+      render();
+    });
+  }
 
   render();
 })();
