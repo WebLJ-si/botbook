@@ -1621,7 +1621,8 @@ try {
               const badge = lm
                 ? (lm.running ? `<span class="chip t-ok">Teče v VRAM</span>` : lm.installed ? `<span class="chip t-info">Nameščen (spi)</span>` : `<span class="chip t-mute">Ni nameščen</span>`)
                 : `<span class="chip t-info">${esc(pr.quantization)}</span>`;
-              const canManage = Boolean(state.token && state.localModelsStatus && state.localModelsStatus.enabled && state.localModelsStatus.reachable);
+              const ollamaUp = Boolean((state.localModelsStatus && state.localModelsStatus.reachable) || (state.ollamaRuntime && state.ollamaRuntime.state === "running"));
+              const canManage = Boolean(state.token && state.localModelsStatus && state.localModelsStatus.enabled && ollamaUp);
               return `
                 <div class="card" style="padding:16px;display:flex;flex-direction:column;gap:8px">
                   <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
@@ -1955,7 +1956,7 @@ try {
           <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:10px">
             <div style="display:flex;justify-content:space-between;align-items:center">
               <h2>Lokalni GPU / VRAM strežnik</h2>
-              <span class="chip ${lm && lm.reachable ? "t-ok" : "t-mute"}">${lm && lm.reachable ? "dosegljiv" : "izklopljen"}</span>
+              <span class="chip ${(lm && lm.reachable) || (state.ollamaRuntime && state.ollamaRuntime.state === "running") ? "t-ok" : "t-mute"}">${(lm && lm.reachable) || (state.ollamaRuntime && state.ollamaRuntime.state === "running") ? "aktiven" : "izklopljen"}</span>
             </div>
             <div class="kv"><span class="muted">Samodejni izklop</span><b>${esc((lm && lm.auto_unload_idle) || "5m")}</b></div>
             ${lmModels.map((m) => `<div class="kv"><span><b>${esc(m.display_name)}</b></span><span class="chip ${m.running ? "t-ok" : (m.installed ? "t-info" : "t-mute")}">${m.running ? "Teče v VRAM" : (m.installed ? "Nameščen (spi)" : "Ni nameščen")}</span></div>`).join("")}

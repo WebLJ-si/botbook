@@ -51,6 +51,18 @@ struct OllamaModelRef {
 }
 
 fn configured_origin() -> Option<String> {
+    if crate::desktop_containers::is_enabled() && is_k8s_environment() {
+        // Inside k3s, prefer the in-cluster managed `botbook-ollama` Service (even if a stale
+        // loopback `BOTBOOK_LOCAL_MODEL_ORIGIN=http://127.0.0.1:11434` env var is still set).
+        let ns = std::fs::read_to_string(K8S_NS_PATH)
+            .ok()
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
+        return match ns {
+            Some(ns) => Some(format!("http://{OLLAMA_NAME}.{ns}.svc.cluster.local:11434")),
+            None => Some(format!("http://{OLLAMA_NAME}:11434")),
+        };
+    }
     if let Ok(raw) = std::env::var(ENV_ORIGIN) {
         let trimmed = raw.trim();
         if !trimmed.is_empty() {
@@ -59,9 +71,6 @@ fn configured_origin() -> Option<String> {
         }
     }
     if crate::desktop_containers::is_enabled() {
-        if is_k8s_environment() {
-            return Some(format!("http://{OLLAMA_NAME}:11434"));
-        }
         return Some("http://127.0.0.1:11434".to_owned());
     }
     None
