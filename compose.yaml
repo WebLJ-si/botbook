@@ -1,6 +1,7 @@
 # One origin for the user's static UI and API; only the loopback gateway port is published.
 services:
   botbook:
+    image: ${BOTBOOK_IMAGE:-ghcr.io/weblj-si/botbook:latest}
     build: .
     ports:
       - "127.0.0.1:8090:8090"

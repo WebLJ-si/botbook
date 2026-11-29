@@ -1,0 +1,77 @@
+# TrueNAS SCALE ready pull-only Docker Compose stack.
+# Paste directly into TrueNAS SCALE -> Apps -> Discover Apps -> Custom App (Install via YAML)
+# or run:
+#   docker compose -f compose.truenas.yaml pull
+#   docker compose -f compose.truenas.yaml up -d
+#
+# All persistent data (SQLite DB, backups, Caddy state, caches, optional local models & desktops)
+# is stored strictly under /data.
+services:
+  botbook:
+    image: ghcr.io/weblj-si/botbook:latest
+    container_name: botbook
+    ports:
+      - "${BOTBOOK_PORT:-8090}:8090"
+    environment:
+      DATA_DIR: /data
+      PUID: ${PUID:-568}
+      PGID: ${PGID:-568}
+      BIND_ADDR: 127.0.0.1:8080
+      # Uncomment to enable managing Docker virtual desktops from the UI:
+      # BOTBOOK_DESKTOP_RUNNER_ENABLED: "1"
+      # Uncomment if you also enable the local-models service below:
+      # BOTBOOK_LOCAL_MODEL_ORIGIN: http://127.0.0.1:11434
+    volumes:
+      # Replace with your TrueNAS dataset path (everything persists inside /data):
+      - ${BOTBOOK_DATA_DIR:-/mnt/tank/apps/botbook/data}:/data
+    read_only: true
+    stop_grace_period: 90s
+    restart: unless-stopped
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+    security_opt:
+      - no-new-privileges:true
+
+  # Optional: Local Models (Ollama) storing models under /data/models/ollama
+  # local-models:
+  #   image: ollama/ollama:latest
+  #   container_name: botbook-local-models
+  #   network_mode: "service:botbook"
+  #   depends_on:
+  #     - botbook
+  #   environment:
+  #     OLLAMA_HOST: 127.0.0.1:11434
+  #     OLLAMA_MODELS: /data/models/ollama
+  #     HOME: /data/models
+  #     TMPDIR: /data/tmp
+  #     OLLAMA_KEEP_ALIVE: 5m
+  #     OLLAMA_MAX_LOADED_MODELS: "1"
+  #   volumes:
+  #     - ${BOTBOOK_DATA_DIR:-/mnt/tank/apps/botbook/data}:/data
+  #   restart: unless-stopped
+  #   security_opt:
+  #     - no-new-privileges:true
+
+  # Optional: Ubuntu XFCE Virtual Desktop (KasmVNC on port 3000) storing under /data/desktops/botbook-desktop-main
+  # desktop-main:
+  #   image: lscr.io/linuxserver/webtop:ubuntu-xfce
+  #   container_name: botbook-desktop-main
+  #   depends_on:
+  #     - botbook
+  #   ports:
+  #     - "${BOTBOOK_DESKTOP_PORT:-3000}:3000"
+  #   environment:
+  #     PUID: ${PUID:-568}
+  #     PGID: ${PGID:-568}
+  #     TZ: Europe/Ljubljana
+  #   volumes:
+  #     - ${BOTBOOK_DATA_DIR:-/mnt/tank/apps/botbook/data}/desktops/botbook-desktop-main:/config
+  #     - ${BOTBOOK_DATA_DIR:-/mnt/tank/apps/botbook/data}:/data
+  #   cpus: 2
+  #   mem_limit: 4g
+  #   security_opt:
+  #     - no-new-privileges:true
+  #   restart: unless-stopped
