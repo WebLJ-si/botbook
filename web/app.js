@@ -230,6 +230,10 @@
     users: [],
     backups: [],
     serverMetricsText: "",
+    deskAssignments: (() => {
+      try { return JSON.parse(localStorage.getItem("botbook_desk_assignments") || "{}"); } catch (_) { return {}; }
+    })(),
+    activeRemoteSessions: [],
     providerLimits: {
       claude_cli: { h5: 150000, d7: 1500000, label: "Claude" },
       codex_cli: { h5: 200000, d7: 2000000, label: "Codex" },
@@ -707,16 +711,20 @@ try {
       if (Array.isArray(agents)) {
         const coords = [[50, 24], [24, 66], [76, 66], [24, 28], [76, 28], [50, 74]];
         const colors = ["#3D63DD", "#14633B", "#7C3AED", "#B45309", "#0E7490", "#BE185D"];
-        state.agents = agents.map((a, idx) => {
+        state.agents = await Promise.all(agents.map(async (a, idx) => {
           const prof = state.profiles.find((p) => p.id === a.profile_id);
+          const dash = await safeGet(`/v1/orgs/${o}/agents/${a.id}/dashboard`, null);
+          const hasDashboard = Boolean(dash && dash.enabled && dash.code && dash.code.trim());
           return {
             id: a.id, name: a.name, role: a.description || "Agent",
             profileId: a.profile_id, model: prof ? prof.model : "profil",
             status: prof ? prof.status : "active",
+            hasDashboard,
+            dashboardTitle: (dash && dash.title) || "",
             x: coords[idx % coords.length][0], y: coords[idx % coords.length][1],
             color: colors[idx % colors.length], tps: 0
           };
-        });
+        }));
         if (state.agents.length && !state.selectedWorldNode) {
           state.selectedWorldNode = `agent:${state.agents[0].id}`;
         }
@@ -1000,7 +1008,7 @@ try {
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
             ${renderProviderQuotaPills()}
-            ${mainAgent ? `<button class="btn primary sm" data-open-agent-dash="${esc(mainAgent.id)}" type="button">${svgIcon("bolt", 14)} Dashboard</button>` : ""}
+            ${mainAgent && mainAgent.hasDashboard ? `<button class="btn primary sm" data-open-agent-dash="${esc(mainAgent.id)}" type="button">${svgIcon("bolt", 14)} Dashboard</button>` : ""}
             <button class="btn sm" data-nav="security" type="button">Nastavi agenta</button>
           </div>
         </div>
@@ -1016,6 +1024,7 @@ try {
             <textarea id="chat-input" rows="1" placeholder="${esc(tr("chatPlaceholder"))}"></textarea>
             <button class="btn primary icon" type="submit" aria-label="${esc(tr("send"))}" style="border-radius:50%">${svgIcon("send", 18)}</button>
           </form>
+          <div class="composer-hint"><span>Enter pošlji · Shift+Enter nova vrstica</span></div>
         </div>
       </div>
     `;
@@ -1068,7 +1077,7 @@ try {
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
               ${renderProviderQuotaPills()}
-              ${selAgent ? `<button class="btn primary sm" data-open-agent-dash="${esc(selAgent.id)}" type="button">${svgIcon("bolt", 14)} Dashboard</button>` : ""}
+              ${selAgent && selAgent.hasDashboard ? `<button class="btn primary sm" data-open-agent-dash="${esc(selAgent.id)}" type="button">${svgIcon("bolt", 14)} Dashboard</button>` : ""}
             </div>
           </div>
           <div id="chat-scroll" class="chat-scroll">
@@ -1081,6 +1090,7 @@ try {
               <textarea id="chat-input" rows="1" placeholder="${esc(tr("chatPlaceholder"))}"></textarea>
               <button class="btn primary icon" type="submit" aria-label="${esc(tr("send"))}" style="border-radius:50%">${svgIcon("send", 18)}</button>
             </form>
+            <div class="composer-hint"><span>Enter pošlji · Shift+Enter nova vrstica</span></div>
           </div>
         </section>
       </div>
@@ -1141,7 +1151,7 @@ try {
             </form>
           ` : ""}
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
-            <button class="btn primary sm" data-open-agent-dash="${esc(ag.id)}" type="button">${svgIcon("bolt", 14)} React Dashboard</button>
+            ${ag.hasDashboard ? `<button class="btn primary sm" data-open-agent-dash="${esc(ag.id)}" type="button">${svgIcon("bolt", 14)} Dashboard</button>` : ""}
             <button id="btn-new-task" class="btn sm" type="button">+ Nova naloga</button>
             <button class="btn sm" data-nav="chat" type="button">Odpri Chat</button>
           </div>
@@ -1258,17 +1268,52 @@ try {
       ? String(lastRoomMsg.content || "").slice(0, 140)
       : (runningTask ? `Obdeluje nalogo: ${runningTask.title}` : "");
 
+    const deskLabelForAgent = (ag, deptId) => {
+      const nodeId = state.deskAssignments[`agent:${ag.id}`] || (deptId ? state.deskAssignments[`dept:${deptId}`] : null);
+      if (!nodeId) return null;
+      const nd = state.remoteNodes.find((n) => n.id === nodeId);
+      return nd ? nd.label : null;
+    };
+    const assignedAgentIds = new Set();
+    for (const d of state.departments) {
+      if (Array.isArray(d.agents)) d.agents.forEach((id) => assignedAgentIds.add(id));
+    }
+    const standaloneAgents = state.agents.filter((a) => !assignedAgentIds.has(a.id));
+
+    const renderAgentNode = (a, deptId, idx) => {
+      const deskName = deskLabelForAgent(a, deptId);
+      return `
+        <button class="wcard ${sel === `agent:${a.id}` ? "sel" : ""}" data-world-node="agent:${esc(a.id)}" type="button" style="flex-direction:column;align-items:stretch;gap:8px;padding:13px 14px">
+          <div style="display:flex;align-items:center;gap:10px">
+            <span style="position:relative;display:inline-flex">
+              ${isBotsTalking ? `<span class="halo" style="border-color:${esc(a.color)}"></span>` : ""}
+              <span class="avatar" style="background:${esc(a.color)};color:#fff;width:38px;height:38px;font-size:15px">${esc(a.name.slice(0, 1))}</span>
+            </span>
+            <span style="min-width:0;flex:1">
+              <span style="display:block;font-weight:700;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(a.name)}</span>
+              <span class="muted small" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(a.model)}</span>
+            </span>
+            <span class="live-dot ${a.status === "ready" || a.status === "active" ? "ok" : ""}" style="${isBotsTalking ? "" : "animation:none"}"></span>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap">
+            ${deskName ? `<span class="desk-pill ${idx % 2 === 0 ? "blue" : "green"}">🖥 ${esc(deskName)}</span>` : `<span class="chip t-mute" style="font-size:11px">brez namizja</span>`}
+            <span class="small muted num">${a.tps ? `${a.tps} tok/s` : esc(a.status)}</span>
+          </div>
+        </button>
+      `;
+    };
+
     return `
       <div class="world-layout">
         <div class="world-main">
           <div class="world-toolbar">
             <div style="margin-right:auto">
               <h1 style="font-size:20px">${esc(tr("worldTitle"))}</h1>
-              <p class="muted small">Oddelki, agenti, živa komunikacija (samo ko govorijo) in vstopne točke</p>
+              <p class="muted small">Oddelki, samostojni agenti z dodeljenimi sandbox namizji in živa komunikacija</p>
             </div>
             <button id="btn-new-dept" class="btn primary sm" type="button">${svgIcon("plus", 15)} Oddelek</button>
             <button id="btn-new-agent" class="btn sm" type="button">${svgIcon("plus", 15)} Agent</button>
-            <button class="btn sm" data-nav="machines" type="button">Mašine & Namizja</button>
+            <button class="btn sm" data-nav="machines" type="button">Namizja & Dostop</button>
           </div>
 
           <div id="world-viewport" class="world-viewport">
@@ -1284,7 +1329,6 @@ try {
             ` : ""}
 
             <div id="world-pan-layer" class="world-pan-layer" style="transform:translate(${state.worldPanX}px,${state.worldPanY}px) scale(${state.worldZoom})">
-            <!-- ORGANIZATION, DEPARTMENTS & AGENTS -->
             <div class="world-tier rise">
               <div class="org-box ${sel === "org:main" ? "sel" : ""}">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
@@ -1301,27 +1345,23 @@ try {
                 </div>
 
                 ${state.departments.length ? `
-                  <div class="world-row">
-                    ${state.departments.map((d) => {
+                  <div class="world-row" style="align-items:start">
+                    ${state.departments.map((d, dIdx) => {
                       const members = Array.isArray(d.agents) ? d.agents : [];
                       const deptAgents = state.agents.filter((a) => members.includes(a.id));
+                      const deptDeskId = state.deskAssignments[`dept:${d.id}`];
+                      const deptDesk = deptDeskId ? state.remoteNodes.find((n) => n.id === deptDeskId) : null;
                       return `
                         <div class="dept-folder ${sel === `dept:${d.id}` ? "sel" : ""}">
-                          <button class="btn ghost sm" data-world-node="dept:${esc(d.id)}" type="button" style="justify-content:flex-start;padding:2px 6px;min-height:30px">
-                            <span style="color:#2745B8;font-weight:700">📁 ${esc(d.name)}</span>
-                            <span class="muted small">${members.length}</span>
-                          </button>
-                          <div style="display:flex;flex-direction:column;gap:8px">
-                            ${deptAgents.length ? deptAgents.map((a) => `
-                              <button class="wcard ${sel === `agent:${a.id}` ? "sel" : ""}" data-world-node="agent:${esc(a.id)}" type="button">
-                                <span class="avatar" style="background:${esc(a.color)};color:#fff">${esc(a.name.slice(0, 1))}</span>
-                                <span style="min-width:0;flex:1">
-                                  <span style="display:block;font-weight:700">${esc(a.name)}</span>
-                                  <span class="muted small" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(a.model)}</span>
-                                  <span class="desk-pill ${a.tps ? "green" : ""}">${esc(d.name)}</span>
-                                </span>
-                              </button>
-                            `).join("") : `<span class="muted small" style="padding:4px">Klikni oddelek za dodelitev agentov</span>`}
+                          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+                            <button class="btn ghost sm" data-world-node="dept:${esc(d.id)}" type="button" style="justify-content:flex-start;padding:2px 6px;min-height:30px">
+                              <span style="color:#2745B8;font-weight:700">📁 ${esc(d.name)}</span>
+                              <span class="muted small">${members.length}</span>
+                            </button>
+                            ${deptDesk ? `<span class="desk-pill amber">🖥 ${esc(deptDesk.label)}</span>` : ""}
+                          </div>
+                          <div style="display:flex;flex-direction:column;gap:10px">
+                            ${deptAgents.length ? deptAgents.map((a, idx) => renderAgentNode(a, d.id, dIdx + idx)).join("") : `<span class="muted small" style="padding:4px">Klikni oddelek za dodelitev agentov</span>`}
                           </div>
                         </div>
                       `;
@@ -1329,30 +1369,21 @@ try {
                   </div>
                 ` : ""}
 
-                <div>
-                  <div class="eyebrow" style="margin-bottom:6px">Agenti ${isBotsTalking ? "· aktivna komunikacija" : "· mirujejo"}</div>
-                  ${state.agents.length > 1 ? `
-                    <svg class="comm-svg" viewBox="0 0 600 44" aria-hidden="true">
-                      <path id="comm-p1" d="M 90 36 Q 300 4 510 36" fill="none" stroke="#9AA5BC" stroke-width="2" ${isBotsTalking ? 'class="flow-line" stroke="#3D63DD"' : ""}/>
-                      ${isBotsTalking ? `<circle r="4.5" class="comm-pkt"><animateMotion dur="2.2s" repeatCount="indefinite"><mpath href="#comm-p1"/></animateMotion></circle>` : ""}
-                    </svg>
-                  ` : ""}
-                  <div class="world-row">
-                    ${state.agents.map((a, idx) => `
-                      <button class="wcard ${sel === `agent:${a.id}` ? "sel" : ""}" data-world-node="agent:${esc(a.id)}" type="button">
-                        <span style="position:relative;display:inline-flex">
-                          ${isBotsTalking ? `<span class="halo" style="border-color:${esc(a.color)}"></span>` : ""}
-                          <span class="avatar" style="background:${esc(a.color)};color:#fff">${esc(a.name.slice(0, 1))}</span>
-                        </span>
-                        <span style="min-width:0;flex:1">
-                          <span style="display:block;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(a.name)}</span>
-                          <span class="muted small" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(a.model)}</span>
-                          <span class="desk-pill ${idx % 2 === 0 ? "blue" : "green"}">${a.tps ? `${a.tps} tok/s` : esc(a.status)}</span>
-                        </span>
-                      </button>
-                    `).join("")}
+                ${state.agents.length > 1 ? `
+                  <svg class="comm-svg" viewBox="0 0 600 36" aria-hidden="true">
+                    <path id="comm-p1" d="M 80 28 Q 300 2 520 28" fill="none" stroke="${isBotsTalking ? "#3D63DD" : "#B5BCCB"}" stroke-width="2" ${isBotsTalking ? 'class="flow-line"' : ""}/>
+                    ${isBotsTalking ? `<circle r="4.5" class="comm-pkt"><animateMotion dur="2.2s" repeatCount="indefinite"><mpath href="#comm-p1"/></animateMotion></circle>` : ""}
+                  </svg>
+                ` : ""}
+
+                ${standaloneAgents.length ? `
+                  <div>
+                    <div class="eyebrow" style="margin-bottom:8px">${state.departments.length ? "Ostali agenti" : "Agenti"}</div>
+                    <div class="world-row">
+                      ${standaloneAgents.map((a, idx) => renderAgentNode(a, null, idx)).join("")}
+                    </div>
                   </div>
-                </div>
+                ` : ""}
               </div>
             </div>
 
@@ -1719,25 +1750,57 @@ try {
 
         <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px">
           <div style="display:flex;justify-content:space-between;align-items:center">
-            <h2>Oddaljen dostop v namizja (/remote-desktop/nodes)</h2>
+            <h2>Virtualna namizja (Sandboxi) & Oddaljen dostop</h2>
             <span class="chip t-info">${state.remoteNodes.length} namizij</span>
           </div>
+          <p class="muted small">Vsakemu oddelku ali agentu lahko dodeliš svoj namenski sandbox / virtualno namizje in odpreš oddaljen dostop (Remote Desktop).</p>
           ${state.remoteNodes.length ? `
             <div class="model-grid">
               ${state.remoteNodes.map((n) => `
                 <div class="card" style="padding:16px;display:flex;flex-direction:column;gap:8px">
                   <div style="display:flex;justify-content:space-between;align-items:center">
-                    <h3>${esc(n.label || "Namizje")}</h3>
+                    <h3>🖥 ${esc(n.label || "Namizje")}</h3>
                     <span class="chip ${n.state === "approved" ? "t-ok" : "t-mute"}">${esc(n.state || "approved")}</span>
                   </div>
                   <div class="mono muted">${esc(n.id)}</div>
                   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
+                    ${n.state === "approved" ? `<button class="btn primary sm" data-rd-session="${esc(n.id)}" type="button">Odpri Remote Desktop sejo</button>` : ""}
                     ${n.state === "approved" ? `<button class="btn sm" data-revoke-node="${esc(n.id)}" type="button">Prekliči dostop</button>` : ""}
                   </div>
                 </div>
               `).join("")}
             </div>
-          ` : `<p class="muted small">Ni še dodanih oddaljenih namizij. Klikni <b>+ Dodaj namizje</b> zgoraj za oddaljen dostop (deluje na macOS, Windows in Linux).</p>`}
+
+            <div class="card" style="padding:14px;background:var(--surface-alt);display:flex;flex-direction:column;gap:10px">
+              <span class="eyebrow">Dodelitev sandbox namizij oddelkom in agentom</span>
+              <div class="two-col">
+                <div style="display:flex;flex-direction:column;gap:8px">
+                  <div class="small muted"><b>Oddelki</b></div>
+                  ${state.departments.length ? state.departments.map((d) => `
+                    <div class="kv">
+                      <span>📁 ${esc(d.name)}</span>
+                      <select class="input" data-assign-desk="dept:${esc(d.id)}" style="width:auto;min-height:34px;padding:4px 8px">
+                        <option value="">Brez namizja</option>
+                        ${state.remoteNodes.map((n) => `<option value="${esc(n.id)}" ${state.deskAssignments[`dept:${d.id}`] === n.id ? "selected" : ""}>${esc(n.label)}</option>`).join("")}
+                      </select>
+                    </div>
+                  `).join("") : `<span class="muted small">Najprej dodaj oddelek v Svetu.</span>`}
+                </div>
+                <div style="display:flex;flex-direction:column;gap:8px">
+                  <div class="small muted"><b>Posamezni agenti</b></div>
+                  ${state.agents.map((a) => `
+                    <div class="kv">
+                      <span><b>${esc(a.name)}</b></span>
+                      <select class="input" data-assign-desk="agent:${esc(a.id)}" style="width:auto;min-height:34px;padding:4px 8px">
+                        <option value="">Podeduj od oddelka</option>
+                        ${state.remoteNodes.map((n) => `<option value="${esc(n.id)}" ${state.deskAssignments[`agent:${a.id}`] === n.id ? "selected" : ""}>${esc(n.label)}</option>`).join("")}
+                      </select>
+                    </div>
+                  `).join("")}
+                </div>
+              </div>
+            </div>
+          ` : `<p class="muted small">Ni še dodanih virtualnih namizij. Klikni <b>+ Dodaj namizje</b> zgoraj, da dodaš prvi sandbox in ga dodeliš oddelku ali agentu.</p>`}
         </section>
 
         <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px">
@@ -2272,6 +2335,21 @@ try {
       } catch (err) { showToast(err.message); }
       return;
     }
+    const rdSessBtn = e.target.closest("[data-rd-session]");
+    if (rdSessBtn && state.token && state.orgId) {
+      const nid = rdSessBtn.getAttribute("data-rd-session");
+      const taskId = state.tasks[0] ? state.tasks[0].id : null;
+      if (!taskId) { showToast("Najprej ustvari vsaj eno nalogo, na katero se veže Remote Desktop seja."); return; }
+      try {
+        const res = await apiFetch(`/v1/orgs/${state.orgId}/remote-desktop/nodes/${nid}/sessions`, {
+          method: "POST",
+          body: { task_id: taskId, lifetime_seconds: 900 }
+        });
+        showToast(`Remote Desktop seja zahtevana (${String(res.data.id).slice(0, 8)})`);
+        await refreshFromApi();
+      } catch (err) { showToast(err.message); }
+      return;
+    }
     if (e.target.closest("#btn-new-machine")) { openNewMachineModal(); return; }
     if (e.target.closest("#btn-new-agent")) { openNewAgentModal(); return; }
     if (e.target.closest("#btn-new-task")) { openNewTaskModal(); return; }
@@ -2383,6 +2461,14 @@ try {
       state.dashboardAgentId = e.target.value;
       state.agentDashboardLoadedFor = null;
       render();
+    }
+    if (e.target && e.target.hasAttribute("data-assign-desk")) {
+      const key = e.target.getAttribute("data-assign-desk");
+      const val = e.target.value;
+      if (val) state.deskAssignments[key] = val;
+      else delete state.deskAssignments[key];
+      try { localStorage.setItem("botbook_desk_assignments", JSON.stringify(state.deskAssignments)); } catch (_) {}
+      showToast("Dodelitev sandbox namizja shranjena");
     }
     if (e.target && e.target.id === "main-agent-select") {
       state.mainChatAgentId = e.target.value;
@@ -2711,6 +2797,23 @@ try {
       updateHeaderMetrics();
     }
   }, 4500);
+
+  // Auto-grow chat textarea (no scrollbar until 220px) + Enter to send / Shift+Enter for newline
+  document.addEventListener("input", (e) => {
+    if (e.target && e.target.id === "chat-input") {
+      e.target.style.height = "auto";
+      const h = Math.min(e.target.scrollHeight, 220);
+      e.target.style.height = `${h}px`;
+      e.target.style.overflowY = e.target.scrollHeight > 220 ? "auto" : "hidden";
+    }
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.target && e.target.id === "chat-input" && e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      const form = e.target.closest("form");
+      if (form) form.requestSubmit();
+    }
+  });
 
   // Interactive pan & wheel-zoom on Svet canvas
   let dragState = null;
