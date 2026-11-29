@@ -1,9 +1,13 @@
-//! Opt-in Docker virtual desktop container manager (off by default unless `BOTBOOK_DESKTOP_RUNNER_ENABLED=1`).
-//! Strictly scoped to `botbook-desktop-*` containers with loopback-only web desktop ports and resource caps.
+//! Opt-in virtual desktop container manager (off by default unless `BOTBOOK_DESKTOP_RUNNER_ENABLED=1`).
+//! Supports both Docker CLI (Docker/Compose hosts) and in-cluster Kubernetes/k3s API (TrueNAS SCALE Dragonfish).
+//! Strictly scoped to `botbook-desktop-*` workloads with resource caps and `/data/desktops/<name>` storage.
 use botbook_core::{Error, Result};
 use serde::Serialize;
-use std::path::PathBuf;
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 const ENV_ENABLED: &str = "BOTBOOK_DESKTOP_RUNNER_ENABLED";
 const ENV_DATA_DIR: &str = "DATA_DIR";
@@ -13,6 +17,10 @@ const DEFAULT_DATA_DIR: &str = "/data";
 const DEFAULT_BIND_HOST: &str = "127.0.0.1";
 const DESKTOP_IMAGE: &str = "lscr.io/linuxserver/webtop:ubuntu-xfce";
 const PREFIX: &str = "botbook-desktop-";
+const K8S_TOKEN_PATH: &str = "/var/run/secrets/kubernetes.io/serviceaccount/token";
+const K8S_CA_PATH: &str = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt";
+const K8S_NS_PATH: &str = "/var/run/secrets/kubernetes.io/serviceaccount/namespace";
+const K8S_LABEL_SELECTOR: &str = "app.botbook.io/desktop=true";
 
 #[derive(Debug, Clone, Serialize)]
 pub struct DesktopContainerInfo {
@@ -90,6 +98,345 @@ fn parse_desktop_port(ports: &str) -> Option<String> {
     None
 }
 
+fn is_k8s_environment() -> bool {
+    Path::new(K8S_TOKEN_PATH).is_file() && Path::new(K8S_NS_PATH).is_file()
+}
+
+struct K8sClient {
+    http: reqwest::blocking::Client,
+    base_url: String,
+    namespace: String,
+    token: String,
+}
+
+impl K8sClient {
+    fn from_in_cluster() -> Option<Self> {
+        let token = std::fs::read_to_string(K8S_TOKEN_PATH)
+            .ok()?
+            .trim()
+            .to_owned();
+        let namespace = std::fs::read_to_string(K8S_NS_PATH).ok()?.trim().to_owned();
+        let ca_pem = std::fs::read(K8S_CA_PATH).ok()?;
+        if token.is_empty() || namespace.is_empty() {
+            return None;
+        }
+        let cert = reqwest::Certificate::from_pem(&ca_pem).ok()?;
+        let http = reqwest::blocking::Client::builder()
+            .add_root_certificate(cert)
+            .timeout(Duration::from_secs(10))
+            .no_proxy()
+            .build()
+            .ok()?;
+        let host = std::env::var("KUBERNETES_SERVICE_HOST")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or_else(|| "kubernetes.default.svc".to_owned());
+        let port = std::env::var("KUBERNETES_SERVICE_PORT")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or_else(|| "443".to_owned());
+        let base_url = if host.contains(':') {
+            format!("https://[{host}]:{port}")
+        } else {
+            format!("https://{host}:{port}")
+        };
+        Some(Self {
+            http,
+            base_url,
+            namespace,
+            token,
+        })
+    }
+
+    fn get_json(&self, path: &str) -> Option<Value> {
+        let resp = self
+            .http
+            .get(format!("{}{path}", self.base_url))
+            .bearer_auth(&self.token)
+            .send()
+            .ok()?;
+        if !resp.status().is_success() {
+            return None;
+        }
+        resp.json::<Value>().ok()
+    }
+}
+
+fn k8s_list() -> DesktopContainersStatus {
+    let Some(k8s) = K8sClient::from_in_cluster() else {
+        return DesktopContainersStatus {
+            enabled: true,
+            docker_reachable: false,
+            containers: Vec::new(),
+        };
+    };
+    let Some(deployments) = k8s.get_json(&format!(
+        "/apis/apps/v1/namespaces/{}/deployments?labelSelector={K8S_LABEL_SELECTOR}",
+        k8s.namespace
+    )) else {
+        return DesktopContainersStatus {
+            enabled: true,
+            docker_reachable: false,
+            containers: Vec::new(),
+        };
+    };
+
+    let mut ports_by_name = HashMap::<String, u64>::new();
+    if let Some(services) = k8s.get_json(&format!(
+        "/api/v1/namespaces/{}/services?labelSelector={K8S_LABEL_SELECTOR}",
+        k8s.namespace
+    )) && let Some(items) = services.get("items").and_then(Value::as_array)
+    {
+        for svc in items {
+            if let Some(name) = svc.pointer("/metadata/name").and_then(Value::as_str)
+                && let Some(node_port) = svc
+                    .pointer("/spec/ports/0/nodePort")
+                    .and_then(Value::as_u64)
+            {
+                ports_by_name.insert(name.to_owned(), node_port);
+            }
+        }
+    }
+
+    let mut metrics_by_name = HashMap::<String, (String, String)>::new();
+    if let Some(metrics) = k8s.get_json(&format!(
+        "/apis/metrics.k8s.io/v1beta1/namespaces/{}/pods?labelSelector={K8S_LABEL_SELECTOR}",
+        k8s.namespace
+    )) && let Some(items) = metrics.get("items").and_then(Value::as_array)
+    {
+        for pod in items {
+            if let Some(name) = pod
+                .pointer("/metadata/labels/app.botbook.io~1desktop-name")
+                .and_then(Value::as_str)
+            {
+                let cpu = pod
+                    .pointer("/containers/0/usage/cpu")
+                    .and_then(Value::as_str)
+                    .unwrap_or("0")
+                    .to_owned();
+                let mem = pod
+                    .pointer("/containers/0/usage/memory")
+                    .and_then(Value::as_str)
+                    .unwrap_or("0")
+                    .to_owned();
+                metrics_by_name.insert(name.to_owned(), (cpu, mem));
+            }
+        }
+    }
+
+    let mut containers = Vec::new();
+    if let Some(items) = deployments.get("items").and_then(Value::as_array) {
+        for dep in items {
+            let Some(name) = dep.pointer("/metadata/name").and_then(Value::as_str) else {
+                continue;
+            };
+            if !valid_container_name(name) {
+                continue;
+            }
+            let desired = dep
+                .pointer("/spec/replicas")
+                .and_then(Value::as_i64)
+                .unwrap_or(0);
+            let ready = dep
+                .pointer("/status/readyReplicas")
+                .and_then(Value::as_i64)
+                .unwrap_or(0);
+            let state = if ready > 0 {
+                "running"
+            } else if desired > 0 {
+                "starting"
+            } else {
+                "exited"
+            };
+            let (cpu_percent, mem_usage) = metrics_by_name
+                .remove(name)
+                .unwrap_or_else(|| ("k3s".to_owned(), "—".to_owned()));
+            containers.push(DesktopContainerInfo {
+                name: name.to_owned(),
+                state: state.to_owned(),
+                status: format!("k3s {ready}/{desired} ready"),
+                cpu_percent,
+                mem_usage,
+                mem_percent: "—".to_owned(),
+                net_io: "k3s".to_owned(),
+                url: ports_by_name
+                    .get(name)
+                    .map(|p| format!("http://0.0.0.0:{p}")),
+            });
+        }
+    }
+
+    DesktopContainersStatus {
+        enabled: true,
+        docker_reachable: true,
+        containers,
+    }
+}
+
+fn k8s_create(name: &str, cpus: u8, memory_mb: u32, port: u16, host_mount: &str) -> Result<()> {
+    let k8s = K8sClient::from_in_cluster().ok_or(Error::DriverUnavailable)?;
+    let puid = std::env::var("PUID").unwrap_or_else(|_| "568".to_owned());
+    let pgid = std::env::var("PGID").unwrap_or_else(|_| "568".to_owned());
+    let deployment = json!({
+        "apiVersion": "apps/v1",
+        "kind": "Deployment",
+        "metadata": {
+            "name": name,
+            "labels": {
+                "app.botbook.io/desktop": "true",
+                "app.botbook.io/desktop-name": name
+            }
+        },
+        "spec": {
+            "replicas": 1,
+            "selector": {
+                "matchLabels": { "app.botbook.io/desktop-name": name }
+            },
+            "template": {
+                "metadata": {
+                    "labels": {
+                        "app.botbook.io/desktop": "true",
+                        "app.botbook.io/desktop-name": name
+                    }
+                },
+                "spec": {
+                    "containers": [{
+                        "name": "webtop",
+                        "image": DESKTOP_IMAGE,
+                        "ports": [{ "containerPort": 3000 }],
+                        "env": [
+                            { "name": "PUID", "value": puid },
+                            { "name": "PGID", "value": pgid },
+                            { "name": "TZ", "value": "Europe/Ljubljana" }
+                        ],
+                        "resources": {
+                            "limits": {
+                                "cpu": cpus.to_string(),
+                                "memory": format!("{memory_mb}Mi")
+                            }
+                        },
+                        "securityContext": {
+                            "allowPrivilegeEscalation": false
+                        },
+                        "volumeMounts": [
+                            { "name": "desktop-data", "mountPath": "/config" },
+                            { "name": "desktop-data", "mountPath": "/data" }
+                        ]
+                    }],
+                    "volumes": [{
+                        "name": "desktop-data",
+                        "hostPath": {
+                            "path": host_mount,
+                            "type": "DirectoryOrCreate"
+                        }
+                    }]
+                }
+            }
+        }
+    });
+    let dep_resp = k8s
+        .http
+        .post(format!(
+            "{}/apis/apps/v1/namespaces/{}/deployments",
+            k8s.base_url, k8s.namespace
+        ))
+        .bearer_auth(&k8s.token)
+        .json(&deployment)
+        .send()
+        .map_err(|_| Error::DriverUnavailable)?;
+    if !dep_resp.status().is_success() {
+        return Err(Error::DriverUnavailable);
+    }
+
+    let mut port_spec = json!({
+        "name": "vnc",
+        "port": 3000,
+        "targetPort": 3000,
+        "protocol": "TCP"
+    });
+    if (30000..=32767).contains(&port)
+        && let Some(obj) = port_spec.as_object_mut()
+    {
+        obj.insert("nodePort".to_owned(), json!(port));
+    }
+    let service = json!({
+        "apiVersion": "v1",
+        "kind": "Service",
+        "metadata": {
+            "name": name,
+            "labels": {
+                "app.botbook.io/desktop": "true",
+                "app.botbook.io/desktop-name": name
+            }
+        },
+        "spec": {
+            "type": "NodePort",
+            "selector": { "app.botbook.io/desktop-name": name },
+            "ports": [port_spec]
+        }
+    });
+    let svc_resp = k8s
+        .http
+        .post(format!(
+            "{}/api/v1/namespaces/{}/services",
+            k8s.base_url, k8s.namespace
+        ))
+        .bearer_auth(&k8s.token)
+        .json(&service)
+        .send()
+        .map_err(|_| Error::DriverUnavailable)?;
+    if !svc_resp.status().is_success() {
+        return Err(Error::DriverUnavailable);
+    }
+    Ok(())
+}
+
+fn k8s_control(name: &str, action: &str) -> Result<()> {
+    let k8s = K8sClient::from_in_cluster().ok_or(Error::DriverUnavailable)?;
+    let dep_url = format!(
+        "{}/apis/apps/v1/namespaces/{}/deployments/{name}",
+        k8s.base_url, k8s.namespace
+    );
+    match action {
+        "start" | "stop" => {
+            let replicas = if action == "start" { 1 } else { 0 };
+            let resp = k8s
+                .http
+                .patch(&dep_url)
+                .bearer_auth(&k8s.token)
+                .header("content-type", "application/merge-patch+json")
+                .json(&json!({ "spec": { "replicas": replicas } }))
+                .send()
+                .map_err(|_| Error::DriverUnavailable)?;
+            if !resp.status().is_success() {
+                return Err(Error::DriverUnavailable);
+            }
+            Ok(())
+        }
+        "remove" => {
+            let resp = k8s
+                .http
+                .delete(&dep_url)
+                .bearer_auth(&k8s.token)
+                .send()
+                .map_err(|_| Error::DriverUnavailable)?;
+            let _ = k8s
+                .http
+                .delete(format!(
+                    "{}/api/v1/namespaces/{}/services/{name}",
+                    k8s.base_url, k8s.namespace
+                ))
+                .bearer_auth(&k8s.token)
+                .send();
+            if !resp.status().is_success() {
+                return Err(Error::DriverUnavailable);
+            }
+            Ok(())
+        }
+        _ => Err(Error::InvalidInput),
+    }
+}
+
 pub fn list() -> DesktopContainersStatus {
     if !is_enabled() {
         return DesktopContainersStatus {
@@ -97,6 +444,9 @@ pub fn list() -> DesktopContainersStatus {
             docker_reachable: false,
             containers: Vec::new(),
         };
+    }
+    if is_k8s_environment() {
+        return k8s_list();
     }
     let ps = Command::new("docker")
         .args([
@@ -221,6 +571,10 @@ pub fn create(label: &str, cpus: u8, memory_mb: u32, port: u16) -> Result<String
     let name = slugify(label)?;
     let (local_dir, host_mount) = resolve_desktop_storage(&name)?;
     std::fs::create_dir_all(&local_dir).map_err(|_| Error::DriverUnavailable)?;
+    if is_k8s_environment() {
+        k8s_create(&name, cpus, memory_mb, port, &host_mount)?;
+        return Ok(name);
+    }
     let config_volume = format!("{host_mount}:/config");
     let data_volume = format!("{host_mount}:/data");
     let port_map = format!("{}:{port}:3000", bind_host());
@@ -264,6 +618,9 @@ pub fn control(name: &str, action: &str) -> Result<()> {
     }
     if !valid_container_name(name) {
         return Err(Error::InvalidInput);
+    }
+    if is_k8s_environment() {
+        return k8s_control(name, action);
     }
     let args: &[&str] = match action {
         "start" => &["start", name],
