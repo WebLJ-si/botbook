@@ -196,6 +196,8 @@
     roleLabel: "lastnik · admin",
     presets: DEFAULT_PRESETS.slice(),
     selectedWorldNode: "coder",
+    activeSessionId: null,
+    sessions: [],
     taskFilter: "all",
     tickerIdx: 0,
     sseController: null,
@@ -391,73 +393,161 @@
   async function refreshFromApi() {
     if (!state.token || !state.orgId) return;
     try {
-      const [meRes, profRes, agentRes, taskRes, presetRes] = await Promise.all([
-        apiFetch("/v1/auth/me"),
+      const [meRes, profRes, agentRes, taskRes, sessRes, presetRes] = await Promise.all([
+        apiFetch(`/v1/orgs/${state.orgId}/auth/me`),
         apiFetch(`/v1/orgs/${state.orgId}/profiles`),
         apiFetch(`/v1/orgs/${state.orgId}/agents`),
         apiFetch(`/v1/orgs/${state.orgId}/tasks`),
+        apiFetch(`/v1/orgs/${state.orgId}/sessions`).catch(() => ({ data: [] })),
         apiFetch(`/v1/orgs/${state.orgId}/models/presets`).catch(() => ({ data: DEFAULT_PRESETS }))
       ]);
+
       if (meRes.data && meRes.data.organization) {
         state.orgName = meRes.data.organization.name || state.orgName;
         const orgEl = document.getElementById("org-name");
         if (orgEl) orgEl.textContent = state.orgName;
       }
+      if (meRes.data && meRes.data.actor) {
+        state.roleLabel = `${meRes.data.actor.role} · ${meRes.data.actor.scope}`;
+        const roleEl = document.getElementById("org-role");
+        if (roleEl) roleEl.textContent = state.roleLabel;
+      }
       if (Array.isArray(presetRes.data) && presetRes.data.length) {
         state.presets = presetRes.data;
       }
+
       if (Array.isArray(profRes.data)) {
-        state.profiles = profRes.data.map((p) => ({
-          id: p.id,
-          name: p.name,
-          kind: p.kind,
-          model: p.kind,
-          origin: p.kind === "openai_endpoint" ? "http://127.0.0.1:8080" : p.kind,
-          status: "ready",
-          tps: 0,
-          tpm: 0,
-          note: p.kind
+        const mapped = await Promise.all(profRes.data.map(async (pv) => {
+          const p = pv.profile || pv;
+          let model = p.kind;
+          let origin = p.kind === "openai_endpoint" ? "http://127.0.0.1:8080" : `sandbox/${p.kind}`;
+          let endpointRev = 0;
+          let status = pv.execution_available ? "ready" : (pv.unavailable_reason || "unknown");
+          if (p.kind === "openai_endpoint") {
+            try {
+              const ep = await apiFetch(`/v1/orgs/${state.orgId}/profiles/${p.id}/endpoint`);
+              if (ep.data) {
+                model = ep.data.model || model;
+                origin = ep.data.origin || origin;
+                endpointRev = ep.data.revision || 0;
+                status = ep.data.enabled ? "ready" : "disabled";
+              }
+            } catch (_) {
+              status = "unconfigured";
+            }
+          }
+          return {
+            id: p.id,
+            name: p.name,
+            kind: p.kind,
+            model,
+            origin,
+            endpointRev,
+            status,
+            tps: 0,
+            tpm: 0,
+            note: pv.unavailable_reason ? `${p.kind} · ${pv.unavailable_reason}` : p.kind
+          };
         }));
+        state.profiles = mapped;
       }
+
       if (Array.isArray(agentRes.data)) {
         const coords = [[50, 24], [24, 66], [76, 66], [24, 28], [76, 28]];
         const colors = ["#3D63DD", "#14633B", "#7C3AED", "#B45309", "#0E7490"];
-        state.agents = agentRes.data.map((a, idx) => ({
-          id: a.id,
-          name: a.name,
-          role: a.description || "Agent",
-          profileId: a.profile_id,
-          model: (state.profiles.find((p) => p.id === a.profile_id) || {}).name || "profil",
-          status: "active",
-          x: coords[idx % coords.length][0],
-          y: coords[idx % coords.length][1],
-          color: colors[idx % colors.length],
-          tps: 0
-        }));
+        state.agents = agentRes.data.map((a, idx) => {
+          const prof = state.profiles.find((p) => p.id === a.profile_id);
+          return {
+            id: a.id,
+            name: a.name,
+            role: a.description || "Agent",
+            profileId: a.profile_id,
+            model: prof ? prof.model : "profil",
+            profileName: prof ? prof.name : "profil",
+            status: prof ? prof.status : "active",
+            x: coords[idx % coords.length][0],
+            y: coords[idx % coords.length][1],
+            color: colors[idx % colors.length],
+            tps: 0
+          };
+        });
+        if (state.agents.length && !state.agents.some((a) => a.id === state.selectedWorldNode)) {
+          state.selectedWorldNode = state.agents[0].id;
+        }
       }
-      if (Array.isArray(taskRes.data)) {
-        state.tasks = taskRes.data.map((t) => ({
+
+      const rawTasks = (taskRes.data && Array.isArray(taskRes.data.tasks)) ? taskRes.data.tasks : [];
+      state.tasks = rawTasks.map((t) => {
+        const ag = state.agents.find((a) => a.id === t.agent_id);
+        const prof = state.profiles.find((p) => p.id === t.profile_id);
+        return {
           id: t.id,
-          title: t.prompt || t.id,
-          agent: (state.agents.find((a) => a.id === t.agent_id) || {}).name || "Agent",
-          model: t.state,
+          title: `${t.execution_kind || "agent"} · ${String(t.id).slice(0, 8)}`,
+          agent: ag ? ag.name : String(t.agent_id || "").slice(0, 8),
+          model: prof ? prof.model : String(t.profile_id || "").slice(0, 8),
           state: t.state,
-          updated: new Date((t.updated_at || Date.now() / 1000) * 1000).toLocaleTimeString()
-        }));
+          error: t.error || null,
+          updated: t.created_at ? new Date(t.created_at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""
+        };
+      });
+
+      // Load real chat session & messages
+      if (Array.isArray(sessRes.data)) {
+        state.sessions = sessRes.data;
+        if (!state.activeSessionId && state.sessions.length) {
+          state.activeSessionId = state.sessions[0].id;
+        }
+        if (state.activeSessionId) {
+          try {
+            const msgRes = await apiFetch(`/v1/orgs/${state.orgId}/sessions/${state.activeSessionId}/messages`);
+            if (Array.isArray(msgRes.data)) {
+              state.chatMessages = msgRes.data.map((m) => ({
+                role: m.role === "user" ? "user" : "assistant",
+                who: m.role === "user" ? state.userName : "Agent",
+                time: `#${m.id}`,
+                text: m.content
+              }));
+            }
+          } catch (_) {}
+        } else {
+          state.chatMessages = [];
+        }
       }
-      // Fetch recent usage across first 4 profiles for real TPM
+
+      // Fetch real usage across profiles and compute per-profile TPM & tok/s
       const attempts = [];
-      for (const p of state.profiles.slice(0, 4)) {
+      const nowSec = Math.floor(Date.now() / 1000);
+      for (const p of state.profiles.slice(0, 8)) {
         try {
           const u = await apiFetch(`/v1/orgs/${state.orgId}/profiles/${p.id}/usage`);
           if (u.data && Array.isArray(u.data.attempts)) {
+            let profRecentTok = 0;
+            let profTpsSum = 0;
+            let profTpsCnt = 0;
             for (const att of u.data.attempts) {
-              attempts.push(Object.assign({ model: p.name }, att));
+              attempts.push(Object.assign({ model: p.model || p.name }, att));
+              if (att.tokens) {
+                const ts = att.finished_at || att.started_at || nowSec;
+                if (nowSec - ts <= 300) {
+                  profRecentTok += Number(att.tokens.input || 0) + Number(att.tokens.output || 0);
+                }
+                if (att.finished_at && att.started_at && att.finished_at > att.started_at && att.tokens.output > 0) {
+                  profTpsSum += att.tokens.output / Math.max(1, att.finished_at - att.started_at);
+                  profTpsCnt += 1;
+                }
+              }
             }
+            p.tpm = Math.round(profRecentTok / 5);
+            p.tps = profTpsCnt > 0 ? Math.round(profTpsSum / profTpsCnt) : 0;
           }
         } catch (_) {}
       }
+      attempts.sort((a, b) => (b.started_at || 0) - (a.started_at || 0));
       state.attempts = attempts;
+      for (const a of state.agents) {
+        const prof = state.profiles.find((p) => p.id === a.profileId);
+        if (prof) a.tps = prof.tps;
+      }
       const m = computeMetrics();
       state.tpmSeries = state.tpmSeries.slice(1).concat([m.tpm]);
       render();
@@ -785,6 +875,14 @@
             </div>
             <div class="kv"><span class="muted">${esc(tr("driverLbl"))}</span><span class="mono">${esc(selected.model)}</span></div>
             <div class="kv"><span class="muted">${esc(tr("stateLbl"))}</span><span class="chip t-info">${esc(selected.status)}</span></div>
+            ${state.profiles.length ? `
+              <form id="rebind-form" data-agent-id="${esc(selected.id)}" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px">
+                <select id="rebind-profile" class="input" style="flex:1;min-width:200px">
+                  ${state.profiles.map((p) => `<option value="${esc(p.id)}" ${p.id === selected.profileId ? "selected" : ""}>${esc(p.name)} (${esc(p.model)})</option>`).join("")}
+                </select>
+                <button class="btn primary sm" type="submit">${esc(state.lang === "sl" ? "Zamenjaj profil" : "Switch profile")}</button>
+              </form>
+            ` : ""}
           </section>
         ` : ""}
       </div></div>
@@ -911,6 +1009,7 @@
               <div class="kv"><span class="muted">Endpoint / Sandbox</span><span class="mono">${esc(p.origin)}</span></div>
               ${p.tps ? `<div class="kv"><span class="muted">${esc(tr("speedLbl"))}</span><span class="num" style="font-weight:700;color:var(--ok-ink)">${p.tps} tok/s · ${fmtNum(p.tpm)} TPM</span></div>` : ""}
               <p class="muted small">${esc(p.note)}</p>
+              ${state.token ? `<div><button class="btn sm" data-check-runtime="${esc(p.id)}" type="button">${svgIcon("refresh", 14)} ${esc(state.lang === "sl" ? "Preveri stanje" : "Check runtime")}</button></div>` : ""}
             </section>
           `).join("")}
         </div>
@@ -1129,6 +1228,23 @@
       openProfileModal(profBtn.getAttribute("data-open-profile-modal"));
       return;
     }
+    const rtBtn = e.target.closest("[data-check-runtime]");
+    if (rtBtn && state.token && state.orgId) {
+      const pid = rtBtn.getAttribute("data-check-runtime");
+      try {
+        const rt = await apiFetch(`/v1/orgs/${state.orgId}/profiles/${pid}/runtime`);
+        const prof = state.profiles.find((p) => p.id === pid);
+        if (prof && rt.data) {
+          prof.status = rt.data.execution_available ? "ready" : (rt.data.unavailable_reason || "unavailable");
+          prof.note = `${prof.kind} · logged_in=${rt.data.logged_in == null ? "unknown" : rt.data.logged_in}`;
+        }
+        showToast(rt.data && rt.data.execution_available ? "Izvajanje na voljo" : (rt.data && rt.data.unavailable_reason) || "Ni na voljo");
+        render();
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
     if (e.target.closest("#btn-nav-toggle")) {
       state.navCollapsed = !state.navCollapsed;
       renderNav();
@@ -1196,18 +1312,24 @@
 
       if (state.token && state.orgId) {
         try {
-          await apiFetch(`/v1/orgs/${state.orgId}/tasks`, {
+          if (!state.activeSessionId) {
+            const createdSess = await apiFetch(`/v1/orgs/${state.orgId}/sessions`, {
+              method: "POST",
+              body: {
+                title: "Glavni chat",
+                agent_id: state.agents[0] ? state.agents[0].id : null,
+                shared: false
+              }
+            });
+            state.activeSessionId = createdSess.data.id;
+          }
+          await apiFetch(`/v1/orgs/${state.orgId}/sessions/${state.activeSessionId}/messages`, {
             method: "POST",
-            headers: { "Idempotency-Key": `ui-${Date.now()}` },
-            body: { prompt: text }
+            headers: { "Idempotency-Key": `ui-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` },
+            body: { content: text, approval: false, deferrable: false }
           });
-          state.chatMessages.push({
-            role: "assistant",
-            who: "Manager",
-            time: nowStr,
-            text: state.lang === "sl" ? "Naloga je bila oddana v čakalno vrsto strežnika." : "Task has been queued on the server."
-          });
-          refreshFromApi();
+          showToast(state.lang === "sl" ? "Sporočilo poslano v sejo" : "Message sent to session");
+          await refreshFromApi();
         } catch (err) {
           showToast(err.message);
         }
@@ -1231,19 +1353,45 @@
       e.preventDefault();
       const username = document.getElementById("f-user").value.trim();
       const password = document.getElementById("f-pass").value;
-      const totp = document.getElementById("f-mfa").value.trim();
+      const code = document.getElementById("f-mfa").value.trim();
       try {
-        const body = totp ? { username, password, totp } : { username, password };
+        const body = code ? { username, password, code } : { username, password };
         const res = await apiFetch("/v1/auth/login", { method: "POST", body });
         state.token = res.data.token;
         state.orgId = res.headers.get("x-organization-id");
         state.userName = username;
+        state.activeSessionId = null;
         showToast(state.lang === "sl" ? "Uspešna prijava" : "Signed in");
         state.view = "overview";
         await refreshFromApi();
         startSse();
       } catch (err) {
         showToast(err.message);
+      }
+      return;
+    }
+
+    if (e.target.id === "rebind-form") {
+      e.preventDefault();
+      const agentId = e.target.getAttribute("data-agent-id");
+      const profileId = document.getElementById("rebind-profile").value;
+      if (state.token && state.orgId) {
+        try {
+          await apiFetch(`/v1/orgs/${state.orgId}/agents/${agentId}/profile`, {
+            method: "POST",
+            body: { profile_id: profileId }
+          });
+          showToast(state.lang === "sl" ? "Profil agenta posodobljen" : "Agent profile updated");
+          await refreshFromApi();
+        } catch (err) {
+          showToast(err.message);
+        }
+      } else {
+        const ag = state.agents.find((a) => a.id === agentId);
+        const pf = state.profiles.find((p) => p.id === profileId);
+        if (ag && pf) { ag.profileId = pf.id; ag.model = pf.model; }
+        showToast(state.lang === "sl" ? "Profil zamenjan (predogled)" : "Profile switched (preview)");
+        render();
       }
       return;
     }
@@ -1262,8 +1410,9 @@
             method: "POST",
             body: { name, kind, subscription_opt_in: false }
           });
-          if (kind === "openai_endpoint" && created.data && created.data.id) {
-            await apiFetch(`/v1/orgs/${state.orgId}/profiles/${created.data.id}/endpoint`, {
+          const profileId = created.data && created.data.profile ? created.data.profile.id : (created.data && created.data.id);
+          if (kind === "openai_endpoint" && profileId) {
+            await apiFetch(`/v1/orgs/${state.orgId}/profiles/${profileId}/endpoint`, {
               method: "PUT",
               body: {
                 origin,
@@ -1278,7 +1427,7 @@
           }
           closeModal();
           showToast(state.lang === "sl" ? "Profil shranjen" : "Profile saved");
-          refreshFromApi();
+          await refreshFromApi();
         } catch (err) {
           showToast(err.message);
         }
