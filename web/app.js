@@ -831,7 +831,13 @@
       { key: "mach:host", title: "Primarni strežnik", sub: `${state.node.label || state.orgName} · SQLite WAL`, tone: "t-ok", status: "teče" },
       { key: "mach:sandbox", title: "Linux Sandbox", sub: sandboxOk ? "Landlock ABI6 + seccomp" : ((state.runtimeCaps && state.runtimeCaps.unavailable_reason) || "ni na voljo (macOS)"), tone: sandboxOk ? "t-ok" : "t-warn", status: sandboxOk ? "aktiven" : "zaklenjen" },
       { key: "mach:vram", title: "Lokalni modeli (VRAM)", sub: runningLm.length ? runningLm.map((m) => m.display_name).join(", ") : (lmStatus && lmStatus.reachable ? "pripravljen · auto-izklop 5m" : "Docker overlay izklopljen"), tone: runningLm.length ? "t-ok" : (lmStatus && lmStatus.reachable ? "t-info" : "t-mute"), status: runningLm.length ? "v VRAM" : (lmStatus && lmStatus.reachable ? "spi" : "izklopljen") },
-      { key: "mach:desktops", title: "Oddaljena namizja", sub: `${state.remoteNodes.length} vozlišč`, tone: state.remoteNodes.length ? "t-info" : "t-mute", status: state.remoteNodes.length ? "povezano" : "0" }
+      ...state.remoteNodes.map((n) => ({
+        key: `node:${n.id}`,
+        title: n.label || "Mašina",
+        sub: `Oddaljeno namizje · ${String(n.id).slice(0, 8)}`,
+        tone: n.state === "approved" ? "t-ok" : "t-mute",
+        status: n.state || "approved"
+      }))
     ];
 
     // Build Inspector content for selected item
@@ -861,6 +867,38 @@
             <button id="btn-new-task" class="btn sm" type="button">+ Nova naloga</button>
             <button class="btn sm" data-nav="chat" type="button">Odpri Chat</button>
           </div>
+        `;
+      }
+    } else if (sel.startsWith("dept:")) {
+      const did = sel.slice(5);
+      const dept = state.departments.find((d) => d.id === did);
+      if (dept) {
+        const members = Array.isArray(dept.agents) ? dept.agents : [];
+        inspectorHtml = `
+          <div><span class="eyebrow">Oddelek</span><h2>${esc(dept.name)}</h2></div>
+          <p class="muted small">${esc(dept.description || "Brez opisa.")}</p>
+          <div class="kv"><span class="muted">Revizija</span><b>${esc(dept.revision || 0)}</b></div>
+          <form id="dept-members-form" data-dept-id="${esc(dept.id)}" data-dept-rev="${esc(dept.revision || 0)}" style="display:flex;flex-direction:column;gap:8px">
+            <span class="eyebrow">Agenti v oddelku</span>
+            ${state.agents.map((a) => `
+              <label style="display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--border-soft);border-radius:10px">
+                <input type="checkbox" name="dept_agent" value="${esc(a.id)}" ${members.includes(a.id) ? "checked" : ""}>
+                <span><b>${esc(a.name)}</b> <span class="muted small">(${esc(a.model)})</span></span>
+              </label>
+            `).join("")}
+            <button class="btn primary sm" type="submit">Shrani člane oddelka</button>
+          </form>
+        `;
+      }
+    } else if (sel.startsWith("node:")) {
+      const nid = sel.slice(5);
+      const nd = state.remoteNodes.find((n) => n.id === nid);
+      if (nd) {
+        inspectorHtml = `
+          <div><span class="eyebrow">Mašina / Oddaljeno namizje</span><h2>${esc(nd.label || "Mašina")}</h2></div>
+          <div class="kv"><span class="muted">ID</span><span class="mono">${esc(nd.id)}</span></div>
+          <div class="kv"><span class="muted">Stanje</span><span class="chip ${nd.state === "approved" ? "t-ok" : "t-mute"}">${esc(nd.state || "approved")}</span></div>
+          ${nd.state === "approved" ? `<button class="btn sm" data-revoke-node="${esc(nd.id)}" type="button">Prekliči mašino</button>` : ""}
         `;
       }
     } else if (sel === "org:main") {
@@ -938,11 +976,12 @@
           <div class="world-toolbar">
             <div style="margin-right:auto">
               <h1 style="font-size:20px">${esc(tr("worldTitle"))}</h1>
-              <p class="muted small">Avtomatizacije → Organizacija & Agenti → Mašine, Sandboxi & VRAM</p>
+              <p class="muted small">Avtomatizacije → Oddelki & Agenti → Mašine, Sandboxi & VRAM</p>
             </div>
-            <button id="btn-new-agent" class="btn primary sm" type="button">${svgIcon("plus", 15)} Agent</button>
+            <button id="btn-new-dept" class="btn primary sm" type="button">${svgIcon("plus", 15)} Oddelek</button>
+            <button id="btn-new-agent" class="btn sm" type="button">${svgIcon("plus", 15)} Agent</button>
+            <button id="btn-new-machine" class="btn sm" type="button">${svgIcon("plus", 15)} Mašina</button>
             <button id="btn-new-room" class="btn sm" type="button">${svgIcon("plus", 15)} Soba</button>
-            <button class="btn sm" data-open-profile-modal="" type="button">${svgIcon("plus", 15)} Profil</button>
           </div>
 
           <div class="world-canvas">
@@ -975,28 +1014,52 @@
                   <button class="btn ghost sm" data-world-node="org:main" type="button" style="padding:4px 8px;gap:8px">
                     <span class="org-dot"></span>
                     <span style="font-size:16px;font-weight:700">${esc(state.orgName)}</span>
-                    <span class="chip t-info">${state.agents.length} agentov</span>
-                    ${state.departments.length ? `<span class="chip t-mute">${state.departments.length} oddelkov</span>` : ""}
+                    <span class="chip t-info">${state.departments.length} oddelkov</span>
+                    <span class="chip t-mute">${state.agents.length} agentov</span>
                   </button>
                   <div style="display:flex;gap:6px;flex-wrap:wrap">
                     ${state.rooms.slice(0, 4).map((r) => `<button class="chip t-mute" data-nav="rooms" type="button" style="border:0"># ${esc(r.name)}</button>`).join("")}
                   </div>
                 </div>
 
-                <div class="world-row">
-                  ${state.agents.map((a) => `
-                    <button class="wcard ${sel === `agent:${a.id}` ? "sel" : ""}" data-world-node="agent:${esc(a.id)}" type="button">
-                      <span style="position:relative;display:inline-flex">
-                        <span class="halo" style="border-color:${esc(a.color)}"></span>
-                        <span class="avatar" style="background:${esc(a.color)};color:#fff">${esc(a.name.slice(0, 1))}</span>
-                      </span>
-                      <span style="min-width:0;flex:1">
-                        <span style="display:block;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(a.name)}</span>
-                        <span class="muted small" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(a.model)}</span>
-                      </span>
-                      <span class="chip ${a.status === "ready" || a.status === "active" ? "t-ok" : "t-warn"}">${a.tps ? `${a.tps} t/s` : esc(a.status)}</span>
-                    </button>
-                  `).join("")}
+                <div>
+                  <div class="eyebrow" style="margin-bottom:8px">Oddelki</div>
+                  ${state.departments.length ? `
+                    <div class="world-row">
+                      ${state.departments.map((d) => {
+                        const cnt = Array.isArray(d.agents) ? d.agents.length : 0;
+                        return `
+                          <button class="wcard ${sel === `dept:${d.id}` ? "sel" : ""}" data-world-node="dept:${esc(d.id)}" type="button" style="background:#F8FAFF">
+                            <span class="avatar" style="background:#E6ECFD;color:#2745B8">${svgIcon("users", 16)}</span>
+                            <span style="min-width:0;flex:1">
+                              <span style="display:block;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(d.name)}</span>
+                              <span class="muted small" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(d.description || `${cnt} agentov`)}</span>
+                            </span>
+                            <span class="chip t-info">${cnt}</span>
+                          </button>
+                        `;
+                      }).join("")}
+                    </div>
+                  ` : `<div class="muted small" style="padding:6px 2px">Še nimaš oddelkov — klikni <b>+ Oddelek</b> zgoraj, da ga dodaš.</div>`}
+                </div>
+
+                <div>
+                  <div class="eyebrow" style="margin-bottom:8px">Agenti</div>
+                  <div class="world-row">
+                    ${state.agents.map((a) => `
+                      <button class="wcard ${sel === `agent:${a.id}` ? "sel" : ""}" data-world-node="agent:${esc(a.id)}" type="button">
+                        <span style="position:relative;display:inline-flex">
+                          <span class="halo" style="border-color:${esc(a.color)}"></span>
+                          <span class="avatar" style="background:${esc(a.color)};color:#fff">${esc(a.name.slice(0, 1))}</span>
+                        </span>
+                        <span style="min-width:0;flex:1">
+                          <span style="display:block;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(a.name)}</span>
+                          <span class="muted small" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(a.model)}</span>
+                        </span>
+                        <span class="chip ${a.status === "ready" || a.status === "active" ? "t-ok" : "t-warn"}">${a.tps ? `${a.tps} t/s` : esc(a.status)}</span>
+                      </button>
+                    `).join("")}
+                  </div>
                 </div>
               </div>
             </div>
@@ -1403,6 +1466,34 @@
     `);
   }
 
+  function openNewDeptModal() {
+    openModal(`
+      <div class="modal-head"><h2>Nov oddelek</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+      <form id="dept-form" class="modal-body">
+        <div><label class="eyebrow" for="dp-name">Ime oddelka</label><input id="dp-name" class="input" required placeholder="npr. Razvoj, Prodaja, Podpora"></div>
+        <div><label class="eyebrow" for="dp-desc">Opis (neobvezno)</label><input id="dp-desc" class="input" placeholder="Za kaj skrbi ta oddelek?"></div>
+        <div class="modal-foot" style="padding:10px 0 0;border-top:0">
+          <button class="btn ghost" data-close-modal type="button">${esc(tr("close"))}</button>
+          <button class="btn primary" type="submit">${esc(tr("save"))}</button>
+        </div>
+      </form>
+    `);
+  }
+
+  function openNewMachineModal() {
+    openModal(`
+      <div class="modal-head"><h2>Dodaj mašino / namizje</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+      <form id="machine-form" class="modal-body">
+        <div><label class="eyebrow" for="mc-label">Oznaka mašine</label><input id="mc-label" class="input" required placeholder="npr. MacBook Pro, Windows GPU PC, Linux strežnik"></div>
+        <p class="muted small">Deluje enako na macOS, Windows in Linux — registrira odobreno vozlišče mašine v organizaciji.</p>
+        <div class="modal-foot" style="padding:10px 0 0;border-top:0">
+          <button class="btn ghost" data-close-modal type="button">${esc(tr("close"))}</button>
+          <button class="btn primary" type="submit">${esc(tr("save"))}</button>
+        </div>
+      </form>
+    `);
+  }
+
   function openNewAgentModal() {
     openModal(`
       <div class="modal-head"><h2>${esc(tr("newAgent"))}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
@@ -1539,8 +1630,20 @@
     }
     const epEditBtn = e.target.closest("[data-edit-endpoint]");
     if (epEditBtn) { openEndpointEditModal(epEditBtn.getAttribute("data-edit-endpoint")); return; }
+    if (e.target.closest("#btn-new-dept")) { openNewDeptModal(); return; }
+    if (e.target.closest("#btn-new-machine")) { openNewMachineModal(); return; }
     if (e.target.closest("#btn-new-agent")) { openNewAgentModal(); return; }
     if (e.target.closest("#btn-new-task")) { openNewTaskModal(); return; }
+    const revNode = e.target.closest("[data-revoke-node]");
+    if (revNode && state.token && state.orgId) {
+      const nid = revNode.getAttribute("data-revoke-node");
+      try {
+        await apiFetch(`/v1/orgs/${state.orgId}/remote-desktop/nodes/${nid}/revoke`, { method: "POST" });
+        showToast("Mašina preklicana");
+        await refreshFromApi();
+      } catch (err) { showToast(err.message); }
+      return;
+    }
 
     if (e.target.closest("#btn-new-session") && state.token && state.orgId) {
       try {
@@ -1740,6 +1843,50 @@
           body: { origin, model, source: "local", api_key: null, api_key_opt_in: false, enabled: true, expected_revision: rev }
         });
         closeModal(); showToast("Endpoint posodobljen"); await refreshFromApi();
+      } catch (err) { showToast(err.message); }
+      return;
+    }
+
+    if (e.target.id === "dept-form" && state.token && state.orgId) {
+      e.preventDefault();
+      const name = document.getElementById("dp-name").value.trim();
+      const description = document.getElementById("dp-desc").value.trim();
+      try {
+        const res = await apiFetch(`/v1/orgs/${state.orgId}/departments`, {
+          method: "POST",
+          body: { name, description }
+        });
+        if (res.data && res.data.id) state.selectedWorldNode = `dept:${res.data.id}`;
+        closeModal(); showToast("Oddelek ustvarjen"); await refreshFromApi();
+      } catch (err) { showToast(err.message); }
+      return;
+    }
+
+    if (e.target.id === "dept-members-form" && state.token && state.orgId) {
+      e.preventDefault();
+      const did = e.target.getAttribute("data-dept-id");
+      const rev = Number(e.target.getAttribute("data-dept-rev") || 0);
+      const agents = Array.from(e.target.querySelectorAll('input[name="dept_agent"]:checked')).map((el) => el.value);
+      try {
+        await apiFetch(`/v1/orgs/${state.orgId}/departments/${did}/members`, {
+          method: "PUT",
+          body: { agents, expected_revision: rev }
+        });
+        showToast("Člani oddelka shranjeni"); await refreshFromApi();
+      } catch (err) { showToast(err.message); }
+      return;
+    }
+
+    if (e.target.id === "machine-form" && state.token && state.orgId) {
+      e.preventDefault();
+      const label = document.getElementById("mc-label").value.trim();
+      try {
+        const res = await apiFetch(`/v1/orgs/${state.orgId}/remote-desktop/nodes`, {
+          method: "POST",
+          body: { label }
+        });
+        if (res.data && res.data.id) state.selectedWorldNode = `node:${res.data.id}`;
+        closeModal(); showToast("Mašina dodana"); await refreshFromApi();
       } catch (err) { showToast(err.message); }
       return;
     }
