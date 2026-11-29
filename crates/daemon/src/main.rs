@@ -30,13 +30,18 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let store = store()?;
     let _lock = lock(&store)?;
     botbook_daemon::install_panic_diagnostics(&store);
-    let org = primary_org(&store)?;
-    let mut database = store.open(org)?;
-    database.verify_audit()?;
-    database.recover()?;
-    database.recover_telegram_deliveries()?;
-    database.recover_bridge_messages()?;
-    drop(database);
+    let initial_org = if store.root().join("organization.json").exists() {
+        let org = primary_org(&store)?;
+        let mut database = store.open(org)?;
+        database.verify_audit()?;
+        database.recover()?;
+        database.recover_telegram_deliveries()?;
+        database.recover_bridge_messages()?;
+        drop(database);
+        Some(org)
+    } else {
+        None
+    };
     let address: SocketAddr = std::env::var("BIND_ADDR")
         .unwrap_or_else(|_| "127.0.0.1:8080".into())
         .parse()?;
@@ -86,22 +91,71 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let runtime_control = runtime.clone();
     let diagnostic_store = store.clone();
     let diagnostic_stop = receiver.clone();
-    store.diagnostics().record(
-        DiagnosticKind::DaemonStarted,
-        Severity::Info,
-        None,
-        Some(org),
-        None,
-    );
     let server = axum::serve(listener, app)
         .with_graceful_shutdown(async move {
             let _ = server_stop.changed().await;
         })
         .into_future();
+    tokio::pin!(server);
     botbook_daemon::lifecycle_log::emit(
         botbook_daemon::lifecycle_log::Component::HttpServer,
         botbook_daemon::lifecycle_log::Event::Started,
         botbook_daemon::lifecycle_log::Outcome::Ok,
+        None,
+    );
+    let org = match initial_org {
+        Some(org) => org,
+        None => {
+            // Fresh DATA_DIR without organization.json: serve the Web Setup Wizard until initialized.
+            loop {
+                if store.root().join("organization.json").is_file() {
+                    let org = primary_org(&store)?;
+                    let mut database = store.open(org)?;
+                    database.verify_audit()?;
+                    database.recover()?;
+                    database.recover_telegram_deliveries()?;
+                    database.recover_bridge_messages()?;
+                    drop(database);
+                    break org;
+                }
+                tokio::select! {
+                    _ = &mut server => {
+                        botbook_daemon::lifecycle_log::emit(
+                            botbook_daemon::lifecycle_log::Component::HttpServer,
+                            botbook_daemon::lifecycle_log::Event::UnexpectedExit,
+                            botbook_daemon::lifecycle_log::Outcome::Unexpected,
+                            None,
+                        );
+                        return Err(Error::Storage.into());
+                    }
+                    result = shutdown_signal() => {
+                        botbook_daemon::lifecycle_log::emit(
+                            botbook_daemon::lifecycle_log::Component::Daemon,
+                            botbook_daemon::lifecycle_log::Event::Stopping,
+                            if result.is_ok() {
+                                botbook_daemon::lifecycle_log::Outcome::Ok
+                            } else {
+                                botbook_daemon::lifecycle_log::Outcome::Error
+                            },
+                            None,
+                        );
+                        let _ = lifecycle.close_api();
+                        let _ = stop.send(true);
+                        runtime_control.shutdown();
+                        let _ = tokio::task::spawn_blocking(move || connections.shutdown()).await;
+                        let _ = (&mut server).await;
+                        return result.map_err(|_| Error::Storage.into());
+                    }
+                    _ = tokio::time::sleep(Duration::from_millis(250)) => {}
+                }
+            }
+        }
+    };
+    store.diagnostics().record(
+        DiagnosticKind::DaemonStarted,
+        Severity::Info,
+        None,
+        Some(org),
         None,
     );
     let mut worker = tokio::spawn(async move {
@@ -399,7 +453,6 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         botbook_daemon::lifecycle_log::Outcome::Ok,
         Some(startup_started.elapsed()),
     );
-    tokio::pin!(server);
     // Never detach a worker with an outstanding SQLite/HTTP cycle. The daemon lock must
     // outlive all cooperative joins and channel recovery, on failures as well as signals.
     let (finished, mut outcome) = tokio::select! {
