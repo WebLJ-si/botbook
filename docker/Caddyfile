@@ -25,8 +25,9 @@ http://:8090 {
 			file_server
 		}
 		handle {
-			header Content-Type application/json
-			respond `{"status":"ui_not_installed"}` 503
+			reverse_proxy 127.0.0.1:8080 {
+				flush_interval -1
+			}
 		}
 	}
 }
