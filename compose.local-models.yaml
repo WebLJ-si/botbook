@@ -19,10 +19,13 @@ services:
       - botbook
     environment:
       OLLAMA_HOST: 127.0.0.1:11434
+      OLLAMA_MODELS: /data/models/ollama
+      HOME: /data/models
+      TMPDIR: /data/tmp
       OLLAMA_KEEP_ALIVE: 5m
       OLLAMA_MAX_LOADED_MODELS: "1"
     volumes:
-      - botbook-models:/root/.ollama
+      - botbook-data:/data
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
@@ -34,6 +37,3 @@ services:
     #         - driver: nvidia
     #           count: all
     #           capabilities: [gpu]
-
-volumes:
-  botbook-models:

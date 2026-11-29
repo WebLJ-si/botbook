@@ -13,6 +13,8 @@ services:
   desktop-main:
     image: lscr.io/linuxserver/webtop:ubuntu-xfce
     container_name: botbook-desktop-main
+    depends_on:
+      - botbook
     ports:
       - "127.0.0.1:3000:3000"
     environment:
@@ -20,12 +22,16 @@ services:
       PGID: ${PGID:-1000}
       TZ: Europe/Ljubljana
     volumes:
-      - botbook-desktop-main:/config
+      - type: volume
+        source: botbook-data
+        target: /config
+        volume:
+          subpath: desktops/botbook-desktop-main
+      - type: volume
+        source: botbook-data
+        target: /data
     cpus: 2
     mem_limit: 4g
     security_opt:
       - no-new-privileges:true
     restart: unless-stopped
-
-volumes:
-  botbook-desktop-main:

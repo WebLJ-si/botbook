@@ -2,9 +2,13 @@
 //! Strictly scoped to `botbook-desktop-*` containers with loopback-only web desktop ports and resource caps.
 use botbook_core::{Error, Result};
 use serde::Serialize;
+use std::path::PathBuf;
 use std::process::Command;
 
 const ENV_ENABLED: &str = "BOTBOOK_DESKTOP_RUNNER_ENABLED";
+const ENV_DATA_DIR: &str = "DATA_DIR";
+const ENV_HOST_DATA_DIR: &str = "BOTBOOK_HOST_DATA_DIR";
+const DEFAULT_DATA_DIR: &str = "/data";
 const DESKTOP_IMAGE: &str = "lscr.io/linuxserver/webtop:ubuntu-xfce";
 const PREFIX: &str = "botbook-desktop-";
 
@@ -167,6 +171,31 @@ pub fn list() -> DesktopContainersStatus {
     }
 }
 
+fn desktop_storage_mount(base_dir: &str, name: &str) -> Result<String> {
+    if !valid_container_name(name) {
+        return Err(Error::InvalidInput);
+    }
+    let trimmed = base_dir.trim().trim_end_matches('/');
+    if trimmed.is_empty() || !trimmed.starts_with('/') {
+        return Err(Error::InvalidInput);
+    }
+    Ok(format!("{trimmed}/desktops/{name}"))
+}
+
+fn resolve_desktop_storage(name: &str) -> Result<(PathBuf, String)> {
+    let data_dir = std::env::var(ENV_DATA_DIR)
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .unwrap_or_else(|| DEFAULT_DATA_DIR.to_owned());
+    let host_data_dir = std::env::var(ENV_HOST_DATA_DIR)
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .unwrap_or_else(|| data_dir.clone());
+    let local_mount = desktop_storage_mount(&data_dir, name)?;
+    let host_mount = desktop_storage_mount(&host_data_dir, name)?;
+    Ok((PathBuf::from(local_mount), host_mount))
+}
+
 pub fn create(label: &str, cpus: u8, memory_mb: u32, port: u16) -> Result<String> {
     if !is_enabled() {
         return Err(Error::DriverUnavailable);
@@ -175,6 +204,10 @@ pub fn create(label: &str, cpus: u8, memory_mb: u32, port: u16) -> Result<String
         return Err(Error::InvalidInput);
     }
     let name = slugify(label)?;
+    let (local_dir, host_mount) = resolve_desktop_storage(&name)?;
+    std::fs::create_dir_all(&local_dir).map_err(|_| Error::DriverUnavailable)?;
+    let config_volume = format!("{host_mount}:/config");
+    let data_volume = format!("{host_mount}:/data");
     let out = Command::new("docker")
         .args([
             "run",
@@ -189,6 +222,10 @@ pub fn create(label: &str, cpus: u8, memory_mb: u32, port: u16) -> Result<String
             "no-new-privileges:true",
             "-p",
             &format!("127.0.0.1:{port}:3000"),
+            "-v",
+            &config_volume,
+            "-v",
+            &data_volume,
             "-e",
             "PUID=1000",
             "-e",
@@ -243,5 +280,15 @@ mod tests {
             Some("http://127.0.0.1:3001".into())
         );
         assert_eq!(parse_loopback_port("0.0.0.0:3001->3000/tcp"), None);
+        assert_eq!(
+            desktop_storage_mount("/data", "botbook-desktop-razvoj").unwrap(),
+            "/data/desktops/botbook-desktop-razvoj"
+        );
+        assert_eq!(
+            desktop_storage_mount("/data/", "botbook-desktop-main").unwrap(),
+            "/data/desktops/botbook-desktop-main"
+        );
+        assert!(desktop_storage_mount("relative/data", "botbook-desktop-main").is_err());
+        assert!(desktop_storage_mount("/data", "../escape").is_err());
     }
 }

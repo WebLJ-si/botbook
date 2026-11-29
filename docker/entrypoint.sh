@@ -13,9 +13,13 @@ export HOME="$DATA_DIR/home"
 export XDG_DATA_HOME="$DATA_DIR/caddy/data"
 export XDG_CONFIG_HOME="$DATA_DIR/caddy/config"
 export XDG_CACHE_HOME="$DATA_DIR/cache"
+export XDG_STATE_HOME="$DATA_DIR/state"
+export NPM_CONFIG_CACHE="$DATA_DIR/cache/npm"
 export TMPDIR="$DATA_DIR/tmp"
 mkdir -p "$DATA_DIR"
-mkdir -p "$DATA_DIR/home" "$DATA_DIR/tmp" "$DATA_DIR/cache" "$DATA_DIR/caddy"
+mkdir -p "$DATA_DIR/home" "$DATA_DIR/tmp" "$DATA_DIR/cache" "$DATA_DIR/cache/npm" \
+    "$DATA_DIR/state" "$DATA_DIR/caddy" "$DATA_DIR/models/ollama" \
+    "$DATA_DIR/desktops/botbook-desktop-main" "$DATA_DIR/backups"
 if [ "${1:-}" = serve ]; then
     shift
     set -- /usr/local/bin/run-stack "$@"

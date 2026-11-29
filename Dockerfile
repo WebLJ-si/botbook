@@ -25,7 +25,8 @@ COPY docker/Caddyfile /etc/botbook/Caddyfile
 COPY third-party-notices /usr/share/doc/botbook/third-party-notices
 ENV DATA_DIR=/data PUID=1000 PGID=1000 BIND_ADDR=127.0.0.1:8080 \
     HOME=/data/home XDG_DATA_HOME=/data/caddy/data XDG_CONFIG_HOME=/data/caddy/config \
-    XDG_CACHE_HOME=/data/cache TMPDIR=/data/tmp
+    XDG_CACHE_HOME=/data/cache XDG_STATE_HOME=/data/state NPM_CONFIG_CACHE=/data/cache/npm \
+    TMPDIR=/data/tmp
 EXPOSE 8090
 VOLUME ["/data"]
 HEALTHCHECK --interval=30s --timeout=3s CMD test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8090/health)" = 401
