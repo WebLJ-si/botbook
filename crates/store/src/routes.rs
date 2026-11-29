@@ -1235,7 +1235,7 @@ mod tests {
             .conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 55);
+        assert_eq!(version, 56);
         let mail_tables: i64 = migrated
             .conn
             .query_row(
@@ -1429,7 +1429,7 @@ mod tests {
             .conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 55);
+        assert_eq!(version, 56);
         let task_question_tables: i64 = restarted.conn.query_row(
             "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('task_chat_questions','task_chat_question_suspensions')",
             [], |row| row.get(0),

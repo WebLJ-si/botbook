@@ -47,7 +47,181 @@ pub(super) fn authorize_profile_use(tx: &Transaction<'_>, user: Uuid, profile: U
         Err(Error::Forbidden)
     }
 }
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct SandboxBindings {
+    pub agents: std::collections::BTreeMap<Uuid, Uuid>,
+    pub departments: std::collections::BTreeMap<Uuid, Uuid>,
+}
+
 impl OrgStore {
+    pub fn list_sandbox_bindings(&self, actor: &Principal) -> Result<SandboxBindings> {
+        actor.read(false)?;
+        let mut agents = std::collections::BTreeMap::new();
+        let mut departments = std::collections::BTreeMap::new();
+        let mut stmt = self
+            .conn
+            .prepare("SELECT target_kind, target_id, node_id FROM sandbox_node_bindings")
+            .map_err(storage)?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            })
+            .map_err(storage)?;
+        for row in rows {
+            let (kind, id, node) = row.map_err(storage)?;
+            if kind == "agent" {
+                agents.insert(uuid(id)?, uuid(node)?);
+            } else if kind == "department" {
+                departments.insert(uuid(id)?, uuid(node)?);
+            }
+        }
+        Ok(SandboxBindings {
+            agents,
+            departments,
+        })
+    }
+
+    pub fn set_agent_sandbox_node(
+        &mut self,
+        actor: &Principal,
+        agent_id: Uuid,
+        node_id: Option<Uuid>,
+    ) -> Result<()> {
+        actor.admin()?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        validate_actor(&tx, actor)?;
+        let exists: i64 = tx
+            .query_row(
+                "SELECT COUNT(*) FROM agents WHERE id=?1",
+                [agent_id.to_string()],
+                |row| row.get(0),
+            )
+            .map_err(storage)?;
+        if exists == 0 {
+            return Err(Error::NotFound);
+        }
+        if let Some(nid) = node_id {
+            let state: Option<String> = tx
+                .query_row(
+                    "SELECT state FROM remote_desktop_nodes WHERE id=?1",
+                    [nid.to_string()],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(storage)?;
+            if state.as_deref() != Some("approved") {
+                return Err(Error::NotFound);
+            }
+            tx.execute(
+                "INSERT INTO sandbox_node_bindings(target_kind, target_id, node_id) VALUES('agent', ?1, ?2) ON CONFLICT(target_kind, target_id) DO UPDATE SET node_id=excluded.node_id",
+                params![agent_id.to_string(), nid.to_string()],
+            )
+            .map_err(storage)?;
+        } else {
+            tx.execute(
+                "DELETE FROM sandbox_node_bindings WHERE target_kind='agent' AND target_id=?1",
+                [agent_id.to_string()],
+            )
+            .map_err(storage)?;
+        }
+        audit(
+            &tx,
+            &actor.user_id.to_string(),
+            "agent.sandbox_node_set",
+            &agent_id.to_string(),
+        )?;
+        tx.commit().map_err(storage)?;
+        Ok(())
+    }
+
+    pub fn set_department_sandbox_node(
+        &mut self,
+        actor: &Principal,
+        department_id: Uuid,
+        node_id: Option<Uuid>,
+    ) -> Result<()> {
+        actor.admin()?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        validate_actor(&tx, actor)?;
+        let exists: i64 = tx
+            .query_row(
+                "SELECT COUNT(*) FROM departments WHERE id=?1",
+                [department_id.to_string()],
+                |row| row.get(0),
+            )
+            .map_err(storage)?;
+        if exists == 0 {
+            return Err(Error::NotFound);
+        }
+        if let Some(nid) = node_id {
+            let state: Option<String> = tx
+                .query_row(
+                    "SELECT state FROM remote_desktop_nodes WHERE id=?1",
+                    [nid.to_string()],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(storage)?;
+            if state.as_deref() != Some("approved") {
+                return Err(Error::NotFound);
+            }
+            tx.execute(
+                "INSERT INTO sandbox_node_bindings(target_kind, target_id, node_id) VALUES('department', ?1, ?2) ON CONFLICT(target_kind, target_id) DO UPDATE SET node_id=excluded.node_id",
+                params![department_id.to_string(), nid.to_string()],
+            )
+            .map_err(storage)?;
+        } else {
+            tx.execute(
+                "DELETE FROM sandbox_node_bindings WHERE target_kind='department' AND target_id=?1",
+                [department_id.to_string()],
+            )
+            .map_err(storage)?;
+        }
+        audit(
+            &tx,
+            &actor.user_id.to_string(),
+            "department.sandbox_node_set",
+            &department_id.to_string(),
+        )?;
+        tx.commit().map_err(storage)?;
+        Ok(())
+    }
+
+    pub fn effective_agent_sandbox_node(&self, agent_id: Uuid) -> Result<Option<Uuid>> {
+        let direct: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT node_id FROM sandbox_node_bindings WHERE target_kind='agent' AND target_id=?1",
+                [agent_id.to_string()],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(storage)?;
+        if let Some(id) = direct {
+            return Ok(Some(uuid(id)?));
+        }
+        let inherited: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT b.node_id FROM department_agents da JOIN sandbox_node_bindings b ON b.target_kind='department' AND b.target_id=da.department_id WHERE da.agent_id=?1 LIMIT 1",
+                [agent_id.to_string()],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(storage)?;
+        inherited.map(uuid).transpose()
+    }
+
     pub fn record_local_model_action(
         &mut self,
         actor: &Principal,

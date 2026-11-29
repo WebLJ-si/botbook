@@ -174,8 +174,75 @@ pub(super) async fn get_session(
     ))
 }
 
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SetSandboxNode {
+    node_id: Option<Uuid>,
+}
+
+#[derive(serde::Serialize, ToSchema)]
+pub(super) struct SandboxBindingsView {
+    agents: std::collections::BTreeMap<Uuid, Uuid>,
+    departments: std::collections::BTreeMap<Uuid, Uuid>,
+}
+
+#[utoipa::path(get,path="/v1/orgs/{org}/sandbox-bindings",params(("org"=Uuid,Path)),responses((status=200,body=SandboxBindingsView),(status=401),(status=403)),security(("bearer"=[])))]
+pub(super) async fn sandbox_bindings(
+    State(state): State<ApiState>,
+    Path(org): Path<Uuid>,
+    headers: HeaderMap,
+) -> Result<Json<SandboxBindingsView>, ApiError> {
+    let bindings = db(state.store, org, bearer(&headers)?, |db, actor| {
+        db.list_sandbox_bindings(&actor)
+    })
+    .await?;
+    Ok(Json(SandboxBindingsView {
+        agents: bindings.agents,
+        departments: bindings.departments,
+    }))
+}
+
+#[utoipa::path(put,path="/v1/orgs/{org}/agents/{agent}/sandbox-node",params(("org"=Uuid,Path),("agent"=Uuid,Path)),request_body=SetSandboxNode,responses((status=204),(status=400),(status=401),(status=403),(status=404)),security(("bearer"=[])))]
+pub(super) async fn set_agent_sandbox_node(
+    State(state): State<ApiState>,
+    Path((org, agent)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+    body: Result<Json<SetSandboxNode>, JsonRejection>,
+) -> Result<StatusCode, ApiError> {
+    let Json(body) = body.map_err(|_| Error::InvalidInput)?;
+    db(state.store, org, bearer(&headers)?, move |db, actor| {
+        db.set_agent_sandbox_node(&actor, agent, body.node_id)
+    })
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(put,path="/v1/orgs/{org}/departments/{department}/sandbox-node",params(("org"=Uuid,Path),("department"=Uuid,Path)),request_body=SetSandboxNode,responses((status=204),(status=400),(status=401),(status=403),(status=404)),security(("bearer"=[])))]
+pub(super) async fn set_department_sandbox_node(
+    State(state): State<ApiState>,
+    Path((org, department)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+    body: Result<Json<SetSandboxNode>, JsonRejection>,
+) -> Result<StatusCode, ApiError> {
+    let Json(body) = body.map_err(|_| Error::InvalidInput)?;
+    db(state.store, org, bearer(&headers)?, move |db, actor| {
+        db.set_department_sandbox_node(&actor, department, body.node_id)
+    })
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub(super) fn router() -> Router<ApiState> {
     Router::new()
+        .route("/v1/orgs/{org}/sandbox-bindings", get(sandbox_bindings))
+        .route(
+            "/v1/orgs/{org}/agents/{agent}/sandbox-node",
+            axum::routing::put(set_agent_sandbox_node),
+        )
+        .route(
+            "/v1/orgs/{org}/departments/{department}/sandbox-node",
+            axum::routing::put(set_department_sandbox_node),
+        )
         .route(
             "/v1/orgs/{org}/remote-desktop/nodes",
             get(nodes).post(approve_node),

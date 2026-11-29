@@ -56,7 +56,7 @@ pub use skills::AgentSkillInput;
 pub use tools::TaskToolCheckpoint;
 pub use webhooks::{InboundWebhook, InboundWebhookSetup, WebhookAccepted};
 
-const SCHEMA_VERSION: i64 = 55;
+const SCHEMA_VERSION: i64 = 56;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -76,7 +76,7 @@ fn uuid(value: String) -> Result<Uuid> {
 fn validate_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
     if !(36..=38).contains(&version)
         && !(40..=43).contains(&version)
-        && !(47..=55).contains(&version)
+        && !(47..=56).contains(&version)
     {
         return Ok(());
     }
@@ -1238,6 +1238,10 @@ impl OrgStore {
             }
             if current < 55 {
                 tx.execute_batch(include_str!("../migrations/055-antigravity-cli-driver.sql"))
+                    .map_err(storage)?;
+            }
+            if current < 56 {
+                tx.execute_batch(include_str!("../migrations/056-sandbox-node-bindings.sql"))
                     .map_err(storage)?;
             }
             tx.commit().map_err(storage)?;

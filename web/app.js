@@ -209,18 +209,17 @@
   const state = {
     lang: "sl",
     view: "main_chat",
-    previewMode: false,
     setupInitialized: true,
     navCollapsed: false,
     noAnim: false,
     token: null,
     orgId: null,
-    userName: "Svit",
-    orgName: "Weblj.si",
-    roleLabel: "lastnik · admin",
-    presets: DEFAULT_PRESETS.slice(),
-    selectedWorldNode: "agent:coder",
-    mainChatAgentId: (typeof localStorage !== "undefined" && localStorage.getItem("botbook_main_agent_id")) || null,
+    userName: "",
+    orgName: "Botbook",
+    roleLabel: "",
+    presets: [],
+    selectedWorldNode: null,
+    mainChatAgentId: null,
     selectedSessionAgentId: null,
     activeSessionId: null,
     activeRoomId: null,
@@ -230,17 +229,13 @@
     users: [],
     backups: [],
     serverMetricsText: "",
-    deskAssignments: (() => {
-      try { return JSON.parse(localStorage.getItem("botbook_desk_assignments") || "{}"); } catch (_) { return {}; }
-    })(),
+    deskAssignments: {},
     activeRemoteSessions: [],
     providerLimits: {
-      claude_cli: { h5: 150000, d7: 1500000, label: "Claude" },
-      codex_cli: { h5: 200000, d7: 2000000, label: "Codex" },
-      antigravity_cli: { h5: 250000, d7: 2500000, label: "Google" }
+      claude_cli: { label: "Claude" },
+      codex_cli: { label: "Codex" },
+      antigravity_cli: { label: "Google" }
     },
-    limit5h: Number((typeof localStorage !== "undefined" && localStorage.getItem("botbook_limit_5h")) || 250000),
-    limit7d: Number((typeof localStorage !== "undefined" && localStorage.getItem("botbook_limit_7d")) || 2500000),
     dashboardAgentId: null,
     agentDashboardDoc: { title: "", enabled: false, code: "" },
     agentDashboardLoadedFor: null,
@@ -267,68 +262,13 @@
     localModelsStatus: null,
     localModelBusy: null,
     taskFilter: "all",
-    tickerIdx: 0,
     sseController: null,
-    tpmSeries: [1420, 1890, 2340, 2110, 2980, 3420, 3150, 3890, 4210, 3760, 4520, 4840],
-    chatMessages: [
-      {
-        role: "assistant",
-        who: "Manager",
-        time: "08:01",
-        text: "Živjo! Prijavi se pod Varnost, da povežeš vse realne seje, profile (Qwen3-Coder-30B-A3B-Instruct Q5_K_M, Qwen3.6-35B-A3B, Antigravity CLI), sobe, mostove, opravila in živi TPM."
-      }
-    ],
-    profiles: [
-      {
-        id: "p-qwen3-coder",
-        name: "Qwen3 Coder 30B (Q5_K_M)",
-        kind: "openai_endpoint",
-        model: "Qwen3-Coder-30B-A3B-Instruct-Q5_K_M",
-        origin: "http://127.0.0.1:8080",
-        endpointRev: 0,
-        status: "ready",
-        tps: 78,
-        tpm: 2640,
-        note: "Lokalni GGUF Q5_K_M · MoE 30B (3B aktivnih)"
-      },
-      {
-        id: "p-qwen36",
-        name: "Qwen3.6 35B A3B",
-        kind: "openai_endpoint",
-        model: "Qwen3.6-35B-A3B",
-        origin: "http://127.0.0.1:8080",
-        endpointRev: 0,
-        status: "ready",
-        tps: 64,
-        tpm: 1480,
-        note: "Lokalni MoE 35B (3B aktivnih) · načrtovanje in analiza"
-      },
-      {
-        id: "p-agy",
-        name: "Antigravity CLI (agy)",
-        kind: "antigravity_cli",
-        model: "antigravity_cli",
-        origin: "sandbox/agy",
-        endpointRev: 0,
-        status: "ready",
-        tps: 52,
-        tpm: 720,
-        note: "Izoliran profil · AGY_CONFIG_DIR + HOME sandbox"
-      }
-    ],
-    agents: [
-      { id: "manager", name: "Manager", role: "Koordinator", profileId: "p-qwen36", model: "Qwen3.6-35B-A3B", status: "active", x: 50, y: 24, color: "#3D63DD", tps: 64 },
-      { id: "coder", name: "Koder", role: "Rust & UI", profileId: "p-qwen3-coder", model: "Qwen3-Coder-30B-A3B-Instruct-Q5_K_M", status: "active", x: 24, y: 66, color: "#14633B", tps: 78 },
-      { id: "agy", name: "Antigravity", role: "Pregled & agenti", profileId: "p-agy", model: "antigravity_cli", status: "active", x: 76, y: 66, color: "#7C3AED", tps: 52 }
-    ],
-    tasks: [
-      { id: "t-101", title: "Refaktor mobilnega UI in TPM meritev", agent: "Koder", model: "Qwen3-Coder-30B-A3B-Instruct-Q5_K_M", state: "running", updated: "predogled" },
-      { id: "t-102", title: "Povzetek dnevne porabe in predpomnilnika", agent: "Manager", model: "Qwen3.6-35B-A3B", state: "awaiting_approval", updated: "predogled" }
-    ],
-    attempts: [
-      { id: "a-1", state: "completed", driver_kind: "openai_endpoint", model: "Qwen3-Coder-30B-A3B-Instruct-Q5_K_M", started_at: Math.floor(Date.now() / 1000) - 35, finished_at: Math.floor(Date.now() / 1000) - 21, tokens: { input: 3420, cached_input: 2780, output: 1120 }, cost_eur: null },
-      { id: "a-2", state: "completed", driver_kind: "openai_endpoint", model: "Qwen3.6-35B-A3B", started_at: Math.floor(Date.now() / 1000) - 52, finished_at: Math.floor(Date.now() / 1000) - 39, tokens: { input: 2150, cached_input: 1620, output: 840 }, cost_eur: null }
-    ]
+    tpmSeries: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    chatMessages: [],
+    profiles: [],
+    agents: [],
+    tasks: [],
+    attempts: []
   };
 
   function tr(key) { return (T[state.lang] && T[state.lang][key]) || T.sl[key] || key; }
@@ -529,13 +469,13 @@ try {
         tpsCount += 1;
       }
     }
-    const latestSeriesTpm = state.tpmSeries[state.tpmSeries.length - 1] || 0;
-    const tpm = state.token ? Math.round(recentTokens / 5) : Math.max(latestSeriesTpm, Math.round(recentTokens / 5));
+    const tpm = Math.round(recentTokens / 5);
     const avgTps = tpsCount > 0 ? Math.round(tpsSum / tpsCount) : 0;
     const cachePct = totalInput > 0 ? Math.round((totalCached / totalInput) * 100) : 0;
     if (state.orgBudgetUsage && state.orgBudgetUsage.total_tokens) {
       tokens7d = Math.max(tokens7d, Number(state.orgBudgetUsage.total_tokens));
     }
+    const orgWeeklyLimit = (state.orgBudget && state.orgBudget.weekly_token_limit) ? Number(state.orgBudget.weekly_token_limit) : null;
     const providers = {};
     for (const [k, cfg] of Object.entries(state.providerLimits)) {
       let p5h = 0, p7d = 0, reportedQuota = null;
@@ -553,19 +493,22 @@ try {
         label: cfg.label,
         h5: p5h,
         d7: p7d,
-        pct5h: reportedQuota != null ? reportedQuota : Math.min(100, Math.round((p5h / Math.max(1, cfg.h5)) * 100)),
-        pct7d: Math.min(100, Math.round((p7d / Math.max(1, cfg.d7)) * 100)),
+        pct5h: reportedQuota,
+        pct7d: orgWeeklyLimit ? Math.min(100, Math.round((p7d / orgWeeklyLimit) * 100)) : null,
         reportedQuota
       };
     }
-    return { tpm, avgTps, tokens5h, tokens7d, totalInput, totalCached, totalOutput, total: totalInput + totalOutput, cachePct, providers };
+    return { tpm, avgTps, tokens5h, tokens7d, orgWeeklyLimit, totalInput, totalCached, totalOutput, total: totalInput + totalOutput, cachePct, providers };
   }
 
   function renderProviderQuotaPills() {
     const m = computeMetrics();
     return Object.values(m.providers).map((p) => {
-      const tone = Math.max(p.pct5h, p.pct7d) >= 85 ? "t-bad" : Math.max(p.pct5h, p.pct7d) >= 60 ? "t-warn" : "t-info";
-      return `<span class="chip ${tone}" title="${esc(p.label)} · 5h: ${fmtNum(p.h5)} žet. · 7d: ${fmtNum(p.d7)} žet.">${esc(p.label)} 5h:${p.pct5h}% · 7d:${p.pct7d}%</span>`;
+      const p5 = p.pct5h != null ? `${p.pct5h}%` : `${fmtNum(p.h5)} tok`;
+      const p7 = p.pct7d != null ? `${p.pct7d}%` : `${fmtNum(p.d7)} tok`;
+      const maxPct = Math.max(p.pct5h || 0, p.pct7d || 0);
+      const tone = maxPct >= 85 ? "t-bad" : maxPct >= 60 ? "t-warn" : "t-info";
+      return `<span class="chip ${tone}" title="${esc(p.label)} · 5h: ${fmtNum(p.h5)} žet. · 7d: ${fmtNum(p.d7)} žet.">${esc(p.label)} 5h:${p5} · 7d:${p7}</span>`;
     }).join("");
   }
 
@@ -612,14 +555,14 @@ try {
         me, profs, agents, taskPage, sessions, presets,
         runtimeCaps, charter, node, depts, rooms, scheds,
         bridges, tg, mail, hooks, rdNodes,
-        tokens, diags, prefs, budget, budgetUsage, planner, ineff, localModStatus, usersList, backupsList
+        tokens, diags, prefs, budget, budgetUsage, planner, ineff, localModStatus, usersList, backupsList, sandboxBindings
       ] = await Promise.all([
         apiFetch(`/v1/orgs/${o}/auth/me`).then((r) => r.data),
         safeGet(`/v1/orgs/${o}/profiles`, []),
         safeGet(`/v1/orgs/${o}/agents`, []),
         safeGet(`/v1/orgs/${o}/tasks`, { tasks: [] }),
         safeGet(`/v1/orgs/${o}/sessions`, []),
-        safeGet(`/v1/orgs/${o}/models/presets`, DEFAULT_PRESETS),
+        safeGet(`/v1/orgs/${o}/models/presets`, []),
         safeGet(`/v1/orgs/${o}/runtime`, null),
         safeGet(`/v1/orgs/${o}/charter`, { purpose: "", instructions: "", revision: 0 }),
         safeGet(`/v1/orgs/${o}/node`, { node_id: null, label: "" }),
@@ -640,7 +583,8 @@ try {
         safeGet(`/v1/orgs/${o}/inefficiency`, null),
         safeGet(`/v1/orgs/${o}/local-models/status`, null),
         safeGet(`/v1/orgs/${o}/users`, []),
-        safeGet(`/v1/orgs/${o}/backups`, [])
+        safeGet(`/v1/orgs/${o}/backups`, []),
+        safeGet(`/v1/orgs/${o}/sandbox-bindings`, { agents: {}, departments: {} })
       ]);
 
       if (me && me.organization) {
@@ -675,6 +619,14 @@ try {
       state.localModelsStatus = localModStatus;
       state.users = Array.isArray(usersList) ? usersList : [];
       state.backups = Array.isArray(backupsList) ? backupsList : [];
+      const deskMap = {};
+      if (sandboxBindings && sandboxBindings.agents) {
+        for (const [aid, nid] of Object.entries(sandboxBindings.agents)) deskMap[`agent:${aid}`] = nid;
+      }
+      if (sandboxBindings && sandboxBindings.departments) {
+        for (const [did, nid] of Object.entries(sandboxBindings.departments)) deskMap[`dept:${did}`] = nid;
+      }
+      state.deskAssignments = deskMap;
       try {
         const mr = await fetch("/metrics", {
           headers: { Authorization: `Bearer ${state.token}`, "X-Organization-ID": o },
@@ -1558,11 +1510,10 @@ try {
     `;
   }
 
-  // 6. USAGE & TPM + 5H & WEEKLY LIMITS
+  // 6. USAGE & TPM + 5H & WEEKLY LIMITS (100% real backend observations & org budget)
   function viewUsage() {
     const m = computeMetrics();
-    const pct5h = Math.min(100, Math.round((m.tokens5h / Math.max(1, state.limit5h)) * 100));
-    const pct7d = Math.min(100, Math.round((m.tokens7d / Math.max(1, state.limit7d)) * 100));
+    const pct7d = m.orgWeeklyLimit ? Math.min(100, Math.round((m.tokens7d / m.orgWeeklyLimit) * 100)) : null;
     const signals = (state.inefficiency && Array.isArray(state.inefficiency.signals)) ? state.inefficiency.signals : [];
     return `
       <div class="page"><div class="page-inner">
@@ -1573,20 +1524,20 @@ try {
 
         <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px">
           <div>
-            <h2>5h in Tedenski limiti ponudnikov (Claude Code · Codex · Google)</h2>
-            <p class="muted small">Odstotki porabe v 5-urnem in 7-dnevnem drsečem oknu na podlagi zabeleženih poskusov (ali poročane kvote ponudnika).</p>
+            <h2>5h in Tedenska poraba ponudnikov (Claude Code · Codex · Google)</h2>
+            <p class="muted small">Realni zabeleženi žetoni v 5-urnem in 7-dnevnem drsečem oknu. Odstotki se prikažejo samo, ko je nastavljen proračun ali poročana kvota ponudnika.</p>
           </div>
           <div class="model-grid">
             ${Object.values(m.providers).map((p) => `
               <div class="card" style="padding:14px;display:flex;flex-direction:column;gap:8px">
                 <div style="display:flex;justify-content:space-between;align-items:center">
                   <h3>${esc(p.label)}</h3>
-                  <span class="chip ${Math.max(p.pct5h, p.pct7d) >= 85 ? "t-bad" : Math.max(p.pct5h, p.pct7d) >= 60 ? "t-warn" : "t-ok"}">5h: ${p.pct5h}% · 7d: ${p.pct7d}%</span>
+                  <span class="chip t-info">${p.pct5h != null ? `5h: ${p.pct5h}%` : `5h: ${fmtNum(p.h5)} tok`} · ${p.pct7d != null ? `7d: ${p.pct7d}%` : `7d: ${fmtNum(p.d7)} tok`}</span>
                 </div>
                 <div class="small muted">5h okno: <b class="num">${fmtNum(p.h5)}</b> žetonov</div>
-                <div class="bar-track"><div class="bar-fill ${p.pct5h >= 85 ? "warn" : "ok"}" style="width:${Math.max(2, p.pct5h)}%"></div></div>
+                <div class="bar-track"><div class="bar-fill ok" style="width:${p.pct5h != null ? Math.max(2, p.pct5h) : (p.h5 > 0 ? 15 : 0)}%"></div></div>
                 <div class="small muted">7-dnevno okno: <b class="num">${fmtNum(p.d7)}</b> žetonov</div>
-                <div class="bar-track"><div class="bar-fill ${p.pct7d >= 85 ? "warn" : ""}" style="width:${Math.max(2, p.pct7d)}%"></div></div>
+                <div class="bar-track"><div class="bar-fill" style="width:${p.pct7d != null ? Math.max(2, p.pct7d) : (p.d7 > 0 ? 15 : 0)}%"></div></div>
               </div>
             `).join("")}
           </div>
@@ -1595,26 +1546,23 @@ try {
         <div class="two-col">
           <section class="card rise" style="padding:18px;display:flex;flex-direction:column;gap:10px">
             <div style="display:flex;justify-content:space-between;align-items:center">
-              <div><span class="eyebrow">5-urna omejitev (5h okno)</span><h2>${fmtNum(m.tokens5h)} / ${fmtNum(state.limit5h)} žetonov</h2></div>
-              <span class="chip ${pct5h >= 85 ? "t-bad" : pct5h >= 60 ? "t-warn" : "t-ok"}">${pct5h}%</span>
+              <div><span class="eyebrow">5-urna poraba organizacije</span><h2>${fmtNum(m.tokens5h)} žetonov</h2></div>
+              <span class="chip t-info">5h okno</span>
             </div>
-            <div class="bar-track"><div class="bar-fill ${pct5h >= 85 ? "warn" : "ok"}" style="width:${Math.max(2, pct5h)}%"></div></div>
-            <form id="limits-form" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:4px">
-              <label class="small muted" for="inp-lim-5h">5h limit:</label>
-              <input id="inp-lim-5h" type="number" min="1000" step="10000" class="input num" style="width:140px;min-height:36px;padding:4px 8px" value="${esc(state.limit5h)}">
-              <label class="small muted" for="inp-lim-7d">Tedenski:</label>
-              <input id="inp-lim-7d" type="number" min="10000" step="100000" class="input num" style="width:150px;min-height:36px;padding:4px 8px" value="${esc(state.limit7d)}">
-              <button class="btn sm primary" type="submit">Shrani limite</button>
-            </form>
+            <p class="muted small">Vsota realnih zabeleženih vhodnih in izhodnih žetonov v zadnjih 5 urah.</p>
           </section>
 
           <section class="card rise" style="padding:18px;display:flex;flex-direction:column;gap:10px">
             <div style="display:flex;justify-content:space-between;align-items:center">
-              <div><span class="eyebrow">Tedenska omejitev (7 dni)</span><h2>${fmtNum(m.tokens7d)} / ${fmtNum(state.limit7d)} žetonov</h2></div>
-              <span class="chip ${pct7d >= 85 ? "t-bad" : pct7d >= 60 ? "t-warn" : "t-ok"}">${pct7d}%</span>
+              <div><span class="eyebrow">Tedenski proračun organizacije (/budgets/organization)</span><h2>${fmtNum(m.tokens7d)}${m.orgWeeklyLimit ? ` / ${fmtNum(m.orgWeeklyLimit)}` : ""} žetonov</h2></div>
+              <span class="chip ${pct7d != null && pct7d >= 85 ? "t-bad" : "t-ok"}">${pct7d != null ? `${pct7d}%` : "brez limita"}</span>
             </div>
-            <div class="bar-track"><div class="bar-fill ${pct7d >= 85 ? "warn" : ""}" style="width:${Math.max(2, pct7d)}%"></div></div>
-            <p class="muted small">Drseče 7-dnevno okno vseh zabeleženih poskusov v organizaciji.</p>
+            ${pct7d != null ? `<div class="bar-track"><div class="bar-fill ${pct7d >= 85 ? "warn" : ""}" style="width:${Math.max(2, pct7d)}%"></div></div>` : ""}
+            <form id="limits-form" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:4px">
+              <label class="small muted" for="inp-lim-7d">7-dnevni limit:</label>
+              <input id="inp-lim-7d" type="number" min="0" step="100000" class="input num" style="width:160px;min-height:36px;padding:4px 8px" value="${esc(m.orgWeeklyLimit || "")}" placeholder="neomejeno">
+              <button class="btn sm primary" type="submit">Shrani na strežnik</button>
+            </form>
           </section>
         </div>
 
@@ -2137,11 +2085,11 @@ try {
   }
 
   function syncLoginScreen() {
-    const loggedOrPreview = Boolean(state.token) || state.previewMode;
+    const logged = Boolean(state.token);
     const loginEl = document.getElementById("login-screen");
     const appEl = document.getElementById("app");
-    if (loginEl) loginEl.hidden = loggedOrPreview;
-    if (appEl) appEl.hidden = !loggedOrPreview;
+    if (loginEl) loginEl.hidden = logged;
+    if (appEl) appEl.hidden = !logged;
     const setupForm = document.getElementById("setup-form");
     const mainLoginForm = document.getElementById("main-login-form");
     if (setupForm && mainLoginForm) {
@@ -2160,12 +2108,11 @@ try {
     setTxt("lbl-lg-mfa-toggle", sl ? "Imam dvostopenjsko kodo (MFA / TOTP)" : "I have a 2FA code (MFA / TOTP)");
     setTxt("btn-lg-submit", sl ? "Prijava v Botbook" : "Sign in to Botbook");
     setTxt("login-sec-note", sl ? "Žeton se hrani samo v pomnilniku brskalnika." : "Token is stored in memory only.");
-    setTxt("btn-enter-preview", sl ? "Predogled brez prijave" : "Preview without signing in");
   }
 
   function render() {
     syncLoginScreen();
-    if (!state.token && !state.previewMode) return;
+    if (!state.token) return;
     document.getElementById("app").classList.toggle("noanim", state.noAnim);
     updateHeaderMetrics();
     renderNav();
@@ -2460,14 +2407,18 @@ try {
       state.agentDashboardLoadedFor = null;
       render();
     }
-    if (e.target && e.target.hasAttribute("data-assign-desk")) {
+    if (e.target && e.target.hasAttribute("data-assign-desk") && state.token && state.orgId) {
       const key = e.target.getAttribute("data-assign-desk");
-      const val = e.target.value;
-      if (val) state.deskAssignments[key] = val;
-      else delete state.deskAssignments[key];
-      try { localStorage.setItem("botbook_desk_assignments", JSON.stringify(state.deskAssignments)); } catch (_) {}
-      showToast("Dodelitev sandbox namizja shranjena");
-      render();
+      const nodeId = e.target.value || null;
+      const [kind, id] = key.split(":");
+      const url = kind === "dept"
+        ? `/v1/orgs/${state.orgId}/departments/${id}/sandbox-node`
+        : `/v1/orgs/${state.orgId}/agents/${id}/sandbox-node`;
+      try {
+        await apiFetch(url, { method: "PUT", body: { node_id: nodeId } });
+        showToast("Sandbox namizje shranjeno na strežniku");
+        await refreshFromApi();
+      } catch (err) { showToast(err.message); }
     }
     if (e.target && e.target.id === "main-agent-select") {
       state.mainChatAgentId = e.target.value;
@@ -2643,8 +2594,10 @@ try {
         if (res.data && res.data.id) {
           state.selectedWorldNode = `dept:${res.data.id}`;
           if (deskId) {
-            state.deskAssignments[`dept:${res.data.id}`] = deskId;
-            try { localStorage.setItem("botbook_desk_assignments", JSON.stringify(state.deskAssignments)); } catch (_) {}
+            await apiFetch(`/v1/orgs/${state.orgId}/departments/${res.data.id}/sandbox-node`, {
+              method: "PUT",
+              body: { node_id: deskId }
+            });
           }
         }
         closeModal(); showToast("Oddelek ustvarjen"); await refreshFromApi();
@@ -2689,8 +2642,10 @@ try {
       try {
         const res = await apiFetch(`/v1/orgs/${state.orgId}/agents`, { method: "POST", body: { name, profile_id } });
         if (res.data && res.data.id && deskId) {
-          state.deskAssignments[`agent:${res.data.id}`] = deskId;
-          try { localStorage.setItem("botbook_desk_assignments", JSON.stringify(state.deskAssignments)); } catch (_) {}
+          await apiFetch(`/v1/orgs/${state.orgId}/agents/${res.data.id}/sandbox-node`, {
+            method: "PUT",
+            body: { node_id: deskId }
+          });
         }
         closeModal(); showToast("Agent ustvarjen"); await refreshFromApi();
       } catch (err) { showToast(err.message); }
@@ -2755,16 +2710,18 @@ try {
       return;
     }
 
-    if (e.target.id === "limits-form") {
+    if (e.target.id === "limits-form" && state.token && state.orgId) {
       e.preventDefault();
-      state.limit5h = Math.max(1000, Number(document.getElementById("inp-lim-5h").value || 250000));
-      state.limit7d = Math.max(10000, Number(document.getElementById("inp-lim-7d").value || 2500000));
+      const weekly = Number(document.getElementById("inp-lim-7d").value || 0) || null;
+      const rev = (state.orgBudget && state.orgBudget.revision) || 0;
       try {
-        localStorage.setItem("botbook_limit_5h", String(state.limit5h));
-        localStorage.setItem("botbook_limit_7d", String(state.limit7d));
-      } catch (_) {}
-      showToast("5h in tedenski limit shranjena");
-      render();
+        await apiFetch(`/v1/orgs/${state.orgId}/budgets/organization`, {
+          method: "PUT",
+          body: { weekly_token_limit: weekly, expected_revision: rev }
+        });
+        showToast("Tedenski proračun shranjen na strežniku");
+        await refreshFromApi();
+      } catch (err) { showToast(err.message); }
       return;
     }
 
@@ -2798,16 +2755,6 @@ try {
       } catch (err) { showToast(err.message); }
     }
   });
-
-  setInterval(() => {
-    state.tickerIdx += 1;
-    if (!state.token) {
-      const last = state.tpmSeries[state.tpmSeries.length - 1] || 4200;
-      const next = Math.max(1200, Math.min(6800, last + Math.round((Math.random() - 0.46) * 380)));
-      state.tpmSeries = state.tpmSeries.slice(1).concat([next]);
-      updateHeaderMetrics();
-    }
-  }, 4500);
 
   // Auto-grow chat textarea (no scrollbar until 220px) + Enter to send / Shift+Enter for newline
   document.addEventListener("input", (e) => {
