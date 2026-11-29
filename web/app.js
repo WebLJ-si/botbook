@@ -268,6 +268,7 @@
     gpuVendor: "nvidia",
     vaultsState: { vaults: [], universal_skill: null },
     catalogItems: [],
+    agentEfforts: {},
     passkeys: [],
     totpEnrollment: null,
     taskFilter: "all",
@@ -619,7 +620,7 @@ try {
         me, profs, agents, taskPage, sessions, presets,
         runtimeCaps, charter, node, depts, rooms, scheds,
         bridges, tg, mail, hooks, rdNodes,
-        tokens, diags, prefs, budget, budgetUsage, planner, ineff, localModStatus, usersList, backupsList, sandboxBindings, desktopStatus, passkeysList, ollamaRt, vaultsData, catalogData
+        tokens, diags, prefs, budget, budgetUsage, planner, ineff, localModStatus, usersList, backupsList, sandboxBindings, desktopStatus, passkeysList, ollamaRt, vaultsData, catalogData, effortsData
       ] = await Promise.all([
         apiFetch(`/v1/orgs/${o}/auth/me`).then((r) => r.data),
         safeGet(`/v1/orgs/${o}/profiles`, []),
@@ -653,7 +654,8 @@ try {
         safeGet(`/v1/orgs/${o}/auth/passkeys`, []),
         safeGet(`/v1/orgs/${o}/local-models/runtime`, { state: "stopped", progress_percent: 0, message: "", logs: "" }),
         safeGet(`/v1/orgs/${o}/vaults`, { vaults: [], universal_skill: null }),
-        safeGet(`/v1/orgs/${o}/catalog`, [])
+        safeGet(`/v1/orgs/${o}/catalog`, []),
+        safeGet(`/v1/orgs/${o}/agents/efforts`, { efforts: {} })
       ]);
 
       if (me && me.organization) {
@@ -683,6 +685,7 @@ try {
       state.ollamaRuntime = ollamaRt || { state: "stopped", progress_percent: 0, message: "", logs: "" };
       state.vaultsState = vaultsData && Array.isArray(vaultsData.vaults) ? vaultsData : { vaults: [], universal_skill: null };
       state.catalogItems = Array.isArray(catalogData) ? catalogData : [];
+      state.agentEfforts = (effortsData && effortsData.efforts) || {};
       if (state.ollamaRuntime.state === "starting") {
         if (!state.ollamaPollTimer) {
           state.ollamaPollTimer = setTimeout(() => { state.ollamaPollTimer = null; refreshFromApi(); }, 3000);
@@ -1189,7 +1192,11 @@ try {
               <select id="rebind-profile" class="input">
                 ${state.profiles.map((p) => `<option value="${esc(p.id)}" ${p.id === ag.profileId ? "selected" : ""}>${esc(p.name)} (${esc(p.model)})</option>`).join("")}
               </select>
-              <button class="btn primary sm" type="submit">Zamenjaj profil</button>
+              <label class="eyebrow" for="rebind-effort">Stopnja razmišljanja (Effort)</label>
+              <select id="rebind-effort" class="input">
+                ${["low", "medium", "high", "max"].map((lv) => `<option value="${lv}" ${(state.agentEfforts[ag.id] || "medium") === lv ? "selected" : ""}>${lv === "low" ? "Nizka (low)" : lv === "medium" ? "Srednja (medium)" : lv === "high" ? "Visoka (high)" : "Maksimalna (max)"}</option>`).join("")}
+              </select>
+              <button class="btn primary sm" type="submit">Shrani profil in Effort</button>
             </form>
           ` : ""}
           ${((state.vaultsState.vaults || []).length || (state.catalogItems || []).length) ? `
@@ -2409,6 +2416,15 @@ try {
           </select>
         </div>
         <div>
+          <label class="eyebrow" for="ag-effort">Stopnja razmišljanja (Effort)</label>
+          <select id="ag-effort" class="input">
+            <option value="low">Nizka (low — hitro, manj žetonov)</option>
+            <option value="medium" selected>Srednja (medium — uravnoteženo)</option>
+            <option value="high">Visoka (high — poglobljeno razmišljanje)</option>
+            <option value="max">Maksimalna (max — najzahtevnejše naloge)</option>
+          </select>
+        </div>
+        <div>
           <label class="eyebrow" for="ag-desk">Sandbox namizje (neobvezno)</label>
           <select id="ag-desk" class="input">
             <option value="">Podeduj od oddelka / brez</option>
@@ -3419,12 +3435,16 @@ try {
       e.preventDefault();
       const name = document.getElementById("ag-name").value.trim();
       const profile_id = document.getElementById("ag-prof").value;
+      const effort = (document.getElementById("ag-effort") || {}).value || "medium";
       const deskId = (document.getElementById("ag-desk") || {}).value || "";
       const selVaults = Array.from(e.target.querySelectorAll('input[name="ag-vaults"]:checked')).map((el) => el.value);
       const selCat = Array.from(e.target.querySelectorAll('input[name="ag-catalog"]:checked')).map((el) => el.value);
       try {
         const res = await apiFetch(`/v1/orgs/${state.orgId}/agents`, { method: "POST", body: { name, profile_id } });
         const aid = res.data && res.data.id;
+        if (aid) {
+          await apiFetch(`/v1/orgs/${state.orgId}/agents/${aid}/effort`, { method: "PUT", body: { effort } });
+        }
         if (aid && deskId) {
           await apiFetch(`/v1/orgs/${state.orgId}/agents/${aid}/sandbox-node`, {
             method: "PUT",
@@ -3460,9 +3480,11 @@ try {
       e.preventDefault();
       const agentId = e.target.getAttribute("data-agent-id");
       const profile_id = document.getElementById("rebind-profile").value;
+      const effort = (document.getElementById("rebind-effort") || {}).value || "medium";
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/agents/${agentId}/profile`, { method: "POST", body: { profile_id } });
-        showToast("Profil agenta posodobljen"); await refreshFromApi();
+        await apiFetch(`/v1/orgs/${state.orgId}/agents/${agentId}/effort`, { method: "PUT", body: { effort } });
+        showToast("Profil in Effort agenta posodobljena"); await refreshFromApi();
       } catch (err) { showToast(err.message); }
       return;
     }

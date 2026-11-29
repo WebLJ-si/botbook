@@ -53,6 +53,7 @@ pub struct OpenAiEndpoint {
     config: Config,
     endpoint: Url,
     client: Client,
+    reasoning_effort: Option<String>,
 }
 impl OpenAiEndpoint {
     pub fn new(config: Config) -> Result<Self> {
@@ -76,7 +77,17 @@ impl OpenAiEndpoint {
             config,
             endpoint,
             client,
+            reasoning_effort: None,
         })
+    }
+    pub fn with_reasoning_effort(mut self, effort: Option<String>) -> Self {
+        self.reasoning_effort = effort.and_then(|e| match e.trim().to_ascii_lowercase().as_str() {
+            "low" => Some("low".to_owned()),
+            "medium" => Some("medium".to_owned()),
+            "high" | "max" => Some("high".to_owned()),
+            _ => None,
+        });
+        self
     }
     fn complete(
         &self,
@@ -103,6 +114,7 @@ impl OpenAiEndpoint {
             }],
             stream: false,
             n: 1,
+            reasoning_effort: self.reasoning_effort.as_deref(),
         })?;
         decode(&self.send(body)?)
     }
@@ -248,6 +260,8 @@ struct Request<'a> {
     messages: [Message<'a>; 1],
     stream: bool,
     n: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reasoning_effort: Option<&'a str>,
 }
 
 #[derive(Serialize)]
@@ -256,6 +270,8 @@ struct ToolRequest {
     messages: Vec<ToolMessage>,
     stream: bool,
     n: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reasoning_effort: Option<String>,
     tools: Vec<Value>,
     tool_choice: &'static str,
     parallel_tool_calls: bool,
@@ -367,6 +383,7 @@ fn build_tool_request(
         messages,
         stream: false,
         n: 1,
+        reasoning_effort: None,
         tools: fixed_tools(tool_access),
         tool_choice: "auto",
         parallel_tool_calls: false,

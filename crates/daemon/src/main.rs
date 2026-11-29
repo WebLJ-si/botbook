@@ -4,6 +4,21 @@ use botbook_daemon::{lock, primary_org, store};
 use botbook_drivers::MockDriver;
 use std::{future::IntoFuture, net::SocketAddr, time::Duration};
 
+fn read_agent_effort(
+    root: &std::path::Path,
+    org_id: botbook_core::Uuid,
+    agent_id: botbook_core::Uuid,
+) -> Option<String> {
+    let path = root
+        .join("organizations")
+        .join(org_id.to_string())
+        .join("agent_effort.json");
+    let bytes = std::fs::read(path).ok()?;
+    let map: std::collections::HashMap<botbook_core::Uuid, String> =
+        serde_json::from_slice(&bytes).ok()?;
+    map.get(&agent_id).cloned()
+}
+
 #[tokio::main]
 async fn main() {
     if let Err(error) = run().await {
@@ -254,6 +269,11 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                 }
                                 DriverKind::OpenAiEndpoint => {
                                     let configuration = org.endpoint_for_task(task.id)?;
+                                    let effort = read_agent_effort(
+                                        store.root(),
+                                        organization_id,
+                                        task.agent_id,
+                                    );
                                     let driver =
                                         botbook_drivers::openai_endpoint::OpenAiEndpoint::new(
                                             botbook_drivers::openai_endpoint::Config {
@@ -263,7 +283,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                                 api_key: configuration.api_key,
                                                 api_key_opt_in: configuration.api_key_opt_in,
                                             },
-                                        )?;
+                                        )?
+                                        .with_reasoning_effort(effort);
                                     botbook_daemon::run_task_tool_loop_with_attempt(
                                         &mut org,
                                         task.id,
