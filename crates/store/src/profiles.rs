@@ -230,7 +230,11 @@ impl OrgStore {
     ) -> Result<()> {
         if !matches!(
             action,
-            "local_model.install" | "local_model.start" | "local_model.stop"
+            "local_model.install"
+                | "local_model.start"
+                | "local_model.stop"
+                | "local_model.runtime_start"
+                | "local_model.runtime_stop"
         ) || preset_id.is_empty()
             || preset_id.len() > 64
         {

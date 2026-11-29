@@ -2629,9 +2629,16 @@ try {
     const rdSessBtn = e.target.closest("[data-rd-session]");
     if (rdSessBtn && state.token && state.orgId) {
       const nid = rdSessBtn.getAttribute("data-rd-session");
-      const taskId = state.tasks[0] ? state.tasks[0].id : null;
-      if (!taskId) { showToast("Najprej ustvari vsaj eno nalogo, na katero se veže Remote Desktop seja."); return; }
       try {
+        let taskId = state.tasks[0] ? state.tasks[0].id : null;
+        if (!taskId) {
+          const tRes = await apiFetch(`/v1/orgs/${state.orgId}/tasks`, {
+            method: "POST",
+            headers: { "Idempotency-Key": `ui-rd-task-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` },
+            body: { input: "Remote Desktop seja", approval: false, shared: false, deferrable: false }
+          });
+          taskId = tRes.data && tRes.data.id;
+        }
         const res = await apiFetch(`/v1/orgs/${state.orgId}/remote-desktop/nodes/${nid}/sessions`, {
           method: "POST",
           body: { task_id: taskId, lifetime_seconds: 900 }
