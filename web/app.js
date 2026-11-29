@@ -241,6 +241,8 @@
     planner: null,
     inefficiency: null,
     runtimeCaps: null,
+    localModelsStatus: null,
+    localModelBusy: null,
     taskFilter: "all",
     tickerIdx: 0,
     sseController: null,
@@ -398,7 +400,7 @@
         me, profs, agents, taskPage, sessions, presets,
         runtimeCaps, charter, node, depts, rooms, scheds,
         bridges, tg, mail, hooks, rdNodes,
-        tokens, diags, prefs, budget, budgetUsage, planner, ineff
+        tokens, diags, prefs, budget, budgetUsage, planner, ineff, localModStatus
       ] = await Promise.all([
         apiFetch(`/v1/orgs/${o}/auth/me`).then((r) => r.data),
         safeGet(`/v1/orgs/${o}/profiles`, []),
@@ -423,7 +425,8 @@
         safeGet(`/v1/orgs/${o}/budgets/organization`, null),
         safeGet(`/v1/orgs/${o}/budgets/organization/usage`, null),
         safeGet(`/v1/orgs/${o}/usage/planner`, null),
-        safeGet(`/v1/orgs/${o}/inefficiency`, null)
+        safeGet(`/v1/orgs/${o}/inefficiency`, null),
+        safeGet(`/v1/orgs/${o}/local-models/status`, null)
       ]);
 
       if (me && me.organization) {
@@ -455,6 +458,7 @@
       state.orgBudgetUsage = budgetUsage;
       state.planner = planner;
       state.inefficiency = ineff;
+      state.localModelsStatus = localModStatus;
 
       if (Array.isArray(profs)) {
         state.profiles = await Promise.all(profs.map(async (pv) => {
@@ -922,19 +926,45 @@
         </div>
 
         <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px;background:#F9FAFF;border-color:#D6DFFB">
-          <div class="eyebrow">${esc(tr("quickPresets"))}</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+            <div class="eyebrow">${esc(tr("quickPresets"))}</div>
+            ${state.localModelsStatus ? `
+              <span class="chip ${state.localModelsStatus.reachable ? "t-ok" : (state.localModelsStatus.enabled ? "t-warn" : "t-mute")}">
+                ${state.localModelsStatus.reachable
+                  ? `Docker / lokalni runtime aktiven · auto-izklop ${esc(state.localModelsStatus.auto_unload_idle)}`
+                  : state.localModelsStatus.enabled
+                    ? "Lokalni runtime ni dosegljiv"
+                    : "Lokalni runtime izklopljen (zaženi compose.local-models.yaml)"}
+              </span>
+            ` : ""}
+          </div>
           <div class="model-grid">
-            ${state.presets.map((pr) => `
-              <div class="card" style="padding:16px;display:flex;flex-direction:column;gap:8px">
-                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
-                  <h3 style="word-break:break-word">${esc(pr.display_name)}</h3>
-                  <span class="chip t-info">${esc(pr.quantization)}</span>
+            ${state.presets.map((pr) => {
+              const lm = state.localModelsStatus && Array.isArray(state.localModelsStatus.models)
+                ? state.localModelsStatus.models.find((x) => x.id === pr.id)
+                : null;
+              const busy = state.localModelBusy === pr.id;
+              const badge = lm
+                ? (lm.running ? `<span class="chip t-ok">Teče v VRAM</span>` : lm.installed ? `<span class="chip t-info">Nameščen (spi)</span>` : `<span class="chip t-mute">Ni nameščen</span>`)
+                : `<span class="chip t-info">${esc(pr.quantization)}</span>`;
+              const canManage = Boolean(state.token && state.localModelsStatus && state.localModelsStatus.enabled);
+              return `
+                <div class="card" style="padding:16px;display:flex;flex-direction:column;gap:8px">
+                  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+                    <h3 style="word-break:break-word">${esc(pr.display_name)}</h3>
+                    ${badge}
+                  </div>
+                  <div class="mono muted">${esc(pr.ollama_tag || pr.model)}</div>
+                  <div class="small muted">${esc(pr.default_origin)} · ${fmtNum(pr.context_window)} ctx${pr.vram_gb_estimate ? ` · ~${pr.vram_gb_estimate} GB VRAM` : ""}</div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">
+                    ${canManage && (!lm || !lm.installed) ? `<button class="btn sm" data-lm-action="install" data-lm-id="${esc(pr.id)}" ${busy ? "disabled" : ""} type="button">${busy ? "Nameščam..." : "Namesti"}</button>` : ""}
+                    ${canManage && lm && lm.installed && !lm.running ? `<button class="btn primary sm" data-lm-action="start" data-lm-id="${esc(pr.id)}" ${busy ? "disabled" : ""} type="button">${busy ? "Zaganjam..." : "Zaženi"}</button>` : ""}
+                    ${canManage && lm && lm.running ? `<button class="btn sm" data-lm-action="stop" data-lm-id="${esc(pr.id)}" ${busy ? "disabled" : ""} type="button">Ugasni (sprosti VRAM)</button>` : ""}
+                    <button class="btn primary sm" data-open-profile-modal="${esc(pr.id)}" type="button">${svgIcon("bolt", 15)} ${esc(tr("usePreset"))}</button>
+                  </div>
                 </div>
-                <div class="mono muted">${esc(pr.model)}</div>
-                <div class="small muted">${esc(pr.default_origin)} · ${fmtNum(pr.context_window)} ctx</div>
-                <div><button class="btn primary sm" data-open-profile-modal="${esc(pr.id)}" type="button">${svgIcon("bolt", 15)} ${esc(tr("usePreset"))}</button></div>
-              </div>
-            `).join("")}
+              `;
+            }).join("")}
           </div>
         </section>
 
@@ -1192,8 +1222,8 @@
           </select>
         </div>
         <div id="pf-endpoint-fields">
-          <div style="margin-bottom:10px"><label class="eyebrow" for="pf-origin">${esc(tr("endpointOrigin"))}</label><input id="pf-origin" class="input mono" value="${esc(preset ? preset.default_origin : "http://127.0.0.1:8080")}"></div>
-          <div><label class="eyebrow" for="pf-model">${esc(tr("modelName"))}</label><input id="pf-model" class="input mono" value="${esc(preset ? preset.model : "Qwen3-Coder-30B-A3B-Instruct-Q5_K_M")}"></div>
+          <div style="margin-bottom:10px"><label class="eyebrow" for="pf-origin">${esc(tr("endpointOrigin"))}</label><input id="pf-origin" class="input mono" value="${esc(preset ? preset.default_origin : "http://127.0.0.1:11434")}"></div>
+          <div><label class="eyebrow" for="pf-model">${esc(tr("modelName"))}</label><input id="pf-model" class="input mono" value="${esc(preset ? (preset.ollama_tag || preset.model) : "Qwen3-Coder-30B-A3B-Instruct-Q5_K_M")}"></div>
         </div>
         <div class="modal-foot" style="padding:10px 0 0;border-top:0">
           <button class="btn ghost" data-close-modal type="button">${esc(tr("close"))}</button>
@@ -1335,6 +1365,24 @@
 
     const profBtn = e.target.closest("[data-open-profile-modal]");
     if (profBtn) { openProfileModal(profBtn.getAttribute("data-open-profile-modal")); return; }
+    const lmBtn = e.target.closest("[data-lm-action]");
+    if (lmBtn && state.token && state.orgId) {
+      const action = lmBtn.getAttribute("data-lm-action");
+      const id = lmBtn.getAttribute("data-lm-id");
+      state.localModelBusy = id;
+      render();
+      showToast(action === "install" ? "Nameščanje modela poteka (lahko traja nekaj minut)..." : action === "start" ? "Nalagam model v VRAM..." : "Sproščam VRAM...");
+      try {
+        await apiFetch(`/v1/orgs/${state.orgId}/local-models/${id}/${action}`, { method: "POST" });
+        showToast(action === "install" ? "Model nameščen" : action === "start" ? "Model teče v VRAM" : "Model ugasnjen, VRAM sproščen");
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        state.localModelBusy = null;
+        await refreshFromApi();
+      }
+      return;
+    }
     const epEditBtn = e.target.closest("[data-edit-endpoint]");
     if (epEditBtn) { openEndpointEditModal(epEditBtn.getAttribute("data-edit-endpoint")); return; }
     if (e.target.closest("#btn-new-agent")) { openNewAgentModal(); return; }

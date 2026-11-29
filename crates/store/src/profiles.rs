@@ -48,6 +48,31 @@ pub(super) fn authorize_profile_use(tx: &Transaction<'_>, user: Uuid, profile: U
     }
 }
 impl OrgStore {
+    pub fn record_local_model_action(
+        &mut self,
+        actor: &Principal,
+        preset_id: &str,
+        action: &str,
+    ) -> Result<()> {
+        if !matches!(
+            action,
+            "local_model.install" | "local_model.start" | "local_model.stop"
+        ) || preset_id.is_empty()
+            || preset_id.len() > 64
+        {
+            return Err(Error::InvalidInput);
+        }
+        actor.admin()?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        validate_actor(&tx, actor)?;
+        audit(&tx, &actor.user_id.to_string(), action, preset_id)?;
+        tx.commit().map_err(storage)?;
+        Ok(())
+    }
+
     pub fn record_profile_connection(
         &mut self,
         actor: &Principal,

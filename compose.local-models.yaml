@@ -1,0 +1,39 @@
+# Optional local-model overlay (off by default in compose.yaml).
+# Usage:
+#   docker compose -f compose.yaml -f compose.local-models.yaml up -d --build
+#
+# Runs an isolated, loopback-only local model runtime alongside Botbook:
+# - Loads Qwen3-Coder-30B-A3B-Instruct (Q5_K_M) and Qwen3.6-35B-A3B on demand
+# - Automatically unloads idle models after 5 minutes (OLLAMA_KEEP_ALIVE=5m)
+# - Keeps at most 1 model in VRAM/RAM at a time (OLLAMA_MAX_LOADED_MODELS=1)
+# - Install, start, and stop/unload directly from the Botbook Web UI
+services:
+  botbook:
+    environment:
+      BOTBOOK_LOCAL_MODEL_ORIGIN: http://127.0.0.1:11434
+
+  local-models:
+    image: ollama/ollama:latest
+    network_mode: "service:botbook"
+    depends_on:
+      - botbook
+    environment:
+      OLLAMA_HOST: 127.0.0.1:11434
+      OLLAMA_KEEP_ALIVE: 5m
+      OLLAMA_MAX_LOADED_MODELS: "1"
+    volumes:
+      - botbook-models:/root/.ollama
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    # For NVIDIA GPU hosts on Linux, uncomment the deploy section below:
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
+
+volumes:
+  botbook-models:

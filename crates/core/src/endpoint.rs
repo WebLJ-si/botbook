@@ -47,7 +47,9 @@ pub struct LocalModelPreset {
     pub id: &'static str,
     pub display_name: &'static str,
     pub model: &'static str,
+    pub ollama_tag: &'static str,
     pub quantization: &'static str,
+    pub vram_gb_estimate: u8,
     pub default_origin: &'static str,
     pub context_window: u32,
 }
@@ -57,19 +59,48 @@ pub const LOCAL_MODEL_PRESETS: &[LocalModelPreset] = &[
         id: "qwen3-coder-30b-a3b-q5_k_m",
         display_name: "Qwen3-Coder-30B-A3B-Instruct (Q5_K_M)",
         model: "Qwen3-Coder-30B-A3B-Instruct-Q5_K_M",
+        ollama_tag: "hf.co/unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF:Q5_K_M",
         quantization: "Q5_K_M",
-        default_origin: "http://127.0.0.1:8080",
+        vram_gb_estimate: 22,
+        default_origin: "http://127.0.0.1:11434",
         context_window: 65_536,
     },
     LocalModelPreset {
         id: "qwen3.6-35b-a3b",
         display_name: "Qwen3.6-35B-A3B",
         model: "Qwen3.6-35B-A3B",
+        ollama_tag: "hf.co/unsloth/Qwen3.6-35B-A3B-GGUF:Q5_K_M",
         quantization: "Q5_K_M",
-        default_origin: "http://127.0.0.1:8080",
+        vram_gb_estimate: 25,
+        default_origin: "http://127.0.0.1:11434",
         context_window: 65_536,
     },
 ];
+
+pub fn find_local_model_preset(id: &str) -> Option<&'static LocalModelPreset> {
+    LOCAL_MODEL_PRESETS.iter().find(|preset| preset.id == id)
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct LocalModelItemStatus {
+    pub id: &'static str,
+    pub display_name: &'static str,
+    pub model: &'static str,
+    pub ollama_tag: &'static str,
+    pub quantization: &'static str,
+    pub vram_gb_estimate: u8,
+    pub installed: bool,
+    pub running: bool,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct LocalModelsStatus {
+    pub enabled: bool,
+    pub reachable: bool,
+    pub origin: Option<String>,
+    pub auto_unload_idle: &'static str,
+    pub models: Vec<LocalModelItemStatus>,
+}
 
 /// Pure shared validation; returns an origin with URL normalization, never performs I/O.
 pub fn validate_endpoint(

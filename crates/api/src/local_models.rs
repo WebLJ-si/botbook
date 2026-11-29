@@ -1,0 +1,194 @@
+//! Admin-controlled, opt-in local model lifecycle routes (install, start, stop/unload on demand).
+use super::{ApiError, ApiState, bearer, db};
+use axum::{
+    Json, Router,
+    extract::{Path, State},
+    http::{HeaderMap, StatusCode},
+    routing::{get, post},
+};
+use botbook_core::{
+    Error, Uuid,
+    endpoint::{LocalModelsStatus, find_local_model_preset},
+};
+use botbook_drivers::local_models;
+
+#[utoipa::path(get,path="/v1/orgs/{org}/local-models/status",params(("org"=Uuid,Path)),responses((status=200,body=LocalModelsStatus),(status=401),(status=403)),security(("bearer"=[])))]
+pub(super) async fn status(
+    State(state): State<ApiState>,
+    Path(org): Path<Uuid>,
+    headers: HeaderMap,
+) -> Result<Json<LocalModelsStatus>, ApiError> {
+    db(state.store, org, bearer(&headers)?, |_, actor| {
+        actor.read(false)
+    })
+    .await?;
+    Ok(Json(local_models::status().await))
+}
+
+#[utoipa::path(post,path="/v1/orgs/{org}/local-models/{preset}/install",params(("org"=Uuid,Path),("preset"=String,Path)),responses((status=204),(status=400),(status=401),(status=403),(status=404),(status=503)),security(("bearer"=[])))]
+pub(super) async fn install(
+    State(state): State<ApiState>,
+    Path((org, preset_id)): Path<(Uuid, String)>,
+    headers: HeaderMap,
+) -> Result<StatusCode, ApiError> {
+    let preset = find_local_model_preset(&preset_id).ok_or(Error::NotFound)?;
+    db(state.store, org, bearer(&headers)?, move |db, actor| {
+        db.record_local_model_action(&actor, preset.id, "local_model.install")
+    })
+    .await?;
+    local_models::install(preset).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(post,path="/v1/orgs/{org}/local-models/{preset}/start",params(("org"=Uuid,Path),("preset"=String,Path)),responses((status=204),(status=400),(status=401),(status=403),(status=404),(status=503)),security(("bearer"=[])))]
+pub(super) async fn start(
+    State(state): State<ApiState>,
+    Path((org, preset_id)): Path<(Uuid, String)>,
+    headers: HeaderMap,
+) -> Result<StatusCode, ApiError> {
+    let preset = find_local_model_preset(&preset_id).ok_or(Error::NotFound)?;
+    db(state.store, org, bearer(&headers)?, move |db, actor| {
+        db.record_local_model_action(&actor, preset.id, "local_model.start")
+    })
+    .await?;
+    local_models::start(preset).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(post,path="/v1/orgs/{org}/local-models/{preset}/stop",params(("org"=Uuid,Path),("preset"=String,Path)),responses((status=204),(status=400),(status=401),(status=403),(status=404),(status=503)),security(("bearer"=[])))]
+pub(super) async fn stop(
+    State(state): State<ApiState>,
+    Path((org, preset_id)): Path<(Uuid, String)>,
+    headers: HeaderMap,
+) -> Result<StatusCode, ApiError> {
+    let preset = find_local_model_preset(&preset_id).ok_or(Error::NotFound)?;
+    db(state.store, org, bearer(&headers)?, move |db, actor| {
+        db.record_local_model_action(&actor, preset.id, "local_model.stop")
+    })
+    .await?;
+    local_models::stop(preset).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(super) fn router() -> Router<ApiState> {
+    Router::new()
+        .route("/v1/orgs/{org}/local-models/status", get(status))
+        .route(
+            "/v1/orgs/{org}/local-models/{preset}/install",
+            post(install),
+        )
+        .route("/v1/orgs/{org}/local-models/{preset}/start", post(start))
+        .route("/v1/orgs/{org}/local-models/{preset}/stop", post(stop))
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::{
+        body::{Body, to_bytes},
+        http::{Request, StatusCode},
+    };
+    use botbook_core::{Role, Scope, Secret};
+    use botbook_store::Store;
+    use serde_json::Value;
+    use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn local_models_are_default_off_admin_gated_and_reject_unknown_presets() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path()).unwrap();
+        let (org, owner_token) = store
+            .bootstrap(
+                "LocalMod",
+                "owner",
+                &Secret::new("owner test password".into()),
+            )
+            .unwrap();
+        let mut db = store.open(org).unwrap();
+        let owner = db.authenticate(&owner_token).unwrap();
+        let reader_token = db
+            .create_user(
+                &owner,
+                "reader",
+                &Secret::new("reader test password".into()),
+                Role::Reader,
+                Scope::Write,
+            )
+            .unwrap();
+        let app = crate::router(store);
+
+        let status_path = format!("/v1/orgs/{org}/local-models/status");
+        let unauth = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(&status_path)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
+
+        let ok = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(&status_path)
+                    .header("authorization", format!("Bearer {}", owner_token.expose()))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ok.status(), StatusCode::OK);
+        let body: Value =
+            serde_json::from_slice(&to_bytes(ok.into_body(), 64 * 1024).await.unwrap()).unwrap();
+        assert_eq!(body["enabled"], false);
+        assert_eq!(body["models"].as_array().unwrap().len(), 2);
+
+        let forbidden = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!(
+                        "/v1/orgs/{org}/local-models/qwen3-coder-30b-a3b-q5_k_m/start"
+                    ))
+                    .header("authorization", format!("Bearer {}", reader_token.expose()))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(forbidden.status(), StatusCode::FORBIDDEN);
+
+        let unknown = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/v1/orgs/{org}/local-models/not-a-preset/install"))
+                    .header("authorization", format!("Bearer {}", owner_token.expose()))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(unknown.status(), StatusCode::NOT_FOUND);
+
+        let disabled = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!(
+                        "/v1/orgs/{org}/local-models/qwen3-coder-30b-a3b-q5_k_m/start"
+                    ))
+                    .header("authorization", format!("Bearer {}", owner_token.expose()))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(disabled.status(), StatusCode::SERVICE_UNAVAILABLE);
+    }
+}
