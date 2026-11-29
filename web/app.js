@@ -1150,6 +1150,13 @@ try {
               <button class="btn primary sm" type="submit">Zamenjaj profil</button>
             </form>
           ` : ""}
+          <div>
+            <label class="eyebrow" for="ins-ag-desk">Sandbox namizje</label>
+            <select id="ins-ag-desk" class="input" data-assign-desk="agent:${esc(ag.id)}">
+              <option value="">Podeduj od oddelka / brez</option>
+              ${state.remoteNodes.map((n) => `<option value="${esc(n.id)}" ${state.deskAssignments[`agent:${ag.id}`] === n.id ? "selected" : ""}>🖥 ${esc(n.label)}</option>`).join("")}
+            </select>
+          </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
             ${ag.hasDashboard ? `<button class="btn primary sm" data-open-agent-dash="${esc(ag.id)}" type="button">${svgIcon("bolt", 14)} Dashboard</button>` : ""}
             <button id="btn-new-task" class="btn sm" type="button">+ Nova naloga</button>
@@ -1166,6 +1173,13 @@ try {
           <div><span class="eyebrow">Oddelek</span><h2>${esc(dept.name)}</h2></div>
           <p class="muted small">${esc(dept.description || "Brez opisa.")}</p>
           <div class="kv"><span class="muted">Revizija</span><b>${esc(dept.revision || 0)}</b></div>
+          <div>
+            <label class="eyebrow" for="ins-dp-desk">Sandbox namizje oddelka</label>
+            <select id="ins-dp-desk" class="input" data-assign-desk="dept:${esc(dept.id)}">
+              <option value="">Brez namizja</option>
+              ${state.remoteNodes.map((n) => `<option value="${esc(n.id)}" ${state.deskAssignments[`dept:${dept.id}`] === n.id ? "selected" : ""}>🖥 ${esc(n.label)}</option>`).join("")}
+            </select>
+          </div>
           <form id="dept-members-form" data-dept-id="${esc(dept.id)}" data-dept-rev="${esc(dept.revision || 0)}" style="display:flex;flex-direction:column;gap:8px">
             <span class="eyebrow">Agenti v oddelku</span>
             ${state.agents.map((a) => `
@@ -1770,37 +1784,7 @@ try {
                 </div>
               `).join("")}
             </div>
-
-            <div class="card" style="padding:14px;background:var(--surface-alt);display:flex;flex-direction:column;gap:10px">
-              <span class="eyebrow">Dodelitev sandbox namizij oddelkom in agentom</span>
-              <div class="two-col">
-                <div style="display:flex;flex-direction:column;gap:8px">
-                  <div class="small muted"><b>Oddelki</b></div>
-                  ${state.departments.length ? state.departments.map((d) => `
-                    <div class="kv">
-                      <span>📁 ${esc(d.name)}</span>
-                      <select class="input" data-assign-desk="dept:${esc(d.id)}" style="width:auto;min-height:34px;padding:4px 8px">
-                        <option value="">Brez namizja</option>
-                        ${state.remoteNodes.map((n) => `<option value="${esc(n.id)}" ${state.deskAssignments[`dept:${d.id}`] === n.id ? "selected" : ""}>${esc(n.label)}</option>`).join("")}
-                      </select>
-                    </div>
-                  `).join("") : `<span class="muted small">Najprej dodaj oddelek v Svetu.</span>`}
-                </div>
-                <div style="display:flex;flex-direction:column;gap:8px">
-                  <div class="small muted"><b>Posamezni agenti</b></div>
-                  ${state.agents.map((a) => `
-                    <div class="kv">
-                      <span><b>${esc(a.name)}</b></span>
-                      <select class="input" data-assign-desk="agent:${esc(a.id)}" style="width:auto;min-height:34px;padding:4px 8px">
-                        <option value="">Podeduj od oddelka</option>
-                        ${state.remoteNodes.map((n) => `<option value="${esc(n.id)}" ${state.deskAssignments[`agent:${a.id}`] === n.id ? "selected" : ""}>${esc(n.label)}</option>`).join("")}
-                      </select>
-                    </div>
-                  `).join("")}
-                </div>
-              </div>
-            </div>
-          ` : `<p class="muted small">Ni še dodanih virtualnih namizij. Klikni <b>+ Dodaj namizje</b> zgoraj, da dodaš prvi sandbox in ga dodeliš oddelku ali agentu.</p>`}
+          ` : `<p class="muted small">Ni še dodanih virtualnih namizij. Klikni <b>+ Dodaj namizje</b> zgoraj; nato ga dodeliš v nastavitvah ali ob ustvarjanju oddelka/agenta.</p>`}
         </section>
 
         <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px">
@@ -2077,6 +2061,13 @@ try {
       <form id="dept-form" class="modal-body">
         <div><label class="eyebrow" for="dp-name">Ime oddelka</label><input id="dp-name" class="input" required placeholder="npr. Razvoj, Prodaja, Podpora"></div>
         <div><label class="eyebrow" for="dp-desc">Opis (neobvezno)</label><input id="dp-desc" class="input" placeholder="Za kaj skrbi ta oddelek?"></div>
+        <div>
+          <label class="eyebrow" for="dp-desk">Sandbox namizje (neobvezno)</label>
+          <select id="dp-desk" class="input">
+            <option value="">Brez namizja</option>
+            ${state.remoteNodes.map((n) => `<option value="${esc(n.id)}">🖥 ${esc(n.label)}</option>`).join("")}
+          </select>
+        </div>
         <div class="modal-foot" style="padding:10px 0 0;border-top:0">
           <button class="btn ghost" data-close-modal type="button">${esc(tr("close"))}</button>
           <button class="btn primary" type="submit">${esc(tr("save"))}</button>
@@ -2108,6 +2099,13 @@ try {
           <label class="eyebrow" for="ag-prof">Profil</label>
           <select id="ag-prof" class="input">
             ${state.profiles.map((p) => `<option value="${esc(p.id)}">${esc(p.name)} (${esc(p.model)})</option>`).join("")}
+          </select>
+        </div>
+        <div>
+          <label class="eyebrow" for="ag-desk">Sandbox namizje (neobvezno)</label>
+          <select id="ag-desk" class="input">
+            <option value="">Podeduj od oddelka / brez</option>
+            ${state.remoteNodes.map((n) => `<option value="${esc(n.id)}">🖥 ${esc(n.label)}</option>`).join("")}
           </select>
         </div>
         <div class="modal-foot" style="padding:10px 0 0;border-top:0">
@@ -2469,6 +2467,7 @@ try {
       else delete state.deskAssignments[key];
       try { localStorage.setItem("botbook_desk_assignments", JSON.stringify(state.deskAssignments)); } catch (_) {}
       showToast("Dodelitev sandbox namizja shranjena");
+      render();
     }
     if (e.target && e.target.id === "main-agent-select") {
       state.mainChatAgentId = e.target.value;
@@ -2635,12 +2634,19 @@ try {
       e.preventDefault();
       const name = document.getElementById("dp-name").value.trim();
       const description = document.getElementById("dp-desc").value.trim();
+      const deskId = (document.getElementById("dp-desk") || {}).value || "";
       try {
         const res = await apiFetch(`/v1/orgs/${state.orgId}/departments`, {
           method: "POST",
           body: { name, description }
         });
-        if (res.data && res.data.id) state.selectedWorldNode = `dept:${res.data.id}`;
+        if (res.data && res.data.id) {
+          state.selectedWorldNode = `dept:${res.data.id}`;
+          if (deskId) {
+            state.deskAssignments[`dept:${res.data.id}`] = deskId;
+            try { localStorage.setItem("botbook_desk_assignments", JSON.stringify(state.deskAssignments)); } catch (_) {}
+          }
+        }
         closeModal(); showToast("Oddelek ustvarjen"); await refreshFromApi();
       } catch (err) { showToast(err.message); }
       return;
@@ -2679,8 +2685,13 @@ try {
       e.preventDefault();
       const name = document.getElementById("ag-name").value.trim();
       const profile_id = document.getElementById("ag-prof").value;
+      const deskId = (document.getElementById("ag-desk") || {}).value || "";
       try {
-        await apiFetch(`/v1/orgs/${state.orgId}/agents`, { method: "POST", body: { name, profile_id } });
+        const res = await apiFetch(`/v1/orgs/${state.orgId}/agents`, { method: "POST", body: { name, profile_id } });
+        if (res.data && res.data.id && deskId) {
+          state.deskAssignments[`agent:${res.data.id}`] = deskId;
+          try { localStorage.setItem("botbook_desk_assignments", JSON.stringify(state.deskAssignments)); } catch (_) {}
+        }
         closeModal(); showToast("Agent ustvarjen"); await refreshFromApi();
       } catch (err) { showToast(err.message); }
       return;
