@@ -218,7 +218,7 @@
     orgName: "Weblj.si",
     roleLabel: "lastnik · admin",
     presets: DEFAULT_PRESETS.slice(),
-    selectedWorldNode: "coder",
+    selectedWorldNode: "agent:coder",
     activeSessionId: null,
     activeRoomId: null,
     sessions: [],
@@ -498,8 +498,8 @@
             color: colors[idx % colors.length], tps: 0
           };
         });
-        if (state.agents.length && !state.agents.some((a) => a.id === state.selectedWorldNode)) {
-          state.selectedWorldNode = state.agents[0].id;
+        if (state.agents.length && !state.selectedWorldNode) {
+          state.selectedWorldNode = `agent:${state.agents[0].id}`;
         }
       }
 
@@ -810,70 +810,224 @@
     `;
   }
 
-  // 3. WORLD & AGENTS
+  // 3. WORLD & ARCHITECTURE (Automations, Organizations, Agents, Machines & Sandboxes)
   function viewWorld() {
-    const selected = state.agents.find((a) => a.id === state.selectedWorldNode) || state.agents[0];
-    const hub = state.agents[0];
-    return `
-      <div class="page"><div class="page-inner">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
-          <div><h1>${esc(tr("worldTitle"))}</h1><p class="muted">${esc(tr("worldSub"))}</p></div>
-          <button id="btn-new-agent" class="btn primary sm" type="button">${svgIcon("plus", 16)} ${esc(tr("newAgent"))}</button>
-        </div>
+    const sel = state.selectedWorldNode || (state.agents[0] ? `agent:${state.agents[0].id}` : "org:main");
+    const sandboxOk = state.runtimeCaps ? Boolean(state.runtimeCaps.sandbox_available) : false;
+    const lmStatus = state.localModelsStatus;
+    const lmModels = (lmStatus && Array.isArray(lmStatus.models)) ? lmStatus.models : [];
+    const runningLm = lmModels.filter((m) => m.running);
+    const activeScheds = state.scheduledTasks.filter((s) => s.enabled).length;
 
-        <div class="world-stage">
-          <div class="world-ticker">
-            <span class="live-dot"></span>
-            <span>${esc(selected ? `${selected.name} · ${selected.model}` : "Botbook omrežje agentov")}</span>
+    const automations = [
+      { key: "auto:schedules", title: "Urniki & Rutine", sub: `${activeScheds}/${state.scheduledTasks.length} aktivnih`, active: activeScheds > 0, icon: "bolt" },
+      { key: "auto:webhooks", title: "Webhooki", sub: `${state.webhooks.length} pravil`, active: state.webhooks.some((w) => w.enabled), icon: "link" },
+      { key: "auto:mail", title: "E-pošta / IMAP", sub: `${state.mailRules.length} pravil`, active: state.mailRules.some((m) => m.enabled), icon: "send" },
+      { key: "auto:telegram", title: "Telegram", sub: `${state.telegramChannels.length} kanalov`, active: state.telegramChannels.some((c) => c.enabled), icon: "chat" },
+      { key: "auto:bridges", title: "Mostovi", sub: `${state.bridges.length} povezav`, active: state.bridges.some((b) => b.enabled), icon: "net" }
+    ];
+
+    const machines = [
+      { key: "mach:host", title: "Primarni strežnik", sub: `${state.node.label || state.orgName} · SQLite WAL`, tone: "t-ok", status: "teče" },
+      { key: "mach:sandbox", title: "Linux Sandbox", sub: sandboxOk ? "Landlock ABI6 + seccomp" : ((state.runtimeCaps && state.runtimeCaps.unavailable_reason) || "ni na voljo (macOS)"), tone: sandboxOk ? "t-ok" : "t-warn", status: sandboxOk ? "aktiven" : "zaklenjen" },
+      { key: "mach:vram", title: "Lokalni modeli (VRAM)", sub: runningLm.length ? runningLm.map((m) => m.display_name).join(", ") : (lmStatus && lmStatus.reachable ? "pripravljen · auto-izklop 5m" : "Docker overlay izklopljen"), tone: runningLm.length ? "t-ok" : (lmStatus && lmStatus.reachable ? "t-info" : "t-mute"), status: runningLm.length ? "v VRAM" : (lmStatus && lmStatus.reachable ? "spi" : "izklopljen") },
+      { key: "mach:desktops", title: "Oddaljena namizja", sub: `${state.remoteNodes.length} vozlišč`, tone: state.remoteNodes.length ? "t-info" : "t-mute", status: state.remoteNodes.length ? "povezano" : "0" }
+    ];
+
+    // Build Inspector content for selected item
+    let inspectorHtml = "";
+    if (sel.startsWith("agent:")) {
+      const aid = sel.slice(6);
+      const ag = state.agents.find((a) => a.id === aid) || state.agents[0];
+      if (ag) {
+        inspectorHtml = `
+          <div style="display:flex;align-items:center;gap:12px">
+            <span class="avatar" style="background:${esc(ag.color)};color:#fff;width:42px;height:42px;font-size:16px">${esc(ag.name.slice(0, 1))}</span>
+            <div><h2>${esc(ag.name)}</h2><p class="muted small">${esc(ag.role)} · ${esc(state.orgName)}</p></div>
           </div>
-          <svg class="world-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
-            ${hub ? state.agents.slice(1).map((a) => `<line x1="${hub.x}" y1="${hub.y}" x2="${a.x}" y2="${a.y}" stroke="#3D63DD" stroke-width="0.65" stroke-opacity="0.5" class="flow-line"/>`).join("") : ""}
-          </svg>
-          ${state.agents.map((a) => `
-            <button class="world-node ${selected && selected.id === a.id ? "active" : ""}" data-world-node="${esc(a.id)}" type="button" style="left:${a.x}%;top:${a.y}%">
-              <span style="position:relative;display:inline-flex">
-                <span class="halo" style="border-color:${esc(a.color)}"></span>
-                <span class="avatar" style="background:${esc(a.color)};color:#fff">${esc(a.name.slice(0, 1))}</span>
-              </span>
-              <span style="min-width:0">
-                <span style="display:block;font-weight:700">${esc(a.name)}</span>
-                <span class="muted small" style="display:block">${esc(a.role)}${a.tps ? ` · ${a.tps} tok/s` : ""}</span>
-              </span>
-            </button>
-          `).join("")}
-        </div>
-
-        ${selected ? `
-          <section class="card rise" style="padding:18px;display:flex;flex-direction:column;gap:10px">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
-              <div style="display:flex;align-items:center;gap:10px">
-                <span class="avatar" style="background:${esc(selected.color)};color:#fff">${esc(selected.name.slice(0, 1))}</span>
-                <div><h2>${esc(selected.name)}</h2><p class="muted small">${esc(selected.role)}</p></div>
-              </div>
-              <span class="chip t-ok">${selected.tps ? `${selected.tps} tok/s` : esc(selected.status)}</span>
-            </div>
-            <div class="kv"><span class="muted">${esc(tr("driverLbl"))}</span><span class="mono">${esc(selected.model)}</span></div>
-            ${state.profiles.length ? `
-              <form id="rebind-form" data-agent-id="${esc(selected.id)}" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-                <select id="rebind-profile" class="input" style="flex:1;min-width:200px">
-                  ${state.profiles.map((p) => `<option value="${esc(p.id)}" ${p.id === selected.profileId ? "selected" : ""}>${esc(p.name)} (${esc(p.model)})</option>`).join("")}
-                </select>
-                <button class="btn primary sm" type="submit">Zamenjaj profil</button>
-              </form>
-            ` : ""}
-          </section>
-        ` : ""}
-
-        <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:10px">
-          <h2>Urniki agentov (Scheduled Tasks)</h2>
+          <div class="kv"><span class="muted">Aktivni model</span><span class="mono">${esc(ag.model)}</span></div>
+          <div class="kv"><span class="muted">Stanje</span><span class="chip ${ag.status === "ready" || ag.status === "active" ? "t-ok" : "t-warn"}">${esc(ag.status)}</span></div>
+          ${ag.tps ? `<div class="kv"><span class="muted">Hitrost</span><span class="num" style="font-weight:700;color:var(--ok-ink)">${ag.tps} tok/s</span></div>` : ""}
+          ${state.profiles.length ? `
+            <form id="rebind-form" data-agent-id="${esc(ag.id)}" style="display:flex;flex-direction:column;gap:8px;margin-top:4px">
+              <label class="eyebrow" for="rebind-profile">Zamenjaj model / profil</label>
+              <select id="rebind-profile" class="input">
+                ${state.profiles.map((p) => `<option value="${esc(p.id)}" ${p.id === ag.profileId ? "selected" : ""}>${esc(p.name)} (${esc(p.model)})</option>`).join("")}
+              </select>
+              <button class="btn primary sm" type="submit">Zamenjaj profil</button>
+            </form>
+          ` : ""}
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
+            <button id="btn-new-task" class="btn sm" type="button">+ Nova naloga</button>
+            <button class="btn sm" data-nav="chat" type="button">Odpri Chat</button>
+          </div>
+        `;
+      }
+    } else if (sel === "org:main") {
+      inspectorHtml = `
+        <div><span class="eyebrow">Organizacija</span><h2>${esc(state.orgName)}</h2></div>
+        <div class="kv"><span class="muted">Vozlišče</span><span class="mono">${esc(state.node.label || "primarni")}</span></div>
+        <div class="kv"><span class="muted">Agenti</span><b>${state.agents.length}</b></div>
+        <div class="kv"><span class="muted">Oddelki / mape</span><b>${state.departments.length}</b></div>
+        <div class="kv"><span class="muted">Sobe</span><b>${state.rooms.length}</b></div>
+        <p class="muted small">${esc(state.charter.purpose || "Namen organizacije še ni nastavljen.")}</p>
+        <button class="btn primary sm" data-nav="rooms" type="button">Uredi listino & sobe</button>
+      `;
+    } else if (sel.startsWith("auto:")) {
+      const kind = sel.slice(5);
+      if (kind === "schedules") {
+        inspectorHtml = `
+          <div><span class="eyebrow">Avtomatizacije</span><h2>Urniki & Rutine</h2></div>
+          <p class="muted small">Ponavljajoče se naloge agentov (privzeto izklopljene).</p>
           ${state.scheduledTasks.length ? state.scheduledTasks.map((s) => `
             <div class="kv">
               <div><b>${esc(s.title || s.id)}</b><div class="muted small">vsakih ${esc(s.interval_seconds)} s</div></div>
               <button class="btn sm" data-toggle-sched="${esc(s.id)}" data-sched-next="${s.enabled ? "0" : "1"}" type="button">${s.enabled ? "Izklopi" : "Vklopi"}</button>
             </div>
-          `).join("") : `<p class="muted small">Ni nastavljenih urnikov (privzeto izklopljeno).</p>`}
-        </section>
-      </div></div>
+          `).join("") : `<p class="muted small">Trenutno ni nastavljenih urnikov.</p>`}
+        `;
+      } else {
+        inspectorHtml = `
+          <div><span class="eyebrow">Vstopna točka</span><h2>${esc(kind.toUpperCase())}</h2></div>
+          <p class="muted small">Vsi zunanji sprožilci so privzeto izklopljeni in varovani z overitvijo.</p>
+          <button class="btn primary sm" data-nav="integrations" type="button">Odpri Integracije</button>
+        `;
+      }
+    } else if (sel.startsWith("mach:")) {
+      const mk = sel.slice(5);
+      if (mk === "vram") {
+        inspectorHtml = `
+          <div><span class="eyebrow">Lokalni GPU / VRAM</span><h2>Qwen3 lokalni modeli</h2></div>
+          <p class="muted small">Samodejno nalaganje na zahtevo in izklop po 5 minutah neaktivnosti.</p>
+          ${state.presets.map((pr) => {
+            const lm = lmModels.find((x) => x.id === pr.id);
+            const canManage = Boolean(state.token && lmStatus && lmStatus.enabled);
+            return `
+              <div class="card" style="padding:12px;display:flex;flex-direction:column;gap:6px">
+                <div style="display:flex;justify-content:space-between;gap:6px"><b>${esc(pr.display_name)}</b><span class="chip ${lm && lm.running ? "t-ok" : "t-mute"}">${lm && lm.running ? "v VRAM" : (lm && lm.installed ? "spi" : "ni nameščen")}</span></div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                  ${canManage && (!lm || !lm.installed) ? `<button class="btn sm" data-lm-action="install" data-lm-id="${esc(pr.id)}" type="button">Namesti</button>` : ""}
+                  ${canManage && lm && lm.installed && !lm.running ? `<button class="btn primary sm" data-lm-action="start" data-lm-id="${esc(pr.id)}" type="button">Zaženi</button>` : ""}
+                  ${canManage && lm && lm.running ? `<button class="btn sm" data-lm-action="stop" data-lm-id="${esc(pr.id)}" type="button">Ugasni</button>` : ""}
+                </div>
+              </div>
+            `;
+          }).join("")}
+          <button class="btn sm" data-nav="profiles" type="button">Odpri Profili & Modeli</button>
+        `;
+      } else if (mk === "sandbox") {
+        inspectorHtml = `
+          <div><span class="eyebrow">Izolacija</span><h2>Linux Sandbox</h2></div>
+          <div class="kv"><span class="muted">Stanje</span><span class="chip ${sandboxOk ? "t-ok" : "t-warn"}">${sandboxOk ? "Landlock + seccomp OK" : "Ni na voljo"}</span></div>
+          <p class="muted small">CLI gonilniki (Claude, Codex, Antigravity) zahtevajo Linux Landlock sandbox. Lokalni Qwen3 modeli (openai_endpoint) in mock delajo tudi brez njega na macOS.</p>
+        `;
+      } else {
+        inspectorHtml = `
+          <div><span class="eyebrow">Infrastruktura</span><h2>${esc(mk === "host" ? "Primarni strežnik" : "Oddaljena namizja")}</h2></div>
+          <div class="kv"><span class="muted">Organizacija</span><b>${esc(state.orgName)}</b></div>
+          <div class="kv"><span class="muted">Opravila</span><b>${state.tasks.length}</b></div>
+          <div class="kv"><span class="muted">Oddaljena vozlišča</span><b>${state.remoteNodes.length}</b></div>
+          <button class="btn sm" data-nav="integrations" type="button">Odpri Integracije & Namizja</button>
+        `;
+      }
+    }
+
+    return `
+      <div class="world-layout">
+        <div class="world-main">
+          <div class="world-toolbar">
+            <div style="margin-right:auto">
+              <h1 style="font-size:20px">${esc(tr("worldTitle"))}</h1>
+              <p class="muted small">Avtomatizacije → Organizacija & Agenti → Mašine, Sandboxi & VRAM</p>
+            </div>
+            <button id="btn-new-agent" class="btn primary sm" type="button">${svgIcon("plus", 15)} Agent</button>
+            <button id="btn-new-room" class="btn sm" type="button">${svgIcon("plus", 15)} Soba</button>
+            <button class="btn sm" data-open-profile-modal="" type="button">${svgIcon("plus", 15)} Profil</button>
+          </div>
+
+          <div class="world-canvas">
+            <!-- TIER 1: AUTOMATIONS & ROUTINES -->
+            <div class="world-tier rise">
+              <div class="world-tier-head">
+                <span class="eyebrow">1 · Avtomatizacije, rutine in vstopne točke</span>
+                <span class="muted small">${activeScheds} aktivnih rutin</span>
+              </div>
+              <div class="world-row">
+                ${automations.map((au) => `
+                  <button class="wcard ${sel === au.key ? "sel" : ""} ${au.active ? "" : "dashed"}" data-world-node="${esc(au.key)}" type="button">
+                    <span class="avatar" style="background:${au.active ? "#E6ECFD" : "#F1F3F7"};color:${au.active ? "#2745B8" : "#5B6472"}">${svgIcon(au.icon, 16)}</span>
+                    <span style="min-width:0;flex:1">
+                      <span style="display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(au.title)}</span>
+                      <span class="muted small" style="display:block">${esc(au.sub)}</span>
+                    </span>
+                    <span class="live-dot ${au.active ? "ok" : ""}" style="${au.active ? "" : "opacity:.25;animation:none"}"></span>
+                  </button>
+                `).join("")}
+              </div>
+            </div>
+
+            <div class="world-flow-connector" aria-hidden="true"><span class="world-flow-dot"></span></div>
+
+            <!-- TIER 2: ORGANIZATION, DEPARTMENTS, ROOMS & AGENTS -->
+            <div class="world-tier rise" style="animation-delay:.06s">
+              <div class="org-box ${sel === "org:main" ? "sel" : ""}">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+                  <button class="btn ghost sm" data-world-node="org:main" type="button" style="padding:4px 8px;gap:8px">
+                    <span class="org-dot"></span>
+                    <span style="font-size:16px;font-weight:700">${esc(state.orgName)}</span>
+                    <span class="chip t-info">${state.agents.length} agentov</span>
+                    ${state.departments.length ? `<span class="chip t-mute">${state.departments.length} oddelkov</span>` : ""}
+                  </button>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap">
+                    ${state.rooms.slice(0, 4).map((r) => `<button class="chip t-mute" data-nav="rooms" type="button" style="border:0"># ${esc(r.name)}</button>`).join("")}
+                  </div>
+                </div>
+
+                <div class="world-row">
+                  ${state.agents.map((a) => `
+                    <button class="wcard ${sel === `agent:${a.id}` ? "sel" : ""}" data-world-node="agent:${esc(a.id)}" type="button">
+                      <span style="position:relative;display:inline-flex">
+                        <span class="halo" style="border-color:${esc(a.color)}"></span>
+                        <span class="avatar" style="background:${esc(a.color)};color:#fff">${esc(a.name.slice(0, 1))}</span>
+                      </span>
+                      <span style="min-width:0;flex:1">
+                        <span style="display:block;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(a.name)}</span>
+                        <span class="muted small" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(a.model)}</span>
+                      </span>
+                      <span class="chip ${a.status === "ready" || a.status === "active" ? "t-ok" : "t-warn"}">${a.tps ? `${a.tps} t/s` : esc(a.status)}</span>
+                    </button>
+                  `).join("")}
+                </div>
+              </div>
+            </div>
+
+            <div class="world-flow-connector" aria-hidden="true"><span class="world-flow-dot" style="animation-delay:.6s"></span></div>
+
+            <!-- TIER 3: MACHINES, SANDBOXES & LOCAL VRAM -->
+            <div class="world-tier rise" style="animation-delay:.12s">
+              <div class="world-tier-head">
+                <span class="eyebrow">3 · Mašine, sandboxi in lokalni GPU / VRAM</span>
+              </div>
+              <div class="world-row">
+                ${machines.map((mc) => `
+                  <button class="wcard ${sel === mc.key ? "sel" : ""}" data-world-node="${esc(mc.key)}" type="button">
+                    <span class="avatar" style="background:#F1F3F7;color:#1C2024">${svgIcon(mc.key === "mach:sandbox" ? "shield" : mc.key === "mach:vram" ? "bolt" : "home", 16)}</span>
+                    <span style="min-width:0;flex:1">
+                      <span style="display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(mc.title)}</span>
+                      <span class="muted small" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(mc.sub)}</span>
+                    </span>
+                    <span class="chip ${mc.tone}">${esc(mc.status)}</span>
+                  </button>
+                `).join("")}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <aside class="world-inspector" aria-label="Inspektor izbire">
+          ${inspectorHtml || `<p class="muted">Klikni na katerikoli element (avtomatizacijo, agenta, organizacijo, mašino ali sandbox) za podrobnosti in upravljanje.</p>`}
+        </aside>
+      </div>
     `;
   }
 
