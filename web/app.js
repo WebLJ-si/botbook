@@ -209,6 +209,7 @@
   const state = {
     lang: "sl",
     view: "overview",
+    previewMode: false,
     navCollapsed: false,
     noAnim: false,
     token: null,
@@ -1257,7 +1258,28 @@
     `);
   }
 
+  function syncLoginScreen() {
+    const loggedOrPreview = Boolean(state.token) || state.previewMode;
+    const loginEl = document.getElementById("login-screen");
+    const appEl = document.getElementById("app");
+    if (loginEl) loginEl.hidden = loggedOrPreview;
+    if (appEl) appEl.hidden = !loggedOrPreview;
+
+    const sl = state.lang === "sl";
+    const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    setTxt("btn-login-lang", state.lang.toUpperCase());
+    setTxt("login-subtitle", sl ? "Prijava v nadzorno ploščo" : "Sign in to dashboard");
+    setTxt("lbl-lg-user", tr("username"));
+    setTxt("lbl-lg-pass", tr("password"));
+    setTxt("lbl-lg-mfa-toggle", sl ? "Imam dvostopenjsko kodo (MFA / TOTP)" : "I have a 2FA code (MFA / TOTP)");
+    setTxt("btn-lg-submit", sl ? "Prijava v Botbook" : "Sign in to Botbook");
+    setTxt("login-sec-note", sl ? "Žeton se hrani samo v pomnilniku brskalnika." : "Token is stored in memory only.");
+    setTxt("btn-enter-preview", sl ? "Predogled brez prijave" : "Preview without signing in");
+  }
+
   function render() {
+    syncLoginScreen();
+    if (!state.token && !state.previewMode) return;
     document.getElementById("app").classList.toggle("noanim", state.noAnim);
     updateHeaderMetrics();
     renderNav();
@@ -1387,15 +1409,20 @@
       return;
     }
 
+    if (e.target.closest("#btn-login-lang")) { state.lang = state.lang === "sl" ? "en" : "sl"; document.documentElement.lang = state.lang; render(); return; }
+    if (e.target.closest("#btn-enter-preview")) { state.previewMode = true; state.view = "overview"; render(); return; }
     if (e.target.closest("#btn-nav-toggle")) { state.navCollapsed = !state.navCollapsed; renderNav(); return; }
     if (e.target.closest("#btn-tpm-pill")) { state.view = "usage"; render(); return; }
     if (e.target.closest("#btn-anim-toggle")) { state.noAnim = !state.noAnim; showToast(state.noAnim ? tr("animOff") : tr("animOn")); render(); return; }
     if (e.target.closest("#btn-lang")) { state.lang = state.lang === "sl" ? "en" : "sl"; document.documentElement.lang = state.lang; render(); return; }
-    if (e.target.closest("#btn-auth")) { state.view = "security"; render(); return; }
+    if (e.target.closest("#btn-auth")) {
+      if (!state.token) { state.previewMode = false; render(); return; }
+      state.view = "security"; render(); return;
+    }
     if (e.target.closest("#btn-refresh-usage")) { if (state.token) await refreshFromApi(); else render(); return; }
     if (e.target.closest("#btn-logout")) {
       if (state.token && state.orgId) apiFetch(`/v1/orgs/${state.orgId}/auth/logout`, { method: "POST" }).catch(() => {});
-      stopSse(); state.token = null; state.orgId = null; showToast("Odjavljeno"); render();
+      stopSse(); state.token = null; state.orgId = null; state.previewMode = false; showToast("Odjavljeno"); render();
     }
   });
 
@@ -1443,23 +1470,38 @@
       return;
     }
 
-    if (e.target.id === "login-form") {
+    if (e.target.id === "main-login-form" || e.target.id === "login-form") {
       e.preventDefault();
-      const username = document.getElementById("f-user").value.trim();
-      const password = document.getElementById("f-pass").value;
-      const code = document.getElementById("f-mfa").value.trim();
+      const isMain = e.target.id === "main-login-form";
+      const username = document.getElementById(isMain ? "lg-user" : "f-user").value.trim();
+      const password = document.getElementById(isMain ? "lg-pass" : "f-pass").value;
+      const code = document.getElementById(isMain ? "lg-mfa" : "f-mfa").value.trim();
+      const errBox = document.getElementById("login-error");
+      const submitBtn = document.getElementById("btn-lg-submit");
+      if (errBox) { errBox.hidden = true; errBox.textContent = ""; }
+      if (submitBtn && isMain) submitBtn.disabled = true;
       try {
         const res = await apiFetch("/v1/auth/login", { method: "POST", body: code ? { username, password, code } : { username, password } });
         state.token = res.data.token;
         state.orgId = res.headers.get("x-organization-id");
         state.userName = username;
+        state.previewMode = false;
         state.activeSessionId = null;
         state.activeRoomId = null;
-        showToast("Uspešna prijava");
+        if (isMain) document.getElementById("lg-pass").value = "";
+        showToast(state.lang === "sl" ? "Uspešna prijava" : "Signed in");
         state.view = "overview";
         await refreshFromApi();
         startSse();
-      } catch (err) { showToast(err.message); }
+      } catch (err) {
+        if (errBox && isMain) {
+          errBox.textContent = state.lang === "sl" ? `Prijava ni uspela: ${err.message}` : `Sign in failed: ${err.message}`;
+          errBox.hidden = false;
+        }
+        showToast(err.message);
+      } finally {
+        if (submitBtn && isMain) submitBtn.disabled = false;
+      }
       return;
     }
 
