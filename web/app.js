@@ -9,6 +9,8 @@
     tasks: "M9 11l3 3 8-8M20 12v7a2 2 0 01-2 2H6a2 2 0 01-2-2V7a2 2 0 012-2h9",
     key: "M21 2l-2 2m-7.6 7.6a5.5 5.5 0 11-7.8 7.8 5.5 5.5 0 017.8-7.8zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4",
     shield: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z",
+    users: "M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8zM23 21v-2a4 4 0 00-3-3.9M16 3.1a4 4 0 010 7.8",
+    link: "M10 13a5 5 0 007.5.5l3-3a5 5 0 00-7-7l-1.7 1.7M14 11a5 5 0 00-7.5-.5l-3 3a5 5 0 007 7l1.7-1.7",
     send: "M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z",
     more: "M5 12h.01M12 12h.01M19 12h.01M6 12a1 1 0 11-2 0 1 1 0 012 0zm7 0a1 1 0 11-2 0 1 1 0 012 0zm7 0a1 1 0 11-2 0 1 1 0 012 0z",
     plus: "M12 5v14M5 12h14",
@@ -21,21 +23,24 @@
   const T = {
     sl: {
       navWork: "Delo",
+      navCollab: "Sodelovanje",
       navSystem: "Sistem",
-      chat: "Chat",
-      world: "Svet",
+      chat: "Chat & Seje",
+      world: "Svet & Agenti",
       overview: "Pregled",
       usage: "Poraba & TPM",
       tasks: "Opravila",
       profiles: "Profili & Modeli",
+      rooms: "Sobe & Org",
+      integrations: "Integracije",
       security: "Varnost",
       more: "Več",
       login: "Prijava",
       connected: "Povezano",
-      previewBadge: "Predogled (vzorčni podatki)",
+      previewBadge: "Predogled (prijavi se za žive podatke)",
       liveBadge: "Povezano z Botbook API",
       greeting: "Dober dan",
-      overviewSub: "Pregled žetonov na minuto (TPM), aktivnih agentov in nalog.",
+      overviewSub: "Celoten nadzor: TPM, tok/s, proračun, agenti, seje in opravila.",
       kpiTpm: "Žetoni / min (TPM)",
       kpiTps: "Hitrost generiranja",
       kpiTotal: "Skupaj žetonov",
@@ -43,25 +48,33 @@
       tpmHistory: "Pretok žetonov (TPM · zadnjih 12 min)",
       modelThroughput: "Hitrost po modelih",
       attention: "Potrebuje pozornost",
-      recentActivity: "Zadnja aktivnost agentov",
+      recentActivity: "Zadnje seje in aktivnost",
       chatTitle: "Glavni chat",
-      chatSub: "Manager · povezan z lokalnimi in CLI agenti",
-      chatPlaceholder: "Napiši nalogo ali vprašanje za agenta...",
+      chatSub: "Povezano s sejami strežnika (/v1/orgs/{org}/sessions)",
+      chatPlaceholder: "Napiši sporočilo ali nalogo za agenta...",
       send: "Pošlji",
-      worldTitle: "Svet agentov",
-      worldSub: "Prikaz komunikacije in pretoka žetonov v živo. Tapni agenta za podrobnosti.",
+      newSession: "Nova seja",
+      worldTitle: "Svet in agenti",
+      worldSub: "Aktivni agenti, vezave profilov, poti in urniki. Tapni agenta za upravljanje.",
+      newAgent: "Nov agent",
       profilesTitle: "Profili in lokalni modeli",
       profilesSub: "Podprti lokalni modeli (Qwen3-Coder-30B-A3B-Instruct Q5_K_M, Qwen3.6-35B-A3B) ter CLI gonilniki (Antigravity, Codex, Claude).",
       newProfile: "Nov profil",
       quickPresets: "Priporočeni lokalni modeli (1-klik nastavitev)",
       usePreset: "Nastavi profil",
-      usageTitle: "Poraba žetonov in TPM",
-      usageSub: "Zabeleženi poskusi, žetoni na minuto (TPM), hitrost (tok/s) in ocena stroška.",
+      usageTitle: "Poraba žetonov, TPM in načrtovalec",
+      usageSub: "Zabeleženi poskusi, TPM, tok/s, 7-dnevni proračun in tedenski načrtovalec.",
       usageNotice: "Evidenca zabeleženih poskusov. Če cenik profila ni nastavljen, strošek ostane neznan (nikoli lažno 0 €).",
       tasksTitle: "Opravila",
-      tasksSub: "Čakalna vrsta nalog in odobritve.",
+      tasksSub: "Čakalna vrsta nalog, ustvarjanje nalog ter odobritve.",
+      newTask: "Nova naloga",
       approve: "Odobri",
-      securityTitle: "Varnost in povezava z API",
+      reject: "Zavrni",
+      roomsTitle: "Sobe in organizacija",
+      roomsSub: "Listina organizacije, vozlišče, oddelki in sobe za sodelovanje.",
+      integrationsTitle: "Integracije, mostovi in namizja",
+      integrationsSub: "Vsi opcijski moduli so privzeto izklopljeni in pod nadzorom skrbnika.",
+      securityTitle: "Varnost, žetoni in nastavitve",
       securitySub: "Žeton je shranjen izključno v pomnilniku brskalnika. Ob osvežitvi strani se samodejno izbriše.",
       username: "Uporabniško ime",
       password: "Geslo",
@@ -92,21 +105,24 @@
     },
     en: {
       navWork: "Work",
+      navCollab: "Collaboration",
       navSystem: "System",
-      chat: "Chat",
-      world: "World",
+      chat: "Chat & Sessions",
+      world: "World & Agents",
       overview: "Overview",
       usage: "Usage & TPM",
       tasks: "Tasks",
       profiles: "Profiles & Models",
+      rooms: "Rooms & Org",
+      integrations: "Integrations",
       security: "Security",
       more: "More",
       login: "Sign in",
       connected: "Connected",
-      previewBadge: "Preview (sample data)",
+      previewBadge: "Preview (sign in for live data)",
       liveBadge: "Connected to Botbook API",
       greeting: "Good day",
-      overviewSub: "Live tokens per minute (TPM), active agents, and tasks.",
+      overviewSub: "Full control: TPM, tok/s, budgets, agents, sessions, and tasks.",
       kpiTpm: "Tokens / min (TPM)",
       kpiTps: "Generation speed",
       kpiTotal: "Total tokens",
@@ -114,25 +130,33 @@
       tpmHistory: "Token throughput (TPM · last 12 min)",
       modelThroughput: "Throughput by model",
       attention: "Needs attention",
-      recentActivity: "Recent agent activity",
+      recentActivity: "Recent sessions & activity",
       chatTitle: "Main chat",
-      chatSub: "Manager · connected to local and CLI agents",
-      chatPlaceholder: "Write a task or question for the agent...",
+      chatSub: "Backed by server sessions (/v1/orgs/{org}/sessions)",
+      chatPlaceholder: "Write a message or task for the agent...",
       send: "Send",
-      worldTitle: "Agent world",
-      worldSub: "Live view of agent collaboration and token flow. Tap any agent to inspect.",
+      newSession: "New session",
+      worldTitle: "World & agents",
+      worldSub: "Active agents, profile bindings, routes, and schedules. Tap any agent to manage.",
+      newAgent: "New agent",
       profilesTitle: "Profiles & local models",
       profilesSub: "Supports local models (Qwen3-Coder-30B-A3B-Instruct Q5_K_M, Qwen3.6-35B-A3B) and CLI drivers (Antigravity, Codex, Claude).",
       newProfile: "New profile",
       quickPresets: "Recommended local models (1-tap setup)",
       usePreset: "Configure profile",
-      usageTitle: "Token usage & TPM",
-      usageSub: "Recorded execution attempts, tokens per minute (TPM), tok/s speed, and cost estimate.",
+      usageTitle: "Token usage, TPM & planner",
+      usageSub: "Recorded attempts, TPM, tok/s, 7-day budget, and weekly usage planner.",
       usageNotice: "Recorded attempt ledger. When no rate schedule is configured, cost stays unknown (never fake 0 €).",
       tasksTitle: "Tasks",
-      tasksSub: "Task queue and approvals.",
+      tasksSub: "Task queue, task creation, and approvals.",
+      newTask: "New task",
       approve: "Approve",
-      securityTitle: "Security & API connection",
+      reject: "Reject",
+      roomsTitle: "Rooms & organization",
+      roomsSub: "Organization charter, node identity, departments, and collaboration rooms.",
+      integrationsTitle: "Integrations, bridges & desktops",
+      integrationsSub: "All optional modules are off by default and administrator-controlled.",
+      securityTitle: "Security, tokens & preferences",
       securitySub: "Bearer token is kept in memory only and cleared automatically on page reload.",
       username: "Username",
       password: "Password",
@@ -170,8 +194,7 @@
       model: "Qwen3-Coder-30B-A3B-Instruct-Q5_K_M",
       quantization: "Q5_K_M",
       default_origin: "http://127.0.0.1:8080",
-      context_window: 65536,
-      badge: "MoE 30B · 3B akt. · Koda"
+      context_window: 65536
     },
     {
       id: "qwen3.6-35b-a3b",
@@ -179,8 +202,7 @@
       model: "Qwen3.6-35B-A3B",
       quantization: "Q5_K_M",
       default_origin: "http://127.0.0.1:8080",
-      context_window: 65536,
-      badge: "MoE 35B · 3B akt. · Splošno"
+      context_window: 65536
     }
   ];
 
@@ -197,7 +219,27 @@
     presets: DEFAULT_PRESETS.slice(),
     selectedWorldNode: "coder",
     activeSessionId: null,
+    activeRoomId: null,
     sessions: [],
+    rooms: [],
+    roomMessages: [],
+    charter: { purpose: "", instructions: "", revision: 0 },
+    node: { node_id: null, label: "" },
+    departments: [],
+    scheduledTasks: [],
+    bridges: [],
+    telegramChannels: [],
+    mailRules: [],
+    webhooks: [],
+    remoteNodes: [],
+    tokens: [],
+    diagnostics: [],
+    preferences: { preferred_language: "sl", response_detail: "balanced", revision: 0 },
+    orgBudget: null,
+    orgBudgetUsage: null,
+    planner: null,
+    inefficiency: null,
+    runtimeCaps: null,
     taskFilter: "all",
     tickerIdx: 0,
     sseController: null,
@@ -207,19 +249,7 @@
         role: "assistant",
         who: "Manager",
         time: "08:01",
-        text: "Živjo! Lokalni modeli Qwen3-Coder-30B-A3B-Instruct (Q5_K_M), Qwen3.6-35B-A3B in Antigravity CLI so pripravljeni. V zgornji vrstici v živo vidiš TPM in tok/s."
-      },
-      {
-        role: "user",
-        who: "Svit",
-        time: "08:02",
-        text: "Preveri hitrost Qwen3-Coder-30B-A3B-Instruct Q5_K_M in poročaj povprečni TPM."
-      },
-      {
-        role: "assistant",
-        who: "Manager",
-        time: "08:02",
-        text: "Qwen3-Coder-30B-A3B-Instruct (Q5_K_M) trenutno dosega ~78 tok/s (~4.680 TPM) z 81 % zadetkov predpomnilnika. Qwen3.6-35B-A3B teče pri ~64 tok/s."
+        text: "Živjo! Prijavi se pod Varnost, da povežeš vse realne seje, profile (Qwen3-Coder-30B-A3B-Instruct Q5_K_M, Qwen3.6-35B-A3B, Antigravity CLI), sobe, mostove, opravila in živi TPM."
       }
     ],
     profiles: [
@@ -229,10 +259,11 @@
         kind: "openai_endpoint",
         model: "Qwen3-Coder-30B-A3B-Instruct-Q5_K_M",
         origin: "http://127.0.0.1:8080",
+        endpointRev: 0,
         status: "ready",
         tps: 78,
         tpm: 2640,
-        note: "Lokalni GGUF Q5_K_M · MoE 30B (3B aktivnih parametrov)"
+        note: "Lokalni GGUF Q5_K_M · MoE 30B (3B aktivnih)"
       },
       {
         id: "p-qwen36",
@@ -240,6 +271,7 @@
         kind: "openai_endpoint",
         model: "Qwen3.6-35B-A3B",
         origin: "http://127.0.0.1:8080",
+        endpointRev: 0,
         status: "ready",
         tps: 64,
         tpm: 1480,
@@ -249,23 +281,13 @@
         id: "p-agy",
         name: "Antigravity CLI (agy)",
         kind: "antigravity_cli",
-        model: "agy --print --output-format stream-json",
+        model: "antigravity_cli",
         origin: "sandbox/agy",
+        endpointRev: 0,
         status: "ready",
         tps: 52,
         tpm: 720,
         note: "Izoliran profil · AGY_CONFIG_DIR + HOME sandbox"
-      },
-      {
-        id: "p-codex",
-        name: "Codex CLI",
-        kind: "codex_cli",
-        model: "codex",
-        origin: "sandbox/codex",
-        status: "ready",
-        tps: 48,
-        tpm: 0,
-        note: "Osebni CLI profil"
       }
     ],
     agents: [
@@ -274,33 +296,24 @@
       { id: "agy", name: "Antigravity", role: "Pregled & agenti", profileId: "p-agy", model: "antigravity_cli", status: "active", x: 76, y: 66, color: "#7C3AED", tps: 52 }
     ],
     tasks: [
-      { id: "t-101", title: "Refaktor mobilnega UI in TPM meritev", agent: "Koder", model: "Qwen3-Coder-30B-A3B-Instruct-Q5_K_M", state: "running", updated: "pravkar" },
-      { id: "t-102", title: "Povzetek dnevne porabe in predpomnilnika", agent: "Manager", model: "Qwen3.6-35B-A3B", state: "awaiting_approval", updated: "pred 2 min" },
-      { id: "t-103", title: "Varnostni pregled migracije 055", agent: "Antigravity", model: "antigravity_cli", state: "completed", updated: "pred 9 min" }
+      { id: "t-101", title: "Refaktor mobilnega UI in TPM meritev", agent: "Koder", model: "Qwen3-Coder-30B-A3B-Instruct-Q5_K_M", state: "running", updated: "predogled" },
+      { id: "t-102", title: "Povzetek dnevne porabe in predpomnilnika", agent: "Manager", model: "Qwen3.6-35B-A3B", state: "awaiting_approval", updated: "predogled" }
     ],
     attempts: [
       { id: "a-1", state: "completed", driver_kind: "openai_endpoint", model: "Qwen3-Coder-30B-A3B-Instruct-Q5_K_M", started_at: Math.floor(Date.now() / 1000) - 35, finished_at: Math.floor(Date.now() / 1000) - 21, tokens: { input: 3420, cached_input: 2780, output: 1120 }, cost_eur: null },
-      { id: "a-2", state: "completed", driver_kind: "openai_endpoint", model: "Qwen3.6-35B-A3B", started_at: Math.floor(Date.now() / 1000) - 52, finished_at: Math.floor(Date.now() / 1000) - 39, tokens: { input: 2150, cached_input: 1620, output: 840 }, cost_eur: null },
-      { id: "a-3", state: "completed", driver_kind: "antigravity_cli", model: "antigravity_cli", started_at: Math.floor(Date.now() / 1000) - 95, finished_at: Math.floor(Date.now() / 1000) - 82, tokens: { input: 1640, cached_input: 910, output: 680 }, cost_eur: null }
+      { id: "a-2", state: "completed", driver_kind: "openai_endpoint", model: "Qwen3.6-35B-A3B", started_at: Math.floor(Date.now() / 1000) - 52, finished_at: Math.floor(Date.now() / 1000) - 39, tokens: { input: 2150, cached_input: 1620, output: 840 }, cost_eur: null }
     ]
   };
 
-  function tr(key) {
-    return (T[state.lang] && T[state.lang][key]) || T.sl[key] || key;
-  }
+  function tr(key) { return (T[state.lang] && T[state.lang][key]) || T.sl[key] || key; }
 
   function esc(str) {
     return String(str == null ? "" : str)
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&#39;");
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
 
-  function fmtNum(n) {
-    return Number(n || 0).toLocaleString(state.lang === "sl" ? "sl-SI" : "en-US");
-  }
+  function fmtNum(n) { return Number(n || 0).toLocaleString(state.lang === "sl" ? "sl-SI" : "en-US"); }
 
   function svgIcon(name, size = 20) {
     const d = ICONS[name] || ICONS.bolt;
@@ -313,19 +326,12 @@
     el.textContent = msg;
     el.hidden = false;
     clearTimeout(showToast._t);
-    showToast._t = setTimeout(() => { el.hidden = true; }, 2800);
+    showToast._t = setTimeout(() => { el.hidden = true; }, 3200);
   }
 
-  // Compute real TPM, tok/s, totals, and cache hit % from recorded attempts
   function computeMetrics() {
     const now = Math.floor(Date.now() / 1000);
-    let recentTokens = 0;
-    let totalInput = 0;
-    let totalCached = 0;
-    let totalOutput = 0;
-    let tpsSum = 0;
-    let tpsCount = 0;
-
+    let recentTokens = 0, totalInput = 0, totalCached = 0, totalOutput = 0, tpsSum = 0, tpsCount = 0;
     for (const a of state.attempts) {
       if (!a.tokens) continue;
       const inp = Number(a.tokens.input || 0);
@@ -334,21 +340,15 @@
       totalInput += inp;
       totalCached += cac;
       totalOutput += out;
-
       const ts = a.finished_at || a.started_at || now;
-      if (now - ts <= 300) {
-        recentTokens += inp + out;
-      }
+      if (now - ts <= 300) recentTokens += inp + out;
       if (a.finished_at && a.started_at && a.finished_at > a.started_at && out > 0) {
         tpsSum += out / Math.max(1, a.finished_at - a.started_at);
         tpsCount += 1;
       }
     }
-
     const latestSeriesTpm = state.tpmSeries[state.tpmSeries.length - 1] || 0;
-    const tpm = state.token
-      ? Math.round(recentTokens / 5)
-      : Math.max(latestSeriesTpm, Math.round(recentTokens / 5));
+    const tpm = state.token ? Math.round(recentTokens / 5) : Math.max(latestSeriesTpm, Math.round(recentTokens / 5));
     const avgTps = tpsCount > 0 ? Math.round(tpsSum / tpsCount) : 0;
     const cachePct = totalInput > 0 ? Math.round((totalCached / totalInput) * 100) : 0;
     return { tpm, avgTps, totalInput, totalCached, totalOutput, total: totalInput + totalOutput, cachePct };
@@ -360,7 +360,6 @@
     const tpsEl = document.getElementById("hdr-tps");
     if (tpmEl) tpmEl.textContent = fmtNum(m.tpm);
     if (tpsEl) tpsEl.textContent = `${m.avgTps} tok/s`;
-
     const authDot = document.getElementById("auth-dot");
     const authLabel = document.getElementById("auth-label");
     if (authDot) authDot.classList.toggle("live", Boolean(state.token));
@@ -369,7 +368,6 @@
     if (langBtn) langBtn.textContent = state.lang.toUpperCase();
   }
 
-  // API helper (Bearer token only in memory, credentials: "omit")
   async function apiFetch(path, opts = {}) {
     const headers = Object.assign({ Accept: "application/json" }, opts.headers || {});
     if (state.token) headers.Authorization = `Bearer ${state.token}`;
@@ -383,92 +381,116 @@
     const text = await res.text();
     let json = null;
     try { json = text ? JSON.parse(text) : null; } catch (_) {}
-    if (!res.ok) {
-      const errMsg = (json && json.error) || `HTTP ${res.status}`;
-      throw new Error(errMsg);
-    }
+    if (!res.ok) throw new Error((json && json.error) || `HTTP ${res.status}`);
     return { data: json, headers: res.headers };
+  }
+
+  async function safeGet(path, fallback) {
+    try { const r = await apiFetch(path); return r.data; } catch (_) { return fallback; }
   }
 
   async function refreshFromApi() {
     if (!state.token || !state.orgId) return;
+    const o = state.orgId;
     try {
-      const [meRes, profRes, agentRes, taskRes, sessRes, presetRes] = await Promise.all([
-        apiFetch(`/v1/orgs/${state.orgId}/auth/me`),
-        apiFetch(`/v1/orgs/${state.orgId}/profiles`),
-        apiFetch(`/v1/orgs/${state.orgId}/agents`),
-        apiFetch(`/v1/orgs/${state.orgId}/tasks`),
-        apiFetch(`/v1/orgs/${state.orgId}/sessions`).catch(() => ({ data: [] })),
-        apiFetch(`/v1/orgs/${state.orgId}/models/presets`).catch(() => ({ data: DEFAULT_PRESETS }))
+      const [
+        me, profs, agents, taskPage, sessions, presets,
+        runtimeCaps, charter, node, depts, rooms, scheds,
+        bridges, tg, mail, hooks, rdNodes,
+        tokens, diags, prefs, budget, budgetUsage, planner, ineff
+      ] = await Promise.all([
+        apiFetch(`/v1/orgs/${o}/auth/me`).then((r) => r.data),
+        safeGet(`/v1/orgs/${o}/profiles`, []),
+        safeGet(`/v1/orgs/${o}/agents`, []),
+        safeGet(`/v1/orgs/${o}/tasks`, { tasks: [] }),
+        safeGet(`/v1/orgs/${o}/sessions`, []),
+        safeGet(`/v1/orgs/${o}/models/presets`, DEFAULT_PRESETS),
+        safeGet(`/v1/orgs/${o}/runtime`, null),
+        safeGet(`/v1/orgs/${o}/charter`, { purpose: "", instructions: "", revision: 0 }),
+        safeGet(`/v1/orgs/${o}/node`, { node_id: null, label: "" }),
+        safeGet(`/v1/orgs/${o}/departments`, []),
+        safeGet(`/v1/orgs/${o}/collaboration/rooms`, []),
+        safeGet(`/v1/orgs/${o}/scheduled-agent-tasks`, []),
+        safeGet(`/v1/orgs/${o}/collaboration/bridges`, []),
+        safeGet(`/v1/orgs/${o}/channels/telegram`, []),
+        safeGet(`/v1/orgs/${o}/mail/rules`, []),
+        safeGet(`/v1/orgs/${o}/webhooks`, []),
+        safeGet(`/v1/orgs/${o}/remote-desktop/nodes`, []),
+        safeGet(`/v1/orgs/${o}/tokens`, []),
+        safeGet(`/v1/orgs/${o}/diagnostics`, []),
+        safeGet(`/v1/orgs/${o}/preferences`, null),
+        safeGet(`/v1/orgs/${o}/budgets/organization`, null),
+        safeGet(`/v1/orgs/${o}/budgets/organization/usage`, null),
+        safeGet(`/v1/orgs/${o}/usage/planner`, null),
+        safeGet(`/v1/orgs/${o}/inefficiency`, null)
       ]);
 
-      if (meRes.data && meRes.data.organization) {
-        state.orgName = meRes.data.organization.name || state.orgName;
+      if (me && me.organization) {
+        state.orgName = me.organization.name || state.orgName;
         const orgEl = document.getElementById("org-name");
         if (orgEl) orgEl.textContent = state.orgName;
       }
-      if (meRes.data && meRes.data.actor) {
-        state.roleLabel = `${meRes.data.actor.role} · ${meRes.data.actor.scope}`;
+      if (me && me.actor) {
+        state.roleLabel = `${me.actor.role} · ${me.actor.scope}`;
         const roleEl = document.getElementById("org-role");
         if (roleEl) roleEl.textContent = state.roleLabel;
       }
-      if (Array.isArray(presetRes.data) && presetRes.data.length) {
-        state.presets = presetRes.data;
-      }
+      state.presets = Array.isArray(presets) && presets.length ? presets : DEFAULT_PRESETS;
+      state.runtimeCaps = runtimeCaps;
+      state.charter = charter || { purpose: "", instructions: "", revision: 0 };
+      state.node = node || { node_id: null, label: "" };
+      state.departments = Array.isArray(depts) ? depts : [];
+      state.rooms = Array.isArray(rooms) ? rooms : [];
+      state.scheduledTasks = Array.isArray(scheds) ? scheds : [];
+      state.bridges = Array.isArray(bridges) ? bridges : [];
+      state.telegramChannels = Array.isArray(tg) ? tg : [];
+      state.mailRules = Array.isArray(mail) ? mail : [];
+      state.webhooks = Array.isArray(hooks) ? hooks : [];
+      state.remoteNodes = Array.isArray(rdNodes) ? rdNodes : [];
+      state.tokens = Array.isArray(tokens) ? tokens : [];
+      state.diagnostics = Array.isArray(diags) ? diags : [];
+      if (prefs) state.preferences = prefs;
+      state.orgBudget = budget;
+      state.orgBudgetUsage = budgetUsage;
+      state.planner = planner;
+      state.inefficiency = ineff;
 
-      if (Array.isArray(profRes.data)) {
-        const mapped = await Promise.all(profRes.data.map(async (pv) => {
+      if (Array.isArray(profs)) {
+        state.profiles = await Promise.all(profs.map(async (pv) => {
           const p = pv.profile || pv;
           let model = p.kind;
           let origin = p.kind === "openai_endpoint" ? "http://127.0.0.1:8080" : `sandbox/${p.kind}`;
           let endpointRev = 0;
           let status = pv.execution_available ? "ready" : (pv.unavailable_reason || "unknown");
           if (p.kind === "openai_endpoint") {
-            try {
-              const ep = await apiFetch(`/v1/orgs/${state.orgId}/profiles/${p.id}/endpoint`);
-              if (ep.data) {
-                model = ep.data.model || model;
-                origin = ep.data.origin || origin;
-                endpointRev = ep.data.revision || 0;
-                status = ep.data.enabled ? "ready" : "disabled";
-              }
-            } catch (_) {
+            const ep = await safeGet(`/v1/orgs/${o}/profiles/${p.id}/endpoint`, null);
+            if (ep) {
+              model = ep.model || model;
+              origin = ep.origin || origin;
+              endpointRev = ep.revision || 0;
+              status = ep.enabled ? "ready" : "disabled";
+            } else {
               status = "unconfigured";
             }
           }
           return {
-            id: p.id,
-            name: p.name,
-            kind: p.kind,
-            model,
-            origin,
-            endpointRev,
-            status,
-            tps: 0,
-            tpm: 0,
+            id: p.id, name: p.name, kind: p.kind, model, origin, endpointRev, status, tps: 0, tpm: 0,
             note: pv.unavailable_reason ? `${p.kind} · ${pv.unavailable_reason}` : p.kind
           };
         }));
-        state.profiles = mapped;
       }
 
-      if (Array.isArray(agentRes.data)) {
-        const coords = [[50, 24], [24, 66], [76, 66], [24, 28], [76, 28]];
-        const colors = ["#3D63DD", "#14633B", "#7C3AED", "#B45309", "#0E7490"];
-        state.agents = agentRes.data.map((a, idx) => {
+      if (Array.isArray(agents)) {
+        const coords = [[50, 24], [24, 66], [76, 66], [24, 28], [76, 28], [50, 74]];
+        const colors = ["#3D63DD", "#14633B", "#7C3AED", "#B45309", "#0E7490", "#BE185D"];
+        state.agents = agents.map((a, idx) => {
           const prof = state.profiles.find((p) => p.id === a.profile_id);
           return {
-            id: a.id,
-            name: a.name,
-            role: a.description || "Agent",
-            profileId: a.profile_id,
-            model: prof ? prof.model : "profil",
-            profileName: prof ? prof.name : "profil",
+            id: a.id, name: a.name, role: a.description || "Agent",
+            profileId: a.profile_id, model: prof ? prof.model : "profil",
             status: prof ? prof.status : "active",
-            x: coords[idx % coords.length][0],
-            y: coords[idx % coords.length][1],
-            color: colors[idx % colors.length],
-            tps: 0
+            x: coords[idx % coords.length][0], y: coords[idx % coords.length][1],
+            color: colors[idx % colors.length], tps: 0
           };
         });
         if (state.agents.length && !state.agents.some((a) => a.id === state.selectedWorldNode)) {
@@ -476,7 +498,7 @@
         }
       }
 
-      const rawTasks = (taskRes.data && Array.isArray(taskRes.data.tasks)) ? taskRes.data.tasks : [];
+      const rawTasks = (taskPage && Array.isArray(taskPage.tasks)) ? taskPage.tasks : [];
       state.tasks = rawTasks.map((t) => {
         const ag = state.agents.find((a) => a.id === t.agent_id);
         const prof = state.profiles.find((p) => p.id === t.profile_id);
@@ -485,62 +507,53 @@
           title: `${t.execution_kind || "agent"} · ${String(t.id).slice(0, 8)}`,
           agent: ag ? ag.name : String(t.agent_id || "").slice(0, 8),
           model: prof ? prof.model : String(t.profile_id || "").slice(0, 8),
-          state: t.state,
-          error: t.error || null,
+          state: t.state, error: t.error || null,
           updated: t.created_at ? new Date(t.created_at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""
         };
       });
 
-      // Load real chat session & messages
-      if (Array.isArray(sessRes.data)) {
-        state.sessions = sessRes.data;
-        if (!state.activeSessionId && state.sessions.length) {
-          state.activeSessionId = state.sessions[0].id;
-        }
-        if (state.activeSessionId) {
-          try {
-            const msgRes = await apiFetch(`/v1/orgs/${state.orgId}/sessions/${state.activeSessionId}/messages`);
-            if (Array.isArray(msgRes.data)) {
-              state.chatMessages = msgRes.data.map((m) => ({
-                role: m.role === "user" ? "user" : "assistant",
-                who: m.role === "user" ? state.userName : "Agent",
-                time: `#${m.id}`,
-                text: m.content
-              }));
-            }
-          } catch (_) {}
-        } else {
-          state.chatMessages = [];
-        }
+      state.sessions = Array.isArray(sessions) ? sessions : [];
+      if (!state.activeSessionId && state.sessions.length) state.activeSessionId = state.sessions[0].id;
+      if (state.activeSessionId) {
+        const msgs = await safeGet(`/v1/orgs/${o}/sessions/${state.activeSessionId}/messages`, []);
+        state.chatMessages = Array.isArray(msgs) ? msgs.map((m) => ({
+          role: m.role === "user" ? "user" : "assistant",
+          who: m.role === "user" ? state.userName : "Agent",
+          time: `#${m.id}`, text: m.content
+        })) : [];
+      } else {
+        state.chatMessages = [];
       }
 
-      // Fetch real usage across profiles and compute per-profile TPM & tok/s
+      if (!state.activeRoomId && state.rooms.length) state.activeRoomId = state.rooms[0].id;
+      if (state.activeRoomId) {
+        const rPage = await safeGet(`/v1/orgs/${o}/collaboration/rooms/${state.activeRoomId}/messages`, { messages: [] });
+        state.roomMessages = (rPage && Array.isArray(rPage.messages)) ? rPage.messages : [];
+      } else {
+        state.roomMessages = [];
+      }
+
+      // Per-profile usage -> real TPM & tok/s
       const attempts = [];
       const nowSec = Math.floor(Date.now() / 1000);
-      for (const p of state.profiles.slice(0, 8)) {
-        try {
-          const u = await apiFetch(`/v1/orgs/${state.orgId}/profiles/${p.id}/usage`);
-          if (u.data && Array.isArray(u.data.attempts)) {
-            let profRecentTok = 0;
-            let profTpsSum = 0;
-            let profTpsCnt = 0;
-            for (const att of u.data.attempts) {
-              attempts.push(Object.assign({ model: p.model || p.name }, att));
-              if (att.tokens) {
-                const ts = att.finished_at || att.started_at || nowSec;
-                if (nowSec - ts <= 300) {
-                  profRecentTok += Number(att.tokens.input || 0) + Number(att.tokens.output || 0);
-                }
-                if (att.finished_at && att.started_at && att.finished_at > att.started_at && att.tokens.output > 0) {
-                  profTpsSum += att.tokens.output / Math.max(1, att.finished_at - att.started_at);
-                  profTpsCnt += 1;
-                }
+      for (const p of state.profiles.slice(0, 10)) {
+        const u = await safeGet(`/v1/orgs/${o}/profiles/${p.id}/usage`, null);
+        if (u && Array.isArray(u.attempts)) {
+          let recentTok = 0, tpsSum = 0, tpsCnt = 0;
+          for (const att of u.attempts) {
+            attempts.push(Object.assign({ model: p.model || p.name }, att));
+            if (att.tokens) {
+              const ts = att.finished_at || att.started_at || nowSec;
+              if (nowSec - ts <= 300) recentTok += Number(att.tokens.input || 0) + Number(att.tokens.output || 0);
+              if (att.finished_at && att.started_at && att.finished_at > att.started_at && att.tokens.output > 0) {
+                tpsSum += att.tokens.output / Math.max(1, att.finished_at - att.started_at);
+                tpsCnt += 1;
               }
             }
-            p.tpm = Math.round(profRecentTok / 5);
-            p.tps = profTpsCnt > 0 ? Math.round(profTpsSum / profTpsCnt) : 0;
           }
-        } catch (_) {}
+          p.tpm = Math.round(recentTok / 5);
+          p.tps = tpsCnt > 0 ? Math.round(tpsSum / tpsCnt) : 0;
+        }
       }
       attempts.sort((a, b) => (b.started_at || 0) - (a.started_at || 0));
       state.attempts = attempts;
@@ -574,22 +587,16 @@
         const { done, value } = await reader.read();
         if (done) break;
         buf += dec.decode(value, { stream: true });
-        if (buf.includes("dashboard.refresh")) {
-          buf = "";
-          refreshFromApi();
-        }
+        if (buf.includes("dashboard.refresh")) { buf = ""; refreshFromApi(); }
       }
     }).catch(() => {});
   }
 
   function stopSse() {
-    if (state.sseController) {
-      state.sseController.abort();
-      state.sseController = null;
-    }
+    if (state.sseController) { state.sseController.abort(); state.sseController = null; }
   }
 
-  // NAVIGATION RENDERING
+  // NAVIGATION
   function renderNav() {
     const groups = [
       {
@@ -598,8 +605,15 @@
           { id: "overview", label: tr("overview"), icon: "home" },
           { id: "chat", label: tr("chat"), icon: "chat" },
           { id: "world", label: tr("world"), icon: "net" },
-          { id: "usage", label: tr("usage"), icon: "bars" },
-          { id: "tasks", label: tr("tasks"), icon: "tasks", badge: state.tasks.filter((t) => t.state === "awaiting_approval").length }
+          { id: "tasks", label: tr("tasks"), icon: "tasks", badge: state.tasks.filter((t) => t.state === "awaiting_approval").length },
+          { id: "usage", label: tr("usage"), icon: "bars" }
+        ]
+      },
+      {
+        title: tr("navCollab"),
+        items: [
+          { id: "rooms", label: tr("rooms"), icon: "users" },
+          { id: "integrations", label: tr("integrations"), icon: "link" }
         ]
       },
       {
@@ -629,19 +643,14 @@
     const bottom = document.getElementById("bottom-nav");
     const mobileTabs = [
       { id: "overview", label: tr("overview"), icon: "home" },
-      { id: "chat", label: tr("chat"), icon: "chat" },
-      { id: "world", label: tr("world"), icon: "net" },
+      { id: "chat", label: "Chat", icon: "chat" },
+      { id: "world", label: "Svet", icon: "net" },
       { id: "usage", label: "TPM", icon: "bars" },
       { id: "more", label: tr("more"), icon: "more" }
     ];
     bottom.innerHTML = mobileTabs.map((it) => {
-      const active = state.view === it.id || (it.id === "more" && ["tasks", "profiles", "security"].includes(state.view));
-      return `
-        <button class="bnav-btn ${active ? "active" : ""}" data-nav="${it.id}" type="button">
-          ${svgIcon(it.icon, 20)}
-          <span>${esc(it.label)}</span>
-        </button>
-      `;
+      const active = state.view === it.id || (it.id === "more" && ["tasks", "profiles", "rooms", "integrations", "security"].includes(state.view));
+      return `<button class="bnav-btn ${active ? "active" : ""}" data-nav="${it.id}" type="button">${svgIcon(it.icon, 20)}<span>${esc(it.label)}</span></button>`;
     }).join("");
   }
 
@@ -655,12 +664,7 @@
     const last = pts[pts.length - 1];
     return `
       <svg class="spark-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-label="TPM graf">
-        <defs>
-          <linearGradient id="tpmGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#3D63DD" stop-opacity="0.28"/>
-            <stop offset="100%" stop-color="#3D63DD" stop-opacity="0.02"/>
-          </linearGradient>
-        </defs>
+        <defs><linearGradient id="tpmGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#3D63DD" stop-opacity="0.28"/><stop offset="100%" stop-color="#3D63DD" stop-opacity="0.02"/></linearGradient></defs>
         <path d="${area}" fill="url(#tpmGrad)"/>
         <path d="${line}" fill="none" stroke="#3D63DD" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
         <circle cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="5" fill="#3D63DD" stroke="#fff" stroke-width="2"/>
@@ -668,10 +672,13 @@
     `;
   }
 
-  // VIEWS
+  // 1. OVERVIEW
   function viewOverview() {
     const m = computeMetrics();
     const awaiting = state.tasks.filter((t) => t.state === "awaiting_approval").length;
+    const sandboxTxt = state.runtimeCaps
+      ? (state.runtimeCaps.sandbox_available ? "Linux sandbox OK" : (state.runtimeCaps.unavailable_reason || "sandbox_unavailable"))
+      : (state.token ? "preverjeno" : "predogled");
     return `
       <div class="page"><div class="page-inner">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
@@ -686,35 +693,16 @@
         </div>
 
         <div class="kpi-grid">
-          <div class="card kpi-card rise">
-            <span class="eyebrow">${esc(tr("kpiTpm"))}</span>
-            <span class="kpi-value" style="color:var(--primary)">${fmtNum(m.tpm)}</span>
-            <span class="kpi-sub"><span class="live-dot"></span> ${esc(state.lang === "sl" ? "v živo · drseče okno" : "live · rolling window")}</span>
-          </div>
-          <div class="card kpi-card rise" style="animation-delay:.05s">
-            <span class="eyebrow">${esc(tr("kpiTps"))}</span>
-            <span class="kpi-value" style="color:var(--ok-ink)">${m.avgTps} <span style="font-size:15px;font-weight:600">tok/s</span></span>
-            <span class="kpi-sub">Qwen3-Coder 30B · Qwen3.6 35B</span>
-          </div>
-          <div class="card kpi-card rise" style="animation-delay:.1s">
-            <span class="eyebrow">${esc(tr("kpiTotal"))}</span>
-            <span class="kpi-value">${fmtNum(m.total)}</span>
-            <span class="kpi-sub">${esc(tr("inputLbl"))} ${fmtNum(m.totalInput)} · ${esc(tr("outputLbl"))} ${fmtNum(m.totalOutput)}</span>
-          </div>
-          <div class="card kpi-card rise" style="animation-delay:.15s">
-            <span class="eyebrow">${esc(tr("kpiCache"))}</span>
-            <span class="kpi-value">${m.cachePct}%</span>
-            <span class="kpi-sub">${state.agents.length} ${esc(state.lang === "sl" ? "aktivnih agentov" : "active agents")}</span>
-          </div>
+          <div class="card kpi-card rise"><span class="eyebrow">${esc(tr("kpiTpm"))}</span><span class="kpi-value" style="color:var(--primary)">${fmtNum(m.tpm)}</span><span class="kpi-sub"><span class="live-dot"></span> drseče okno (5 min)</span></div>
+          <div class="card kpi-card rise" style="animation-delay:.05s"><span class="eyebrow">${esc(tr("kpiTps"))}</span><span class="kpi-value" style="color:var(--ok-ink)">${m.avgTps} <span style="font-size:15px">tok/s</span></span><span class="kpi-sub">povprečje poskusov</span></div>
+          <div class="card kpi-card rise" style="animation-delay:.1s"><span class="eyebrow">${esc(tr("kpiTotal"))}</span><span class="kpi-value">${fmtNum(m.total)}</span><span class="kpi-sub">${esc(tr("inputLbl"))} ${fmtNum(m.totalInput)} · ${esc(tr("outputLbl"))} ${fmtNum(m.totalOutput)}</span></div>
+          <div class="card kpi-card rise" style="animation-delay:.15s"><span class="eyebrow">${esc(tr("kpiCache"))}</span><span class="kpi-value">${m.cachePct}%</span><span class="kpi-sub">${state.agents.length} agentov · ${state.profiles.length} profilov</span></div>
         </div>
 
         <div class="two-col">
           <section class="card chart-wrap rise">
             <div class="chart-head">
-              <div>
-                <h2>${esc(tr("tpmHistory"))}</h2>
-                <p class="muted small">${esc(state.lang === "sl" ? "Vrh:" : "Peak:")} ${fmtNum(Math.max(...state.tpmSeries))} TPM</p>
-              </div>
+              <div><h2>${esc(tr("tpmHistory"))}</h2><p class="muted small">Vrh: ${fmtNum(Math.max(...state.tpmSeries))} TPM</p></div>
               <button class="btn sm" data-nav="usage" type="button">${esc(tr("usage"))}</button>
             </div>
             ${renderSparklineSvg(state.tpmSeries)}
@@ -725,14 +713,14 @@
               <h2>${esc(tr("modelThroughput"))}</h2>
               <button class="btn sm" data-nav="profiles" type="button">${esc(tr("profiles"))}</button>
             </div>
-            ${state.profiles.slice(0, 4).map((p) => {
-              const pct = Math.min(100, Math.max(8, Math.round(((p.tps || 20) / 90) * 100)));
-              const cls = p.tps >= 60 ? "ok" : (p.tps >= 40 ? "" : "warn");
+            ${state.profiles.slice(0, 5).map((p) => {
+              const pct = Math.min(100, Math.max(8, Math.round(((p.tps || 12) / 90) * 100)));
+              const cls = p.tps >= 60 ? "ok" : (p.tps >= 30 ? "" : "warn");
               return `
                 <div class="bar-row">
                   <div style="display:flex;justify-content:space-between;gap:8px;font-size:13px">
                     <span style="font-weight:600">${esc(p.name)}</span>
-                    <span class="num muted">${p.tps ? `${p.tps} tok/s · ${fmtNum(p.tpm)} TPM` : esc(p.kind)}</span>
+                    <span class="num muted">${p.tps ? `${p.tps} tok/s · ${fmtNum(p.tpm)} TPM` : esc(p.model)}</span>
                   </div>
                   <div class="bar-track"><div class="bar-fill ${cls}" style="width:${pct}%"></div></div>
                 </div>
@@ -742,25 +730,20 @@
         </div>
 
         <div class="two-col">
-          <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px">
+          <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:8px">
             <h2>${esc(tr("attention"))}</h2>
-            <div class="kv">
-              <span>${esc(state.lang === "sl" ? "Opravila v čakanju na odobritev" : "Tasks awaiting approval")}</span>
-              <button class="chip ${awaiting ? "t-warn" : "t-ok"}" data-nav="tasks" type="button" style="border:0">${awaiting}</button>
-            </div>
-            <div class="kv">
-              <span>Qwen3-Coder-30B-A3B-Instruct (Q5_K_M)</span>
-              <span class="chip t-ok">${esc(state.lang === "sl" ? "pripravljen" : "ready")}</span>
-            </div>
-            <div class="kv">
-              <span>Qwen3.6-35B-A3B</span>
-              <span class="chip t-ok">${esc(state.lang === "sl" ? "pripravljen" : "ready")}</span>
-            </div>
+            <div class="kv"><span>Opravila v čakanju na odobritev</span><button class="chip ${awaiting ? "t-warn" : "t-ok"}" data-nav="tasks" type="button" style="border:0">${awaiting}</button></div>
+            <div class="kv"><span>Sandbox / izvajalnik</span><span class="chip t-mute">${esc(sandboxTxt)}</span></div>
+            <div class="kv"><span>Aktivne sobe / mostovi</span><span class="chip t-info">${state.rooms.length} sob · ${state.bridges.length} mostov</span></div>
+            <div class="kv"><span>7-dnevni žetoni organizacije</span><span class="num" style="font-weight:600">${state.orgBudgetUsage ? fmtNum(state.orgBudgetUsage.total_tokens || 0) : esc(tr("unknown"))}</span></div>
           </section>
 
           <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:10px">
-            <h2>${esc(tr("recentActivity"))}</h2>
-            ${state.chatMessages.slice(-3).map((msg) => `
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <h2>${esc(tr("recentActivity"))}</h2>
+              <button class="btn sm" data-nav="chat" type="button">${esc(tr("chat"))}</button>
+            </div>
+            ${state.chatMessages.length ? state.chatMessages.slice(-3).map((msg) => `
               <div style="display:flex;gap:10px;align-items:flex-start">
                 <span class="avatar" style="background:${msg.role === "user" ? "#ECEEF1" : "#E6ECFD"};color:${msg.role === "user" ? "#1C2024" : "#2745B8"}">${esc(msg.who.slice(0, 1))}</span>
                 <div style="flex:1;min-width:0">
@@ -768,17 +751,15 @@
                   <p class="muted" style="font-size:13px">${esc(msg.text)}</p>
                 </div>
               </div>
-            `).join("")}
+            `).join("") : `<p class="muted small">Ni sporočil. Odpri Chat in začni novo sejo.</p>`}
           </section>
         </div>
       </div></div>
     `;
   }
 
+  // 2. CHAT & SESSIONS
   function viewChat() {
-    const quick = state.lang === "sl"
-      ? ["Status TPM in modelov", "Zaženi Qwen3-Coder Q5_K_M", "Povzetek nalog"]
-      : ["TPM & model status", "Run Qwen3-Coder Q5_K_M", "Task summary"];
     return `
       <div class="chat-wrap">
         <div class="chat-head">
@@ -790,12 +771,17 @@
             <h2>${esc(tr("chatTitle"))}</h2>
             <p class="muted small">${esc(tr("chatSub"))}</p>
           </div>
-          <span class="chip t-ok">Qwen3.6-35B-A3B</span>
+          ${state.sessions.length ? `
+            <select id="session-select" class="input" style="width:auto;min-height:36px;padding:4px 10px">
+              ${state.sessions.map((s) => `<option value="${esc(s.id)}" ${s.id === state.activeSessionId ? "selected" : ""}>${esc(s.title)}</option>`).join("")}
+            </select>
+          ` : ""}
+          <button id="btn-new-session" class="btn sm" type="button">${svgIcon("plus", 15)} ${esc(tr("newSession"))}</button>
         </div>
 
         <div id="chat-scroll" class="chat-scroll">
           <div class="chat-feed">
-            ${state.chatMessages.map((m) => m.role === "user" ? `
+            ${state.chatMessages.length ? state.chatMessages.map((m) => m.role === "user" ? `
               <div class="msg-user rise"><div class="bubble">${esc(m.text)}</div></div>
             ` : `
               <div class="msg-bot rise">
@@ -805,14 +791,11 @@
                   <div>${esc(m.text)}</div>
                 </div>
               </div>
-            `).join("")}
+            `).join("") : `<div class="card" style="padding:20px;text-align:center"><p class="muted">Seja je prazna. Napiši prvo sporočilo spodaj.</p></div>`}
           </div>
         </div>
 
         <div class="chat-composer">
-          <div class="quick-chips">
-            ${quick.map((q) => `<button class="btn sm" type="button" data-quick-prompt="${esc(q)}">${esc(q)}</button>`).join("")}
-          </div>
           <form id="chat-form" class="composer-box">
             <textarea id="chat-input" rows="1" placeholder="${esc(tr("chatPlaceholder"))}"></textarea>
             <button class="btn primary icon" type="submit" aria-label="${esc(tr("send"))}" style="border-radius:50%">${svgIcon("send", 18)}</button>
@@ -822,34 +805,25 @@
     `;
   }
 
+  // 3. WORLD & AGENTS
   function viewWorld() {
     const selected = state.agents.find((a) => a.id === state.selectedWorldNode) || state.agents[0];
-    const tickerMsgs = [
-      "Koder (Qwen3-Coder-30B-A3B-Instruct Q5_K_M) → 78 tok/s · generira kodo",
-      "Manager (Qwen3.6-35B-A3B) → razdeljuje naloge med agente",
-      "Antigravity CLI (agy) → preverja varnostne teste v sandboxu"
-    ];
-    const ticker = tickerMsgs[state.tickerIdx % tickerMsgs.length];
     const hub = state.agents[0];
     return `
       <div class="page"><div class="page-inner">
-        <div>
-          <h1>${esc(tr("worldTitle"))}</h1>
-          <p class="muted">${esc(tr("worldSub"))}</p>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+          <div><h1>${esc(tr("worldTitle"))}</h1><p class="muted">${esc(tr("worldSub"))}</p></div>
+          <button id="btn-new-agent" class="btn primary sm" type="button">${svgIcon("plus", 16)} ${esc(tr("newAgent"))}</button>
         </div>
 
         <div class="world-stage">
           <div class="world-ticker">
             <span class="live-dot"></span>
-            <span>${esc(ticker)}</span>
+            <span>${esc(selected ? `${selected.name} · ${selected.model}` : "Botbook omrežje agentov")}</span>
           </div>
-
           <svg class="world-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
-            ${state.agents.slice(1).map((a) => `
-              <line x1="${hub.x}" y1="${hub.y}" x2="${a.x}" y2="${a.y}" stroke="#3D63DD" stroke-width="0.65" stroke-opacity="0.5" class="flow-line"/>
-            `).join("")}
+            ${hub ? state.agents.slice(1).map((a) => `<line x1="${hub.x}" y1="${hub.y}" x2="${a.x}" y2="${a.y}" stroke="#3D63DD" stroke-width="0.65" stroke-opacity="0.5" class="flow-line"/>`).join("") : ""}
           </svg>
-
           ${state.agents.map((a) => `
             <button class="world-node ${selected && selected.id === a.id ? "active" : ""}" data-world-node="${esc(a.id)}" type="button" style="left:${a.x}%;top:${a.y}%">
               <span style="position:relative;display:inline-flex">
@@ -865,40 +839,137 @@
         </div>
 
         ${selected ? `
-          <section class="card rise" style="padding:18px;display:flex;flex-direction:column;gap:8px">
+          <section class="card rise" style="padding:18px;display:flex;flex-direction:column;gap:10px">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
               <div style="display:flex;align-items:center;gap:10px">
                 <span class="avatar" style="background:${esc(selected.color)};color:#fff">${esc(selected.name.slice(0, 1))}</span>
                 <div><h2>${esc(selected.name)}</h2><p class="muted small">${esc(selected.role)}</p></div>
               </div>
-              <span class="chip t-ok">${selected.tps ? `${selected.tps} tok/s` : "aktiven"}</span>
+              <span class="chip t-ok">${selected.tps ? `${selected.tps} tok/s` : esc(selected.status)}</span>
             </div>
             <div class="kv"><span class="muted">${esc(tr("driverLbl"))}</span><span class="mono">${esc(selected.model)}</span></div>
-            <div class="kv"><span class="muted">${esc(tr("stateLbl"))}</span><span class="chip t-info">${esc(selected.status)}</span></div>
             ${state.profiles.length ? `
-              <form id="rebind-form" data-agent-id="${esc(selected.id)}" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px">
+              <form id="rebind-form" data-agent-id="${esc(selected.id)}" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
                 <select id="rebind-profile" class="input" style="flex:1;min-width:200px">
                   ${state.profiles.map((p) => `<option value="${esc(p.id)}" ${p.id === selected.profileId ? "selected" : ""}>${esc(p.name)} (${esc(p.model)})</option>`).join("")}
                 </select>
-                <button class="btn primary sm" type="submit">${esc(state.lang === "sl" ? "Zamenjaj profil" : "Switch profile")}</button>
+                <button class="btn primary sm" type="submit">Zamenjaj profil</button>
               </form>
             ` : ""}
           </section>
         ` : ""}
+
+        <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:10px">
+          <h2>Urniki agentov (Scheduled Tasks)</h2>
+          ${state.scheduledTasks.length ? state.scheduledTasks.map((s) => `
+            <div class="kv">
+              <div><b>${esc(s.title || s.id)}</b><div class="muted small">vsakih ${esc(s.interval_seconds)} s</div></div>
+              <button class="btn sm" data-toggle-sched="${esc(s.id)}" data-sched-next="${s.enabled ? "0" : "1"}" type="button">${s.enabled ? "Izklopi" : "Vklopi"}</button>
+            </div>
+          `).join("") : `<p class="muted small">Ni nastavljenih urnikov (privzeto izklopljeno).</p>`}
+        </section>
       </div></div>
     `;
   }
 
-  function viewUsage() {
-    const m = computeMetrics();
+  // 4. TASKS
+  function viewTasks() {
+    const filters = [
+      { id: "all", label: tr("all") },
+      { id: "running", label: tr("running") },
+      { id: "awaiting_approval", label: tr("awaiting") },
+      { id: "completed", label: tr("done") }
+    ];
+    const list = state.taskFilter === "all" ? state.tasks : state.tasks.filter((t) => t.state === state.taskFilter);
     return `
       <div class="page"><div class="page-inner">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
-          <div>
-            <h1>${esc(tr("usageTitle"))}</h1>
-            <p class="muted">${esc(tr("usageSub"))}</p>
+          <div><h1>${esc(tr("tasksTitle"))}</h1><p class="muted">${esc(tr("tasksSub"))}</p></div>
+          <button id="btn-new-task" class="btn primary sm" type="button">${svgIcon("plus", 16)} ${esc(tr("newTask"))}</button>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          ${filters.map((f) => `<button class="btn sm ${state.taskFilter === f.id ? "primary" : ""}" data-task-filter="${f.id}" type="button">${esc(f.label)}</button>`).join("")}
+        </div>
+        <div style="display:flex;flex-direction:column;gap:10px">
+          ${list.length ? list.map((t) => `
+            <div class="card rise" style="padding:15px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+              <div style="min-width:0;flex:1">
+                <div style="font-weight:600">${esc(t.title)}</div>
+                <div class="muted small">${esc(t.agent)} · <span class="mono">${esc(t.model)}</span> · ${esc(t.updated)}${t.error ? ` · <span style="color:var(--bad-ink)">${esc(t.error)}</span>` : ""}</div>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px">
+                <span class="chip ${t.state === "completed" ? "t-ok" : t.state === "awaiting_approval" ? "t-warn" : t.state === "failed" ? "t-bad" : "t-info"}">${esc(t.state)}</span>
+                ${t.state === "awaiting_approval" ? `
+                  <button class="btn primary sm" data-approve-task="${esc(t.id)}" type="button">${esc(tr("approve"))}</button>
+                  <button class="btn sm" data-reject-task="${esc(t.id)}" type="button">${esc(tr("reject"))}</button>
+                ` : ""}
+              </div>
+            </div>
+          `).join("") : `<div class="card" style="padding:20px"><p class="muted">${esc(tr("noTasks"))}</p></div>`}
+        </div>
+      </div></div>
+    `;
+  }
+
+  // 5. PROFILES & LOCAL MODELS
+  function viewProfiles() {
+    return `
+      <div class="page"><div class="page-inner">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+          <div><h1>${esc(tr("profilesTitle"))}</h1><p class="muted">${esc(tr("profilesSub"))}</p></div>
+          <button class="btn primary" data-open-profile-modal="" type="button">${svgIcon("plus", 18)} ${esc(tr("newProfile"))}</button>
+        </div>
+
+        <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px;background:#F9FAFF;border-color:#D6DFFB">
+          <div class="eyebrow">${esc(tr("quickPresets"))}</div>
+          <div class="model-grid">
+            ${state.presets.map((pr) => `
+              <div class="card" style="padding:16px;display:flex;flex-direction:column;gap:8px">
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+                  <h3 style="word-break:break-word">${esc(pr.display_name)}</h3>
+                  <span class="chip t-info">${esc(pr.quantization)}</span>
+                </div>
+                <div class="mono muted">${esc(pr.model)}</div>
+                <div class="small muted">${esc(pr.default_origin)} · ${fmtNum(pr.context_window)} ctx</div>
+                <div><button class="btn primary sm" data-open-profile-modal="${esc(pr.id)}" type="button">${svgIcon("bolt", 15)} ${esc(tr("usePreset"))}</button></div>
+              </div>
+            `).join("")}
           </div>
-          <button id="btn-refresh-usage" class="btn sm" type="button">${svgIcon("refresh", 16)} ${esc(state.lang === "sl" ? "Osveži" : "Refresh")}</button>
+        </section>
+
+        <div class="model-grid">
+          ${state.profiles.map((p) => `
+            <section class="card rise" style="padding:18px;display:flex;flex-direction:column;gap:10px">
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">
+                <div><h2>${esc(p.name)}</h2><p class="muted small">${esc(p.kind)}</p></div>
+                <span class="chip ${p.status === "ready" ? "t-ok" : "t-warn"}">${svgIcon("check", 14)} ${esc(p.status)}</span>
+              </div>
+              <div class="kv"><span class="muted">${esc(tr("modelName"))}</span><span class="mono" style="text-align:right;word-break:break-all">${esc(p.model)}</span></div>
+              <div class="kv"><span class="muted">Endpoint / Sandbox</span><span class="mono">${esc(p.origin)}</span></div>
+              ${p.tps ? `<div class="kv"><span class="muted">${esc(tr("speedLbl"))}</span><span class="num" style="font-weight:700;color:var(--ok-ink)">${p.tps} tok/s · ${fmtNum(p.tpm)} TPM</span></div>` : ""}
+              <p class="muted small">${esc(p.note)}</p>
+              ${state.token ? `
+                <div style="display:flex;gap:8px;flex-wrap:wrap">
+                  <button class="btn sm" data-check-runtime="${esc(p.id)}" type="button">${svgIcon("refresh", 14)} Preveri stanje</button>
+                  ${p.kind === "openai_endpoint" ? `<button class="btn sm" data-edit-endpoint="${esc(p.id)}" type="button">Uredi endpoint</button>` : ""}
+                </div>
+              ` : ""}
+            </section>
+          `).join("")}
+        </div>
+      </div></div>
+    `;
+  }
+
+  // 6. USAGE & TPM
+  function viewUsage() {
+    const m = computeMetrics();
+    const signals = (state.inefficiency && Array.isArray(state.inefficiency.signals)) ? state.inefficiency.signals : [];
+    return `
+      <div class="page"><div class="page-inner">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+          <div><h1>${esc(tr("usageTitle"))}</h1><p class="muted">${esc(tr("usageSub"))}</p></div>
+          <button id="btn-refresh-usage" class="btn sm" type="button">${svgIcon("refresh", 16)} Osveži</button>
         </div>
 
         <div class="kpi-grid">
@@ -915,34 +986,25 @@
           ${renderSparklineSvg(state.tpmSeries)}
         </section>
 
+        ${signals.length ? `
+          <section class="card" style="padding:16px;display:flex;flex-direction:column;gap:8px">
+            <h2>Signali neučinkovitosti (/inefficiency)</h2>
+            ${signals.slice(0, 6).map((s) => `<div class="kv"><span>${esc(s.kind || s.signal || "signal")}</span><span class="chip t-warn">${esc(s.count || "")}</span></div>`).join("")}
+          </section>
+        ` : ""}
+
         <div class="card usage-table-wrap" style="overflow:auto">
           <table class="usage-table">
             <thead>
-              <tr>
-                <th>${esc(tr("stateLbl"))}</th>
-                <th>${esc(tr("driverLbl"))}</th>
-                <th>${esc(tr("inputLbl"))} · ${esc(tr("cachedLbl"))} · ${esc(tr("outputLbl"))}</th>
-                <th>${esc(tr("speedLbl"))}</th>
-                <th>${esc(tr("costLbl"))}</th>
-              </tr>
+              <tr><th>${esc(tr("stateLbl"))}</th><th>${esc(tr("driverLbl"))}</th><th>${esc(tr("inputLbl"))} · ${esc(tr("cachedLbl"))} · ${esc(tr("outputLbl"))}</th><th>${esc(tr("speedLbl"))}</th><th>${esc(tr("costLbl"))}</th></tr>
             </thead>
             <tbody>
-              ${state.attempts.map((a) => {
+              ${state.attempts.length ? state.attempts.map((a) => {
                 const dur = a.finished_at && a.started_at ? Math.max(1, a.finished_at - a.started_at) : 0;
                 const tps = dur && a.tokens ? Math.round((a.tokens.output || 0) / dur) : 0;
-                const tokStr = a.tokens
-                  ? `${fmtNum(a.tokens.input)} · ${fmtNum(a.tokens.cached_input)} · ${fmtNum(a.tokens.output)}`
-                  : tr("unknown");
-                return `
-                  <tr>
-                    <td><span class="chip ${a.state === "completed" ? "t-ok" : "t-warn"}">${esc(a.state)}</span></td>
-                    <td><b>${esc(a.model || a.driver_kind)}</b><div class="muted small">${esc(a.driver_kind)}</div></td>
-                    <td class="num">${esc(tokStr)}</td>
-                    <td class="num">${tps ? `${tps} tok/s` : esc(tr("unknown"))}</td>
-                    <td class="muted">${a.cost_eur ? `${esc(a.cost_eur)} €` : esc(tr("unknown"))}</td>
-                  </tr>
-                `;
-              }).join("")}
+                const tokStr = a.tokens ? `${fmtNum(a.tokens.input)} · ${fmtNum(a.tokens.cached_input)} · ${fmtNum(a.tokens.output)}` : tr("unknown");
+                return `<tr><td><span class="chip ${a.state === "completed" ? "t-ok" : "t-warn"}">${esc(a.state)}</span></td><td><b>${esc(a.model || a.driver_kind)}</b><div class="muted small">${esc(a.driver_kind)}</div></td><td class="num">${esc(tokStr)}</td><td class="num">${tps ? `${tps} tok/s` : esc(tr("unknown"))}</td><td class="muted">${a.cost_eur ? `${esc(a.cost_eur)} €` : esc(tr("unknown"))}</td></tr>`;
+              }).join("") : `<tr><td colspan="5" class="muted">Ni zabeleženih poskusov.</td></tr>`}
             </tbody>
           </table>
         </div>
@@ -951,141 +1013,148 @@
           ${state.attempts.map((a) => {
             const dur = a.finished_at && a.started_at ? Math.max(1, a.finished_at - a.started_at) : 0;
             const tps = dur && a.tokens ? Math.round((a.tokens.output || 0) / dur) : 0;
-            return `
-              <div class="card" style="padding:14px;display:flex;flex-direction:column;gap:6px">
-                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-                  <b>${esc(a.model || a.driver_kind)}</b>
-                  <span class="chip ${a.state === "completed" ? "t-ok" : "t-warn"}">${esc(a.state)}</span>
-                </div>
-                <div class="kv"><span class="muted">${esc(tr("speedLbl"))}</span><span class="num" style="font-weight:700;color:var(--ok-ink)">${tps ? `${tps} tok/s` : esc(tr("unknown"))}</span></div>
-                <div class="kv"><span class="muted">${esc(tr("inputLbl"))} / ${esc(tr("outputLbl"))}</span><span class="num">${a.tokens ? `${fmtNum(a.tokens.input)} / ${fmtNum(a.tokens.output)}` : esc(tr("unknown"))}</span></div>
-                <div class="kv"><span class="muted">${esc(tr("costLbl"))}</span><span class="muted">${a.cost_eur ? `${esc(a.cost_eur)} €` : esc(tr("unknown"))}</span></div>
-              </div>
-            `;
+            return `<div class="card" style="padding:14px;display:flex;flex-direction:column;gap:6px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b>${esc(a.model || a.driver_kind)}</b><span class="chip ${a.state === "completed" ? "t-ok" : "t-warn"}">${esc(a.state)}</span></div><div class="kv"><span class="muted">${esc(tr("speedLbl"))}</span><span class="num" style="font-weight:700;color:var(--ok-ink)">${tps ? `${tps} tok/s` : esc(tr("unknown"))}</span></div><div class="kv"><span class="muted">${esc(tr("inputLbl"))} / ${esc(tr("outputLbl"))}</span><span class="num">${a.tokens ? `${fmtNum(a.tokens.input)} / ${fmtNum(a.tokens.output)}` : esc(tr("unknown"))}</span></div></div>`;
           }).join("")}
         </div>
       </div></div>
     `;
   }
 
-  function viewProfiles() {
+  // 7. ROOMS & ORGANIZATION
+  function viewRooms() {
     return `
       <div class="page"><div class="page-inner">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
-          <div>
-            <h1>${esc(tr("profilesTitle"))}</h1>
-            <p class="muted">${esc(tr("profilesSub"))}</p>
-          </div>
-          <button class="btn primary" data-open-profile-modal="" type="button">${svgIcon("plus", 18)} ${esc(tr("newProfile"))}</button>
-        </div>
+        <div><h1>${esc(tr("roomsTitle"))}</h1><p class="muted">${esc(tr("roomsSub"))}</p></div>
+        <div class="two-col">
+          <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px">
+            <div style="display:flex;justify-content:space-between;align-items:center"><h2>Listina organizacije (/charter)</h2><span class="chip t-mute">Rev. ${esc(state.charter.revision || 0)}</span></div>
+            <form id="charter-form" style="display:flex;flex-direction:column;gap:10px">
+              <div><label class="eyebrow" for="ch-purpose">Namen</label><textarea id="ch-purpose" class="input" rows="2">${esc(state.charter.purpose || "")}</textarea></div>
+              <div><label class="eyebrow" for="ch-instr">Skupna navodila</label><textarea id="ch-instr" class="input" rows="3">${esc(state.charter.instructions || "")}</textarea></div>
+              <div><button class="btn primary sm" type="submit">Shrani listino</button></div>
+            </form>
+          </section>
 
-        <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px;background:#F9FAFF;border-color:#D6DFFB">
-          <div class="eyebrow">${esc(tr("quickPresets"))}</div>
-          <div class="model-grid">
-            ${state.presets.map((pr) => `
-              <div class="card" style="padding:16px;display:flex;flex-direction:column;gap:8px">
-                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
-                  <h3 style="word-break:break-word">${esc(pr.display_name)}</h3>
-                  <span class="chip t-info">${esc(pr.quantization)}</span>
-                </div>
-                <div class="mono muted">${esc(pr.model)}</div>
-                <div class="small muted">${esc(pr.default_origin)} · ${fmtNum(pr.context_window)} ctx</div>
-                <div style="margin-top:4px">
-                  <button class="btn primary sm" data-open-profile-modal="${esc(pr.id)}" type="button">${svgIcon("bolt", 15)} ${esc(tr("usePreset"))}</button>
-                </div>
-              </div>
-            `).join("")}
-          </div>
-        </section>
-
-        <div class="model-grid">
-          ${state.profiles.map((p) => `
-            <section class="card rise" style="padding:18px;display:flex;flex-direction:column;gap:10px">
-              <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">
-                <div><h2>${esc(p.name)}</h2><p class="muted small">${esc(p.kind)}</p></div>
-                <span class="chip t-ok">${svgIcon("check", 14)} ${esc(p.status)}</span>
-              </div>
-              <div class="kv"><span class="muted">${esc(tr("modelName"))}</span><span class="mono" style="text-align:right;word-break:break-all">${esc(p.model)}</span></div>
-              <div class="kv"><span class="muted">Endpoint / Sandbox</span><span class="mono">${esc(p.origin)}</span></div>
-              ${p.tps ? `<div class="kv"><span class="muted">${esc(tr("speedLbl"))}</span><span class="num" style="font-weight:700;color:var(--ok-ink)">${p.tps} tok/s · ${fmtNum(p.tpm)} TPM</span></div>` : ""}
-              <p class="muted small">${esc(p.note)}</p>
-              ${state.token ? `<div><button class="btn sm" data-check-runtime="${esc(p.id)}" type="button">${svgIcon("refresh", 14)} ${esc(state.lang === "sl" ? "Preveri stanje" : "Check runtime")}</button></div>` : ""}
-            </section>
-          `).join("")}
-        </div>
-      </div></div>
-    `;
-  }
-
-  function viewTasks() {
-    const filters = [
-      { id: "all", label: tr("all") },
-      { id: "running", label: tr("running") },
-      { id: "awaiting_approval", label: tr("awaiting") },
-      { id: "completed", label: tr("done") }
-    ];
-    const list = state.taskFilter === "all" ? state.tasks : state.tasks.filter((t) => t.state === state.taskFilter);
-    return `
-      <div class="page"><div class="page-inner">
-        <div>
-          <h1>${esc(tr("tasksTitle"))}</h1>
-          <p class="muted">${esc(tr("tasksSub"))}</p>
-        </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          ${filters.map((f) => `
-            <button class="btn sm ${state.taskFilter === f.id ? "primary" : ""}" data-task-filter="${f.id}" type="button">${esc(f.label)}</button>
-          `).join("")}
-        </div>
-        <div style="display:flex;flex-direction:column;gap:10px">
-          ${list.length ? list.map((t) => `
-            <div class="card rise" style="padding:15px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
-              <div style="min-width:0;flex:1">
-                <div style="font-weight:600">${esc(t.title)}</div>
-                <div class="muted small">${esc(t.agent)} · <span class="mono">${esc(t.model)}</span> · ${esc(t.updated)}</div>
-              </div>
-              <div style="display:flex;align-items:center;gap:8px">
-                <span class="chip ${t.state === "completed" ? "t-ok" : t.state === "awaiting_approval" ? "t-warn" : "t-info"}">${esc(t.state)}</span>
-                ${t.state === "awaiting_approval" ? `<button class="btn primary sm" data-approve-task="${esc(t.id)}" type="button">${esc(tr("approve"))}</button>` : ""}
-              </div>
+          <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <h2>Sobe (/collaboration/rooms)</h2>
+              <button id="btn-new-room" class="btn sm" type="button">${svgIcon("plus", 15)} Nova soba</button>
             </div>
-          `).join("") : `<div class="card" style="padding:20px"><p class="muted">${esc(tr("noTasks"))}</p></div>`}
+            ${state.rooms.length ? `
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                ${state.rooms.map((r) => `<button class="btn sm ${r.id === state.activeRoomId ? "primary" : ""}" data-select-room="${esc(r.id)}" type="button">${esc(r.name)}</button>`).join("")}
+              </div>
+              <div style="max-height:220px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:8px 0">
+                ${state.roomMessages.length ? state.roomMessages.map((rm) => `<div style="padding:8px 10px;background:var(--surface-soft);border-radius:10px"><div class="small muted">${esc(rm.sender_kind || "user")}</div><div>${esc(rm.content || "")}</div></div>`).join("") : `<p class="muted small">Ni sporočil v tej sobi.</p>`}
+              </div>
+              <form id="room-msg-form" style="display:flex;gap:8px">
+                <input id="room-msg-input" class="input" placeholder="Sporočilo v sobo...">
+                <button class="btn primary sm" type="submit">${esc(tr("send"))}</button>
+              </form>
+            ` : `<p class="muted small">Ni ustvarjenih sob. Klikni "+ Nova soba".</p>`}
+          </section>
         </div>
       </div></div>
     `;
   }
 
+  // 8. INTEGRATIONS (Bridges, Telegram, Mail, Webhooks, Remote Desktops)
+  function viewIntegrations() {
+    return `
+      <div class="page"><div class="page-inner">
+        <div><h1>${esc(tr("integrationsTitle"))}</h1><p class="muted">${esc(tr("integrationsSub"))}</p></div>
+        <div class="model-grid">
+          <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:8px">
+            <div style="display:flex;justify-content:space-between;align-items:center"><h2>Mostovi (/bridges)</h2><span class="chip t-info">${state.bridges.length}</span></div>
+            ${state.bridges.length ? state.bridges.map((b) => `<div class="kv"><span>${esc(b.remote_label || b.id)}</span><span class="chip ${b.enabled ? "t-ok" : "t-mute"}">${b.enabled ? "aktiven" : "izklopljen"}</span></div>`).join("") : `<p class="muted small">Ni povezanih mostov.</p>`}
+          </section>
+          <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:8px">
+            <div style="display:flex;justify-content:space-between;align-items:center"><h2>Telegram (/channels/telegram)</h2><span class="chip t-info">${state.telegramChannels.length}</span></div>
+            ${state.telegramChannels.length ? state.telegramChannels.map((c) => `<div class="kv"><span>${esc(c.name || c.id)}</span><span class="chip ${c.enabled ? "t-ok" : "t-mute"}">${c.enabled ? "vklopljen" : "izklopljen"}</span></div>`).join("") : `<p class="muted small">Privzeto izklopljeno.</p>`}
+          </section>
+          <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:8px">
+            <div style="display:flex;justify-content:space-between;align-items:center"><h2>E-pošta / IMAP (/mail/rules)</h2><span class="chip t-info">${state.mailRules.length}</span></div>
+            ${state.mailRules.length ? state.mailRules.map((m) => `<div class="kv"><span>${esc(m.name || m.id)}</span><span class="chip ${m.enabled ? "t-ok" : "t-mute"}">${m.enabled ? "vklopljen" : "izklopljen"}</span></div>`).join("") : `<p class="muted small">Privzeto izklopljeno.</p>`}
+          </section>
+          <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:8px">
+            <div style="display:flex;justify-content:space-between;align-items:center"><h2>Webhooki (/webhooks)</h2><span class="chip t-info">${state.webhooks.length}</span></div>
+            ${state.webhooks.length ? state.webhooks.map((w) => `<div class="kv"><span>${esc(w.name || w.id)}</span><span class="chip ${w.enabled ? "t-ok" : "t-mute"}">${w.enabled ? "vklopljen" : "izklopljen"}</span></div>`).join("") : `<p class="muted small">Privzeto izklopljeno.</p>`}
+          </section>
+          <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:8px">
+            <div style="display:flex;justify-content:space-between;align-items:center"><h2>Oddaljena namizja (/remote-desktop)</h2><span class="chip t-info">${state.remoteNodes.length}</span></div>
+            ${state.remoteNodes.length ? state.remoteNodes.map((n) => `<div class="kv"><span>${esc(n.label || n.id)}</span><span class="chip t-mute">${esc(n.state || "node")}</span></div>`).join("") : `<p class="muted small">Ni odobrenih vozlišč namizij.</p>`}
+          </section>
+        </div>
+      </div></div>
+    `;
+  }
+
+  // 9. SECURITY & PREFERENCES
   function viewSecurity() {
     return `
-      <div class="page"><div class="page-inner" style="max-width:680px">
-        <div>
-          <h1>${esc(tr("securityTitle"))}</h1>
-          <p class="muted">${esc(tr("securitySub"))}</p>
-        </div>
-        <section class="card" style="padding:20px;display:flex;flex-direction:column;gap:14px">
-          ${state.token ? `
-            <div class="kv"><span class="muted">${esc(tr("stateLbl"))}</span><span class="chip t-ok">${esc(tr("liveBadge"))}</span></div>
-            <div class="kv"><span class="muted">Organizacija</span><span class="mono">${esc(state.orgId)}</span></div>
-            <div><button id="btn-logout" class="btn" type="button">${esc(tr("logout"))}</button></div>
-          ` : `
-            <form id="login-form" style="display:flex;flex-direction:column;gap:12px">
-              <div><label class="eyebrow" for="f-user">${esc(tr("username"))}</label><input id="f-user" class="input" autocomplete="username" required placeholder="owner"></div>
-              <div><label class="eyebrow" for="f-pass">${esc(tr("password"))}</label><input id="f-pass" class="input" type="password" autocomplete="current-password" required></div>
-              <div><label class="eyebrow" for="f-mfa">${esc(tr("mfaCode"))}</label><input id="f-mfa" class="input" inputmode="numeric" placeholder="123456"></div>
-              <div><button class="btn primary" type="submit">${esc(tr("connectApi"))}</button></div>
+      <div class="page"><div class="page-inner">
+        <div><h1>${esc(tr("securityTitle"))}</h1><p class="muted">${esc(tr("securitySub"))}</p></div>
+        <div class="two-col">
+          <section class="card" style="padding:20px;display:flex;flex-direction:column;gap:14px">
+            ${state.token ? `
+              <div class="kv"><span class="muted">${esc(tr("stateLbl"))}</span><span class="chip t-ok">${esc(tr("liveBadge"))}</span></div>
+              <div class="kv"><span class="muted">Organizacija</span><span class="mono">${esc(state.orgId)}</span></div>
+              <div class="kv"><span class="muted">Vloga</span><span>${esc(state.roleLabel)}</span></div>
+              <div><button id="btn-logout" class="btn" type="button">${esc(tr("logout"))}</button></div>
+            ` : `
+              <form id="login-form" style="display:flex;flex-direction:column;gap:12px">
+                <div><label class="eyebrow" for="f-user">${esc(tr("username"))}</label><input id="f-user" class="input" autocomplete="username" required placeholder="svit"></div>
+                <div><label class="eyebrow" for="f-pass">${esc(tr("password"))}</label><input id="f-pass" class="input" type="password" autocomplete="current-password" required></div>
+                <div><label class="eyebrow" for="f-mfa">${esc(tr("mfaCode"))}</label><input id="f-mfa" class="input" inputmode="numeric" placeholder="123456"></div>
+                <div><button class="btn primary" type="submit">${esc(tr("connectApi"))}</button></div>
+              </form>
+            `}
+          </section>
+
+          <section class="card" style="padding:20px;display:flex;flex-direction:column;gap:12px">
+            <h2>Nastavitve odgovorov (/preferences)</h2>
+            <form id="prefs-form" style="display:flex;flex-direction:column;gap:10px">
+              <div>
+                <label class="eyebrow" for="pref-lang">Jezik odgovorov</label>
+                <select id="pref-lang" class="input">
+                  <option value="sl" ${state.preferences.preferred_language === "sl" ? "selected" : ""}>Slovenščina (sl)</option>
+                  <option value="en" ${state.preferences.preferred_language === "en" ? "selected" : ""}>English (en)</option>
+                </select>
+              </div>
+              <div>
+                <label class="eyebrow" for="pref-detail">Podrobnost odgovorov</label>
+                <select id="pref-detail" class="input">
+                  <option value="concise" ${state.preferences.response_detail === "concise" ? "selected" : ""}>Kratko (concise)</option>
+                  <option value="balanced" ${state.preferences.response_detail === "balanced" ? "selected" : ""}>Uravnoteženo (balanced)</option>
+                  <option value="detailed" ${state.preferences.response_detail === "detailed" ? "selected" : ""}>Podrobno (detailed)</option>
+                </select>
+              </div>
+              <div><button class="btn primary sm" type="submit" ${state.token ? "" : "disabled"}>Shrani nastavitve</button></div>
             </form>
-          `}
-        </section>
+          </section>
+        </div>
+
+        ${state.token ? `
+          <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:10px">
+            <h2>Aktivni žetoni (/tokens)</h2>
+            ${state.tokens.length ? state.tokens.map((tk) => `
+              <div class="kv">
+                <div><span class="mono">${esc(String(tk.id).slice(0, 12))}…</span> <span class="chip t-mute">${esc(tk.scope || "")}</span></div>
+                <button class="btn sm" data-revoke-token="${esc(tk.id)}" type="button">Prekliči</button>
+              </div>
+            `).join("") : `<p class="muted small">Ni podatkov o žetonih.</p>`}
+          </section>
+        ` : ""}
       </div></div>
     `;
   }
 
-  // MODALS (More sheet on mobile, New Profile / Qwen3 preset modal)
+  // MODALS
   function openModal(html) {
     const root = document.getElementById("modal-root");
     root.innerHTML = `<div class="modal-dialog" role="dialog" aria-modal="true">${html}</div>`;
     root.hidden = false;
   }
-
   function closeModal() {
     const root = document.getElementById("modal-root");
     root.hidden = true;
@@ -1098,6 +1167,8 @@
       <div class="modal-body">
         <button class="btn" data-nav="tasks" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("tasks", 18)} ${esc(tr("tasks"))}</button>
         <button class="btn" data-nav="profiles" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("key", 18)} ${esc(tr("profiles"))}</button>
+        <button class="btn" data-nav="rooms" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("users", 18)} ${esc(tr("rooms"))}</button>
+        <button class="btn" data-nav="integrations" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("link", 18)} ${esc(tr("integrations"))}</button>
         <button class="btn" data-nav="security" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("shield", 18)} ${esc(tr("security"))}</button>
       </div>
     `);
@@ -1105,42 +1176,82 @@
 
   function openProfileModal(presetId) {
     const preset = state.presets.find((p) => p.id === presetId);
-    const defaultName = preset ? preset.display_name : "";
-    const defaultKind = preset ? "openai_endpoint" : "openai_endpoint";
-    const defaultOrigin = preset ? preset.default_origin : "http://127.0.0.1:8080";
-    const defaultModel = preset ? preset.model : "Qwen3-Coder-30B-A3B-Instruct-Q5_K_M";
     openModal(`
-      <div class="modal-head">
-        <h2>${esc(tr("newProfile"))}</h2>
-        <button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button>
-      </div>
+      <div class="modal-head"><h2>${esc(tr("newProfile"))}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
       <form id="profile-form" class="modal-body">
-        <div>
-          <label class="eyebrow" for="pf-name">${esc(tr("profileName"))}</label>
-          <input id="pf-name" class="input" required value="${esc(defaultName)}" placeholder="Qwen3 Coder Local">
-        </div>
+        <div><label class="eyebrow" for="pf-name">${esc(tr("profileName"))}</label><input id="pf-name" class="input" required value="${esc(preset ? preset.display_name : "")}" placeholder="Qwen3 Coder Local"></div>
         <div>
           <label class="eyebrow" for="pf-kind">${esc(tr("driverKind"))}</label>
           <select id="pf-kind" class="input">
-            <option value="openai_endpoint" ${defaultKind === "openai_endpoint" ? "selected" : ""}>openai_endpoint (Qwen3 / llama.cpp / Ollama / vLLM)</option>
+            <option value="openai_endpoint" selected>openai_endpoint (Qwen3 / llama.cpp / Ollama / vLLM)</option>
             <option value="antigravity_cli">antigravity_cli (Antigravity agy)</option>
             <option value="codex_cli">codex_cli (Codex CLI)</option>
             <option value="claude_cli">claude_cli (Claude CLI)</option>
+            <option value="mock">mock (Testni gonilnik)</option>
           </select>
         </div>
         <div id="pf-endpoint-fields">
-          <div style="margin-bottom:10px">
-            <label class="eyebrow" for="pf-origin">${esc(tr("endpointOrigin"))}</label>
-            <input id="pf-origin" class="input mono" value="${esc(defaultOrigin)}" placeholder="http://127.0.0.1:8080">
-          </div>
-          <div>
-            <label class="eyebrow" for="pf-model">${esc(tr("modelName"))}</label>
-            <input id="pf-model" class="input mono" value="${esc(defaultModel)}" placeholder="Qwen3-Coder-30B-A3B-Instruct-Q5_K_M">
-          </div>
+          <div style="margin-bottom:10px"><label class="eyebrow" for="pf-origin">${esc(tr("endpointOrigin"))}</label><input id="pf-origin" class="input mono" value="${esc(preset ? preset.default_origin : "http://127.0.0.1:8080")}"></div>
+          <div><label class="eyebrow" for="pf-model">${esc(tr("modelName"))}</label><input id="pf-model" class="input mono" value="${esc(preset ? preset.model : "Qwen3-Coder-30B-A3B-Instruct-Q5_K_M")}"></div>
         </div>
         <div class="modal-foot" style="padding:10px 0 0;border-top:0">
           <button class="btn ghost" data-close-modal type="button">${esc(tr("close"))}</button>
           <button class="btn primary" type="submit">${esc(tr("save"))}</button>
+        </div>
+      </form>
+    `);
+  }
+
+  function openEndpointEditModal(profileId) {
+    const p = state.profiles.find((x) => x.id === profileId);
+    if (!p) return;
+    openModal(`
+      <div class="modal-head"><h2>Uredi endpoint · ${esc(p.name)}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+      <form id="endpoint-edit-form" data-profile-id="${esc(p.id)}" data-rev="${esc(p.endpointRev || 0)}" class="modal-body">
+        <div><label class="eyebrow" for="ep-origin">${esc(tr("endpointOrigin"))}</label><input id="ep-origin" class="input mono" required value="${esc(p.origin)}"></div>
+        <div><label class="eyebrow" for="ep-model">${esc(tr("modelName"))}</label><input id="ep-model" class="input mono" required value="${esc(p.model)}"></div>
+        <div class="modal-foot" style="padding:10px 0 0;border-top:0">
+          <button class="btn ghost" data-close-modal type="button">${esc(tr("close"))}</button>
+          <button class="btn primary" type="submit">${esc(tr("save"))}</button>
+        </div>
+      </form>
+    `);
+  }
+
+  function openNewAgentModal() {
+    openModal(`
+      <div class="modal-head"><h2>${esc(tr("newAgent"))}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+      <form id="agent-form" class="modal-body">
+        <div><label class="eyebrow" for="ag-name">Ime agenta</label><input id="ag-name" class="input" required placeholder="koder-qwen3"></div>
+        <div>
+          <label class="eyebrow" for="ag-prof">Profil</label>
+          <select id="ag-prof" class="input">
+            ${state.profiles.map((p) => `<option value="${esc(p.id)}">${esc(p.name)} (${esc(p.model)})</option>`).join("")}
+          </select>
+        </div>
+        <div class="modal-foot" style="padding:10px 0 0;border-top:0">
+          <button class="btn ghost" data-close-modal type="button">${esc(tr("close"))}</button>
+          <button class="btn primary" type="submit">${esc(tr("save"))}</button>
+        </div>
+      </form>
+    `);
+  }
+
+  function openNewTaskModal() {
+    openModal(`
+      <div class="modal-head"><h2>${esc(tr("newTask"))}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+      <form id="task-form" class="modal-body">
+        <div><label class="eyebrow" for="tk-input">Opis naloge</label><textarea id="tk-input" class="input" rows="3" required placeholder="Kaj naj agent naredi?"></textarea></div>
+        <div>
+          <label class="eyebrow" for="tk-agent">Agent</label>
+          <select id="tk-agent" class="input">
+            ${state.agents.map((a) => `<option value="${esc(a.id)}">${esc(a.name)} (${esc(a.model)})</option>`).join("")}
+          </select>
+        </div>
+        <label style="display:flex;align-items:center;gap:8px"><input id="tk-approval" type="checkbox"> Zahtevaj ročno odobritev</label>
+        <div class="modal-foot" style="padding:10px 0 0;border-top:0">
+          <button class="btn ghost" data-close-modal type="button">${esc(tr("close"))}</button>
+          <button class="btn primary" type="submit">${esc(tr("send"))}</button>
         </div>
       </form>
     `);
@@ -1156,78 +1267,102 @@
     else if (state.view === "usage") main.innerHTML = viewUsage();
     else if (state.view === "profiles") main.innerHTML = viewProfiles();
     else if (state.view === "tasks") main.innerHTML = viewTasks();
+    else if (state.view === "rooms") main.innerHTML = viewRooms();
+    else if (state.view === "integrations") main.innerHTML = viewIntegrations();
     else if (state.view === "security") main.innerHTML = viewSecurity();
     else main.innerHTML = viewOverview();
-
     if (state.view === "chat") {
       const sc = document.getElementById("chat-scroll");
       if (sc) sc.scrollTop = sc.scrollHeight;
     }
   }
 
-  // EVENT DELEGATION
+  // CLICK HANDLERS
   document.addEventListener("click", async (e) => {
     const navBtn = e.target.closest("[data-nav]");
     if (navBtn) {
       const target = navBtn.getAttribute("data-nav");
-      if (target === "more") {
-        openMoreSheet();
-        return;
-      }
+      if (target === "more") { openMoreSheet(); return; }
       if (navBtn.hasAttribute("data-close-modal")) closeModal();
       state.view = target;
       render();
       return;
     }
-    if (e.target.closest("[data-close-modal]") || e.target.id === "modal-root") {
-      closeModal();
-      return;
-    }
+    if (e.target.closest("[data-close-modal]") || e.target.id === "modal-root") { closeModal(); return; }
     const worldNode = e.target.closest("[data-world-node]");
-    if (worldNode) {
-      state.selectedWorldNode = worldNode.getAttribute("data-world-node");
-      render();
-      return;
-    }
-    const quick = e.target.closest("[data-quick-prompt]");
-    if (quick) {
-      const input = document.getElementById("chat-input");
-      if (input) {
-        input.value = quick.getAttribute("data-quick-prompt");
-        input.focus();
-      }
-      return;
-    }
+    if (worldNode) { state.selectedWorldNode = worldNode.getAttribute("data-world-node"); render(); return; }
     const filterBtn = e.target.closest("[data-task-filter]");
-    if (filterBtn) {
-      state.taskFilter = filterBtn.getAttribute("data-task-filter");
-      render();
-      return;
-    }
+    if (filterBtn) { state.taskFilter = filterBtn.getAttribute("data-task-filter"); render(); return; }
+
     const approveBtn = e.target.closest("[data-approve-task]");
     if (approveBtn) {
       const id = approveBtn.getAttribute("data-approve-task");
       if (state.token && state.orgId) {
-        try {
-          await apiFetch(`/v1/orgs/${state.orgId}/tasks/${id}/approve`, { method: "POST" });
-          showToast(state.lang === "sl" ? "Naloga odobrena" : "Task approved");
-          refreshFromApi();
-        } catch (err) {
-          showToast(err.message);
-        }
-      } else {
-        const t = state.tasks.find((x) => x.id === id);
-        if (t) t.state = "running";
-        showToast(state.lang === "sl" ? "Naloga odobrena (predogled)" : "Task approved (preview)");
-        render();
+        try { await apiFetch(`/v1/orgs/${state.orgId}/tasks/${id}/approve`, { method: "POST" }); showToast("Naloga odobrena"); await refreshFromApi(); }
+        catch (err) { showToast(err.message); }
       }
       return;
     }
-    const profBtn = e.target.closest("[data-open-profile-modal]");
-    if (profBtn) {
-      openProfileModal(profBtn.getAttribute("data-open-profile-modal"));
+    const rejectBtn = e.target.closest("[data-reject-task]");
+    if (rejectBtn && state.token && state.orgId) {
+      const id = rejectBtn.getAttribute("data-reject-task");
+      try { await apiFetch(`/v1/orgs/${state.orgId}/tasks/${id}/reject`, { method: "POST" }); showToast("Naloga zavrnjena"); await refreshFromApi(); }
+      catch (err) { showToast(err.message); }
       return;
     }
+
+    const profBtn = e.target.closest("[data-open-profile-modal]");
+    if (profBtn) { openProfileModal(profBtn.getAttribute("data-open-profile-modal")); return; }
+    const epEditBtn = e.target.closest("[data-edit-endpoint]");
+    if (epEditBtn) { openEndpointEditModal(epEditBtn.getAttribute("data-edit-endpoint")); return; }
+    if (e.target.closest("#btn-new-agent")) { openNewAgentModal(); return; }
+    if (e.target.closest("#btn-new-task")) { openNewTaskModal(); return; }
+
+    if (e.target.closest("#btn-new-session") && state.token && state.orgId) {
+      try {
+        const res = await apiFetch(`/v1/orgs/${state.orgId}/sessions`, {
+          method: "POST",
+          body: { title: `Seja ${state.sessions.length + 1}`, agent_id: state.agents[0] ? state.agents[0].id : null, shared: false }
+        });
+        state.activeSessionId = res.data.id;
+        showToast("Nova seja ustvarjena");
+        await refreshFromApi();
+      } catch (err) { showToast(err.message); }
+      return;
+    }
+
+    if (e.target.closest("#btn-new-room") && state.token && state.orgId) {
+      try {
+        const res = await apiFetch(`/v1/orgs/${state.orgId}/collaboration/rooms`, {
+          method: "POST",
+          body: { name: `Soba ${state.rooms.length + 1}`, agent_ids: state.agents.map((a) => a.id) }
+        });
+        state.activeRoomId = res.data.id;
+        showToast("Soba ustvarjena");
+        await refreshFromApi();
+      } catch (err) { showToast(err.message); }
+      return;
+    }
+
+    const selRoom = e.target.closest("[data-select-room]");
+    if (selRoom) {
+      state.activeRoomId = selRoom.getAttribute("data-select-room");
+      await refreshFromApi();
+      return;
+    }
+
+    const schedBtn = e.target.closest("[data-toggle-sched]");
+    if (schedBtn && state.token && state.orgId) {
+      const sid = schedBtn.getAttribute("data-toggle-sched");
+      const enabled = schedBtn.getAttribute("data-sched-next") === "1";
+      try {
+        await apiFetch(`/v1/orgs/${state.orgId}/scheduled-agent-tasks/${sid}/enabled`, { method: "PUT", body: { enabled } });
+        showToast(enabled ? "Urnik vklopljen" : "Urnik izklopljen");
+        await refreshFromApi();
+      } catch (err) { showToast(err.message); }
+      return;
+    }
+
     const rtBtn = e.target.closest("[data-check-runtime]");
     if (rtBtn && state.token && state.orgId) {
       const pid = rtBtn.getAttribute("data-check-runtime");
@@ -1240,65 +1375,42 @@
         }
         showToast(rt.data && rt.data.execution_available ? "Izvajanje na voljo" : (rt.data && rt.data.unavailable_reason) || "Ni na voljo");
         render();
-      } catch (err) {
-        showToast(err.message);
-      }
+      } catch (err) { showToast(err.message); }
       return;
     }
-    if (e.target.closest("#btn-nav-toggle")) {
-      state.navCollapsed = !state.navCollapsed;
-      renderNav();
+
+    const revBtn = e.target.closest("[data-revoke-token]");
+    if (revBtn && state.token && state.orgId) {
+      const tid = revBtn.getAttribute("data-revoke-token");
+      try { await apiFetch(`/v1/orgs/${state.orgId}/tokens/${tid}`, { method: "DELETE" }); showToast("Žeton preklican"); await refreshFromApi(); }
+      catch (err) { showToast(err.message); }
       return;
     }
-    if (e.target.closest("#btn-tpm-pill")) {
-      state.view = "usage";
-      render();
-      return;
-    }
-    if (e.target.closest("#btn-anim-toggle")) {
-      state.noAnim = !state.noAnim;
-      showToast(state.noAnim ? tr("animOff") : tr("animOn"));
-      render();
-      return;
-    }
-    if (e.target.closest("#btn-lang")) {
-      state.lang = state.lang === "sl" ? "en" : "sl";
-      document.documentElement.lang = state.lang;
-      render();
-      return;
-    }
-    if (e.target.closest("#btn-auth")) {
-      state.view = "security";
-      render();
-      return;
-    }
-    if (e.target.closest("#btn-refresh-usage")) {
-      if (state.token) refreshFromApi();
-      else {
-        showToast(state.lang === "sl" ? "Osveženo" : "Refreshed");
-        render();
-      }
-      return;
-    }
+
+    if (e.target.closest("#btn-nav-toggle")) { state.navCollapsed = !state.navCollapsed; renderNav(); return; }
+    if (e.target.closest("#btn-tpm-pill")) { state.view = "usage"; render(); return; }
+    if (e.target.closest("#btn-anim-toggle")) { state.noAnim = !state.noAnim; showToast(state.noAnim ? tr("animOff") : tr("animOn")); render(); return; }
+    if (e.target.closest("#btn-lang")) { state.lang = state.lang === "sl" ? "en" : "sl"; document.documentElement.lang = state.lang; render(); return; }
+    if (e.target.closest("#btn-auth")) { state.view = "security"; render(); return; }
+    if (e.target.closest("#btn-refresh-usage")) { if (state.token) await refreshFromApi(); else render(); return; }
     if (e.target.closest("#btn-logout")) {
-      if (state.token && state.orgId) {
-        apiFetch(`/v1/orgs/${state.orgId}/auth/logout`, { method: "POST" }).catch(() => {});
-      }
-      stopSse();
-      state.token = null;
-      state.orgId = null;
-      showToast(state.lang === "sl" ? "Odjavljeno" : "Signed out");
-      render();
+      if (state.token && state.orgId) apiFetch(`/v1/orgs/${state.orgId}/auth/logout`, { method: "POST" }).catch(() => {});
+      stopSse(); state.token = null; state.orgId = null; showToast("Odjavljeno"); render();
     }
   });
 
-  document.addEventListener("change", (e) => {
+  document.addEventListener("change", async (e) => {
     if (e.target && e.target.id === "pf-kind") {
       const box = document.getElementById("pf-endpoint-fields");
       if (box) box.style.display = e.target.value === "openai_endpoint" ? "block" : "none";
     }
+    if (e.target && e.target.id === "session-select") {
+      state.activeSessionId = e.target.value;
+      await refreshFromApi();
+    }
   });
 
+  // SUBMIT HANDLERS
   document.addEventListener("submit", async (e) => {
     if (e.target.id === "chat-form") {
       e.preventDefault();
@@ -1306,45 +1418,27 @@
       const text = (input.value || "").trim();
       if (!text) return;
       input.value = "";
-      const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-      state.chatMessages.push({ role: "user", who: state.userName, time: nowStr, text });
-      render();
-
       if (state.token && state.orgId) {
         try {
           if (!state.activeSessionId) {
-            const createdSess = await apiFetch(`/v1/orgs/${state.orgId}/sessions`, {
+            const s = await apiFetch(`/v1/orgs/${state.orgId}/sessions`, {
               method: "POST",
-              body: {
-                title: "Glavni chat",
-                agent_id: state.agents[0] ? state.agents[0].id : null,
-                shared: false
-              }
+              body: { title: "Glavni chat", agent_id: state.agents[0] ? state.agents[0].id : null, shared: false }
             });
-            state.activeSessionId = createdSess.data.id;
+            state.activeSessionId = s.data.id;
           }
           await apiFetch(`/v1/orgs/${state.orgId}/sessions/${state.activeSessionId}/messages`, {
             method: "POST",
             headers: { "Idempotency-Key": `ui-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` },
             body: { content: text, approval: false, deferrable: false }
           });
-          showToast(state.lang === "sl" ? "Sporočilo poslano v sejo" : "Message sent to session");
+          showToast("Sporočilo poslano");
           await refreshFromApi();
-        } catch (err) {
-          showToast(err.message);
-        }
+        } catch (err) { showToast(err.message); }
       } else {
-        setTimeout(() => {
-          state.chatMessages.push({
-            role: "assistant",
-            who: "Manager",
-            time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-            text: state.lang === "sl"
-              ? `Prejeto: "${text}". (Predogledni način — prijavi se pod Varnost za živo izvajanje na strežniku.)`
-              : `Received: "${text}". (Preview mode — sign in under Security for live execution.)`
-          });
-          render();
-        }, 420);
+        state.chatMessages.push({ role: "user", who: state.userName, time: "zdaj", text });
+        render();
+        showToast("Prijavi se pod Varnost za živo izvajanje");
       }
       return;
     }
@@ -1355,44 +1449,17 @@
       const password = document.getElementById("f-pass").value;
       const code = document.getElementById("f-mfa").value.trim();
       try {
-        const body = code ? { username, password, code } : { username, password };
-        const res = await apiFetch("/v1/auth/login", { method: "POST", body });
+        const res = await apiFetch("/v1/auth/login", { method: "POST", body: code ? { username, password, code } : { username, password } });
         state.token = res.data.token;
         state.orgId = res.headers.get("x-organization-id");
         state.userName = username;
         state.activeSessionId = null;
-        showToast(state.lang === "sl" ? "Uspešna prijava" : "Signed in");
+        state.activeRoomId = null;
+        showToast("Uspešna prijava");
         state.view = "overview";
         await refreshFromApi();
         startSse();
-      } catch (err) {
-        showToast(err.message);
-      }
-      return;
-    }
-
-    if (e.target.id === "rebind-form") {
-      e.preventDefault();
-      const agentId = e.target.getAttribute("data-agent-id");
-      const profileId = document.getElementById("rebind-profile").value;
-      if (state.token && state.orgId) {
-        try {
-          await apiFetch(`/v1/orgs/${state.orgId}/agents/${agentId}/profile`, {
-            method: "POST",
-            body: { profile_id: profileId }
-          });
-          showToast(state.lang === "sl" ? "Profil agenta posodobljen" : "Agent profile updated");
-          await refreshFromApi();
-        } catch (err) {
-          showToast(err.message);
-        }
-      } else {
-        const ag = state.agents.find((a) => a.id === agentId);
-        const pf = state.profiles.find((p) => p.id === profileId);
-        if (ag && pf) { ag.profileId = pf.id; ag.model = pf.model; }
-        showToast(state.lang === "sl" ? "Profil zamenjan (predogled)" : "Profile switched (preview)");
-        render();
-      }
+      } catch (err) { showToast(err.message); }
       return;
     }
 
@@ -1402,64 +1469,127 @@
       const kind = document.getElementById("pf-kind").value;
       const origin = (document.getElementById("pf-origin").value || "").trim();
       const model = (document.getElementById("pf-model").value || "").trim();
-      if (!name) return;
-
-      if (state.token && state.orgId) {
-        try {
-          const created = await apiFetch(`/v1/orgs/${state.orgId}/profiles`, {
-            method: "POST",
-            body: { name, kind, subscription_opt_in: false }
+      if (!name || !state.token || !state.orgId) { showToast("Najprej se prijavi pod Varnost"); return; }
+      try {
+        const created = await apiFetch(`/v1/orgs/${state.orgId}/profiles`, { method: "POST", body: { name, kind, subscription_opt_in: false } });
+        const profileId = created.data && created.data.profile ? created.data.profile.id : created.data.id;
+        if (kind === "openai_endpoint" && profileId) {
+          await apiFetch(`/v1/orgs/${state.orgId}/profiles/${profileId}/endpoint`, {
+            method: "PUT",
+            body: { origin, model, source: "local", api_key: null, api_key_opt_in: false, enabled: true, expected_revision: 0 }
           });
-          const profileId = created.data && created.data.profile ? created.data.profile.id : (created.data && created.data.id);
-          if (kind === "openai_endpoint" && profileId) {
-            await apiFetch(`/v1/orgs/${state.orgId}/profiles/${profileId}/endpoint`, {
-              method: "PUT",
-              body: {
-                origin,
-                model,
-                source: "local",
-                api_key: null,
-                api_key_opt_in: false,
-                enabled: true,
-                expected_revision: 0
-              }
-            });
-          }
-          closeModal();
-          showToast(state.lang === "sl" ? "Profil shranjen" : "Profile saved");
-          await refreshFromApi();
-        } catch (err) {
-          showToast(err.message);
         }
-      } else {
-        state.profiles.unshift({
-          id: `p-${Date.now()}`,
-          name,
-          kind,
-          model: kind === "openai_endpoint" ? model : kind,
-          origin: kind === "openai_endpoint" ? origin : `sandbox/${kind}`,
-          status: "ready",
-          tps: kind === "openai_endpoint" ? 72 : 50,
-          tpm: kind === "openai_endpoint" ? 1850 : 620,
-          note: state.lang === "sl" ? "Dodano v predogledu" : "Added in preview"
+        closeModal(); showToast("Profil shranjen"); await refreshFromApi();
+      } catch (err) { showToast(err.message); }
+      return;
+    }
+
+    if (e.target.id === "endpoint-edit-form" && state.token && state.orgId) {
+      e.preventDefault();
+      const pid = e.target.getAttribute("data-profile-id");
+      const rev = Number(e.target.getAttribute("data-rev") || 0);
+      const origin = document.getElementById("ep-origin").value.trim();
+      const model = document.getElementById("ep-model").value.trim();
+      try {
+        await apiFetch(`/v1/orgs/${state.orgId}/profiles/${pid}/endpoint`, {
+          method: "PUT",
+          body: { origin, model, source: "local", api_key: null, api_key_opt_in: false, enabled: true, expected_revision: rev }
         });
-        closeModal();
-        showToast(state.lang === "sl" ? "Profil dodan (predogled)" : "Profile added (preview)");
-        render();
-      }
+        closeModal(); showToast("Endpoint posodobljen"); await refreshFromApi();
+      } catch (err) { showToast(err.message); }
+      return;
+    }
+
+    if (e.target.id === "agent-form" && state.token && state.orgId) {
+      e.preventDefault();
+      const name = document.getElementById("ag-name").value.trim();
+      const profile_id = document.getElementById("ag-prof").value;
+      try {
+        await apiFetch(`/v1/orgs/${state.orgId}/agents`, { method: "POST", body: { name, profile_id } });
+        closeModal(); showToast("Agent ustvarjen"); await refreshFromApi();
+      } catch (err) { showToast(err.message); }
+      return;
+    }
+
+    if (e.target.id === "rebind-form" && state.token && state.orgId) {
+      e.preventDefault();
+      const agentId = e.target.getAttribute("data-agent-id");
+      const profile_id = document.getElementById("rebind-profile").value;
+      try {
+        await apiFetch(`/v1/orgs/${state.orgId}/agents/${agentId}/profile`, { method: "POST", body: { profile_id } });
+        showToast("Profil agenta posodobljen"); await refreshFromApi();
+      } catch (err) { showToast(err.message); }
+      return;
+    }
+
+    if (e.target.id === "task-form" && state.token && state.orgId) {
+      e.preventDefault();
+      const input = document.getElementById("tk-input").value.trim();
+      const agent_id = document.getElementById("tk-agent").value || null;
+      const approval = document.getElementById("tk-approval").checked;
+      try {
+        await apiFetch(`/v1/orgs/${state.orgId}/tasks`, {
+          method: "POST",
+          headers: { "Idempotency-Key": `ui-task-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` },
+          body: { input, agent_id, approval, shared: false, deferrable: false }
+        });
+        closeModal(); showToast("Naloga oddana"); await refreshFromApi();
+      } catch (err) { showToast(err.message); }
+      return;
+    }
+
+    if (e.target.id === "charter-form" && state.token && state.orgId) {
+      e.preventDefault();
+      const purpose = document.getElementById("ch-purpose").value;
+      const instructions = document.getElementById("ch-instr").value;
+      try {
+        await apiFetch(`/v1/orgs/${state.orgId}/charter`, {
+          method: "PUT",
+          body: { purpose, instructions, expected_revision: state.charter.revision || 0 }
+        });
+        showToast("Listina shranjena"); await refreshFromApi();
+      } catch (err) { showToast(err.message); }
+      return;
+    }
+
+    if (e.target.id === "room-msg-form" && state.token && state.orgId && state.activeRoomId) {
+      e.preventDefault();
+      const inp = document.getElementById("room-msg-input");
+      const content = (inp.value || "").trim();
+      if (!content) return;
+      inp.value = "";
+      try {
+        await apiFetch(`/v1/orgs/${state.orgId}/collaboration/rooms/${state.activeRoomId}/messages`, {
+          method: "POST",
+          headers: { "Idempotency-Key": `ui-rm-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` },
+          body: { content }
+        });
+        showToast("Sporočilo objavljeno"); await refreshFromApi();
+      } catch (err) { showToast(err.message); }
+      return;
+    }
+
+    if (e.target.id === "prefs-form" && state.token && state.orgId) {
+      e.preventDefault();
+      const preferred_language = document.getElementById("pref-lang").value;
+      const response_detail = document.getElementById("pref-detail").value;
+      try {
+        await apiFetch(`/v1/orgs/${state.orgId}/preferences`, {
+          method: "PUT",
+          body: { preferred_language, response_detail, expected_revision: state.preferences.revision || 0 }
+        });
+        showToast("Nastavitve shranjene"); await refreshFromApi();
+      } catch (err) { showToast(err.message); }
     }
   });
 
-  // Live animation ticker for preview TPM & World activity
   setInterval(() => {
     state.tickerIdx += 1;
     if (!state.token) {
       const last = state.tpmSeries[state.tpmSeries.length - 1] || 4200;
-      const delta = Math.round((Math.random() - 0.46) * 380);
-      const next = Math.max(1200, Math.min(6800, last + delta));
+      const next = Math.max(1200, Math.min(6800, last + Math.round((Math.random() - 0.46) * 380)));
       state.tpmSeries = state.tpmSeries.slice(1).concat([next]);
       updateHeaderMetrics();
-      if (state.view === "world") render();
     }
   }, 4500);
 
