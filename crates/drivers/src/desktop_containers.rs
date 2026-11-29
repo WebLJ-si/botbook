@@ -8,7 +8,9 @@ use std::process::Command;
 const ENV_ENABLED: &str = "BOTBOOK_DESKTOP_RUNNER_ENABLED";
 const ENV_DATA_DIR: &str = "DATA_DIR";
 const ENV_HOST_DATA_DIR: &str = "BOTBOOK_HOST_DATA_DIR";
+const ENV_BIND_HOST: &str = "BOTBOOK_DESKTOP_BIND_HOST";
 const DEFAULT_DATA_DIR: &str = "/data";
+const DEFAULT_BIND_HOST: &str = "127.0.0.1";
 const DESKTOP_IMAGE: &str = "lscr.io/linuxserver/webtop:ubuntu-xfce";
 const PREFIX: &str = "botbook-desktop-";
 
@@ -60,16 +62,29 @@ fn slugify(label: &str) -> Result<String> {
     Ok(format!("{PREFIX}{trimmed}"))
 }
 
-fn parse_loopback_port(ports: &str) -> Option<String> {
-    // Matches "127.0.0.1:3001->3000/tcp"
+fn bind_host() -> String {
+    match std::env::var(ENV_BIND_HOST).ok().as_deref().map(str::trim) {
+        Some("0.0.0.0") => "0.0.0.0".to_owned(),
+        _ => DEFAULT_BIND_HOST.to_owned(),
+    }
+}
+
+fn parse_desktop_port(ports: &str) -> Option<String> {
+    // Matches "127.0.0.1:3001->3000/tcp" or "0.0.0.0:3001->3000/tcp"
     for part in ports.split(',') {
         let trimmed = part.trim();
-        if let Some(rest) = trimmed.strip_prefix("127.0.0.1:")
-            && let Some((host_port, _)) = rest.split_once("->")
+        let (host, rest) = if let Some(rest) = trimmed.strip_prefix("127.0.0.1:") {
+            ("127.0.0.1", rest)
+        } else if let Some(rest) = trimmed.strip_prefix("0.0.0.0:") {
+            ("0.0.0.0", rest)
+        } else {
+            continue;
+        };
+        if let Some((host_port, _)) = rest.split_once("->")
             && host_port.chars().all(|c| c.is_ascii_digit())
             && !host_port.is_empty()
         {
-            return Some(format!("http://127.0.0.1:{host_port}"));
+            return Some(format!("http://{host}:{host_port}"));
         }
     }
     None
@@ -160,7 +175,7 @@ pub fn list() -> DesktopContainersStatus {
             mem_usage,
             mem_percent,
             net_io,
-            url: parse_loopback_port(cols[3]),
+            url: parse_desktop_port(cols[3]),
         });
     }
 
@@ -208,6 +223,7 @@ pub fn create(label: &str, cpus: u8, memory_mb: u32, port: u16) -> Result<String
     std::fs::create_dir_all(&local_dir).map_err(|_| Error::DriverUnavailable)?;
     let config_volume = format!("{host_mount}:/config");
     let data_volume = format!("{host_mount}:/data");
+    let port_map = format!("{}:{port}:3000", bind_host());
     let out = Command::new("docker")
         .args([
             "run",
@@ -221,7 +237,7 @@ pub fn create(label: &str, cpus: u8, memory_mb: u32, port: u16) -> Result<String
             "--security-opt",
             "no-new-privileges:true",
             "-p",
-            &format!("127.0.0.1:{port}:3000"),
+            &port_map,
             "-v",
             &config_volume,
             "-v",
@@ -276,10 +292,14 @@ mod tests {
         assert!(!valid_container_name("botbook-desktop-"));
         assert!(!valid_container_name("botbook-desktop-a;rm -rf /"));
         assert_eq!(
-            parse_loopback_port("127.0.0.1:3001->3000/tcp"),
+            parse_desktop_port("127.0.0.1:3001->3000/tcp"),
             Some("http://127.0.0.1:3001".into())
         );
-        assert_eq!(parse_loopback_port("0.0.0.0:3001->3000/tcp"), None);
+        assert_eq!(
+            parse_desktop_port("0.0.0.0:3001->3000/tcp"),
+            Some("http://0.0.0.0:3001".into())
+        );
+        assert_eq!(parse_desktop_port("10.0.0.5:3001->3000/tcp"), None);
         assert_eq!(
             desktop_storage_mount("/data", "botbook-desktop-razvoj").unwrap(),
             "/data/desktops/botbook-desktop-razvoj"

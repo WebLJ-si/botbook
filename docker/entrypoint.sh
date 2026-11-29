@@ -26,6 +26,13 @@ if [ "${1:-}" = serve ]; then
 fi
 if [ "$(id -u)" = 0 ]; then
     chown -R "$PUID:$PGID" "$DATA_DIR"
+    if [ "${BOTBOOK_DESKTOP_RUNNER_ENABLED:-0}" = "1" ] && [ -S /var/run/docker.sock ]; then
+        DOCKER_GID="$(stat -c '%g' /var/run/docker.sock 2>/dev/null || true)"
+        case "$DOCKER_GID" in
+            ''|*[!0-9]*) ;;
+            *) exec setpriv --reuid="$PUID" --regid="$PGID" --groups="$PGID,$DOCKER_GID" --no-new-privs "$@" ;;
+        esac
+    fi
     exec setpriv --reuid="$PUID" --regid="$PGID" --clear-groups --no-new-privs "$@"
 fi
 exec "$@"

@@ -1740,7 +1740,7 @@ try {
                   <div class="kv"><span class="muted">RAM</span><b class="num">${esc(c.mem_usage)} (${esc(c.mem_percent)})</b></div>
                   <div class="kv"><span class="muted">Omrežje (I/O)</span><span class="mono">${esc(c.net_io)}</span></div>
                   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">
-                    ${c.state === "running" && c.url ? `<a class="btn primary sm" href="${esc(c.url)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Odpri namizje (VNC)</a>` : ""}
+                    ${c.state === "running" && c.url ? `<a class="btn primary sm" href="${esc(c.url.replace("http://0.0.0.0:", `http://${window.location.hostname}:`))}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Odpri namizje (VNC)</a>` : ""}
                     ${c.state !== "running" ? `<button class="btn primary sm" data-vm-act="start" data-vm-name="${esc(c.name)}" type="button">Zaženi</button>` : `<button class="btn sm" data-vm-act="stop" data-vm-name="${esc(c.name)}" type="button">Ustavi</button>`}
                     <button class="btn sm" data-vm-act="remove" data-vm-name="${esc(c.name)}" type="button">Izbriši</button>
                   </div>

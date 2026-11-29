@@ -9,6 +9,8 @@ RUN cargo build --locked --release -p botbook-daemon -p botbook-sandbox
 
 FROM caddy:2.11.8-alpine@sha256:f6228111e5fafa1a5238258d0858e103f10599b8d1659a146e7726681a002bb9 AS gateway
 
+FROM docker:27-cli AS dockercli
+
 FROM node:22.23.5-bookworm-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl util-linux findutils \
     && rm -rf /var/lib/apt/lists/*
@@ -19,6 +21,7 @@ COPY --from=build /build/target/release/botbookd /usr/local/bin/botbookd
 COPY --from=build /build/target/release/serverctl /usr/local/bin/serverctl
 COPY --from=build /build/target/release/botbook-sandbox /usr/local/bin/botbook-sandbox
 COPY --from=gateway /usr/bin/caddy /usr/local/bin/caddy
+COPY --from=dockercli /usr/local/bin/docker /usr/local/bin/docker
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint
 COPY docker/run-stack.sh /usr/local/bin/run-stack
 COPY docker/Caddyfile /etc/botbook/Caddyfile
