@@ -122,6 +122,7 @@ pub mod cli_connections;
 pub mod cli_protocol;
 pub mod cli_runner;
 pub mod desktop_containers;
+pub mod k3s_cli_sandbox;
 pub mod local_models;
 pub mod mechanical;
 pub mod router;

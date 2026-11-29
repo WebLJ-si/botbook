@@ -299,22 +299,45 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                 | DriverKind::CodexCli
                                 | DriverKind::AntigravityCli => {
                                     let paths = org.task_profile_paths(task.id)?;
-                                    let driver = runtime.runner(
+                                    let effort = read_agent_effort(
                                         store.root(),
-                                        &profile,
-                                        paths.home,
-                                        paths.config,
-                                        paths.workspace,
-                                    )?;
-                                    botbook_daemon::run_task_tool_loop_with_attempt(
-                                        &mut org,
-                                        task.id,
-                                        &driver,
-                                        &task.input,
-                                        context.as_ref(),
-                                        &organization,
-                                        &attempt,
-                                    )
+                                        organization_id,
+                                        task.agent_id,
+                                    );
+                                    if !runtime.sandbox_available()
+                                        && botbook_drivers::k3s_cli_sandbox::is_available()
+                                        && matches!(
+                                            profile.kind,
+                                            DriverKind::ClaudeCli | DriverKind::CodexCli
+                                        )
+                                    {
+                                        botbook_drivers::k3s_cli_sandbox::run_task(
+                                            organization_id,
+                                            profile.id,
+                                            profile.kind,
+                                            &paths.workspace,
+                                            &task.input,
+                                            effort.as_deref(),
+                                        )
+                                        .map(botbook_daemon::TaskRunOutcome::Complete)
+                                    } else {
+                                        let driver = runtime.runner(
+                                            store.root(),
+                                            &profile,
+                                            paths.home,
+                                            paths.config,
+                                            paths.workspace,
+                                        )?;
+                                        botbook_daemon::run_task_tool_loop_with_attempt(
+                                            &mut org,
+                                            task.id,
+                                            &driver,
+                                            &task.input,
+                                            context.as_ref(),
+                                            &organization,
+                                            &attempt,
+                                        )
+                                    }
                                 }
                                 DriverKind::Acp => {
                                     let paths = org.task_profile_paths(task.id)?;

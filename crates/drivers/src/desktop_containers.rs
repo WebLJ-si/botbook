@@ -32,6 +32,7 @@ pub struct DesktopContainerInfo {
     pub mem_percent: String,
     pub net_io: String,
     pub url: Option<String>,
+    pub logs: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -186,7 +187,7 @@ fn k8s_list() -> DesktopContainersStatus {
         };
     };
 
-    let mut ports_by_name = HashMap::<String, u64>::new();
+    let mut ports_by_name = HashMap::<String, (u64, u64)>::new();
     if let Some(services) = k8s.get_json(&format!(
         "/api/v1/namespaces/{}/services?labelSelector={K8S_LABEL_SELECTOR}",
         k8s.namespace
@@ -194,12 +195,81 @@ fn k8s_list() -> DesktopContainersStatus {
     {
         for svc in items {
             if let Some(name) = svc.pointer("/metadata/name").and_then(Value::as_str)
-                && let Some(node_port) = svc
-                    .pointer("/spec/ports/0/nodePort")
-                    .and_then(Value::as_u64)
+                && let Some(ports) = svc.pointer("/spec/ports").and_then(Value::as_array)
             {
-                ports_by_name.insert(name.to_owned(), node_port);
+                // Prefer port 3001 (HTTPS) if present, otherwise take the first exposed port
+                let picked = ports
+                    .iter()
+                    .find(|p| p.get("port").and_then(Value::as_u64) == Some(3001))
+                    .or_else(|| ports.first());
+                if let Some(p) = picked
+                    && let Some(node_port) = p.get("nodePort").and_then(Value::as_u64)
+                {
+                    let target_port = p.get("port").and_then(Value::as_u64).unwrap_or(3001);
+                    ports_by_name.insert(name.to_owned(), (target_port, node_port));
+                }
             }
+        }
+    }
+
+    let mut pod_details = HashMap::<String, (String, String)>::new();
+    if let Some(pods) = k8s.get_json(&format!(
+        "/api/v1/namespaces/{}/pods?labelSelector={K8S_LABEL_SELECTOR}",
+        k8s.namespace
+    )) && let Some(items) = pods.get("items").and_then(Value::as_array)
+    {
+        for pod in items {
+            let Some(name) = pod
+                .pointer("/metadata/labels/app.botbook.io~1desktop-name")
+                .and_then(Value::as_str)
+            else {
+                continue;
+            };
+            let mut detail = pod
+                .pointer("/status/phase")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned();
+            if let Some(reason) = pod
+                .pointer("/status/containerStatuses/0/state/waiting/reason")
+                .and_then(Value::as_str)
+            {
+                let msg = pod
+                    .pointer("/status/containerStatuses/0/state/waiting/message")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                detail = if msg.is_empty() {
+                    reason.to_owned()
+                } else {
+                    format!("{reason}: {msg}")
+                };
+            } else if let Some(conds) = pod.pointer("/status/conditions").and_then(Value::as_array)
+            {
+                for c in conds {
+                    if c.get("status").and_then(Value::as_str) == Some("False")
+                        && let Some(msg) = c.get("message").and_then(Value::as_str)
+                    {
+                        detail = msg.to_owned();
+                        break;
+                    }
+                }
+            }
+            let mut logs = String::new();
+            if let Some(pod_name) = pod.pointer("/metadata/name").and_then(Value::as_str)
+                && let Ok(log_resp) = k8s
+                    .http
+                    .get(format!(
+                        "{}/api/v1/namespaces/{}/pods/{pod_name}/log?tailLines=25",
+                        k8s.base_url, k8s.namespace
+                    ))
+                    .bearer_auth(&k8s.token)
+                    .send()
+                && log_resp.status().is_success()
+                && let Ok(text) = log_resp.text()
+            {
+                logs = text;
+            }
+            pod_details.insert(name.to_owned(), (detail, logs));
         }
     }
 
@@ -256,17 +326,32 @@ fn k8s_list() -> DesktopContainersStatus {
             let (cpu_percent, mem_usage) = metrics_by_name
                 .remove(name)
                 .unwrap_or_else(|| ("k3s".to_owned(), "—".to_owned()));
+            let (pod_detail, logs) = pod_details.remove(name).unwrap_or_default();
+            let status_text = if ready > 0 {
+                let proto = ports_by_name
+                    .get(name)
+                    .map(|(tp, _)| if *tp == 3001 { "HTTPS" } else { "HTTP" })
+                    .unwrap_or("HTTPS");
+                format!("k3s {ready}/{desired} ready ({proto})")
+            } else if desired > 0 && !pod_detail.is_empty() {
+                format!("k3s {ready}/{desired} · {pod_detail}")
+            } else {
+                format!("k3s {ready}/{desired} ready")
+            };
+            let url = ports_by_name.get(name).map(|(tp, np)| {
+                let scheme = if *tp == 3001 { "https" } else { "http" };
+                format!("{scheme}://0.0.0.0:{np}")
+            });
             containers.push(DesktopContainerInfo {
                 name: name.to_owned(),
                 state: state.to_owned(),
-                status: format!("k3s {ready}/{desired} ready"),
+                status: status_text,
                 cpu_percent,
                 mem_usage,
                 mem_percent: "—".to_owned(),
                 net_io: "k3s".to_owned(),
-                url: ports_by_name
-                    .get(name)
-                    .map(|p| format!("https://0.0.0.0:{p}")),
+                url,
+                logs,
             });
         }
     }
@@ -305,23 +390,34 @@ fn k8s_create(name: &str, cpus: u8, memory_mb: u32, port: u16, host_mount: &str)
                     }
                 },
                 "spec": {
+                    // LinuxServer webtop runs s6-overlay + XFCE + Selkies + browsers which require
+                    // Unconfined seccomp and 1Gi /dev/shm (documented in LinuxServer Kubernetes docs).
+                    "securityContext": {
+                        "seccompProfile": { "type": "Unconfined" }
+                    },
                     "containers": [{
                         "name": "webtop",
                         "image": DESKTOP_IMAGE,
-                        "ports": [{ "containerPort": 3001 }],
+                        "ports": [
+                            { "name": "vnc-https", "containerPort": 3001 },
+                            { "name": "vnc-http", "containerPort": 3000 }
+                        ],
                         "env": [
                             { "name": "PUID", "value": puid },
                             { "name": "PGID", "value": pgid },
                             { "name": "TZ", "value": "Europe/Ljubljana" }
                         ],
+                        "readinessProbe": {
+                            "tcpSocket": { "port": 3001 },
+                            "initialDelaySeconds": 8,
+                            "periodSeconds": 5,
+                            "timeoutSeconds": 3
+                        },
                         "resources": {
                             "limits": {
                                 "cpu": cpus.to_string(),
                                 "memory": format!("{memory_mb}Mi")
                             }
-                        },
-                        "securityContext": {
-                            "allowPrivilegeEscalation": false
                         },
                         "volumeMounts": [
                             { "name": "desktop-data", "mountPath": "/config" },
@@ -541,6 +637,7 @@ pub fn list() -> DesktopContainersStatus {
             mem_percent,
             net_io,
             url: parse_desktop_port(cols[3]),
+            logs: String::new(),
         });
     }
 

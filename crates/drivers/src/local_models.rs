@@ -9,9 +9,50 @@ use botbook_core::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::path::Path;
 use std::process::Command;
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct PullProgress {
+    pub model_tag: String,
+    pub pulling: bool,
+    pub percent: u8,
+    pub status: String,
+    pub completed_mb: u64,
+    pub total_mb: u64,
+    pub error: Option<String>,
+}
+
+fn pull_tracker() -> &'static Mutex<HashMap<String, PullProgress>> {
+    static TRACKER: OnceLock<Mutex<HashMap<String, PullProgress>>> = OnceLock::new();
+    TRACKER.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn update_pull(key: &str, f: impl FnOnce(&mut PullProgress)) {
+    if let Ok(mut map) = pull_tracker().lock() {
+        let entry = map.entry(key.to_owned()).or_default();
+        f(entry);
+    }
+}
+
+fn get_pull(key: &str) -> PullProgress {
+    pull_tracker()
+        .lock()
+        .ok()
+        .and_then(|m| m.get(key).cloned())
+        .unwrap_or_default()
+}
+
+pub fn active_pulls() -> Vec<PullProgress> {
+    pull_tracker()
+        .lock()
+        .ok()
+        .map(|m| m.values().cloned().collect())
+        .unwrap_or_default()
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct OllamaRuntimeStatus {
@@ -517,14 +558,38 @@ fn matches_preset(entry: &OllamaModelRef, preset: &LocalModelPreset) -> bool {
         if candidate.is_empty() {
             continue;
         }
-        if targets
-            .iter()
-            .any(|target| candidate.eq_ignore_ascii_case(target))
-        {
+        let base = candidate.strip_suffix(":latest").unwrap_or(candidate);
+        if targets.iter().any(|target| {
+            candidate.eq_ignore_ascii_case(target) || base.eq_ignore_ascii_case(target)
+        }) {
             return true;
         }
     }
     false
+}
+
+fn item_status(p: &LocalModelPreset, installed: bool, running: bool) -> LocalModelItemStatus {
+    let pull = get_pull(p.id);
+    LocalModelItemStatus {
+        id: p.id,
+        display_name: p.display_name,
+        model: p.model,
+        ollama_tag: p.ollama_tag,
+        quantization: p.quantization,
+        vram_gb_estimate: p.vram_gb_estimate,
+        installed,
+        running,
+        pulling: pull.pulling,
+        pull_percent: if installed && !pull.pulling {
+            100
+        } else {
+            pull.percent
+        },
+        pull_status: pull.status,
+        pull_completed_mb: pull.completed_mb,
+        pull_total_mb: pull.total_mb,
+        pull_error: pull.error,
+    }
 }
 
 pub async fn status() -> LocalModelsStatus {
@@ -536,16 +601,7 @@ pub async fn status() -> LocalModelsStatus {
             auto_unload_idle: DEFAULT_KEEP_ALIVE,
             models: LOCAL_MODEL_PRESETS
                 .iter()
-                .map(|p| LocalModelItemStatus {
-                    id: p.id,
-                    display_name: p.display_name,
-                    model: p.model,
-                    ollama_tag: p.ollama_tag,
-                    quantization: p.quantization,
-                    vram_gb_estimate: p.vram_gb_estimate,
-                    installed: false,
-                    running: false,
-                })
+                .map(|p| item_status(p, false, false))
                 .collect(),
         };
     };
@@ -556,7 +612,10 @@ pub async fn status() -> LocalModelsStatus {
             reachable: false,
             origin: Some(origin),
             auto_unload_idle: DEFAULT_KEEP_ALIVE,
-            models: vec![],
+            models: LOCAL_MODEL_PRESETS
+                .iter()
+                .map(|p| item_status(p, false, false))
+                .collect(),
         };
     };
 
@@ -586,15 +645,10 @@ pub async fn status() -> LocalModelsStatus {
 
     let models = LOCAL_MODEL_PRESETS
         .iter()
-        .map(|p| LocalModelItemStatus {
-            id: p.id,
-            display_name: p.display_name,
-            model: p.model,
-            ollama_tag: p.ollama_tag,
-            quantization: p.quantization,
-            vram_gb_estimate: p.vram_gb_estimate,
-            installed: installed_list.iter().any(|m| matches_preset(m, p)),
-            running: running_list.iter().any(|m| matches_preset(m, p)),
+        .map(|p| {
+            let inst = installed_list.iter().any(|m| matches_preset(m, p));
+            let run = running_list.iter().any(|m| matches_preset(m, p));
+            item_status(p, inst, run)
         })
         .collect();
 
@@ -607,21 +661,170 @@ pub async fn status() -> LocalModelsStatus {
     }
 }
 
-pub async fn install(preset: &LocalModelPreset) -> Result<()> {
-    let origin = configured_origin().ok_or(Error::DriverUnavailable)?;
-    let http = client(Duration::from_secs(1800))?;
+/// Streams Ollama's NDJSON `/api/pull` response (using `"model"` per Ollama REST API spec)
+/// and updates `PullTracker` in real time.
+async fn execute_streaming_pull(origin: String, key: String, model_tag: String) {
+    let Ok(http) = client(Duration::from_secs(3600)) else {
+        update_pull(&key, |p| {
+            p.pulling = false;
+            p.error = Some("HTTP klient ni na voljo.".to_owned());
+        });
+        return;
+    };
     let resp = http
         .post(format!("{origin}/api/pull"))
-        .json(&serde_json::json!({
-            "name": preset.ollama_tag,
-            "stream": false
+        .json(&json!({
+            "model": model_tag,
+            "stream": true
         }))
         .send()
+        .await;
+    let mut resp = match resp {
+        Ok(r) if r.status().is_success() => r,
+        Ok(r) => {
+            let status = r.status();
+            let body = r.text().await.unwrap_or_default();
+            let detail = body.trim();
+            update_pull(&key, |p| {
+                p.pulling = false;
+                p.error = Some(if detail.is_empty() {
+                    format!("Ollama /api/pull HTTP {status}")
+                } else {
+                    format!(
+                        "Ollama HTTP {status}: {}",
+                        detail.chars().take(240).collect::<String>()
+                    )
+                });
+            });
+            return;
+        }
+        Err(err) => {
+            update_pull(&key, |p| {
+                p.pulling = false;
+                p.error = Some(format!("Povezava z Ollama ({origin}) ni uspela: {err}"));
+            });
+            return;
+        }
+    };
+
+    let mut buffer = String::new();
+    while let Ok(Some(chunk)) = resp.chunk().await {
+        buffer.push_str(&String::from_utf8_lossy(&chunk));
+        while let Some(pos) = buffer.find('\n') {
+            let line = buffer[..pos].trim().to_owned();
+            buffer.drain(..=pos);
+            if line.is_empty() {
+                continue;
+            }
+            if let Ok(val) = serde_json::from_str::<Value>(&line) {
+                if let Some(err) = val.get("error").and_then(Value::as_str) {
+                    update_pull(&key, |p| {
+                        p.pulling = false;
+                        p.error = Some(err.to_owned());
+                    });
+                    return;
+                }
+                let st = val
+                    .get("status")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned();
+                let completed = val.get("completed").and_then(Value::as_u64).unwrap_or(0);
+                let total = val.get("total").and_then(Value::as_u64).unwrap_or(0);
+                update_pull(&key, |p| {
+                    if !st.is_empty() {
+                        p.status = st.clone();
+                    }
+                    if total > 0 {
+                        p.completed_mb = completed / (1024 * 1024);
+                        p.total_mb = total / (1024 * 1024);
+                        let pct = ((completed.saturating_mul(100)) / total).min(100) as u8;
+                        p.percent = pct.max(1);
+                    }
+                    if st.eq_ignore_ascii_case("success") {
+                        p.percent = 100;
+                        p.pulling = false;
+                        p.error = None;
+                    }
+                });
+            }
+        }
+    }
+    update_pull(&key, |p| {
+        p.pulling = false;
+    });
+}
+
+/// Starts a background streaming download for a preset model. Returns immediately once Ollama
+/// is confirmed reachable so long multi-GB downloads never time out the HTTP request.
+pub async fn install(preset: &LocalModelPreset) -> Result<()> {
+    let origin = configured_origin().ok_or(Error::DriverUnavailable)?;
+    let probe = client(Duration::from_secs(4))?;
+    let ok = probe
+        .get(format!("{origin}/api/tags"))
+        .send()
         .await
-        .map_err(|_| Error::DriverUnavailable)?;
-    if !resp.status().is_success() {
+        .map(|r| r.status().is_success())
+        .unwrap_or(false);
+    if !ok {
+        update_pull(preset.id, |p| {
+            p.model_tag = preset.ollama_tag.to_owned();
+            p.pulling = false;
+            p.error = Some(format!(
+                "Ollama strežnik na {origin} še ni dosegljiv. Najprej klikni 'Zaženi lokalni AI strežnik'."
+            ));
+        });
         return Err(Error::DriverUnavailable);
     }
+    let key = preset.id.to_owned();
+    let tag = preset.ollama_tag.to_owned();
+    update_pull(&key, |p| {
+        p.model_tag = tag.clone();
+        p.pulling = true;
+        p.percent = 1;
+        p.status = "Začenjam prenos (pulling manifest)...".to_owned();
+        p.completed_mb = 0;
+        p.total_mb = 0;
+        p.error = None;
+    });
+    tokio::spawn(execute_streaming_pull(origin, key, tag));
+    Ok(())
+}
+
+/// Starts a background streaming download for any user-specified Ollama model tag (e.g. `qwen3:8b`).
+pub async fn pull_custom(model_tag: &str) -> Result<()> {
+    let trimmed = model_tag.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 160
+        || !trimmed
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b':' | b'.' | b'-' | b'_' | b'/'))
+    {
+        return Err(Error::InvalidInput);
+    }
+    let origin = configured_origin().ok_or(Error::DriverUnavailable)?;
+    let probe = client(Duration::from_secs(4))?;
+    let ok = probe
+        .get(format!("{origin}/api/tags"))
+        .send()
+        .await
+        .map(|r| r.status().is_success())
+        .unwrap_or(false);
+    if !ok {
+        return Err(Error::DriverUnavailable);
+    }
+    let key = trimmed.to_owned();
+    let tag = trimmed.to_owned();
+    update_pull(&key, |p| {
+        p.model_tag = tag.clone();
+        p.pulling = true;
+        p.percent = 1;
+        p.status = "Začenjam prenos (pulling manifest)...".to_owned();
+        p.completed_mb = 0;
+        p.total_mb = 0;
+        p.error = None;
+    });
+    tokio::spawn(execute_streaming_pull(origin, key, tag));
     Ok(())
 }
 
@@ -663,4 +866,86 @@ pub async fn stop(preset: &LocalModelPreset) -> Result<()> {
         return Err(Error::DriverUnavailable);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    #[tokio::test]
+    async fn streaming_pull_uses_model_key_parses_progress_and_captures_errors() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let srv = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0u8; 4096];
+            let n = sock.read(&mut buf).await.unwrap();
+            let req = String::from_utf8_lossy(&buf[..n]);
+            assert!(
+                req.contains("\"model\":\"qwen3-coder:30b\""),
+                "Ollama /api/pull must use 'model' key, got: {req}"
+            );
+            assert!(
+                !req.contains("\"name\":"),
+                "Must not use deprecated 'name' key"
+            );
+            let body = concat!(
+                "{\"status\":\"pulling manifest\"}\n",
+                "{\"status\":\"downloading\",\"total\":104857600,\"completed\":52428800}\n",
+                "{\"status\":\"success\"}\n"
+            );
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            sock.write_all(resp.as_bytes()).await.unwrap();
+        });
+
+        execute_streaming_pull(
+            format!("http://{addr}"),
+            "test-pull-ok".to_owned(),
+            "qwen3-coder:30b".to_owned(),
+        )
+        .await;
+        srv.await.unwrap();
+
+        let p = get_pull("test-pull-ok");
+        assert!(!p.pulling);
+        assert_eq!(p.percent, 100);
+        assert_eq!(p.total_mb, 100);
+        assert_eq!(p.completed_mb, 50);
+        assert!(p.error.is_none());
+
+        // Also test Ollama NDJSON error capture
+        let listener2 = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr2 = listener2.local_addr().unwrap();
+        let srv2 = tokio::spawn(async move {
+            let (mut sock, _) = listener2.accept().await.unwrap();
+            let mut buf = vec![0u8; 4096];
+            let _ = sock.read(&mut buf).await;
+            let body = "{\"error\":\"pull model manifest: file does not exist\"}\n";
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            sock.write_all(resp.as_bytes()).await.unwrap();
+        });
+        execute_streaming_pull(
+            format!("http://{addr2}"),
+            "test-pull-err".to_owned(),
+            "bad/model:nope".to_owned(),
+        )
+        .await;
+        srv2.await.unwrap();
+        let pe = get_pull("test-pull-err");
+        assert!(!pe.pulling);
+        assert_eq!(
+            pe.error.as_deref(),
+            Some("pull model manifest: file does not exist")
+        );
+    }
 }

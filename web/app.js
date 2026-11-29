@@ -566,6 +566,17 @@ try {
     return { tpm, avgTps, tokens5h, tokens7d, orgWeeklyLimit, totalInput, totalCached, totalOutput, total: totalInput + totalOutput, cachePct, providers };
   }
 
+  function renderInlineEffortSelect(agent) {
+    if (!agent || !state.token) return "";
+    const cur = state.agentEfforts[agent.id] || "medium";
+    return `<select data-inline-effort="${esc(agent.id)}" class="input" title="Stopnja razmišljanja (Effort)" style="width:auto;min-height:30px;padding:2px 8px;font-size:12px">
+      <option value="low" ${cur === "low" ? "selected" : ""}>⚡ Effort: low</option>
+      <option value="medium" ${cur === "medium" ? "selected" : ""}>⚡ Effort: medium</option>
+      <option value="high" ${cur === "high" ? "selected" : ""}>⚡ Effort: high</option>
+      <option value="max" ${cur === "max" ? "selected" : ""}>⚡ Effort: max</option>
+    </select>`;
+  }
+
   function renderProviderQuotaPills() {
     const m = computeMetrics();
     return Object.values(m.providers).map((p) => {
@@ -686,9 +697,17 @@ try {
       state.vaultsState = vaultsData && Array.isArray(vaultsData.vaults) ? vaultsData : { vaults: [], universal_skill: null };
       state.catalogItems = Array.isArray(catalogData) ? catalogData : [];
       state.agentEfforts = (effortsData && effortsData.efforts) || {};
-      if (state.ollamaRuntime.state === "starting") {
+      const anyPulling = Boolean(
+        (state.localModelsStatus && Array.isArray(state.localModelsStatus.models) && state.localModelsStatus.models.some((m) => m.pulling))
+        || (state.ollamaRuntime && Array.isArray(state.ollamaRuntime.pulls) && state.ollamaRuntime.pulls.some((p) => p.pulling))
+      );
+      const anyDesktopStarting = Boolean(
+        state.desktopContainers && Array.isArray(state.desktopContainers.containers)
+        && state.desktopContainers.containers.some((c) => c.state === "starting")
+      );
+      if (state.ollamaRuntime.state === "starting" || anyPulling || anyDesktopStarting) {
         if (!state.ollamaPollTimer) {
-          state.ollamaPollTimer = setTimeout(() => { state.ollamaPollTimer = null; refreshFromApi(); }, 3000);
+          state.ollamaPollTimer = setTimeout(() => { state.ollamaPollTimer = null; refreshFromApi(); }, 2500);
         }
       } else if (state.ollamaPollTimer) {
         clearTimeout(state.ollamaPollTimer);
@@ -1052,6 +1071,7 @@ try {
             <p class="muted small">${esc(mainAgent ? `${mainAgent.model} · Glavni pogovor` : tr("chatSub"))}</p>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+            ${renderInlineEffortSelect(mainAgent)}
             ${renderProviderQuotaPills()}
             ${mainAgent && mainAgent.hasDashboard ? `<button class="btn primary sm" data-open-agent-dash="${esc(mainAgent.id)}" type="button">${svgIcon("bolt", 14)} Dashboard</button>` : ""}
             <button class="btn sm" data-nav="security" type="button">Nastavi agenta</button>
@@ -1121,6 +1141,7 @@ try {
               <p class="muted small">${esc(selAgent ? selAgent.model : "")}</p>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+              ${renderInlineEffortSelect(selAgent)}
               ${renderProviderQuotaPills()}
               ${selAgent && selAgent.hasDashboard ? `<button class="btn primary sm" data-open-agent-dash="${esc(selAgent.id)}" type="button">${svgIcon("bolt", 14)} Dashboard</button>` : ""}
             </div>
@@ -1617,9 +1638,9 @@ try {
               const lm = state.localModelsStatus && Array.isArray(state.localModelsStatus.models)
                 ? state.localModelsStatus.models.find((x) => x.id === pr.id)
                 : null;
-              const busy = state.localModelBusy === pr.id;
+              const busy = state.localModelBusy === pr.id || Boolean(lm && lm.pulling);
               const badge = lm
-                ? (lm.running ? `<span class="chip t-ok">Teče v VRAM</span>` : lm.installed ? `<span class="chip t-info">Nameščen (spi)</span>` : `<span class="chip t-mute">Ni nameščen</span>`)
+                ? (lm.pulling ? `<span class="chip t-warn">Prenašam ${lm.pull_percent || 0}%</span>` : lm.running ? `<span class="chip t-ok">Teče v VRAM</span>` : lm.installed ? `<span class="chip t-info">Nameščen (spi)</span>` : `<span class="chip t-mute">Ni nameščen</span>`)
                 : `<span class="chip t-info">${esc(pr.quantization)}</span>`;
               const ollamaUp = Boolean((state.localModelsStatus && state.localModelsStatus.reachable) || (state.ollamaRuntime && state.ollamaRuntime.state === "running"));
               const canManage = Boolean(state.token && state.localModelsStatus && state.localModelsStatus.enabled && ollamaUp);
@@ -1631,8 +1652,20 @@ try {
                   </div>
                   <div class="mono muted">${esc(pr.ollama_tag || pr.model)}</div>
                   <div class="small muted">${esc(pr.default_origin)} · ${fmtNum(pr.context_window)} ctx${pr.vram_gb_estimate ? ` · ~${pr.vram_gb_estimate} GB VRAM` : ""}</div>
+                  ${lm && lm.pulling ? `
+                    <div style="display:flex;flex-direction:column;gap:4px">
+                      <div style="display:flex;justify-content:space-between;font-size:11px" class="muted">
+                        <span>${esc(lm.pull_status || "Prenašam...")}</span>
+                        <span class="mono">${lm.pull_total_mb ? `${lm.pull_completed_mb} / ${lm.pull_total_mb} MB (${lm.pull_percent}%)` : `${lm.pull_percent}%`}</span>
+                      </div>
+                      <div style="height:6px;background:#E8ECF8;border-radius:999px;overflow:hidden">
+                        <div style="height:100%;width:${lm.pull_percent || 1}%;background:var(--brand);transition:width 0.4s ease"></div>
+                      </div>
+                    </div>
+                  ` : ""}
+                  ${lm && lm.pull_error ? `<div class="chip t-bad" style="white-space:normal;font-size:11px">Napaka prenosa: ${esc(lm.pull_error)}</div>` : ""}
                   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">
-                    ${canManage && (!lm || !lm.installed) ? `<button class="btn sm" data-lm-action="install" data-lm-id="${esc(pr.id)}" ${busy ? "disabled" : ""} type="button">${busy ? "Nameščam..." : "Namesti"}</button>` : ""}
+                    ${canManage && (!lm || !lm.installed) ? `<button class="btn sm" data-lm-action="install" data-lm-id="${esc(pr.id)}" ${busy ? "disabled" : ""} type="button">${busy ? `Prenašam ${lm && lm.pull_percent ? `${lm.pull_percent}%` : "..."}` : "Namesti"}</button>` : ""}
                     ${!canManage && state.localModelsStatus && state.localModelsStatus.enabled ? `<span class="muted small">Najprej zgoraj klikni <b>Zaženi lokalni AI strežnik (Ollama)</b> in počakaj, da postane aktiven.</span>` : ""}
                     ${canManage && lm && lm.installed && !lm.running ? `<button class="btn primary sm" data-lm-action="start" data-lm-id="${esc(pr.id)}" ${busy ? "disabled" : ""} type="button">${busy ? "Zaganjam..." : "Zaženi"}</button>` : ""}
                     ${canManage && lm && lm.running ? `<button class="btn sm" data-lm-action="stop" data-lm-id="${esc(pr.id)}" ${busy ? "disabled" : ""} type="button">Ugasni (sprosti VRAM)</button>` : ""}
@@ -1642,6 +1675,27 @@ try {
               `;
             }).join("")}
           </div>
+          ${state.token && state.localModelsStatus && state.localModelsStatus.enabled && ((state.localModelsStatus && state.localModelsStatus.reachable) || (state.ollamaRuntime && state.ollamaRuntime.state === "running")) ? `
+            <form id="ollama-custom-pull-form" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding-top:8px;border-top:1px solid var(--border-soft)">
+              <input id="ollama-custom-tag" class="input mono" style="flex:1;min-width:220px" required placeholder="Prenesi poljuben Ollama model (npr. qwen3:8b, llama3.2:3b, hf.co/...)">
+              <button class="btn sm" type="submit">Prenesi model</button>
+            </form>
+            ${(state.ollamaRuntime && Array.isArray(state.ollamaRuntime.pulls) && state.ollamaRuntime.pulls.filter((p) => !state.presets.some((pr) => pr.id === p.model_tag || pr.ollama_tag === p.model_tag)).length) ? `
+              <div style="display:flex;flex-direction:column;gap:6px">
+                ${state.ollamaRuntime.pulls.filter((p) => !state.presets.some((pr) => pr.id === p.model_tag || pr.ollama_tag === p.model_tag)).map((p) => `
+                  <div class="card" style="padding:10px;background:#fff;display:flex;flex-direction:column;gap:4px">
+                    <div style="display:flex;justify-content:space-between;font-size:12px">
+                      <b class="mono">${esc(p.model_tag)}</b>
+                      <span>${p.error ? `Napaka: ${esc(p.error)}` : `${esc(p.status)} · ${p.percent}%${p.total_mb ? ` (${p.completed_mb}/${p.total_mb} MB)` : ""}`}</span>
+                    </div>
+                    <div style="height:6px;background:#E8ECF8;border-radius:999px;overflow:hidden">
+                      <div style="height:100%;width:${p.percent || 0}%;background:${p.error ? "var(--bad)" : "var(--brand)"}"></div>
+                    </div>
+                  </div>
+                `).join("")}
+              </div>
+            ` : ""}
+          ` : ""}
         </section>
 
         <div class="model-grid">
@@ -1896,10 +1950,17 @@ try {
                   <div class="kv"><span class="muted">RAM</span><b class="num">${esc(c.mem_usage)} (${esc(c.mem_percent)})</b></div>
                   <div class="kv"><span class="muted">Omrežje (I/O)</span><span class="mono">${esc(c.net_io)}</span></div>
                   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">
-                    ${c.state === "running" && c.url ? `<a class="btn primary sm" href="${esc(c.url.replace("://0.0.0.0:", `://${window.location.hostname}:`))}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Odpri namizje (VNC)</a>` : ""}
+                    ${c.state === "running" && c.url ? `<a class="btn primary sm" href="${esc(c.url.replace("://0.0.0.0:", `://${window.location.hostname}:`))}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Odpri namizje (HTTPS VNC)</a>` : ""}
                     ${c.state !== "running" ? `<button class="btn primary sm" data-vm-act="start" data-vm-name="${esc(c.name)}" type="button">Zaženi</button>` : `<button class="btn sm" data-vm-act="stop" data-vm-name="${esc(c.name)}" type="button">Ustavi</button>`}
                     <button class="btn sm" data-vm-act="remove" data-vm-name="${esc(c.name)}" type="button">Izbriši</button>
                   </div>
+                  ${c.state === "running" && c.url ? `<div class="muted small" style="font-size:11px">Ob prvem odprtju potrdi self-signed HTTPS certifikat v brskalniku (Advanced → Proceed).</div>` : ""}
+                  ${c.logs ? `
+                    <details ${c.state === "starting" ? "open" : ""}>
+                      <summary class="muted small" style="cursor:pointer">Logi namizja</summary>
+                      <pre style="margin:6px 0 0;padding:8px;background:#0F172A;color:#E2E8F0;border-radius:8px;font-size:11px;max-height:140px;overflow:auto;white-space:pre-wrap">${esc(c.logs)}</pre>
+                    </details>
+                  ` : ""}
                 </div>
               `).join("")}
             </div>
@@ -2452,7 +2513,20 @@ try {
         }
         box.innerHTML = `
           <div class="kv"><span class="muted">Stanje</span><span class="chip t-info">${esc(conn.state)}</span></div>
-          ${conn.auth_url ? `
+          ${conn.auth_url === "claude-setup-token" ? `
+            <div class="card" style="padding:14px;background:#F9FAFF;display:flex;flex-direction:column;gap:8px">
+              <p style="margin:0;font-size:13px"><b>Prijava v Claude Code (k3s izoliran pod):</b></p>
+              <p class="muted small" style="margin:0">Na svojem računalniku (ali znotraj Botbook virtualnega namizja) zaženi ukaz <code>claude setup-token</code>, se prijavi v brskalniku in prilepi dobljeni žeton (<code>sk-ant-oat01-...</code>) spodaj. Žeton se shrani samo v izolirano mapo tega profila pod <code>/data</code>.</p>
+            </div>
+            <form id="cli-code-form" data-profile-id="${esc(profileId)}" data-conn-id="${esc(conn.id)}" style="display:flex;flex-direction:column;gap:8px">
+              <label class="eyebrow" for="cli-auth-code">Claude OAuth žeton (sk-ant-oat01-...) ali API ključ (sk-ant-api03-...)</label>
+              <input id="cli-auth-code" class="input mono" type="password" required placeholder="sk-ant-oat01-..." autocomplete="off">
+              <div style="display:flex;gap:8px;justify-content:flex-end">
+                <button class="btn sm" data-cli-cancel="${esc(profileId)}:${esc(conn.id)}" type="button">Prekliči</button>
+                <button class="btn primary sm" type="submit">Shrani in poveži Claude</button>
+              </div>
+            </form>
+          ` : conn.auth_url ? `
             <div class="card" style="padding:14px;background:#F9FAFF;display:flex;flex-direction:column;gap:10px">
               <p style="margin:0;font-size:13px"><b>1. korak:</b> Odpri prijavno stran ponudnika in potrdi prijavo:</p>
               <a class="btn primary" href="${esc(conn.auth_url)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;justify-content:center">Odpri prijavno stran (OAuth)</a>
@@ -3066,7 +3140,25 @@ try {
           method: "POST",
           body: { task_id: taskId, lifetime_seconds: 900 }
         });
-        showToast(`Remote Desktop seja zahtevana (${String(res.data.id).slice(0, 8)})`);
+        const sid = res.data && res.data.id;
+        if (sid) {
+          await apiFetch(`/v1/orgs/${state.orgId}/remote-desktop/sessions/${sid}/approve`, { method: "POST" }).catch(() => {});
+          await apiFetch(`/v1/orgs/${state.orgId}/remote-desktop/sessions/${sid}/control-grants`, {
+            method: "POST",
+            body: { lifetime_seconds: 900 }
+          }).catch(() => {});
+        }
+        const node = state.remoteNodes.find((n) => n.id === nid);
+        const matchVm = node && (state.desktopContainers.containers || []).find(
+          (c) => c.url && (c.name === node.label || c.name === `botbook-desktop-${node.label}`)
+        );
+        if (matchVm && matchVm.url) {
+          const liveUrl = matchVm.url.replace("://0.0.0.0:", `://${window.location.hostname}:`);
+          window.open(liveUrl, "_blank", "noopener,noreferrer");
+          showToast("Remote Desktop seja odobrena — odpiram HTTPS namizje!");
+        } else {
+          showToast(`Remote Desktop seja odobrena (${String(sid || "").slice(0, 8)}). Če namizje še ne teče, ga zaženi zgoraj pod Virtualna namizja.`);
+        }
         await refreshFromApi();
       } catch (err) { showToast(err.message); }
       return;
@@ -3338,6 +3430,20 @@ try {
       } finally {
         if (submitBtn && isMain) submitBtn.disabled = false;
       }
+      return;
+    }
+
+    if (e.target.id === "ollama-custom-pull-form" && state.token && state.orgId) {
+      e.preventDefault();
+      const inp = document.getElementById("ollama-custom-tag");
+      const model = (inp && inp.value || "").trim();
+      if (!model) return;
+      try {
+        await apiFetch(`/v1/orgs/${state.orgId}/local-models/pull`, { method: "POST", body: { model } });
+        if (inp) inp.value = "";
+        showToast(`Prenos modela ${model} se je začel v ozadju!`);
+        await refreshFromApi();
+      } catch (err) { showToast(`Napaka prenosa: ${err.message}`); }
       return;
     }
 
@@ -3722,6 +3828,20 @@ try {
         });
         showToast("Nastavitve shranjene"); await refreshFromApi();
       } catch (err) { showToast(err.message); }
+    }
+  });
+
+  document.addEventListener("change", async (e) => {
+    const effSel = e.target && e.target.closest ? e.target.closest("[data-inline-effort]") : null;
+    if (effSel && state.token && state.orgId) {
+      const aid = effSel.getAttribute("data-inline-effort");
+      const effort = effSel.value;
+      try {
+        await apiFetch(`/v1/orgs/${state.orgId}/agents/${aid}/effort`, { method: "PUT", body: { effort } });
+        state.agentEfforts[aid] = effort;
+        showToast(`Effort nastavljen na ${effort}`);
+      } catch (err) { showToast(err.message); }
+      return;
     }
   });
 

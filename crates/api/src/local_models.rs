@@ -15,11 +15,29 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct PullProgressView {
+    pub model_tag: String,
+    pub pulling: bool,
+    pub percent: u8,
+    pub status: String,
+    pub completed_mb: u64,
+    pub total_mb: u64,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct OllamaRuntimeStatusView {
     pub state: String,
     pub progress_percent: u8,
     pub message: String,
     pub logs: String,
+    pub pulls: Vec<PullProgressView>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PullCustomModelRequest {
+    pub model: String,
 }
 
 #[derive(Debug, Default, Deserialize, ToSchema)]
@@ -102,12 +120,43 @@ pub(super) async fn runtime_status(
     let st = tokio::task::spawn_blocking(local_models::runtime_status)
         .await
         .map_err(|_| Error::DriverUnavailable)?;
+    let pulls = local_models::active_pulls()
+        .into_iter()
+        .map(|p| PullProgressView {
+            model_tag: p.model_tag,
+            pulling: p.pulling,
+            percent: p.percent,
+            status: p.status,
+            completed_mb: p.completed_mb,
+            total_mb: p.total_mb,
+            error: p.error,
+        })
+        .collect();
     Ok(Json(OllamaRuntimeStatusView {
         state: st.state,
         progress_percent: st.progress_percent,
         message: st.message,
         logs: st.logs,
+        pulls,
     }))
+}
+
+#[utoipa::path(post,path="/v1/orgs/{org}/local-models/pull",params(("org"=Uuid,Path)),request_body=PullCustomModelRequest,responses((status=204),(status=400),(status=401),(status=403),(status=503)),security(("bearer"=[])))]
+pub(super) async fn pull_custom(
+    State(state): State<ApiState>,
+    Path(org): Path<Uuid>,
+    headers: HeaderMap,
+    body: Result<Json<PullCustomModelRequest>, JsonRejection>,
+) -> Result<StatusCode, ApiError> {
+    let Json(body) = body.map_err(|_| Error::InvalidInput)?;
+    let model_tag = body.model.trim().to_owned();
+    let audit_id: String = model_tag.chars().take(64).collect();
+    db(state.store, org, bearer(&headers)?, move |db, actor| {
+        db.record_local_model_action(&actor, &audit_id, "local_model.install")
+    })
+    .await?;
+    local_models::pull_custom(&model_tag).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[utoipa::path(post,path="/v1/orgs/{org}/local-models/runtime/start",params(("org"=Uuid,Path)),request_body=StartRuntimeRequest,responses((status=204),(status=400),(status=401),(status=403),(status=503)),security(("bearer"=[])))]
@@ -149,6 +198,7 @@ pub(super) fn router() -> Router<ApiState> {
     Router::new()
         .route("/v1/orgs/{org}/local-models/status", get(status))
         .route("/v1/orgs/{org}/local-models/runtime", get(runtime_status))
+        .route("/v1/orgs/{org}/local-models/pull", post(pull_custom))
         .route(
             "/v1/orgs/{org}/local-models/runtime/start",
             post(runtime_start),

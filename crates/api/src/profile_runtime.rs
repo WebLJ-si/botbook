@@ -42,7 +42,8 @@ pub(super) async fn capabilities(
         actor.read(false)
     })
     .await?;
-    let available = state.runtime.sandbox_available();
+    let available =
+        state.runtime.sandbox_available() || botbook_drivers::k3s_cli_sandbox::is_available();
     Ok(Json(RuntimeCapabilities {
         api_version: "v1",
         sandbox_available: available,
@@ -114,6 +115,25 @@ pub(super) async fn status(
                 return Ok(view);
             }
             if !runtime.sandbox_available() {
+                if botbook_drivers::k3s_cli_sandbox::is_available()
+                    && matches!(profile.kind, DriverKind::ClaudeCli | DriverKind::CodexCli)
+                {
+                    let paths = db.owned_profile_paths(&actor, id)?;
+                    let logged = botbook_drivers::k3s_cli_sandbox::has_saved_credentials(
+                        profile.kind,
+                        &paths.home,
+                        &paths.config,
+                    );
+                    view.sandbox_available = true;
+                    view.status_source = "k3s_pod_sandbox";
+                    view.logged_in = Some(logged);
+                    view.subscription = Some(logged);
+                    view.execution_available = logged;
+                    if !logged {
+                        view.unavailable_reason = Some("login_required");
+                    }
+                    return Ok(view);
+                }
                 view.unavailable_reason = Some("sandbox_unavailable");
                 return Ok(view);
             }
