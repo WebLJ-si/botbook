@@ -104,6 +104,26 @@ impl OrgStore {
         Ok(())
     }
 
+    pub fn record_online_backup(&mut self, actor: &Principal, filename: &str) -> Result<()> {
+        actor.admin()?;
+        if filename.is_empty() || filename.len() > 128 || filename.contains('/') {
+            return Err(Error::InvalidInput);
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        validate_actor(&tx, actor)?;
+        audit(
+            &tx,
+            &actor.user_id.to_string(),
+            "store.backup_created",
+            filename,
+        )?;
+        tx.commit().map_err(storage)?;
+        Ok(())
+    }
+
     pub fn record_profile_connection(
         &mut self,
         actor: &Principal,

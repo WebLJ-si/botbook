@@ -228,6 +228,13 @@
     worldPanX: 0,
     worldPanY: 0,
     users: [],
+    backups: [],
+    serverMetricsText: "",
+    providerLimits: {
+      claude_cli: { h5: 150000, d7: 1500000, label: "Claude" },
+      codex_cli: { h5: 200000, d7: 2000000, label: "Codex" },
+      antigravity_cli: { h5: 250000, d7: 2500000, label: "Google" }
+    },
     limit5h: Number((typeof localStorage !== "undefined" && localStorage.getItem("botbook_limit_5h")) || 250000),
     limit7d: Number((typeof localStorage !== "undefined" && localStorage.getItem("botbook_limit_7d")) || 2500000),
     dashboardAgentId: null,
@@ -525,7 +532,37 @@ try {
     if (state.orgBudgetUsage && state.orgBudgetUsage.total_tokens) {
       tokens7d = Math.max(tokens7d, Number(state.orgBudgetUsage.total_tokens));
     }
-    return { tpm, avgTps, tokens5h, tokens7d, totalInput, totalCached, totalOutput, total: totalInput + totalOutput, cachePct };
+    const providers = {};
+    for (const [k, cfg] of Object.entries(state.providerLimits)) {
+      let p5h = 0, p7d = 0, reportedQuota = null;
+      for (const a of state.attempts) {
+        if (a.driver_kind !== k) continue;
+        if (typeof a.quota_percent === "number") reportedQuota = a.quota_percent;
+        if (!a.tokens) continue;
+        const s = Number(a.tokens.input || 0) + Number(a.tokens.output || 0);
+        const ts = a.finished_at || a.started_at || now;
+        if (now - ts <= 5 * 3600) p5h += s;
+        if (now - ts <= 7 * 86400) p7d += s;
+      }
+      providers[k] = {
+        key: k,
+        label: cfg.label,
+        h5: p5h,
+        d7: p7d,
+        pct5h: reportedQuota != null ? reportedQuota : Math.min(100, Math.round((p5h / Math.max(1, cfg.h5)) * 100)),
+        pct7d: Math.min(100, Math.round((p7d / Math.max(1, cfg.d7)) * 100)),
+        reportedQuota
+      };
+    }
+    return { tpm, avgTps, tokens5h, tokens7d, totalInput, totalCached, totalOutput, total: totalInput + totalOutput, cachePct, providers };
+  }
+
+  function renderProviderQuotaPills() {
+    const m = computeMetrics();
+    return Object.values(m.providers).map((p) => {
+      const tone = Math.max(p.pct5h, p.pct7d) >= 85 ? "t-bad" : Math.max(p.pct5h, p.pct7d) >= 60 ? "t-warn" : "t-info";
+      return `<span class="chip ${tone}" title="${esc(p.label)} · 5h: ${fmtNum(p.h5)} žet. · 7d: ${fmtNum(p.d7)} žet.">${esc(p.label)} 5h:${p.pct5h}% · 7d:${p.pct7d}%</span>`;
+    }).join("");
   }
 
   function updateHeaderMetrics() {
@@ -571,7 +608,7 @@ try {
         me, profs, agents, taskPage, sessions, presets,
         runtimeCaps, charter, node, depts, rooms, scheds,
         bridges, tg, mail, hooks, rdNodes,
-        tokens, diags, prefs, budget, budgetUsage, planner, ineff, localModStatus, usersList
+        tokens, diags, prefs, budget, budgetUsage, planner, ineff, localModStatus, usersList, backupsList
       ] = await Promise.all([
         apiFetch(`/v1/orgs/${o}/auth/me`).then((r) => r.data),
         safeGet(`/v1/orgs/${o}/profiles`, []),
@@ -598,7 +635,8 @@ try {
         safeGet(`/v1/orgs/${o}/usage/planner`, null),
         safeGet(`/v1/orgs/${o}/inefficiency`, null),
         safeGet(`/v1/orgs/${o}/local-models/status`, null),
-        safeGet(`/v1/orgs/${o}/users`, [])
+        safeGet(`/v1/orgs/${o}/users`, []),
+        safeGet(`/v1/orgs/${o}/backups`, [])
       ]);
 
       if (me && me.organization) {
@@ -632,6 +670,14 @@ try {
       state.inefficiency = ineff;
       state.localModelsStatus = localModStatus;
       state.users = Array.isArray(usersList) ? usersList : [];
+      state.backups = Array.isArray(backupsList) ? backupsList : [];
+      try {
+        const mr = await fetch("/metrics", {
+          headers: { Authorization: `Bearer ${state.token}`, "X-Organization-ID": o },
+          credentials: "omit"
+        });
+        if (mr.ok) state.serverMetricsText = await mr.text();
+      } catch (_) {}
 
       if (Array.isArray(profs)) {
         state.profiles = await Promise.all(profs.map(async (pv) => {
@@ -798,8 +844,7 @@ try {
       {
         title: tr("navSystem"),
         items: [
-          { id: "machines", label: "Mašine & Namizja", icon: "home" },
-          { id: "agent_dashboard", label: "React Dashboardi", icon: "bolt" },
+          { id: "machines", label: "Namizja & Dostop", icon: "home" },
           { id: "profiles", label: tr("profiles"), icon: "key" },
           { id: "security", label: tr("security"), icon: "shield" }
         ]
@@ -953,7 +998,11 @@ try {
             <h2>${esc(mainAgent ? mainAgent.name : tr("chatTitle"))}</h2>
             <p class="muted small">${esc(mainAgent ? `${mainAgent.model} · Glavni pogovor` : tr("chatSub"))}</p>
           </div>
-          <button class="btn sm" data-nav="security" type="button">Nastavi agenta</button>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+            ${renderProviderQuotaPills()}
+            ${mainAgent ? `<button class="btn primary sm" data-open-agent-dash="${esc(mainAgent.id)}" type="button">${svgIcon("bolt", 14)} Dashboard</button>` : ""}
+            <button class="btn sm" data-nav="security" type="button">Nastavi agenta</button>
+          </div>
         </div>
 
         <div id="chat-scroll" class="chat-scroll">
@@ -1016,6 +1065,10 @@ try {
             <div style="min-width:0;margin-right:auto">
               <h2>${esc(selAgent ? selAgent.name : "Chat")}</h2>
               <p class="muted small">${esc(selAgent ? selAgent.model : "")}</p>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+              ${renderProviderQuotaPills()}
+              ${selAgent ? `<button class="btn primary sm" data-open-agent-dash="${esc(selAgent.id)}" type="button">${svgIcon("bolt", 14)} Dashboard</button>` : ""}
             </div>
           </div>
           <div id="chat-scroll" class="chat-scroll">
@@ -1473,6 +1526,27 @@ try {
           <button id="btn-refresh-usage" class="btn sm" type="button">${svgIcon("refresh", 16)} Osveži</button>
         </div>
 
+        <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px">
+          <div>
+            <h2>5h in Tedenski limiti ponudnikov (Claude Code · Codex · Google)</h2>
+            <p class="muted small">Odstotki porabe v 5-urnem in 7-dnevnem drsečem oknu na podlagi zabeleženih poskusov (ali poročane kvote ponudnika).</p>
+          </div>
+          <div class="model-grid">
+            ${Object.values(m.providers).map((p) => `
+              <div class="card" style="padding:14px;display:flex;flex-direction:column;gap:8px">
+                <div style="display:flex;justify-content:space-between;align-items:center">
+                  <h3>${esc(p.label)}</h3>
+                  <span class="chip ${Math.max(p.pct5h, p.pct7d) >= 85 ? "t-bad" : Math.max(p.pct5h, p.pct7d) >= 60 ? "t-warn" : "t-ok"}">5h: ${p.pct5h}% · 7d: ${p.pct7d}%</span>
+                </div>
+                <div class="small muted">5h okno: <b class="num">${fmtNum(p.h5)}</b> žetonov</div>
+                <div class="bar-track"><div class="bar-fill ${p.pct5h >= 85 ? "warn" : "ok"}" style="width:${Math.max(2, p.pct5h)}%"></div></div>
+                <div class="small muted">7-dnevno okno: <b class="num">${fmtNum(p.d7)}</b> žetonov</div>
+                <div class="bar-track"><div class="bar-fill ${p.pct7d >= 85 ? "warn" : ""}" style="width:${Math.max(2, p.pct7d)}%"></div></div>
+              </div>
+            `).join("")}
+          </div>
+        </section>
+
         <div class="two-col">
           <section class="card rise" style="padding:18px;display:flex;flex-direction:column;gap:10px">
             <div style="display:flex;justify-content:space-between;align-items:center">
@@ -1616,27 +1690,77 @@ try {
     `;
   }
 
-  // 8B. MACHINES, SANDBOXES & REMOTE DESKTOP
+  // 8B. NAMIZJA, ODDALJEN DOSTOP, STATISTIKE & VARNOSTNE KOPIJE (BACKUPS)
   function viewMachines() {
     const sandboxOk = state.runtimeCaps ? Boolean(state.runtimeCaps.sandbox_available) : false;
     const lm = state.localModelsStatus;
     const lmModels = (lm && Array.isArray(lm.models)) ? lm.models : [];
+    const reqMatch = state.serverMetricsText.match(/botbook_http_requests_total[^\n]*\s+(\d+)/g) || [];
+    const totalHttp = reqMatch.reduce((acc, line) => acc + Number((line.split(/\s+/).pop()) || 0), 0);
     return `
       <div class="page"><div class="page-inner">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
           <div>
-            <h1>Mašine, Sandboxi in Oddaljena namizja</h1>
-            <p class="muted">Upravljanje sandbox izvajalnikov, lokalnih GPU modelov (VRAM) in oddaljenih namizij.</p>
+            <h1>Namizja, Oddaljen dostop, Statistike & Backupi</h1>
+            <p class="muted">Oddaljen dostop v namizja, statistike strežnika, sandbox in SQLite spletne varnostne kopije.</p>
           </div>
-          <button id="btn-new-machine" class="btn primary sm" type="button">${svgIcon("plus", 16)} Dodaj mašino / namizje</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button id="btn-create-backup" class="btn sm" type="button" ${state.token ? "" : "disabled"}>${svgIcon("plus", 15)} Ustvari backup zdaj</button>
+            <button id="btn-new-machine" class="btn primary sm" type="button">${svgIcon("plus", 16)} Dodaj namizje</button>
+          </div>
         </div>
+
+        <div class="kpi-grid">
+          <div class="card kpi-card"><span class="eyebrow">HTTP zahtevki (/metrics)</span><span class="kpi-value">${fmtNum(totalHttp)}</span><span class="kpi-sub">strežnik aktiven</span></div>
+          <div class="card kpi-card"><span class="eyebrow">Agenti & Profili</span><span class="kpi-value">${state.agents.length} / ${state.profiles.length}</span><span class="kpi-sub">${state.departments.length} oddelkov</span></div>
+          <div class="card kpi-card"><span class="eyebrow">Opravila & Seje</span><span class="kpi-value">${state.tasks.length} / ${state.sessions.length}</span><span class="kpi-sub">${state.diagnostics.length} diagnostik</span></div>
+          <div class="card kpi-card"><span class="eyebrow">Varnostne kopije</span><span class="kpi-value">${state.backups.length}</span><span class="kpi-sub">SQLite online backup</span></div>
+        </div>
+
+        <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <h2>Oddaljen dostop v namizja (/remote-desktop/nodes)</h2>
+            <span class="chip t-info">${state.remoteNodes.length} namizij</span>
+          </div>
+          ${state.remoteNodes.length ? `
+            <div class="model-grid">
+              ${state.remoteNodes.map((n) => `
+                <div class="card" style="padding:16px;display:flex;flex-direction:column;gap:8px">
+                  <div style="display:flex;justify-content:space-between;align-items:center">
+                    <h3>${esc(n.label || "Namizje")}</h3>
+                    <span class="chip ${n.state === "approved" ? "t-ok" : "t-mute"}">${esc(n.state || "approved")}</span>
+                  </div>
+                  <div class="mono muted">${esc(n.id)}</div>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
+                    ${n.state === "approved" ? `<button class="btn sm" data-revoke-node="${esc(n.id)}" type="button">Prekliči dostop</button>` : ""}
+                  </div>
+                </div>
+              `).join("")}
+            </div>
+          ` : `<p class="muted small">Ni še dodanih oddaljenih namizij. Klikni <b>+ Dodaj namizje</b> zgoraj za oddaljen dostop (deluje na macOS, Windows in Linux).</p>`}
+        </section>
+
+        <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+            <div>
+              <h2>Varnostne kopije (SQLite Online Backup API)</h2>
+              <p class="muted small">Varno shranjene pod DATA_DIR brez ustavljanja strežnika, z avtomatskim integrity_check.</p>
+            </div>
+            <button id="btn-create-backup-2" class="btn primary sm" type="button" ${state.token ? "" : "disabled"}>Ustvari varnostno kopijo zdaj</button>
+          </div>
+          ${state.backups.length ? state.backups.map((b) => `
+            <div class="kv">
+              <div><b class="mono">${esc(b.filename)}</b><div class="muted small">${b.created_unix ? new Date(b.created_unix * 1000).toLocaleString() : ""}</div></div>
+              <span class="chip t-ok num">${Math.max(1, Math.round((b.size_bytes || 0) / 1024))} KB</span>
+            </div>
+          `).join("") : `<p class="muted small">Še ni ustvarjenih varnostnih kopij. Klikni gumb zgoraj za prvo kopijo.</p>`}
+        </section>
 
         <div class="two-col">
           <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:10px">
             <div style="display:flex;justify-content:space-between;align-items:center"><h2>Linux Sandbox (Landlock + seccomp)</h2><span class="chip ${sandboxOk ? "t-ok" : "t-warn"}">${sandboxOk ? "aktiven" : "zaklenjen"}</span></div>
             <div class="kv"><span class="muted">Stanje</span><span class="mono">${esc(sandboxOk ? "available" : ((state.runtimeCaps && state.runtimeCaps.unavailable_reason) || "sandbox_unavailable"))}</span></div>
             <div class="kv"><span class="muted">Maks. agentov</span><b>${esc(state.runtimeCaps ? state.runtimeCaps.max_agents : 32)}</b></div>
-            <p class="muted small">CLI gonilniki (Claude, Codex, Antigravity) uporabljajo izoliran Linux sandbox. Lokalni Qwen3 modeli (openai_endpoint) delujejo na vseh OS.</p>
           </section>
 
           <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:10px">
@@ -1644,40 +1768,10 @@ try {
               <h2>Lokalni GPU / VRAM strežnik</h2>
               <span class="chip ${lm && lm.reachable ? "t-ok" : "t-mute"}">${lm && lm.reachable ? "dosegljiv" : "izklopljen"}</span>
             </div>
-            <div class="kv"><span class="muted">Naslov</span><span class="mono">${esc((lm && lm.origin) || "BOTBOOK_LOCAL_MODEL_ORIGIN ni nastavljen")}</span></div>
-            <div class="kv"><span class="muted">Samodejni izklop ob neaktivnosti</span><b>${esc((lm && lm.auto_unload_idle) || "5m")}</b></div>
-            ${lmModels.map((m) => `
-              <div class="kv">
-                <span><b>${esc(m.display_name)}</b></span>
-                <span class="chip ${m.running ? "t-ok" : (m.installed ? "t-info" : "t-mute")}">${m.running ? "Teče v VRAM" : (m.installed ? "Nameščen (spi)" : "Ni nameščen")}</span>
-              </div>
-            `).join("")}
-            <div><button class="btn sm" data-nav="profiles" type="button">Upravljaj modele (Namesti / Zaženi / Ugasni)</button></div>
+            <div class="kv"><span class="muted">Samodejni izklop</span><b>${esc((lm && lm.auto_unload_idle) || "5m")}</b></div>
+            ${lmModels.map((m) => `<div class="kv"><span><b>${esc(m.display_name)}</b></span><span class="chip ${m.running ? "t-ok" : (m.installed ? "t-info" : "t-mute")}">${m.running ? "Teče v VRAM" : (m.installed ? "Nameščen (spi)" : "Ni nameščen")}</span></div>`).join("")}
           </section>
         </div>
-
-        <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px">
-          <div style="display:flex;justify-content:space-between;align-items:center">
-            <h2>Oddaljene sandbox mašine & namizja (/remote-desktop/nodes)</h2>
-            <span class="chip t-info">${state.remoteNodes.length} vozlišč</span>
-          </div>
-          ${state.remoteNodes.length ? `
-            <div class="model-grid">
-              ${state.remoteNodes.map((n) => `
-                <div class="card" style="padding:16px;display:flex;flex-direction:column;gap:8px">
-                  <div style="display:flex;justify-content:space-between;align-items:center">
-                    <h3>${esc(n.label || "Mašina")}</h3>
-                    <span class="chip ${n.state === "approved" ? "t-ok" : "t-mute"}">${esc(n.state || "approved")}</span>
-                  </div>
-                  <div class="mono muted">${esc(n.id)}</div>
-                  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
-                    ${n.state === "approved" ? `<button class="btn sm" data-revoke-node="${esc(n.id)}" type="button">Prekliči vozlišče</button>` : ""}
-                  </div>
-                </div>
-              `).join("")}
-            </div>
-          ` : `<p class="muted small">Ni še dodanih oddaljenih mašin. Klikni <b>+ Dodaj mašino / namizje</b> zgoraj za registracijo (deluje na macOS, Windows in Linux).</p>`}
-        </section>
       </div></div>
     `;
   }
@@ -1861,8 +1955,7 @@ try {
       <div class="modal-body">
         <button class="btn" data-nav="overview" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("home", 18)} ${esc(tr("overview"))}</button>
         <button class="btn" data-nav="tasks" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("tasks", 18)} ${esc(tr("tasks"))}</button>
-        <button class="btn" data-nav="machines" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("home", 18)} Mašine & Namizja</button>
-        <button class="btn" data-nav="agent_dashboard" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("bolt", 18)} React Dashboardi</button>
+        <button class="btn" data-nav="machines" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("home", 18)} Namizja & Dostop</button>
         <button class="btn" data-nav="profiles" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("key", 18)} ${esc(tr("profiles"))}</button>
         <button class="btn" data-nav="rooms" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("users", 18)} ${esc(tr("rooms"))}</button>
         <button class="btn" data-nav="integrations" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("link", 18)} ${esc(tr("integrations"))}</button>
@@ -2056,10 +2149,40 @@ try {
     }
     const openDashBtn = e.target.closest("[data-open-agent-dash]");
     if (openDashBtn) {
-      state.dashboardAgentId = openDashBtn.getAttribute("data-open-agent-dash");
-      state.agentDashboardLoadedFor = null;
-      state.view = "agent_dashboard";
-      render();
+      const aid = openDashBtn.getAttribute("data-open-agent-dash");
+      const ag = state.agents.find((a) => a.id === aid) || state.agents[0];
+      if (!ag) return;
+      const doc = (state.token && state.orgId)
+        ? await safeGet(`/v1/orgs/${state.orgId}/agents/${ag.id}/dashboard`, { title: "", enabled: false, code: "" })
+        : { title: "", enabled: false, code: "" };
+      const m = computeMetrics();
+      const payload = {
+        orgName: state.orgName,
+        agent: ag,
+        tpm: m.tpm,
+        tps: ag.tps || m.avgTps,
+        usage5h: m.tokens5h,
+        usage7d: m.tokens7d,
+        providers: m.providers,
+        tasks: state.tasks.filter((t) => t.agent === ag.name)
+      };
+      const srcdoc = buildSandboxedReactHtml((doc && doc.code) || REACT_STARTER_TEMPLATE, payload);
+      const root = document.getElementById("modal-root");
+      root.innerHTML = `
+        <div class="modal-dialog" role="dialog" aria-modal="true" style="width:min(960px,96vw);height:min(82dvh,760px)">
+          <div class="modal-head">
+            <div style="display:flex;align-items:center;gap:10px">
+              <span class="avatar" style="background:${esc(ag.color)};color:#fff;width:32px;height:32px">${esc(ag.name.slice(0, 1))}</span>
+              <div><h2 style="font-size:17px">${esc((doc && doc.title) || `${ag.name} · Dashboard`)}</h2><span class="muted small">${esc(ag.model)}</span></div>
+            </div>
+            <button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button>
+          </div>
+          <div style="flex:1;min-height:0;padding:12px">
+            <iframe class="dash-frame" style="height:100%;min-height:0" sandbox="allow-scripts" srcdoc="${esc(srcdoc)}" title="Dashboard agenta"></iframe>
+          </div>
+        </div>
+      `;
+      root.hidden = false;
       return;
     }
     if (e.target.closest("#btn-dash-template")) {
@@ -2140,6 +2263,15 @@ try {
     const epEditBtn = e.target.closest("[data-edit-endpoint]");
     if (epEditBtn) { openEndpointEditModal(epEditBtn.getAttribute("data-edit-endpoint")); return; }
     if (e.target.closest("#btn-new-dept")) { openNewDeptModal(); return; }
+    if ((e.target.closest("#btn-create-backup") || e.target.closest("#btn-create-backup-2")) && state.token && state.orgId) {
+      try {
+        showToast("Ustvarjam varnostno kopijo (SQLite online backup)...");
+        await apiFetch(`/v1/orgs/${state.orgId}/backups`, { method: "POST" });
+        showToast("Varnostna kopija uspešno ustvarjena!");
+        await refreshFromApi();
+      } catch (err) { showToast(err.message); }
+      return;
+    }
     if (e.target.closest("#btn-new-machine")) { openNewMachineModal(); return; }
     if (e.target.closest("#btn-new-agent")) { openNewAgentModal(); return; }
     if (e.target.closest("#btn-new-task")) { openNewTaskModal(); return; }
