@@ -73,6 +73,37 @@ impl OrgStore {
         Ok(())
     }
 
+    pub fn record_agent_dashboard_update(
+        &mut self,
+        actor: &Principal,
+        agent_id: Uuid,
+    ) -> Result<()> {
+        actor.admin()?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        validate_actor(&tx, actor)?;
+        let exists: i64 = tx
+            .query_row(
+                "SELECT COUNT(*) FROM agents WHERE id=?1",
+                [agent_id.to_string()],
+                |row| row.get(0),
+            )
+            .map_err(storage)?;
+        if exists == 0 {
+            return Err(Error::NotFound);
+        }
+        audit(
+            &tx,
+            &actor.user_id.to_string(),
+            "agent.dashboard_updated",
+            &agent_id.to_string(),
+        )?;
+        tx.commit().map_err(storage)?;
+        Ok(())
+    }
+
     pub fn record_profile_connection(
         &mut self,
         actor: &Principal,

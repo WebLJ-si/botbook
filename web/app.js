@@ -228,6 +228,11 @@
     worldPanX: 0,
     worldPanY: 0,
     users: [],
+    limit5h: Number((typeof localStorage !== "undefined" && localStorage.getItem("botbook_limit_5h")) || 250000),
+    limit7d: Number((typeof localStorage !== "undefined" && localStorage.getItem("botbook_limit_7d")) || 2500000),
+    dashboardAgentId: null,
+    agentDashboardDoc: { title: "", enabled: false, code: "" },
+    agentDashboardLoadedFor: null,
     sessions: [],
     rooms: [],
     roomMessages: [],
@@ -325,6 +330,159 @@
 
   function fmtNum(n) { return Number(n || 0).toLocaleString(state.lang === "sl" ? "sl-SI" : "en-US"); }
 
+  // Safe Markdown renderer for Claude-Code style chat (always escapes HTML first!)
+  function renderMarkdown(raw) {
+    const text = String(raw || "");
+    const parts = text.split(/```([a-zA-Z0-9_-]*)\n?([\s\S]*?)```/g);
+    let html = "";
+    for (let i = 0; i < parts.length; i += 3) {
+      let seg = esc(parts[i] || "");
+      seg = seg.replace(/`([^`\n]+)`/g, '<code class="md-inline">$1</code>');
+      seg = seg.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+      seg = seg.replace(/^### (.+)$/gm, '<div style="font-weight:700;margin:6px 0 2px">$1</div>');
+      seg = seg.replace(/^- (.+)$/gm, '<div style="padding-left:10px">• $1</div>');
+      seg = seg.replace(/\n/g, "<br>");
+      html += seg;
+      if (i + 2 < parts.length) {
+        const lang = esc(parts[i + 1] || "code");
+        const codeRaw = parts[i + 2] || "";
+        const codeEsc = esc(codeRaw);
+        html += `<div class="md-code-wrap"><div class="md-code-head"><span>${lang}</span><button class="copy-mini" data-copy-text="${esc(codeRaw)}" type="button">Kopiraj</button></div><pre><code>${codeEsc}</code></pre></div>`;
+      }
+    }
+    return html;
+  }
+
+  function renderChatMessage(m, fallbackBotName) {
+    const timeStr = m.time || new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    if (m.role === "user") {
+      const read = m.read !== false;
+      return `
+        <div class="msg-user rise">
+          <div class="bubble">
+            <div>${renderMarkdown(m.text)}</div>
+            <div class="msg-meta">
+              <span>${esc(timeStr)}</span>
+              <span class="read-mark ${read ? "read" : ""}" title="${read ? "Prebrano in obdelano" : "Poslano"}">${read ? "✓✓ Prebrano" : "✓ Poslano"}</span>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+    const who = m.who || fallbackBotName || "Agent";
+    return `
+      <div class="msg-bot rise">
+        <span class="avatar" style="background:#E6ECFD;color:#2745B8">${esc(who.slice(0, 1))}</span>
+        <div class="bubble">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;margin-bottom:4px">
+            <b>${esc(who)}</b>
+            <button class="btn ghost sm" data-copy-text="${esc(m.text)}" type="button" style="min-height:24px;padding:0 6px;font-size:11px">Kopiraj</button>
+          </div>
+          <div>${renderMarkdown(m.text)}</div>
+          <div class="msg-meta">
+            <span>${esc(timeStr)}</span>
+            <span class="read-mark read">✓✓ Dostavljeno</span>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  const REACT_STARTER_TEMPLATE = `function App({ data }) {
+  const [tab, setTab] = React.useState("overview");
+  const e = React.createElement;
+  return e("div", { style: { fontFamily: "Inter, system-ui, sans-serif", padding: "16px", color: "#1C2024" } },
+    e("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px" } },
+      e("div", null,
+        e("h2", { style: { margin: 0, fontSize: "18px" } }, data.agent.name + " · Custom React Dashboard"),
+        e("div", { style: { fontSize: "12px", color: "#5B6472" } }, data.agent.model + " · " + data.orgName)
+      ),
+      e("div", { style: { display: "flex", gap: "6px" } },
+        e("button", { onClick: () => setTab("overview"), style: { padding: "6px 12px", borderRadius: "8px", border: "1px solid #D5D9E1", background: tab === "overview" ? "#3D63DD" : "#fff", color: tab === "overview" ? "#fff" : "#1C2024", cursor: "pointer" } }, "Metrike"),
+        e("button", { onClick: () => setTab("tasks"), style: { padding: "6px 12px", borderRadius: "8px", border: "1px solid #D5D9E1", background: tab === "tasks" ? "#3D63DD" : "#fff", color: tab === "tasks" ? "#fff" : "#1C2024", cursor: "pointer" } }, "Opravila (" + data.tasks.length + ")")
+      )
+    ),
+    tab === "overview"
+      ? e("div", { style: { display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "10px" } },
+          e("div", { style: { padding: "12px", borderRadius: "12px", border: "1px solid #E3E5EA", background: "#F9FAFF" } },
+            e("div", { style: { fontSize: "11px", color: "#5B6472", textTransform: "uppercase" } }, "TPM"),
+            e("div", { style: { fontSize: "24px", fontWeight: 700, color: "#3D63DD" } }, data.tpm)
+          ),
+          e("div", { style: { padding: "12px", borderRadius: "12px", border: "1px solid #E3E5EA", background: "#F3FBF7" } },
+            e("div", { style: { fontSize: "11px", color: "#5B6472", textTransform: "uppercase" } }, "Hitrost"),
+            e("div", { style: { fontSize: "24px", fontWeight: 700, color: "#14633B" } }, data.tps + " tok/s")
+          ),
+          e("div", { style: { padding: "12px", borderRadius: "12px", border: "1px solid #E3E5EA", background: "#FFFBF5" } },
+            e("div", { style: { fontSize: "11px", color: "#5B6472", textTransform: "uppercase" } }, "5h žetoni"),
+            e("div", { style: { fontSize: "24px", fontWeight: 700, color: "#8F4300" } }, data.usage5h)
+          )
+        )
+      : e("div", { style: { display: "flex", flexDirection: "column", gap: "8px" } },
+          data.tasks.length
+            ? data.tasks.slice(0, 8).map((t) =>
+                e("div", { key: t.id, style: { padding: "10px 12px", borderRadius: "10px", border: "1px solid #E3E5EA", display: "flex", justifyContent: "space-between" } },
+                  e("span", { style: { fontWeight: 600 } }, t.title),
+                  e("span", { style: { fontSize: "12px", color: "#3D63DD" } }, t.state)
+                )
+              )
+            : e("div", { style: { color: "#5B6472", fontSize: "13px" } }, "Ta agent trenutno nima opravil.")
+        )
+  );
+}`;
+
+  function buildSandboxedReactHtml(userCode, payload) {
+    const safeJson = JSON.stringify(payload).replace(/</g, "\\u003c");
+    const safeCode = String(userCode || REACT_STARTER_TEMPLATE).replace(/<\/script/gi, "<\\/script");
+    return `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;background:#fff;font-family:Inter,system-ui,sans-serif}</style></head><body><div id="root"></div><script>
+const __states = []; let __idx = 0; let __rootFn = null;
+const React = {
+  createElement(tag, props, ...children) {
+    if (typeof tag === "function") return tag(Object.assign({}, props, { children }));
+    const el = document.createElement(tag);
+    if (props) {
+      for (const [k, v] of Object.entries(props)) {
+        if (k === "style" && typeof v === "object") Object.assign(el.style, v);
+        else if (k.startsWith("on") && typeof v === "function") el.addEventListener(k.slice(2).toLowerCase(), v);
+        else if (k === "className") el.className = v;
+        else if (k !== "key" && k !== "children" && v != null) el.setAttribute(k, String(v));
+      }
+    }
+    const add = (c) => {
+      if (Array.isArray(c)) c.forEach(add);
+      else if (c instanceof Node) el.appendChild(c);
+      else if (c != null && c !== false) el.appendChild(document.createTextNode(String(c)));
+    };
+    children.forEach(add);
+    return el;
+  },
+  useState(init) {
+    const i = __idx++;
+    if (!(i in __states)) __states[i] = typeof init === "function" ? init() : init;
+    return [__states[i], (val) => { __states[i] = typeof val === "function" ? val(__states[i]) : val; __render(); }];
+  }
+};
+const DATA = ${safeJson};
+function __render() {
+  __idx = 0;
+  const root = document.getElementById("root");
+  root.innerHTML = "";
+  try {
+    const node = __rootFn({ data: DATA });
+    if (node instanceof Node) root.appendChild(node);
+  } catch (err) {
+    root.textContent = "Napaka v React kodi: " + err.message;
+  }
+}
+try {
+  ${safeCode}
+  __rootFn = typeof App === "function" ? App : () => React.createElement("div", { style: { padding: "16px" } }, "Definiraj function App({ data }) { ... }");
+  __render();
+} catch (err) {
+  document.getElementById("root").textContent = "Sintaktična napaka: " + err.message;
+}
+</script></body></html>`;
+  }
+
   function svgIcon(name, size = 20) {
     const d = ICONS[name] || ICONS.bolt;
     return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -341,17 +499,20 @@
 
   function computeMetrics() {
     const now = Math.floor(Date.now() / 1000);
-    let recentTokens = 0, totalInput = 0, totalCached = 0, totalOutput = 0, tpsSum = 0, tpsCount = 0;
+    let recentTokens = 0, tokens5h = 0, tokens7d = 0, totalInput = 0, totalCached = 0, totalOutput = 0, tpsSum = 0, tpsCount = 0;
     for (const a of state.attempts) {
       if (!a.tokens) continue;
       const inp = Number(a.tokens.input || 0);
       const cac = Number(a.tokens.cached_input || 0);
       const out = Number(a.tokens.output || 0);
+      const sum = inp + out;
       totalInput += inp;
       totalCached += cac;
       totalOutput += out;
       const ts = a.finished_at || a.started_at || now;
-      if (now - ts <= 300) recentTokens += inp + out;
+      if (now - ts <= 300) recentTokens += sum;
+      if (now - ts <= 5 * 3600) tokens5h += sum;
+      if (now - ts <= 7 * 86400) tokens7d += sum;
       if (a.finished_at && a.started_at && a.finished_at > a.started_at && out > 0) {
         tpsSum += out / Math.max(1, a.finished_at - a.started_at);
         tpsCount += 1;
@@ -361,7 +522,10 @@
     const tpm = state.token ? Math.round(recentTokens / 5) : Math.max(latestSeriesTpm, Math.round(recentTokens / 5));
     const avgTps = tpsCount > 0 ? Math.round(tpsSum / tpsCount) : 0;
     const cachePct = totalInput > 0 ? Math.round((totalCached / totalInput) * 100) : 0;
-    return { tpm, avgTps, totalInput, totalCached, totalOutput, total: totalInput + totalOutput, cachePct };
+    if (state.orgBudgetUsage && state.orgBudgetUsage.total_tokens) {
+      tokens7d = Math.max(tokens7d, Number(state.orgBudgetUsage.total_tokens));
+    }
+    return { tpm, avgTps, tokens5h, tokens7d, totalInput, totalCached, totalOutput, total: totalInput + totalOutput, cachePct };
   }
 
   function updateHeaderMetrics() {
@@ -634,6 +798,8 @@
       {
         title: tr("navSystem"),
         items: [
+          { id: "machines", label: "Mašine & Namizja", icon: "home" },
+          { id: "agent_dashboard", label: "React Dashboardi", icon: "bolt" },
           { id: "profiles", label: tr("profiles"), icon: "key" },
           { id: "security", label: tr("security"), icon: "shield" }
         ]
@@ -792,17 +958,7 @@
 
         <div id="chat-scroll" class="chat-scroll">
           <div class="chat-feed">
-            ${state.chatMessages.length ? state.chatMessages.map((m) => m.role === "user" ? `
-              <div class="msg-user rise"><div class="bubble">${esc(m.text)}</div></div>
-            ` : `
-              <div class="msg-bot rise">
-                <span class="avatar" style="background:#E6ECFD;color:#2745B8">${esc(mainAgent ? mainAgent.name.slice(0, 1) : "A")}</span>
-                <div class="bubble">
-                  <div style="font-size:12px;font-weight:600;margin-bottom:3px">${esc(mainAgent ? mainAgent.name : m.who)} <span class="muted" style="font-weight:500">· ${esc(m.time)}</span></div>
-                  <div>${esc(m.text)}</div>
-                </div>
-              </div>
-            `).join("") : `<div class="card" style="padding:24px;text-align:center"><p class="muted">Začni pogovor z agentom <b>${esc(mainAgent ? mainAgent.name : "Agent")}</b> spodaj.</p></div>`}
+            ${state.chatMessages.length ? state.chatMessages.map((m) => renderChatMessage(m, mainAgent ? mainAgent.name : "Agent")).join("") : `<div class="card" style="padding:24px;text-align:center"><p class="muted">Začni pogovor z agentom <b>${esc(mainAgent ? mainAgent.name : "Agent")}</b> spodaj.</p></div>`}
           </div>
         </div>
 
@@ -864,17 +1020,7 @@
           </div>
           <div id="chat-scroll" class="chat-scroll">
             <div class="chat-feed">
-              ${state.chatMessages.length ? state.chatMessages.map((m) => m.role === "user" ? `
-                <div class="msg-user rise"><div class="bubble">${esc(m.text)}</div></div>
-              ` : `
-                <div class="msg-bot rise">
-                  <span class="avatar" style="background:#E6ECFD;color:#2745B8">${esc(m.who.slice(0, 1))}</span>
-                  <div class="bubble">
-                    <div style="font-size:12px;font-weight:600;margin-bottom:3px">${esc(m.who)} <span class="muted" style="font-weight:500">· ${esc(m.time)}</span></div>
-                    <div>${esc(m.text)}</div>
-                  </div>
-                </div>
-              `).join("") : `<div class="card" style="padding:20px;text-align:center"><p class="muted">Seja je prazna. Napiši sporočilo spodaj.</p></div>`}
+              ${state.chatMessages.length ? state.chatMessages.map((m) => renderChatMessage(m, selAgent ? selAgent.name : "Agent")).join("") : `<div class="card" style="padding:20px;text-align:center"><p class="muted">Seja je prazna. Napiši sporočilo spodaj.</p></div>`}
             </div>
           </div>
           <div class="chat-composer">
@@ -942,6 +1088,7 @@
             </form>
           ` : ""}
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
+            <button class="btn primary sm" data-open-agent-dash="${esc(ag.id)}" type="button">${svgIcon("bolt", 14)} React Dashboard</button>
             <button id="btn-new-task" class="btn sm" type="button">+ Nova naloga</button>
             <button class="btn sm" data-nav="chat" type="button">Odpri Chat</button>
           </div>
@@ -1048,46 +1195,44 @@
       }
     }
 
+    const runningTask = state.tasks.find((t) => t.state === "running");
+    const lastRoomMsg = state.roomMessages.length ? state.roomMessages[state.roomMessages.length - 1] : null;
+    const isBotsTalking = Boolean(runningTask || lastRoomMsg);
+    const liveTalkTitle = lastRoomMsg
+      ? `${lastRoomMsg.sender_kind || "Agent"} · soba`
+      : (runningTask ? `${runningTask.agent} (${runningTask.model})` : "");
+    const liveTalkText = lastRoomMsg
+      ? String(lastRoomMsg.content || "").slice(0, 140)
+      : (runningTask ? `Obdeluje nalogo: ${runningTask.title}` : "");
+
     return `
       <div class="world-layout">
         <div class="world-main">
           <div class="world-toolbar">
             <div style="margin-right:auto">
               <h1 style="font-size:20px">${esc(tr("worldTitle"))}</h1>
-              <p class="muted small">Avtomatizacije → Oddelki & Agenti → Mašine, Sandboxi & VRAM</p>
+              <p class="muted small">Oddelki, agenti, živa komunikacija (samo ko govorijo) in vstopne točke</p>
             </div>
             <button id="btn-new-dept" class="btn primary sm" type="button">${svgIcon("plus", 15)} Oddelek</button>
             <button id="btn-new-agent" class="btn sm" type="button">${svgIcon("plus", 15)} Agent</button>
-            <button id="btn-new-machine" class="btn sm" type="button">${svgIcon("plus", 15)} Mašina</button>
-            <button id="btn-new-room" class="btn sm" type="button">${svgIcon("plus", 15)} Soba</button>
+            <button class="btn sm" data-nav="machines" type="button">Mašine & Namizja</button>
           </div>
 
           <div id="world-viewport" class="world-viewport">
+            ${isBotsTalking ? `
+              <div class="world-live-banner rise" aria-live="polite">
+                <span class="live-dot ok"></span>
+                <div style="min-width:0;flex:1">
+                  <div style="font-size:12px;font-weight:700">${esc(liveTalkTitle)}</div>
+                  <div class="muted small" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(liveTalkText)}</div>
+                </div>
+                <span class="chip t-ok">V živo</span>
+              </div>
+            ` : ""}
+
             <div id="world-pan-layer" class="world-pan-layer" style="transform:translate(${state.worldPanX}px,${state.worldPanY}px) scale(${state.worldZoom})">
-            <!-- TIER 1: AUTOMATIONS & ROUTINES -->
+            <!-- ORGANIZATION, DEPARTMENTS & AGENTS -->
             <div class="world-tier rise">
-              <div class="world-tier-head">
-                <span class="eyebrow">1 · Avtomatizacije, rutine in vstopne točke</span>
-                <span class="muted small">${activeScheds} aktivnih rutin</span>
-              </div>
-              <div class="world-row">
-                ${automations.map((au) => `
-                  <button class="wcard ${sel === au.key ? "sel" : ""} ${au.active ? "" : "dashed"}" data-world-node="${esc(au.key)}" type="button">
-                    <span class="avatar" style="background:${au.active ? "#E6ECFD" : "#F1F3F7"};color:${au.active ? "#2745B8" : "#5B6472"}">${svgIcon(au.icon, 16)}</span>
-                    <span style="min-width:0;flex:1">
-                      <span style="display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(au.title)}</span>
-                      <span class="muted small" style="display:block">${esc(au.sub)}</span>
-                    </span>
-                    <span class="live-dot ${au.active ? "ok" : ""}" style="${au.active ? "" : "opacity:.25;animation:none"}"></span>
-                  </button>
-                `).join("")}
-              </div>
-            </div>
-
-            <div class="world-flow-connector" aria-hidden="true"><span class="world-flow-dot"></span></div>
-
-            <!-- TIER 2: ORGANIZATION, DEPARTMENTS, ROOMS & AGENTS -->
-            <div class="world-tier rise" style="animation-delay:.06s">
               <div class="org-box ${sel === "org:main" ? "sel" : ""}">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
                   <button class="btn ghost sm" data-world-node="org:main" type="button" style="padding:4px 8px;gap:8px">
@@ -1097,52 +1242,60 @@
                     <span class="chip t-mute">${state.agents.length} agentov</span>
                   </button>
                   <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
-                    <span class="chip t-mute" title="Sobe in sodelovanje nastavljajo agenti samodejno">Sobe urejajo agenti samodejno (${state.rooms.length})</span>
-                    ${state.rooms.slice(0, 3).map((r) => `<button class="chip t-info" data-nav="rooms" type="button" style="border:0"># ${esc(r.name)}</button>`).join("")}
+                    <span class="chip t-mute">Sobe urejajo agenti samodejno (${state.rooms.length})</span>
+                    ${state.rooms.slice(0, 4).map((r) => `<button class="chip t-info" data-nav="rooms" type="button" style="border:0">💬 ${esc(r.name)} ⇄</button>`).join("")}
                   </div>
                 </div>
 
-                <div>
-                  <div class="eyebrow" style="margin-bottom:8px">Oddelki</div>
-                  ${state.departments.length ? `
-                    <div class="world-row">
-                      ${state.departments.map((d) => {
-                        const cnt = Array.isArray(d.agents) ? d.agents.length : 0;
-                        return `
-                          <button class="wcard ${sel === `dept:${d.id}` ? "sel" : ""}" data-world-node="dept:${esc(d.id)}" type="button" style="background:#F8FAFF">
-                            <span class="avatar" style="background:#E6ECFD;color:#2745B8">${svgIcon("users", 16)}</span>
-                            <span style="min-width:0;flex:1">
-                              <span style="display:block;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(d.name)}</span>
-                              <span class="muted small" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(d.description || `${cnt} agentov`)}</span>
-                            </span>
-                            <span class="chip t-info">${cnt}</span>
+                ${state.departments.length ? `
+                  <div class="world-row">
+                    ${state.departments.map((d) => {
+                      const members = Array.isArray(d.agents) ? d.agents : [];
+                      const deptAgents = state.agents.filter((a) => members.includes(a.id));
+                      return `
+                        <div class="dept-folder ${sel === `dept:${d.id}` ? "sel" : ""}">
+                          <button class="btn ghost sm" data-world-node="dept:${esc(d.id)}" type="button" style="justify-content:flex-start;padding:2px 6px;min-height:30px">
+                            <span style="color:#2745B8;font-weight:700">📁 ${esc(d.name)}</span>
+                            <span class="muted small">${members.length}</span>
                           </button>
-                        `;
-                      }).join("")}
-                    </div>
-                  ` : `<div class="muted small" style="padding:6px 2px">Še nimaš oddelkov — klikni <b>+ Oddelek</b> zgoraj, da ga dodaš.</div>`}
-                </div>
+                          <div style="display:flex;flex-direction:column;gap:8px">
+                            ${deptAgents.length ? deptAgents.map((a) => `
+                              <button class="wcard ${sel === `agent:${a.id}` ? "sel" : ""}" data-world-node="agent:${esc(a.id)}" type="button">
+                                <span class="avatar" style="background:${esc(a.color)};color:#fff">${esc(a.name.slice(0, 1))}</span>
+                                <span style="min-width:0;flex:1">
+                                  <span style="display:block;font-weight:700">${esc(a.name)}</span>
+                                  <span class="muted small" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(a.model)}</span>
+                                  <span class="desk-pill ${a.tps ? "green" : ""}">${esc(d.name)}</span>
+                                </span>
+                              </button>
+                            `).join("") : `<span class="muted small" style="padding:4px">Klikni oddelek za dodelitev agentov</span>`}
+                          </div>
+                        </div>
+                      `;
+                    }).join("")}
+                  </div>
+                ` : ""}
 
                 <div>
-                  <div class="eyebrow" style="margin-bottom:6px">Agenti & živa komunikacija</div>
-                  <svg class="comm-svg" viewBox="0 0 600 44" aria-hidden="true">
-                    <path id="comm-p1" d="M 90 36 Q 300 4 510 36" fill="none" stroke="#3D63DD" stroke-width="2" stroke-opacity="0.4" class="flow-line"/>
-                    <path id="comm-p2" d="M 510 36 Q 300 22 90 36" fill="none" stroke="#14633B" stroke-width="1.6" stroke-opacity="0.35" class="flow-line"/>
-                    <circle r="4.5" class="comm-pkt"><animateMotion dur="2.6s" repeatCount="indefinite"><mpath href="#comm-p1"/></animateMotion></circle>
-                    <circle r="4" fill="#14633B"><animateMotion dur="3.2s" repeatCount="indefinite"><mpath href="#comm-p2"/></animateMotion></circle>
-                  </svg>
+                  <div class="eyebrow" style="margin-bottom:6px">Agenti ${isBotsTalking ? "· aktivna komunikacija" : "· mirujejo"}</div>
+                  ${state.agents.length > 1 ? `
+                    <svg class="comm-svg" viewBox="0 0 600 44" aria-hidden="true">
+                      <path id="comm-p1" d="M 90 36 Q 300 4 510 36" fill="none" stroke="#9AA5BC" stroke-width="2" ${isBotsTalking ? 'class="flow-line" stroke="#3D63DD"' : ""}/>
+                      ${isBotsTalking ? `<circle r="4.5" class="comm-pkt"><animateMotion dur="2.2s" repeatCount="indefinite"><mpath href="#comm-p1"/></animateMotion></circle>` : ""}
+                    </svg>
+                  ` : ""}
                   <div class="world-row">
-                    ${state.agents.map((a) => `
+                    ${state.agents.map((a, idx) => `
                       <button class="wcard ${sel === `agent:${a.id}` ? "sel" : ""}" data-world-node="agent:${esc(a.id)}" type="button">
                         <span style="position:relative;display:inline-flex">
-                          <span class="halo" style="border-color:${esc(a.color)}"></span>
+                          ${isBotsTalking ? `<span class="halo" style="border-color:${esc(a.color)}"></span>` : ""}
                           <span class="avatar" style="background:${esc(a.color)};color:#fff">${esc(a.name.slice(0, 1))}</span>
                         </span>
                         <span style="min-width:0;flex:1">
                           <span style="display:block;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(a.name)}</span>
                           <span class="muted small" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(a.model)}</span>
+                          <span class="desk-pill ${idx % 2 === 0 ? "blue" : "green"}">${a.tps ? `${a.tps} tok/s` : esc(a.status)}</span>
                         </span>
-                        <span class="chip ${a.status === "ready" || a.status === "active" ? "t-ok" : "t-warn"}">${a.tps ? `${a.tps} t/s` : esc(a.status)}</span>
                       </button>
                     `).join("")}
                   </div>
@@ -1150,38 +1303,43 @@
               </div>
             </div>
 
-            <div class="world-flow-connector" aria-hidden="true"><span class="world-flow-dot" style="animation-delay:.6s"></span></div>
-
-            <!-- TIER 3: MACHINES, SANDBOXES & LOCAL VRAM -->
-            <div class="world-tier rise" style="animation-delay:.12s">
+            <!-- VSTOPNE TOČKE (AUTOMATIONS & TRIGGERS) -->
+            <div class="world-tier rise" style="animation-delay:.06s">
               <div class="world-tier-head">
-                <span class="eyebrow">3 · Mašine, sandboxi in lokalni GPU / VRAM</span>
+                <span class="eyebrow">Vstopne točke & Avtomatizacije</span>
+                <span class="muted small">${activeScheds} aktivnih rutin</span>
               </div>
               <div class="world-row">
-                ${machines.map((mc) => `
-                  <button class="wcard ${sel === mc.key ? "sel" : ""}" data-world-node="${esc(mc.key)}" type="button">
-                    <span class="avatar" style="background:#F1F3F7;color:#1C2024">${svgIcon(mc.key === "mach:sandbox" ? "shield" : mc.key === "mach:vram" ? "bolt" : "home", 16)}</span>
+                ${automations.map((au) => `
+                  <button class="wcard vstop-card ${au.active ? "active" : ""} ${sel === au.key ? "sel" : ""}" data-world-node="${esc(au.key)}" type="button">
+                    <span class="avatar" style="background:#fff;border:1px solid var(--border);color:#3B4350">${svgIcon(au.icon, 16)}</span>
                     <span style="min-width:0;flex:1">
-                      <span style="display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(mc.title)}</span>
-                      <span class="muted small" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(mc.sub)}</span>
+                      <span style="display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(au.title)}</span>
+                      <span class="muted small" style="display:block">${esc(au.sub)}</span>
                     </span>
-                    <span class="chip ${mc.tone}">${esc(mc.status)}</span>
                   </button>
                 `).join("")}
               </div>
             </div>
             </div>
+
             <div class="world-zoom-bar">
               <button class="btn ghost sm" data-world-zoom="-0.15" type="button" aria-label="Pomanjšaj">−</button>
               <span class="num small" style="min-width:44px;text-align:center;font-weight:700">${Math.round(state.worldZoom * 100)}%</span>
               <button class="btn ghost sm" data-world-zoom="0.15" type="button" aria-label="Povečaj">+</button>
               <button class="btn ghost sm" data-world-zoom="reset" type="button">Prilagodi</button>
             </div>
+
+            <div class="world-legend">
+              <div style="display:flex;align-items:center;gap:8px"><span style="width:22px;border-top:2px solid #9AA5BC"></span>Soba (pogovor agentov)</div>
+              <div style="display:flex;align-items:center;gap:8px"><span style="width:22px;border-top:2px dashed #6B7487"></span>Most med organizacijama</div>
+              <div style="display:flex;align-items:center;gap:8px"><span style="width:8px;height:8px;border-radius:50%;background:var(--primary)"></span>Paketi potujejo samo med aktivnim pogovorom</div>
+            </div>
           </div>
         </div>
 
         <aside class="world-inspector" aria-label="Inspektor izbire">
-          ${inspectorHtml || `<p class="muted">Klikni na katerikoli element (avtomatizacijo, agenta, organizacijo, mašino ali sandbox) za podrobnosti in upravljanje.</p>`}
+          ${inspectorHtml || `<p class="muted">Klikni na katerikoli oddelek, agenta ali avtomatizacijo za podrobnosti.</p>`}
         </aside>
       </div>
     `;
@@ -1302,15 +1460,43 @@
     `;
   }
 
-  // 6. USAGE & TPM
+  // 6. USAGE & TPM + 5H & WEEKLY LIMITS
   function viewUsage() {
     const m = computeMetrics();
+    const pct5h = Math.min(100, Math.round((m.tokens5h / Math.max(1, state.limit5h)) * 100));
+    const pct7d = Math.min(100, Math.round((m.tokens7d / Math.max(1, state.limit7d)) * 100));
     const signals = (state.inefficiency && Array.isArray(state.inefficiency.signals)) ? state.inefficiency.signals : [];
     return `
       <div class="page"><div class="page-inner">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
           <div><h1>${esc(tr("usageTitle"))}</h1><p class="muted">${esc(tr("usageSub"))}</p></div>
           <button id="btn-refresh-usage" class="btn sm" type="button">${svgIcon("refresh", 16)} Osveži</button>
+        </div>
+
+        <div class="two-col">
+          <section class="card rise" style="padding:18px;display:flex;flex-direction:column;gap:10px">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <div><span class="eyebrow">5-urna omejitev (5h okno)</span><h2>${fmtNum(m.tokens5h)} / ${fmtNum(state.limit5h)} žetonov</h2></div>
+              <span class="chip ${pct5h >= 85 ? "t-bad" : pct5h >= 60 ? "t-warn" : "t-ok"}">${pct5h}%</span>
+            </div>
+            <div class="bar-track"><div class="bar-fill ${pct5h >= 85 ? "warn" : "ok"}" style="width:${Math.max(2, pct5h)}%"></div></div>
+            <form id="limits-form" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:4px">
+              <label class="small muted" for="inp-lim-5h">5h limit:</label>
+              <input id="inp-lim-5h" type="number" min="1000" step="10000" class="input num" style="width:140px;min-height:36px;padding:4px 8px" value="${esc(state.limit5h)}">
+              <label class="small muted" for="inp-lim-7d">Tedenski:</label>
+              <input id="inp-lim-7d" type="number" min="10000" step="100000" class="input num" style="width:150px;min-height:36px;padding:4px 8px" value="${esc(state.limit7d)}">
+              <button class="btn sm primary" type="submit">Shrani limite</button>
+            </form>
+          </section>
+
+          <section class="card rise" style="padding:18px;display:flex;flex-direction:column;gap:10px">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <div><span class="eyebrow">Tedenska omejitev (7 dni)</span><h2>${fmtNum(m.tokens7d)} / ${fmtNum(state.limit7d)} žetonov</h2></div>
+              <span class="chip ${pct7d >= 85 ? "t-bad" : pct7d >= 60 ? "t-warn" : "t-ok"}">${pct7d}%</span>
+            </div>
+            <div class="bar-track"><div class="bar-fill ${pct7d >= 85 ? "warn" : ""}" style="width:${Math.max(2, pct7d)}%"></div></div>
+            <p class="muted small">Drseče 7-dnevno okno vseh zabeleženih poskusov v organizaciji.</p>
+          </section>
         </div>
 
         <div class="kpi-grid">
@@ -1424,6 +1610,136 @@
           <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:8px">
             <div style="display:flex;justify-content:space-between;align-items:center"><h2>Oddaljena namizja (/remote-desktop)</h2><span class="chip t-info">${state.remoteNodes.length}</span></div>
             ${state.remoteNodes.length ? state.remoteNodes.map((n) => `<div class="kv"><span>${esc(n.label || n.id)}</span><span class="chip t-mute">${esc(n.state || "node")}</span></div>`).join("") : `<p class="muted small">Ni odobrenih vozlišč namizij.</p>`}
+          </section>
+        </div>
+      </div></div>
+    `;
+  }
+
+  // 8B. MACHINES, SANDBOXES & REMOTE DESKTOP
+  function viewMachines() {
+    const sandboxOk = state.runtimeCaps ? Boolean(state.runtimeCaps.sandbox_available) : false;
+    const lm = state.localModelsStatus;
+    const lmModels = (lm && Array.isArray(lm.models)) ? lm.models : [];
+    return `
+      <div class="page"><div class="page-inner">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+          <div>
+            <h1>Mašine, Sandboxi in Oddaljena namizja</h1>
+            <p class="muted">Upravljanje sandbox izvajalnikov, lokalnih GPU modelov (VRAM) in oddaljenih namizij.</p>
+          </div>
+          <button id="btn-new-machine" class="btn primary sm" type="button">${svgIcon("plus", 16)} Dodaj mašino / namizje</button>
+        </div>
+
+        <div class="two-col">
+          <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:10px">
+            <div style="display:flex;justify-content:space-between;align-items:center"><h2>Linux Sandbox (Landlock + seccomp)</h2><span class="chip ${sandboxOk ? "t-ok" : "t-warn"}">${sandboxOk ? "aktiven" : "zaklenjen"}</span></div>
+            <div class="kv"><span class="muted">Stanje</span><span class="mono">${esc(sandboxOk ? "available" : ((state.runtimeCaps && state.runtimeCaps.unavailable_reason) || "sandbox_unavailable"))}</span></div>
+            <div class="kv"><span class="muted">Maks. agentov</span><b>${esc(state.runtimeCaps ? state.runtimeCaps.max_agents : 32)}</b></div>
+            <p class="muted small">CLI gonilniki (Claude, Codex, Antigravity) uporabljajo izoliran Linux sandbox. Lokalni Qwen3 modeli (openai_endpoint) delujejo na vseh OS.</p>
+          </section>
+
+          <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:10px">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <h2>Lokalni GPU / VRAM strežnik</h2>
+              <span class="chip ${lm && lm.reachable ? "t-ok" : "t-mute"}">${lm && lm.reachable ? "dosegljiv" : "izklopljen"}</span>
+            </div>
+            <div class="kv"><span class="muted">Naslov</span><span class="mono">${esc((lm && lm.origin) || "BOTBOOK_LOCAL_MODEL_ORIGIN ni nastavljen")}</span></div>
+            <div class="kv"><span class="muted">Samodejni izklop ob neaktivnosti</span><b>${esc((lm && lm.auto_unload_idle) || "5m")}</b></div>
+            ${lmModels.map((m) => `
+              <div class="kv">
+                <span><b>${esc(m.display_name)}</b></span>
+                <span class="chip ${m.running ? "t-ok" : (m.installed ? "t-info" : "t-mute")}">${m.running ? "Teče v VRAM" : (m.installed ? "Nameščen (spi)" : "Ni nameščen")}</span>
+              </div>
+            `).join("")}
+            <div><button class="btn sm" data-nav="profiles" type="button">Upravljaj modele (Namesti / Zaženi / Ugasni)</button></div>
+          </section>
+        </div>
+
+        <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <h2>Oddaljene sandbox mašine & namizja (/remote-desktop/nodes)</h2>
+            <span class="chip t-info">${state.remoteNodes.length} vozlišč</span>
+          </div>
+          ${state.remoteNodes.length ? `
+            <div class="model-grid">
+              ${state.remoteNodes.map((n) => `
+                <div class="card" style="padding:16px;display:flex;flex-direction:column;gap:8px">
+                  <div style="display:flex;justify-content:space-between;align-items:center">
+                    <h3>${esc(n.label || "Mašina")}</h3>
+                    <span class="chip ${n.state === "approved" ? "t-ok" : "t-mute"}">${esc(n.state || "approved")}</span>
+                  </div>
+                  <div class="mono muted">${esc(n.id)}</div>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
+                    ${n.state === "approved" ? `<button class="btn sm" data-revoke-node="${esc(n.id)}" type="button">Prekliči vozlišče</button>` : ""}
+                  </div>
+                </div>
+              `).join("")}
+            </div>
+          ` : `<p class="muted small">Ni še dodanih oddaljenih mašin. Klikni <b>+ Dodaj mašino / namizje</b> zgoraj za registracijo (deluje na macOS, Windows in Linux).</p>`}
+        </section>
+      </div></div>
+    `;
+  }
+
+  // 8C. CUSTOM REACT DASHBOARD PER AGENT (Sandboxed null-origin iframe)
+  function viewAgentDashboard() {
+    const ag = state.agents.find((a) => a.id === state.dashboardAgentId) || state.agents[0];
+    if (ag && state.token && state.orgId && state.agentDashboardLoadedFor !== ag.id) {
+      state.agentDashboardLoadedFor = ag.id;
+      safeGet(`/v1/orgs/${state.orgId}/agents/${ag.id}/dashboard`, { title: "", enabled: false, code: "" }).then((doc) => {
+        state.agentDashboardDoc = doc || { title: "", enabled: false, code: "" };
+        if (state.view === "agent_dashboard") render();
+      });
+    }
+    const m = computeMetrics();
+    const agentTasks = ag ? state.tasks.filter((t) => t.agent === ag.name) : [];
+    const code = (state.agentDashboardDoc && state.agentDashboardDoc.code) || REACT_STARTER_TEMPLATE;
+    const payload = {
+      orgName: state.orgName,
+      agent: ag || { id: "none", name: "Agent", model: "mock", status: "active" },
+      tpm: m.tpm,
+      tps: ag && ag.tps ? ag.tps : m.avgTps,
+      usage5h: m.tokens5h,
+      usage7d: m.tokens7d,
+      tasks: agentTasks
+    };
+    const srcdoc = buildSandboxedReactHtml(code, payload);
+
+    return `
+      <div class="page"><div class="page-inner">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+          <div>
+            <h1>Custom React Dashboard agenta</h1>
+            <p class="muted">Vsak agent ima lahko svoj lasten React dashboard v varnem izoliranem peskovniku (sandbox iframe).</p>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <select id="dash-agent-select" class="input" style="width:auto;min-height:38px;padding:4px 10px">
+              ${state.agents.map((a) => `<option value="${esc(a.id)}" ${ag && a.id === ag.id ? "selected" : ""}>${esc(a.name)} (${esc(a.model)})</option>`).join("")}
+            </select>
+            <button id="btn-dash-template" class="btn sm" type="button">Naloži React predlogo</button>
+          </div>
+        </div>
+
+        <div class="dash-split">
+          <section class="card" style="padding:14px;display:flex;flex-direction:column;gap:10px">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <span class="eyebrow">Živi predogled (sandbox="allow-scripts")</span>
+              <span class="chip t-ok">${esc(ag ? ag.name : "Agent")}</span>
+            </div>
+            <iframe class="dash-frame" sandbox="allow-scripts" srcdoc="${esc(srcdoc)}" title="Custom React Dashboard"></iframe>
+          </section>
+
+          <section class="card" style="padding:14px;display:flex;flex-direction:column;gap:10px">
+            <span class="eyebrow">React koda (function App({ data }))</span>
+            <form id="agent-dash-form" data-agent-id="${esc(ag ? ag.id : "")}" style="display:flex;flex-direction:column;gap:10px">
+              <input id="dash-title" class="input" placeholder="Ime dashboarda" value="${esc((state.agentDashboardDoc && state.agentDashboardDoc.title) || (ag ? `${ag.name} Dashboard` : ""))}">
+              <textarea id="dash-code" class="code-editor" spellcheck="false">${esc(code)}</textarea>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button id="btn-dash-preview" class="btn sm" type="button">Osveži predogled</button>
+                <button class="btn primary sm" type="submit" ${state.token ? "" : "disabled"}>Shrani na strežnik</button>
+              </div>
+            </form>
           </section>
         </div>
       </div></div>
@@ -1545,6 +1861,8 @@
       <div class="modal-body">
         <button class="btn" data-nav="overview" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("home", 18)} ${esc(tr("overview"))}</button>
         <button class="btn" data-nav="tasks" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("tasks", 18)} ${esc(tr("tasks"))}</button>
+        <button class="btn" data-nav="machines" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("home", 18)} Mašine & Namizja</button>
+        <button class="btn" data-nav="agent_dashboard" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("bolt", 18)} React Dashboardi</button>
         <button class="btn" data-nav="profiles" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("key", 18)} ${esc(tr("profiles"))}</button>
         <button class="btn" data-nav="rooms" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("users", 18)} ${esc(tr("rooms"))}</button>
         <button class="btn" data-nav="integrations" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("link", 18)} ${esc(tr("integrations"))}</button>
@@ -1706,6 +2024,8 @@
     else if (state.view === "tasks") main.innerHTML = viewTasks();
     else if (state.view === "rooms") main.innerHTML = viewRooms();
     else if (state.view === "integrations") main.innerHTML = viewIntegrations();
+    else if (state.view === "machines") main.innerHTML = viewMachines();
+    else if (state.view === "agent_dashboard") main.innerHTML = viewAgentDashboard();
     else if (state.view === "security") main.innerHTML = viewSecurity();
     else main.innerHTML = viewOverview();
     if (state.view === "chat" || state.view === "main_chat") {
@@ -1726,6 +2046,33 @@
       return;
     }
     if (e.target.closest("[data-close-modal]") || e.target.id === "modal-root") { closeModal(); return; }
+    const copyBtn = e.target.closest("[data-copy-text]");
+    if (copyBtn) {
+      const txt = copyBtn.getAttribute("data-copy-text") || "";
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(() => showToast("Kopirano v odložišče")).catch(() => {});
+      }
+      return;
+    }
+    const openDashBtn = e.target.closest("[data-open-agent-dash]");
+    if (openDashBtn) {
+      state.dashboardAgentId = openDashBtn.getAttribute("data-open-agent-dash");
+      state.agentDashboardLoadedFor = null;
+      state.view = "agent_dashboard";
+      render();
+      return;
+    }
+    if (e.target.closest("#btn-dash-template")) {
+      state.agentDashboardDoc = Object.assign({}, state.agentDashboardDoc, { code: REACT_STARTER_TEMPLATE });
+      render();
+      return;
+    }
+    if (e.target.closest("#btn-dash-preview")) {
+      const el = document.getElementById("dash-code");
+      if (el) state.agentDashboardDoc = Object.assign({}, state.agentDashboardDoc, { code: el.value });
+      render();
+      return;
+    }
     const worldNode = e.target.closest("[data-world-node]");
     if (worldNode) { state.selectedWorldNode = worldNode.getAttribute("data-world-node"); render(); return; }
     const zoomBtn = e.target.closest("[data-world-zoom]");
@@ -1899,6 +2246,11 @@
     if (e.target && e.target.id === "pf-kind") {
       const box = document.getElementById("pf-endpoint-fields");
       if (box) box.style.display = e.target.value === "openai_endpoint" ? "block" : "none";
+    }
+    if (e.target && e.target.id === "dash-agent-select") {
+      state.dashboardAgentId = e.target.value;
+      state.agentDashboardLoadedFor = null;
+      render();
     }
     if (e.target && e.target.id === "main-agent-select") {
       state.mainChatAgentId = e.target.value;
@@ -2170,6 +2522,36 @@
           body: { content }
         });
         showToast("Sporočilo objavljeno"); await refreshFromApi();
+      } catch (err) { showToast(err.message); }
+      return;
+    }
+
+    if (e.target.id === "limits-form") {
+      e.preventDefault();
+      state.limit5h = Math.max(1000, Number(document.getElementById("inp-lim-5h").value || 250000));
+      state.limit7d = Math.max(10000, Number(document.getElementById("inp-lim-7d").value || 2500000));
+      try {
+        localStorage.setItem("botbook_limit_5h", String(state.limit5h));
+        localStorage.setItem("botbook_limit_7d", String(state.limit7d));
+      } catch (_) {}
+      showToast("5h in tedenski limit shranjena");
+      render();
+      return;
+    }
+
+    if (e.target.id === "agent-dash-form" && state.token && state.orgId) {
+      e.preventDefault();
+      const aid = e.target.getAttribute("data-agent-id");
+      const title = document.getElementById("dash-title").value.trim() || "Custom Dashboard";
+      const code = document.getElementById("dash-code").value;
+      try {
+        const res = await apiFetch(`/v1/orgs/${state.orgId}/agents/${aid}/dashboard`, {
+          method: "PUT",
+          body: { title, enabled: true, code }
+        });
+        state.agentDashboardDoc = res.data;
+        showToast("React Dashboard shranjen na strežnik");
+        render();
       } catch (err) { showToast(err.message); }
       return;
     }

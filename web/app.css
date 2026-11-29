@@ -347,6 +347,161 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .quick-chips { max-width: 800px; margin: 0 auto 8px; display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
 .quick-chips::-webkit-scrollbar { display: none; }
 
+/* ADVANCED CLAUDE-CODE CHAT */
+.msg-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--muted);
+  margin-top: 4px;
+}
+.msg-user .msg-meta { justify-content: flex-end; color: rgba(255, 255, 255, .78); }
+.read-mark { font-weight: 700; letter-spacing: -0.05em; }
+.read-mark.read { color: #16A34A; }
+.msg-user .read-mark.read { color: #BBF7D0; }
+.md-code-wrap {
+  margin: 8px 0;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #14181F;
+  color: #D7DEEA;
+  border: 1px solid #262D3B;
+}
+.md-code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 10px;
+  background: #1C222D;
+  font-size: 11px;
+  color: #94A3B8;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.md-code-wrap pre {
+  margin: 0;
+  padding: 10px 12px;
+  overflow-x: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.md-inline {
+  background: rgba(28, 32, 36, .08);
+  padding: 1px 5px;
+  border-radius: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+}
+.msg-user .md-inline { background: rgba(255, 255, 255, .2); }
+.copy-mini {
+  border: 0;
+  background: rgba(255, 255, 255, .1);
+  color: #E2E8F0;
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.copy-mini:hover { background: rgba(255, 255, 255, .2); }
+
+/* SVET REFERENCE VISUALS */
+.dept-folder {
+  border: 1.5px dashed #93A6D6;
+  background: rgba(244, 247, 255, .65);
+  border-radius: 16px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.dept-folder.sel { border-color: var(--primary); background: #EEF3FF; }
+.desk-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #fff;
+  background: #6D28D9;
+}
+.desk-pill.green { background: #0D9488; }
+.desk-pill.amber { background: #B45309; }
+.desk-pill.blue { background: #3D63DD; }
+.world-legend {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  z-index: 15;
+  padding: 10px 12px;
+  background: rgba(255, 255, 255, .95);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow-md);
+  font-size: 11.5px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.world-live-banner {
+  position: absolute;
+  left: 50%;
+  top: 12px;
+  transform: translateX(-50%);
+  z-index: 16;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, .96);
+  border: 1px solid #C9D6FC;
+  box-shadow: var(--shadow-md);
+  max-width: min(560px, calc(100% - 24px));
+}
+.vstop-card {
+  background: repeating-linear-gradient(135deg, #fff, #fff 8px, #F3F4F7 8px, #F3F4F7 16px);
+  border: 1.5px dashed #8A93A6;
+}
+.vstop-card.active {
+  background: #fff;
+  border-style: solid;
+  border-color: #9DB4FF;
+}
+
+/* CUSTOM REACT AGENT DASHBOARD */
+.dash-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: 16px;
+  align-items: stretch;
+}
+.dash-frame {
+  width: 100%;
+  min-height: 440px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: #fff;
+}
+.code-editor {
+  width: 100%;
+  min-height: 360px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.55;
+  background: #14181F;
+  color: #E2E8F0;
+  border: 1px solid #262D3B;
+  border-radius: 14px;
+  padding: 12px;
+  resize: vertical;
+}
+@media (max-width: 960px) {
+  .dash-split { grid-template-columns: 1fr; }
+  .world-legend { display: none; }
+}
+
 /* 3-COLUMN CHAT & SEJE */
 .sessions-layout {
   flex: 1;
