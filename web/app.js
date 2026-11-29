@@ -1657,6 +1657,7 @@ try {
               <p class="muted small">${esc(p.note)}</p>
               ${state.token ? `
                 <div style="display:flex;gap:8px;flex-wrap:wrap">
+                  ${(p.kind === "claude_cli" || p.kind === "codex_cli" || p.kind === "antigravity_cli") ? `<button class="btn primary sm" data-cli-login="${esc(p.id)}" type="button">${svgIcon("key", 14)} Prijavi se / Poveži</button>` : ""}
                   <button class="btn sm" data-check-runtime="${esc(p.id)}" type="button">${svgIcon("refresh", 14)} Preveri stanje</button>
                   ${p.kind === "openai_endpoint" ? `<button class="btn sm" data-edit-endpoint="${esc(p.id)}" type="button">Uredi endpoint</button>` : ""}
                 </div>
@@ -2405,6 +2406,111 @@ try {
     `);
   }
 
+  let cliLoginPollTimer = null;
+  function stopCliLoginPoll() {
+    if (cliLoginPollTimer) { clearTimeout(cliLoginPollTimer); cliLoginPollTimer = null; }
+  }
+
+  async function startCliLoginFlow(profileId) {
+    stopCliLoginPoll();
+    const prof = state.profiles.find((p) => p.id === profileId) || { id: profileId, name: "CLI Profil", kind: "claude_cli" };
+    openModal(`
+      <div class="modal-head"><h2>Prijava v ${esc(prof.name)} (${esc(prof.kind)})</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+      <div id="cli-login-body" class="modal-body">
+        <p class="muted">Zaganjam varno prijavno sejo v izoliranem profilu...</p>
+      </div>
+    `);
+    try {
+      const started = await apiFetch(`/v1/orgs/${state.orgId}/profiles/${profileId}/connections`, { method: "POST" });
+      let conn = started.data;
+      const renderConn = () => {
+        const box = document.getElementById("cli-login-body");
+        if (!box) { stopCliLoginPoll(); return; }
+        if (conn.state === "completed") {
+          stopCliLoginPoll();
+          box.innerHTML = `
+            <div class="chip t-ok" style="padding:10px 14px;font-size:14px">✓ Uspešno prijavljeno v ${esc(prof.name)}!</div>
+            <p class="muted small">Prijavni žeton je varno shranjen v izolirani mapi profila pod <code>/data</code>.</p>
+            <div class="modal-foot" style="padding:10px 0 0;border-top:0">
+              <button class="btn primary" data-close-modal type="button">Končaj</button>
+            </div>
+          `;
+          refreshFromApi();
+          return;
+        }
+        if (conn.state === "failed" || conn.state === "expired" || conn.state === "cancelled") {
+          stopCliLoginPoll();
+          box.innerHTML = `
+            <div class="chip t-bad" style="white-space:normal">Prijava ni uspela (${esc(conn.state)})${conn.error ? `: ${esc(conn.error)}` : ""}</div>
+            <p class="muted small">Preveri, da je CLI gonilnik na voljo v okolju, in poskusi ponovno.</p>
+            <div class="modal-foot" style="padding:10px 0 0;border-top:0">
+              <button class="btn ghost" data-close-modal type="button">${esc(tr("close"))}</button>
+              <button class="btn primary" data-cli-login="${esc(profileId)}" type="button">Poskusi ponovno</button>
+            </div>
+          `;
+          return;
+        }
+        box.innerHTML = `
+          <div class="kv"><span class="muted">Stanje</span><span class="chip t-info">${esc(conn.state)}</span></div>
+          ${conn.auth_url ? `
+            <div class="card" style="padding:14px;background:#F9FAFF;display:flex;flex-direction:column;gap:10px">
+              <p style="margin:0;font-size:13px"><b>1. korak:</b> Odpri prijavno stran ponudnika in potrdi prijavo:</p>
+              <a class="btn primary" href="${esc(conn.auth_url)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;justify-content:center">Odpri prijavno stran (OAuth)</a>
+              ${conn.user_code ? `
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px;background:#fff;border:1px solid var(--border-soft);border-radius:8px">
+                  <div>
+                    <div class="eyebrow">Koda naprave (Device Code)</div>
+                    <div class="mono" style="font-size:18px;font-weight:700;letter-spacing:2px">${esc(conn.user_code)}</div>
+                  </div>
+                  <button class="btn sm" data-copy-text="${esc(conn.user_code)}" type="button">Kopiraj kodo</button>
+                </div>
+              ` : ""}
+            </div>
+            <form id="cli-code-form" data-profile-id="${esc(profileId)}" data-conn-id="${esc(conn.id)}" style="display:flex;flex-direction:column;gap:8px">
+              <label class="eyebrow" for="cli-auth-code">2. korak (če ponudnik prikaže kodo po prijavi — npr. Claude)</label>
+              <input id="cli-auth-code" class="input mono" placeholder="Prilepi potrditveno kodo sem..." autocomplete="off">
+              <div style="display:flex;gap:8px;justify-content:flex-end">
+                <button class="btn sm" data-cli-cancel="${esc(profileId)}:${esc(conn.id)}" type="button">Prekliči</button>
+                <button class="btn primary sm" type="submit">Pošlji kodo</button>
+              </div>
+            </form>
+          ` : `
+            <p class="muted small">Pripravljam prijavno povezavo (OAuth / Device Code)... Prosim počakaj nekaj sekund.</p>
+            <div style="display:flex;justify-content:flex-end">
+              <button class="btn sm" data-cli-cancel="${esc(profileId)}:${esc(conn.id)}" type="button">Prekliči</button>
+            </div>
+          `}
+        `;
+      };
+      renderConn();
+      const poll = async () => {
+        if (!document.getElementById("cli-login-body")) { stopCliLoginPoll(); return; }
+        try {
+          const next = await apiFetch(`/v1/orgs/${state.orgId}/profiles/${profileId}/connections/${conn.id}`);
+          conn = next.data;
+          renderConn();
+          if (conn.state === "starting" || conn.state === "waiting" || conn.state === "exchanging") {
+            cliLoginPollTimer = setTimeout(poll, 1500);
+          }
+        } catch (_) {
+          cliLoginPollTimer = setTimeout(poll, 2500);
+        }
+      };
+      cliLoginPollTimer = setTimeout(poll, 1200);
+    } catch (err) {
+      const box = document.getElementById("cli-login-body");
+      if (box) {
+        box.innerHTML = `
+          <div class="chip t-bad" style="white-space:normal">Prijave ni bilo mogoče zagnati: ${esc(err.message)}</div>
+          <p class="muted small">Opomba: Claude/Codex CLI prijava zahteva podprto Linux sandbox okolje (user namespaces). Če je v k3s sandbox onemogočen, lahko uporabiš OpenAI / Anthropic API ključ prek <code>openai_endpoint</code> ali lokalni Ollama model.</p>
+          <div class="modal-foot" style="padding:10px 0 0;border-top:0">
+            <button class="btn ghost" data-close-modal type="button">${esc(tr("close"))}</button>
+          </div>
+        `;
+      }
+    }
+  }
+
   function openNewAgentModal() {
     openModal(`
       <div class="modal-head"><h2>${esc(tr("newAgent"))}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
@@ -2540,7 +2646,23 @@ try {
       render();
       return;
     }
-    if (e.target.closest("[data-close-modal]") || e.target.id === "modal-root") { closeModal(); return; }
+    if (e.target.closest("[data-close-modal]") || e.target.id === "modal-root") { stopCliLoginPoll(); closeModal(); return; }
+    const cliLoginBtn = e.target.closest("[data-cli-login]");
+    if (cliLoginBtn && state.token && state.orgId) {
+      startCliLoginFlow(cliLoginBtn.getAttribute("data-cli-login"));
+      return;
+    }
+    const cliCancelBtn = e.target.closest("[data-cli-cancel]");
+    if (cliCancelBtn && state.token && state.orgId) {
+      stopCliLoginPoll();
+      const [pid, cid] = (cliCancelBtn.getAttribute("data-cli-cancel") || "").split(":");
+      if (pid && cid) {
+        apiFetch(`/v1/orgs/${state.orgId}/profiles/${pid}/connections/${cid}`, { method: "DELETE" }).catch(() => {});
+      }
+      closeModal();
+      showToast("Prijava preklicana");
+      return;
+    }
     const copyBtn = e.target.closest("[data-copy-text]");
     if (copyBtn) {
       const txt = copyBtn.getAttribute("data-copy-text") || "";
@@ -3219,6 +3341,22 @@ try {
       return;
     }
 
+    if (e.target.id === "cli-code-form" && state.token && state.orgId) {
+      e.preventDefault();
+      const pid = e.target.getAttribute("data-profile-id");
+      const cid = e.target.getAttribute("data-conn-id");
+      const code = (document.getElementById("cli-auth-code")?.value || "").trim();
+      if (!code) { showToast("Prilepi potrditveno kodo"); return; }
+      try {
+        await apiFetch(`/v1/orgs/${state.orgId}/profiles/${pid}/connections/${cid}/code`, {
+          method: "POST",
+          body: { code }
+        });
+        showToast("Koda poslana — preverjam prijavo...");
+      } catch (err) { showToast(err.message); }
+      return;
+    }
+
     if (e.target.id === "profile-form") {
       e.preventDefault();
       const name = document.getElementById("pf-name").value.trim();
@@ -3227,7 +3365,8 @@ try {
       const model = (document.getElementById("pf-model").value || "").trim();
       if (!name || !state.token || !state.orgId) { showToast("Najprej se prijavi pod Varnost"); return; }
       try {
-        const created = await apiFetch(`/v1/orgs/${state.orgId}/profiles`, { method: "POST", body: { name, kind, subscription_opt_in: false } });
+        const isCli = kind === "claude_cli" || kind === "codex_cli" || kind === "antigravity_cli";
+        const created = await apiFetch(`/v1/orgs/${state.orgId}/profiles`, { method: "POST", body: { name, kind, subscription_opt_in: isCli } });
         const profileId = created.data && created.data.profile ? created.data.profile.id : created.data.id;
         if (kind === "openai_endpoint" && profileId) {
           await apiFetch(`/v1/orgs/${state.orgId}/profiles/${profileId}/endpoint`, {
@@ -3236,6 +3375,9 @@ try {
           });
         }
         closeModal(); showToast("Profil shranjen"); await refreshFromApi();
+        if (isCli && profileId) {
+          startCliLoginFlow(profileId);
+        }
       } catch (err) { showToast(err.message); }
       return;
     }
