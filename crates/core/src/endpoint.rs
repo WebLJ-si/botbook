@@ -40,6 +40,37 @@ pub struct EndpointView {
     pub revision: u64,
 }
 
+/// Curated local OpenAI-compatible model presets for operator-run inference servers
+/// (such as llama.cpp, Ollama, or vLLM bound to loopback).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct LocalModelPreset {
+    pub id: &'static str,
+    pub display_name: &'static str,
+    pub model: &'static str,
+    pub quantization: &'static str,
+    pub default_origin: &'static str,
+    pub context_window: u32,
+}
+
+pub const LOCAL_MODEL_PRESETS: &[LocalModelPreset] = &[
+    LocalModelPreset {
+        id: "qwen3-coder-30b-a3b-q5_k_m",
+        display_name: "Qwen3-Coder-30B-A3B-Instruct (Q5_K_M)",
+        model: "Qwen3-Coder-30B-A3B-Instruct-Q5_K_M",
+        quantization: "Q5_K_M",
+        default_origin: "http://127.0.0.1:8080",
+        context_window: 65_536,
+    },
+    LocalModelPreset {
+        id: "qwen3.6-35b-a3b",
+        display_name: "Qwen3.6-35B-A3B",
+        model: "Qwen3.6-35B-A3B",
+        quantization: "Q5_K_M",
+        default_origin: "http://127.0.0.1:8080",
+        context_window: 65_536,
+    },
+];
+
 /// Pure shared validation; returns an origin with URL normalization, never performs I/O.
 pub fn validate_endpoint(
     origin: &str,
@@ -145,6 +176,32 @@ mod tests {
                 validate_endpoint(origin, "model", EndpointSource::Local, None, false, true)
                     .is_err(),
                 "{origin}"
+            );
+        }
+    }
+    #[test]
+    fn curated_local_model_presets_validate_cleanly() {
+        assert!(LOCAL_MODEL_PRESETS.iter().any(|preset| preset.model
+            == "Qwen3-Coder-30B-A3B-Instruct-Q5_K_M"
+            && preset.quantization == "Q5_K_M"));
+        assert!(
+            LOCAL_MODEL_PRESETS
+                .iter()
+                .any(|preset| preset.model == "Qwen3.6-35B-A3B")
+        );
+        for preset in LOCAL_MODEL_PRESETS {
+            assert!(
+                validate_endpoint(
+                    preset.default_origin,
+                    preset.model,
+                    EndpointSource::Local,
+                    None,
+                    false,
+                    true,
+                )
+                .is_ok(),
+                "{}",
+                preset.id
             );
         }
     }

@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="sl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#F6F6F2">
+  <title>Botbook</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <div id="app" class="app">
+    <!-- TOP HEADER -->
+    <header class="topbar">
+      <button id="btn-nav-toggle" class="btn ghost icon hide-m" type="button" aria-label="Skrči ali razširi meni">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+      </button>
+
+      <div class="brand">
+        <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true">
+          <rect width="32" height="32" rx="9" fill="#3D63DD"/>
+          <circle cx="10" cy="11" r="3.2" fill="#fff"/>
+          <circle cx="22" cy="11" r="3.2" fill="#fff"/>
+          <circle cx="16" cy="22" r="3.2" fill="#fff"/>
+          <path d="M10 11h12M10 11l6 11M22 11l-6 11" stroke="#fff" stroke-width="1.6" fill="none"/>
+        </svg>
+        <span class="brand-name">Botbook</span>
+      </div>
+
+      <div class="divider hide-s"></div>
+
+      <div id="org-pill" class="org-pill hide-s">
+        <span class="org-dot"></span>
+        <span id="org-name">Weblj.si</span>
+        <span id="org-role" class="muted small">primarni strežnik</span>
+      </div>
+
+      <div class="spacer"></div>
+
+      <!-- LIVE TPM PILL -->
+      <button id="btn-tpm-pill" class="tpm-pill" type="button" title="Žetoni na minuto (TPM) in hitrost generiranja">
+        <span class="live-dot"></span>
+        <span class="tpm-val" id="hdr-tpm">0</span>
+        <span class="tpm-unit">TPM</span>
+        <span class="tpm-sep hide-xs">·</span>
+        <span class="tpm-tps hide-xs" id="hdr-tps">0 tok/s</span>
+      </button>
+
+      <button id="btn-anim-toggle" class="btn ghost icon hide-xs" type="button" title="Vklopi ali izklopi animacije" aria-label="Animacije">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg>
+      </button>
+
+      <button id="btn-lang" class="btn ghost small-btn" type="button" title="Jezik / Language">SL</button>
+
+      <button id="btn-auth" class="btn primary auth-btn" type="button">
+        <span class="auth-dot" id="auth-dot"></span>
+        <span id="auth-label">Prijava</span>
+      </button>
+    </header>
+
+    <!-- BODY SHELL -->
+    <div class="shell">
+      <!-- DESKTOP SIDEBAR -->
+      <nav id="sidebar" class="side" aria-label="Glavna navigacija"></nav>
+
+      <!-- MAIN VIEWPORT -->
+      <main id="main" class="main" tabindex="-1"></main>
+    </div>
+
+    <!-- MOBILE BOTTOM NAVIGATION -->
+    <nav id="bottom-nav" class="bottom-nav" aria-label="Mobilna navigacija"></nav>
+
+    <!-- MODAL / SHEET ROOT -->
+    <div id="modal-root" class="modal-backdrop" hidden></div>
+
+    <!-- TOAST -->
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  </div>
+  <script src="/app.js" defer></script>
+</body>
+</html>

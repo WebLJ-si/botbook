@@ -8,7 +8,7 @@ use axum::{
 };
 use botbook_core::{
     Error, Secret, Uuid,
-    endpoint::{EndpointSource, EndpointView},
+    endpoint::{EndpointSource, EndpointView, LOCAL_MODEL_PRESETS, LocalModelPreset},
 };
 use botbook_store::endpoints::EndpointUpdate;
 use serde::Deserialize;
@@ -71,9 +71,24 @@ pub(super) async fn configure(
         .await?,
     ))
 }
+#[utoipa::path(get,path="/v1/orgs/{org}/models/presets",params(("org"=Uuid,Path)),responses((status=200,body=Vec<LocalModelPreset>),(status=401),(status=403)),security(("bearer"=[])))]
+pub(super) async fn presets(
+    State(state): State<ApiState>,
+    Path(org): Path<Uuid>,
+    headers: HeaderMap,
+) -> Result<Json<&'static [LocalModelPreset]>, ApiError> {
+    db(state.store, org, bearer(&headers)?, |_, actor| {
+        actor.read(false)
+    })
+    .await?;
+    Ok(Json(LOCAL_MODEL_PRESETS))
+}
+
 pub(super) fn router() -> Router<ApiState> {
-    Router::new().route(
-        "/v1/orgs/{org}/profiles/{profile}/endpoint",
-        get(endpoint).put(configure),
-    )
+    Router::new()
+        .route("/v1/orgs/{org}/models/presets", get(presets))
+        .route(
+            "/v1/orgs/{org}/profiles/{profile}/endpoint",
+            get(endpoint).put(configure),
+        )
 }

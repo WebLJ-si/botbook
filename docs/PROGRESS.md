@@ -21,7 +21,7 @@ Status vocabulary: DONE only with evidence; PARTIAL; NOT DONE; COULD NOT TEST (e
 - [x] Types, typed errors and role policy (core/auth tests).
 - [x] SQLite migrations, per-organization stores, online backup (four store tests).
 - [x] Argon2id login, persistent throttling, scoped token lifecycle, TOTP MFA/recovery, audit verification (19 tests + core/MFA process smoke).
-- [x] REST, SSE and generated OpenAPI (API integration + actual-process smoke).
+- [x] REST, SSE, generated OpenAPI, and embedded mobile-first animated Web UI (`web/index.html`, `web/app.css`, `web/app.js` served via `crates/api/src/ui.rs` with strict CSP, live TPM/tok/s telemetry, SL/EN i18n, and 1-tap `Qwen3-Coder-30B-A3B-Instruct-Q5_K_M` / `Qwen3.6-35B-A3B` local model presets via `GET /v1/orgs/{org}/models/presets`). Live local GPU inference with Qwen3 GGUF models remains COULD NOT TEST in this environment.
 - [ ] Mock and real constrained Claude/Codex/Antigravity (`antigravity_cli` / `agy`, migration `055`, sandboxed `AGY_CONFIG_DIR`/`HOME`, stream-json decoder, wizard/API/routing integration) invocation implemented with personal profiles/login checks; actual provider-account response/resume/approval/MCP verification and live `agy` CLI execution COULD NOT TEST (`agy` binary not installed in local environment).
 - [x] Linux Landlock ABI6/seccomp helper with fixed self-test: native Linux CI verifies enforcement. Local LinuxKit lacks the kernel feature and correctly fails closed; vendor startup compatibility is tracked separately below.
 - [x] Default-off Telegram channel: encrypted configuration, explicit activation, scoped service identity, durable ingest/outbox, supervised polling/delivery and uncertainty resolution (fake/local transport tests; real account COULD NOT TEST).
