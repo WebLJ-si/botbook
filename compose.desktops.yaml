@@ -1,0 +1,31 @@
+# Optional virtual desktop sandbox overlay (off by default in compose.yaml).
+# Usage:
+#   docker compose -f compose.yaml -f compose.desktops.yaml up -d --build
+#
+# Starts a loopback-only Ubuntu XFCE virtual desktop container with browser-based
+# Remote Desktop (KasmVNC on http://127.0.0.1:3000) and enables desktop container
+# lifecycle & live CPU/RAM analytics in Botbook.
+services:
+  botbook:
+    environment:
+      BOTBOOK_DESKTOP_RUNNER_ENABLED: "1"
+
+  desktop-main:
+    image: lscr.io/linuxserver/webtop:ubuntu-xfce
+    container_name: botbook-desktop-main
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      TZ: Europe/Ljubljana
+    volumes:
+      - botbook-desktop-main:/config
+    cpus: 2
+    mem_limit: 4g
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+volumes:
+  botbook-desktop-main:

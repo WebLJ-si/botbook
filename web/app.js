@@ -251,6 +251,7 @@
     mailRules: [],
     webhooks: [],
     remoteNodes: [],
+    desktopContainers: { enabled: false, docker_reachable: false, containers: [] },
     tokens: [],
     diagnostics: [],
     preferences: { preferred_language: "sl", response_detail: "balanced", revision: 0 },
@@ -555,7 +556,7 @@ try {
         me, profs, agents, taskPage, sessions, presets,
         runtimeCaps, charter, node, depts, rooms, scheds,
         bridges, tg, mail, hooks, rdNodes,
-        tokens, diags, prefs, budget, budgetUsage, planner, ineff, localModStatus, usersList, backupsList, sandboxBindings
+        tokens, diags, prefs, budget, budgetUsage, planner, ineff, localModStatus, usersList, backupsList, sandboxBindings, desktopStatus
       ] = await Promise.all([
         apiFetch(`/v1/orgs/${o}/auth/me`).then((r) => r.data),
         safeGet(`/v1/orgs/${o}/profiles`, []),
@@ -584,7 +585,8 @@ try {
         safeGet(`/v1/orgs/${o}/local-models/status`, null),
         safeGet(`/v1/orgs/${o}/users`, []),
         safeGet(`/v1/orgs/${o}/backups`, []),
-        safeGet(`/v1/orgs/${o}/sandbox-bindings`, { agents: {}, departments: {} })
+        safeGet(`/v1/orgs/${o}/sandbox-bindings`, { agents: {}, departments: {} }),
+        safeGet(`/v1/orgs/${o}/desktop-containers`, { enabled: false, docker_reachable: false, containers: [] })
       ]);
 
       if (me && me.organization) {
@@ -609,6 +611,7 @@ try {
       state.mailRules = Array.isArray(mail) ? mail : [];
       state.webhooks = Array.isArray(hooks) ? hooks : [];
       state.remoteNodes = Array.isArray(rdNodes) ? rdNodes : [];
+      state.desktopContainers = desktopStatus || { enabled: false, docker_reachable: false, containers: [] };
       state.tokens = Array.isArray(tokens) ? tokens : [];
       state.diagnostics = Array.isArray(diags) ? diags : [];
       if (prefs) state.preferences = prefs;
@@ -1710,6 +1713,43 @@ try {
           <div class="card kpi-card"><span class="eyebrow">Varnostne kopije</span><span class="kpi-value">${state.backups.length}</span><span class="kpi-sub">SQLite online backup</span></div>
         </div>
 
+        <!-- VIRTUAL DESKTOP CONTAINERS (DOCKER VMs) -->
+        <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+            <div>
+              <h2>Virtualna namizja v Dockerju (VM + VNC + Analitika)</h2>
+              <p class="muted small">Izolirani Ubuntu XFCE kontejnerji z brskalniškim namizjem (KasmVNC), CPU/RAM/Net analitiko in upravljanjem v živo.</p>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+              <span class="chip ${state.desktopContainers.docker_reachable ? "t-ok" : (state.desktopContainers.enabled ? "t-warn" : "t-mute")}">
+                ${state.desktopContainers.docker_reachable ? "Docker VM runner aktiven" : state.desktopContainers.enabled ? "Docker ni dosegljiv" : "Izklopljeno (BOTBOOK_DESKTOP_RUNNER_ENABLED=1)"}
+              </span>
+              ${state.desktopContainers.enabled ? `<button id="btn-new-desktop-vm" class="btn primary sm" type="button">${svgIcon("plus", 15)} Novo Docker namizje</button>` : ""}
+            </div>
+          </div>
+          ${state.desktopContainers.containers.length ? `
+            <div class="model-grid">
+              ${state.desktopContainers.containers.map((c) => `
+                <div class="card" style="padding:16px;display:flex;flex-direction:column;gap:8px">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                    <h3>🖥 ${esc(c.name.replace(/^botbook-desktop-/, ""))}</h3>
+                    <span class="chip ${c.state === "running" ? "t-ok" : "t-mute"}">${esc(c.state)}</span>
+                  </div>
+                  <div class="small muted">${esc(c.status)}</div>
+                  <div class="kv"><span class="muted">CPU</span><b class="num">${esc(c.cpu_percent)}</b></div>
+                  <div class="kv"><span class="muted">RAM</span><b class="num">${esc(c.mem_usage)} (${esc(c.mem_percent)})</b></div>
+                  <div class="kv"><span class="muted">Omrežje (I/O)</span><span class="mono">${esc(c.net_io)}</span></div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">
+                    ${c.state === "running" && c.url ? `<a class="btn primary sm" href="${esc(c.url)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Odpri namizje (VNC)</a>` : ""}
+                    ${c.state !== "running" ? `<button class="btn primary sm" data-vm-act="start" data-vm-name="${esc(c.name)}" type="button">Zaženi</button>` : `<button class="btn sm" data-vm-act="stop" data-vm-name="${esc(c.name)}" type="button">Ustavi</button>`}
+                    <button class="btn sm" data-vm-act="remove" data-vm-name="${esc(c.name)}" type="button">Izbriši</button>
+                  </div>
+                </div>
+              `).join("")}
+            </div>
+          ` : `<p class="muted small">${state.desktopContainers.enabled ? "Ni še ustvarjenih Docker namizij. Klikni <b>+ Novo Docker namizje</b> zgoraj." : "Zaženi strežnik z <code>BOTBOOK_DESKTOP_RUNNER_ENABLED=1</code> ali <code>docker compose -f compose.yaml -f compose.desktops.yaml up -d</code> za ustvarjanje in nadzor virtualnih namizij."}</p>`}
+        </section>
+
         <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px">
           <div style="display:flex;justify-content:space-between;align-items:center">
             <h2>Virtualna namizja (Sandboxi) & Oddaljen dostop</h2>
@@ -2024,6 +2064,26 @@ try {
     `);
   }
 
+  function openNewDesktopVmModal() {
+    const nextPort = 3001 + (state.desktopContainers.containers.length || 0);
+    openModal(`
+      <div class="modal-head"><h2>Novo virtualno namizje (Docker VM)</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+      <form id="desktop-vm-form" class="modal-body">
+        <div><label class="eyebrow" for="vm-label">Ime namizja</label><input id="vm-label" class="input" required placeholder="npr. razvoj, pisarna, marketing"></div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <div style="flex:1"><label class="eyebrow" for="vm-cpus">CPU jedra</label><input id="vm-cpus" type="number" min="1" max="16" class="input num" value="2"></div>
+          <div style="flex:1"><label class="eyebrow" for="vm-mem">RAM (MB)</label><input id="vm-mem" type="number" min="512" max="32768" step="512" class="input num" value="2048"></div>
+          <div style="flex:1"><label class="eyebrow" for="vm-port">Lokalni port</label><input id="vm-port" type="number" min="1024" max="65535" class="input num" value="${nextPort}"></div>
+        </div>
+        <p class="muted small">Zažene izoliran Ubuntu XFCE kontejner (KasmVNC na 127.0.0.1) in ga samodejno odobri za dodelitev agentom in oddelkom.</p>
+        <div class="modal-foot" style="padding:10px 0 0;border-top:0">
+          <button class="btn ghost" data-close-modal type="button">${esc(tr("close"))}</button>
+          <button class="btn primary" type="submit">Ustvari in zaženi VM</button>
+        </div>
+      </form>
+    `);
+  }
+
   function openNewMachineModal() {
     openModal(`
       <div class="modal-head"><h2>Dodaj mašino / namizje</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
@@ -2291,6 +2351,19 @@ try {
           body: { task_id: taskId, lifetime_seconds: 900 }
         });
         showToast(`Remote Desktop seja zahtevana (${String(res.data.id).slice(0, 8)})`);
+        await refreshFromApi();
+      } catch (err) { showToast(err.message); }
+      return;
+    }
+    if (e.target.closest("#btn-new-desktop-vm")) { openNewDesktopVmModal(); return; }
+    const vmActBtn = e.target.closest("[data-vm-act]");
+    if (vmActBtn && state.token && state.orgId) {
+      const action = vmActBtn.getAttribute("data-vm-act");
+      const name = vmActBtn.getAttribute("data-vm-name");
+      try {
+        showToast(`Izvajam ${action} za ${name}...`);
+        await apiFetch(`/v1/orgs/${state.orgId}/desktop-containers/${name}/${action}`, { method: "POST" });
+        showToast("Končano");
         await refreshFromApi();
       } catch (err) { showToast(err.message); }
       return;
@@ -2616,6 +2689,25 @@ try {
           body: { agents, expected_revision: rev }
         });
         showToast("Člani oddelka shranjeni"); await refreshFromApi();
+      } catch (err) { showToast(err.message); }
+      return;
+    }
+
+    if (e.target.id === "desktop-vm-form" && state.token && state.orgId) {
+      e.preventDefault();
+      const label = document.getElementById("vm-label").value.trim();
+      const cpus = Number(document.getElementById("vm-cpus").value || 2);
+      const memory_mb = Number(document.getElementById("vm-mem").value || 2048);
+      const port = Number(document.getElementById("vm-port").value || 3001);
+      try {
+        showToast("Ustvarjam in zaganjam Docker virtualno namizje...");
+        await apiFetch(`/v1/orgs/${state.orgId}/desktop-containers`, {
+          method: "POST",
+          body: { label, cpus, memory_mb, port }
+        });
+        closeModal();
+        showToast("Virtualno namizje ustvarjeno!");
+        await refreshFromApi();
       } catch (err) { showToast(err.message); }
       return;
     }

@@ -232,8 +232,137 @@ pub(super) async fn set_department_sandbox_node(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct CreateDesktopContainer {
+    label: String,
+    #[serde(default = "default_cpus")]
+    cpus: u8,
+    #[serde(default = "default_mem")]
+    memory_mb: u32,
+    #[serde(default = "default_port")]
+    port: u16,
+}
+fn default_cpus() -> u8 {
+    2
+}
+fn default_mem() -> u32 {
+    2048
+}
+fn default_port() -> u16 {
+    3001
+}
+
+#[derive(serde::Serialize, ToSchema)]
+pub(super) struct DesktopContainerView {
+    name: String,
+    state: String,
+    status: String,
+    cpu_percent: String,
+    mem_usage: String,
+    mem_percent: String,
+    net_io: String,
+    url: Option<String>,
+}
+
+#[derive(serde::Serialize, ToSchema)]
+pub(super) struct DesktopContainersView {
+    enabled: bool,
+    docker_reachable: bool,
+    containers: Vec<DesktopContainerView>,
+}
+
+#[utoipa::path(get,path="/v1/orgs/{org}/desktop-containers",params(("org"=Uuid,Path)),responses((status=200,body=DesktopContainersView),(status=401),(status=403)),security(("bearer"=[])))]
+pub(super) async fn desktop_containers(
+    State(state): State<ApiState>,
+    Path(org): Path<Uuid>,
+    headers: HeaderMap,
+) -> Result<Json<DesktopContainersView>, ApiError> {
+    db(state.store, org, bearer(&headers)?, |_, actor| {
+        actor.read(false)
+    })
+    .await?;
+    let res = tokio::task::spawn_blocking(botbook_drivers::desktop_containers::list)
+        .await
+        .map_err(|_| Error::DriverUnavailable)?;
+    Ok(Json(DesktopContainersView {
+        enabled: res.enabled,
+        docker_reachable: res.docker_reachable,
+        containers: res
+            .containers
+            .into_iter()
+            .map(|c| DesktopContainerView {
+                name: c.name,
+                state: c.state,
+                status: c.status,
+                cpu_percent: c.cpu_percent,
+                mem_usage: c.mem_usage,
+                mem_percent: c.mem_percent,
+                net_io: c.net_io,
+                url: c.url,
+            })
+            .collect(),
+    }))
+}
+
+#[utoipa::path(post,path="/v1/orgs/{org}/desktop-containers",params(("org"=Uuid,Path)),request_body=CreateDesktopContainer,responses((status=201,body=RemoteDesktopNode),(status=400),(status=401),(status=403),(status=503)),security(("bearer"=[])))]
+pub(super) async fn create_desktop_container(
+    State(state): State<ApiState>,
+    Path(org): Path<Uuid>,
+    headers: HeaderMap,
+    body: Result<Json<CreateDesktopContainer>, JsonRejection>,
+) -> Result<(StatusCode, Json<RemoteDesktopNode>), ApiError> {
+    let Json(body) = body.map_err(|_| Error::InvalidInput)?;
+    let label = body.label.trim().to_owned();
+    let label_for_docker = label.clone();
+    let cpus = body.cpus;
+    let mem = body.memory_mb;
+    let port = body.port;
+    let token = bearer(&headers)?;
+    db(state.store.clone(), org, token.clone(), |_, actor| {
+        actor.admin()
+    })
+    .await?;
+    tokio::task::spawn_blocking(move || {
+        botbook_drivers::desktop_containers::create(&label_for_docker, cpus, mem, port)
+    })
+    .await
+    .map_err(|_| Error::DriverUnavailable)??;
+    let node = db(state.store, org, token, move |db, actor| {
+        db.approve_remote_desktop_node(&actor, &label)
+    })
+    .await?;
+    Ok((StatusCode::CREATED, Json(node)))
+}
+
+#[utoipa::path(post,path="/v1/orgs/{org}/desktop-containers/{name}/{action}",params(("org"=Uuid,Path),("name"=String,Path),("action"=String,Path)),responses((status=204),(status=400),(status=401),(status=403),(status=503)),security(("bearer"=[])))]
+pub(super) async fn control_desktop_container(
+    State(state): State<ApiState>,
+    Path((org, name, action)): Path<(Uuid, String, String)>,
+    headers: HeaderMap,
+) -> Result<StatusCode, ApiError> {
+    db(state.store, org, bearer(&headers)?, |_, actor| {
+        actor.admin()
+    })
+    .await?;
+    tokio::task::spawn_blocking(move || {
+        botbook_drivers::desktop_containers::control(&name, &action)
+    })
+    .await
+    .map_err(|_| Error::DriverUnavailable)??;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub(super) fn router() -> Router<ApiState> {
     Router::new()
+        .route(
+            "/v1/orgs/{org}/desktop-containers",
+            get(desktop_containers).post(create_desktop_container),
+        )
+        .route(
+            "/v1/orgs/{org}/desktop-containers/{name}/{action}",
+            post(control_desktop_container),
+        )
         .route("/v1/orgs/{org}/sandbox-bindings", get(sandbox_bindings))
         .route(
             "/v1/orgs/{org}/agents/{agent}/sandbox-node",
