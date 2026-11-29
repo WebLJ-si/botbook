@@ -78,7 +78,7 @@ fn bind_host() -> String {
 }
 
 fn parse_desktop_port(ports: &str) -> Option<String> {
-    // Matches "127.0.0.1:3001->3000/tcp" or "0.0.0.0:3001->3000/tcp"
+    // Matches "127.0.0.1:3001->3001/tcp", "0.0.0.0:3001->3001/tcp", or legacy "->3000/tcp"
     for part in ports.split(',') {
         let trimmed = part.trim();
         let (host, rest) = if let Some(rest) = trimmed.strip_prefix("127.0.0.1:") {
@@ -88,11 +88,16 @@ fn parse_desktop_port(ports: &str) -> Option<String> {
         } else {
             continue;
         };
-        if let Some((host_port, _)) = rest.split_once("->")
+        if let Some((host_port, target)) = rest.split_once("->")
             && host_port.chars().all(|c| c.is_ascii_digit())
             && !host_port.is_empty()
         {
-            return Some(format!("http://{host}:{host_port}"));
+            let scheme = if target.starts_with("3001/") {
+                "https"
+            } else {
+                "http"
+            };
+            return Some(format!("{scheme}://{host}:{host_port}"));
         }
     }
     None
@@ -261,7 +266,7 @@ fn k8s_list() -> DesktopContainersStatus {
                 net_io: "k3s".to_owned(),
                 url: ports_by_name
                     .get(name)
-                    .map(|p| format!("http://0.0.0.0:{p}")),
+                    .map(|p| format!("https://0.0.0.0:{p}")),
             });
         }
     }
@@ -303,7 +308,7 @@ fn k8s_create(name: &str, cpus: u8, memory_mb: u32, port: u16, host_mount: &str)
                     "containers": [{
                         "name": "webtop",
                         "image": DESKTOP_IMAGE,
-                        "ports": [{ "containerPort": 3000 }],
+                        "ports": [{ "containerPort": 3001 }],
                         "env": [
                             { "name": "PUID", "value": puid },
                             { "name": "PGID", "value": pgid },
@@ -349,9 +354,9 @@ fn k8s_create(name: &str, cpus: u8, memory_mb: u32, port: u16, host_mount: &str)
     }
 
     let mut port_spec = json!({
-        "name": "vnc",
-        "port": 3000,
-        "targetPort": 3000,
+        "name": "vnc-https",
+        "port": 3001,
+        "targetPort": 3001,
         "protocol": "TCP"
     });
     if (30000..=32767).contains(&port)
@@ -577,7 +582,7 @@ pub fn create(label: &str, cpus: u8, memory_mb: u32, port: u16) -> Result<String
     }
     let config_volume = format!("{host_mount}:/config");
     let data_volume = format!("{host_mount}:/data");
-    let port_map = format!("{}:{port}:3000", bind_host());
+    let port_map = format!("{}:{port}:3001", bind_host());
     let out = Command::new("docker")
         .args([
             "run",
@@ -649,8 +654,12 @@ mod tests {
         assert!(!valid_container_name("botbook-desktop-"));
         assert!(!valid_container_name("botbook-desktop-a;rm -rf /"));
         assert_eq!(
-            parse_desktop_port("127.0.0.1:3001->3000/tcp"),
-            Some("http://127.0.0.1:3001".into())
+            parse_desktop_port("127.0.0.1:3001->3001/tcp"),
+            Some("https://127.0.0.1:3001".into())
+        );
+        assert_eq!(
+            parse_desktop_port("0.0.0.0:3001->3001/tcp"),
+            Some("https://0.0.0.0:3001".into())
         );
         assert_eq!(
             parse_desktop_port("0.0.0.0:3001->3000/tcp"),

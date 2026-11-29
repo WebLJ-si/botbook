@@ -262,7 +262,7 @@
     runtimeCaps: null,
     localModelsStatus: null,
     localModelBusy: null,
-    useGpu: true,
+    useGpu: false,
     gpuVendor: "nvidia",
     passkeys: [],
     totpEnrollment: null,
@@ -700,7 +700,8 @@ try {
       } catch (_) {}
 
       if (Array.isArray(profs)) {
-        state.profiles = await Promise.all(profs.map(async (pv) => {
+        const realProfs = profs.filter((pv) => ((pv.profile || pv).kind || "") !== "mock");
+        state.profiles = await Promise.all(realProfs.map(async (pv) => {
           const p = pv.profile || pv;
           let model = p.kind;
           let origin = p.kind === "openai_endpoint" ? "http://127.0.0.1:8080" : `sandbox/${p.kind}`;
@@ -1550,7 +1551,7 @@ try {
               const badge = lm
                 ? (lm.running ? `<span class="chip t-ok">Teče v VRAM</span>` : lm.installed ? `<span class="chip t-info">Nameščen (spi)</span>` : `<span class="chip t-mute">Ni nameščen</span>`)
                 : `<span class="chip t-info">${esc(pr.quantization)}</span>`;
-              const canManage = Boolean(state.token && state.localModelsStatus && state.localModelsStatus.enabled);
+              const canManage = Boolean(state.token && state.localModelsStatus && state.localModelsStatus.enabled && state.localModelsStatus.reachable);
               return `
                 <div class="card" style="padding:16px;display:flex;flex-direction:column;gap:8px">
                   <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
@@ -1561,6 +1562,7 @@ try {
                   <div class="small muted">${esc(pr.default_origin)} · ${fmtNum(pr.context_window)} ctx${pr.vram_gb_estimate ? ` · ~${pr.vram_gb_estimate} GB VRAM` : ""}</div>
                   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">
                     ${canManage && (!lm || !lm.installed) ? `<button class="btn sm" data-lm-action="install" data-lm-id="${esc(pr.id)}" ${busy ? "disabled" : ""} type="button">${busy ? "Nameščam..." : "Namesti"}</button>` : ""}
+                    ${!canManage && state.localModelsStatus && state.localModelsStatus.enabled ? `<span class="muted small">Najprej zgoraj klikni <b>Zaženi lokalni AI strežnik (Ollama)</b> in počakaj, da postane aktiven.</span>` : ""}
                     ${canManage && lm && lm.installed && !lm.running ? `<button class="btn primary sm" data-lm-action="start" data-lm-id="${esc(pr.id)}" ${busy ? "disabled" : ""} type="button">${busy ? "Zaganjam..." : "Zaženi"}</button>` : ""}
                     ${canManage && lm && lm.running ? `<button class="btn sm" data-lm-action="stop" data-lm-id="${esc(pr.id)}" ${busy ? "disabled" : ""} type="button">Ugasni (sprosti VRAM)</button>` : ""}
                     <button class="btn primary sm" data-open-profile-modal="${esc(pr.id)}" type="button">${svgIcon("bolt", 15)} ${esc(tr("usePreset"))}</button>
@@ -1822,7 +1824,7 @@ try {
                   <div class="kv"><span class="muted">RAM</span><b class="num">${esc(c.mem_usage)} (${esc(c.mem_percent)})</b></div>
                   <div class="kv"><span class="muted">Omrežje (I/O)</span><span class="mono">${esc(c.net_io)}</span></div>
                   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">
-                    ${c.state === "running" && c.url ? `<a class="btn primary sm" href="${esc(c.url.replace("http://0.0.0.0:", `http://${window.location.hostname}:`))}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Odpri namizje (VNC)</a>` : ""}
+                    ${c.state === "running" && c.url ? `<a class="btn primary sm" href="${esc(c.url.replace("://0.0.0.0:", `://${window.location.hostname}:`))}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Odpri namizje (VNC)</a>` : ""}
                     ${c.state !== "running" ? `<button class="btn primary sm" data-vm-act="start" data-vm-name="${esc(c.name)}" type="button">Zaženi</button>` : `<button class="btn sm" data-vm-act="stop" data-vm-name="${esc(c.name)}" type="button">Ustavi</button>`}
                     <button class="btn sm" data-vm-act="remove" data-vm-name="${esc(c.name)}" type="button">Izbriši</button>
                   </div>
@@ -1908,7 +1910,7 @@ try {
     const code = (state.agentDashboardDoc && state.agentDashboardDoc.code) || REACT_STARTER_TEMPLATE;
     const payload = {
       orgName: state.orgName,
-      agent: ag || { id: "none", name: "Agent", model: "mock", status: "active" },
+      agent: ag || { id: "none", name: "Agent", model: "—", status: "active" },
       tpm: m.tpm,
       tps: ag && ag.tps ? ag.tps : m.avgTps,
       usage5h: m.tokens5h,
@@ -2132,7 +2134,6 @@ try {
             <option value="antigravity_cli">antigravity_cli (Antigravity agy)</option>
             <option value="codex_cli">codex_cli (Codex CLI)</option>
             <option value="claude_cli">claude_cli (Claude CLI)</option>
-            <option value="mock">mock (Testni gonilnik)</option>
           </select>
         </div>
         <div id="pf-endpoint-fields">

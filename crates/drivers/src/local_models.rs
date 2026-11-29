@@ -169,9 +169,19 @@ pub fn start_runtime(use_gpu: bool, gpu_vendor: &str) -> Result<()> {
             .send();
         let dep_ok = match existing {
             Ok(resp) if resp.status().is_success() => http
-                .put(format!("{dep_url}/{OLLAMA_NAME}"))
+                .patch(format!("{dep_url}/{OLLAMA_NAME}"))
                 .bearer_auth(&token)
-                .json(&deployment)
+                .header("content-type", "application/merge-patch+json")
+                .json(&json!({
+                    "spec": {
+                        "replicas": 1,
+                        "template": {
+                            "spec": {
+                                "containers": [container]
+                            }
+                        }
+                    }
+                }))
                 .send()
                 .map(|r| r.status().is_success())
                 .unwrap_or(false),
