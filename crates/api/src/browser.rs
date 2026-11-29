@@ -148,8 +148,99 @@ pub(super) async fn me(
     Ok(([(header::CACHE_CONTROL, "no-store")], Json(identity)).into_response())
 }
 
+#[derive(Serialize, ToSchema)]
+pub struct SetupStatus {
+    pub initialized: bool,
+}
+
+#[derive(serde::Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WebSetupRequest {
+    pub organization: String,
+    pub username: String,
+    #[schema(value_type=String,format=Password,write_only)]
+    pub password: botbook_core::Secret,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct WebSetupResponse {
+    pub organization_id: Uuid,
+    pub token: String,
+}
+
+#[utoipa::path(get,path="/v1/setup/status",responses((status=200,body=SetupStatus)))]
+pub(super) async fn setup_status(State(state): State<ApiState>) -> Json<SetupStatus> {
+    let initialized = state.store.root().join("organization.json").is_file();
+    Json(SetupStatus { initialized })
+}
+
+#[utoipa::path(post,path="/v1/setup/initialize",request_body=WebSetupRequest,responses((status=201,body=WebSetupResponse),(status=400),(status=409),(status=500)))]
+pub(super) async fn setup_initialize(
+    State(state): State<ApiState>,
+    body: std::result::Result<Json<WebSetupRequest>, axum::extract::rejection::JsonRejection>,
+) -> std::result::Result<Response, ApiError> {
+    let Json(body) = body.map_err(|_| Error::InvalidInput)?;
+    let store = state.store.clone();
+    let reservation = store.api_operation()?;
+    let (org, token) =
+        tokio::task::spawn_blocking(move || -> Result<(Uuid, botbook_core::Secret)> {
+            use std::io::Write;
+            let _reservation = reservation;
+            let destination = store.root().join("organization.json");
+            if std::fs::symlink_metadata(&destination).is_ok() {
+                return Err(Error::Conflict);
+            }
+            let (org, token) =
+                store.bootstrap(&body.organization, &body.username, &body.password)?;
+            let bytes = serde_json::to_vec(&org).map_err(|_| Error::Storage)?;
+            let temporary = store.root().join(format!(".organization-{org}.tmp"));
+            let outcome = (|| -> Result<()> {
+                let mut options = std::fs::OpenOptions::new();
+                options.create_new(true).write(true);
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::OpenOptionsExt;
+                    options.mode(0o600);
+                }
+                let mut file = options.open(&temporary).map_err(|_| Error::Storage)?;
+                file.write_all(&bytes).map_err(|_| Error::Storage)?;
+                file.sync_all().map_err(|_| Error::Storage)?;
+                std::fs::hard_link(&temporary, &destination).map_err(|err| {
+                    if err.kind() == std::io::ErrorKind::AlreadyExists {
+                        Error::Conflict
+                    } else {
+                        Error::Storage
+                    }
+                })?;
+                Ok(())
+            })();
+            let _ = std::fs::remove_file(&temporary);
+            outcome?;
+            Ok((org, token))
+        })
+        .await
+        .map_err(|_| Error::Storage)??;
+
+    let mut response = (
+        axum::http::StatusCode::CREATED,
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(WebSetupResponse {
+            organization_id: org,
+            token: token.expose().to_owned(),
+        }),
+    )
+        .into_response();
+    response.headers_mut().insert(
+        HeaderName::from_static("x-organization-id"),
+        HeaderValue::from_str(&org.to_string()).map_err(|_| Error::Storage)?,
+    );
+    Ok(response)
+}
+
 pub(super) fn router() -> Router<ApiState> {
     Router::new()
+        .route("/v1/setup/status", get(setup_status))
+        .route("/v1/setup/initialize", post(setup_initialize))
         .route("/v1/auth/login", post(login))
         .route("/v1/orgs/{org}/auth/me", get(me))
 }

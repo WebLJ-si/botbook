@@ -938,6 +938,13 @@ impl WorkerTaskClaim {
         self.attempt_id
     }
 }
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct UserSummary {
+    pub id: Uuid,
+    pub username: String,
+    pub role: Role,
+}
+
 impl OrgStore {
     pub fn organization(&self, actor: &Principal) -> Result<(Uuid, String)> {
         actor.read(true)?;
@@ -1303,6 +1310,32 @@ impl OrgStore {
         )?;
         tx.commit().map_err(storage)?;
         Ok(token)
+    }
+    pub fn list_users(&mut self, actor: &Principal) -> Result<Vec<UserSummary>> {
+        actor.admin()?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, name, role FROM users ORDER BY name ASC LIMIT 200")
+            .map_err(storage)?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            })
+            .map_err(storage)?;
+        let mut users = Vec::new();
+        for row in rows {
+            let (id, username, role) = row.map_err(storage)?;
+            users.push(UserSummary {
+                id: uuid(id)?,
+                username,
+                role: role.parse()?,
+            });
+        }
+        Ok(users)
     }
     pub fn enqueue(
         &mut self,

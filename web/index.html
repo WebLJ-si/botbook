@@ -32,6 +32,28 @@
 
       <div id="login-error" class="login-error" hidden></div>
 
+      <!-- FIRST-RUN WEB STARTUP WIZARD (shown only when /v1/setup/status -> initialized: false) -->
+      <form id="setup-form" class="login-form" hidden>
+        <div class="chip t-info" style="align-self:flex-start">Prvi zagon · Web nastavitev</div>
+        <div>
+          <label class="eyebrow" for="su-org">Ime organizacije</label>
+          <input id="su-org" class="input" required placeholder="npr. Moja ekipa">
+        </div>
+        <div>
+          <label class="eyebrow" for="su-user">Uporabniško ime lastnika</label>
+          <input id="su-user" class="input" required placeholder="svit">
+        </div>
+        <div>
+          <label class="eyebrow" for="su-pass">Geslo (vsaj 12 znakov)</label>
+          <input id="su-pass" class="input" type="password" minlength="12" required placeholder="••••••••••••">
+        </div>
+        <div>
+          <label class="eyebrow" for="su-pass2">Potrdi geslo</label>
+          <input id="su-pass2" class="input" type="password" minlength="12" required placeholder="••••••••••••">
+        </div>
+        <button id="btn-su-submit" class="btn primary login-submit" type="submit">Ustvari organizacijo in vstopi</button>
+      </form>
+
       <form id="main-login-form" class="login-form">
         <div>
           <label class="eyebrow" for="lg-user" id="lbl-lg-user">Uporabniško ime</label>

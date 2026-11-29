@@ -208,8 +208,9 @@
 
   const state = {
     lang: "sl",
-    view: "overview",
+    view: "main_chat",
     previewMode: false,
+    setupInitialized: true,
     navCollapsed: false,
     noAnim: false,
     token: null,
@@ -219,8 +220,14 @@
     roleLabel: "lastnik · admin",
     presets: DEFAULT_PRESETS.slice(),
     selectedWorldNode: "agent:coder",
+    mainChatAgentId: (typeof localStorage !== "undefined" && localStorage.getItem("botbook_main_agent_id")) || null,
+    selectedSessionAgentId: null,
     activeSessionId: null,
     activeRoomId: null,
+    worldZoom: 1,
+    worldPanX: 0,
+    worldPanY: 0,
+    users: [],
     sessions: [],
     rooms: [],
     roomMessages: [],
@@ -400,7 +407,7 @@
         me, profs, agents, taskPage, sessions, presets,
         runtimeCaps, charter, node, depts, rooms, scheds,
         bridges, tg, mail, hooks, rdNodes,
-        tokens, diags, prefs, budget, budgetUsage, planner, ineff, localModStatus
+        tokens, diags, prefs, budget, budgetUsage, planner, ineff, localModStatus, usersList
       ] = await Promise.all([
         apiFetch(`/v1/orgs/${o}/auth/me`).then((r) => r.data),
         safeGet(`/v1/orgs/${o}/profiles`, []),
@@ -426,7 +433,8 @@
         safeGet(`/v1/orgs/${o}/budgets/organization/usage`, null),
         safeGet(`/v1/orgs/${o}/usage/planner`, null),
         safeGet(`/v1/orgs/${o}/inefficiency`, null),
-        safeGet(`/v1/orgs/${o}/local-models/status`, null)
+        safeGet(`/v1/orgs/${o}/local-models/status`, null),
+        safeGet(`/v1/orgs/${o}/users`, [])
       ]);
 
       if (me && me.organization) {
@@ -459,6 +467,7 @@
       state.planner = planner;
       state.inefficiency = ineff;
       state.localModelsStatus = localModStatus;
+      state.users = Array.isArray(usersList) ? usersList : [];
 
       if (Array.isArray(profs)) {
         state.profiles = await Promise.all(profs.map(async (pv) => {
@@ -607,9 +616,10 @@
       {
         title: tr("navWork"),
         items: [
-          { id: "overview", label: tr("overview"), icon: "home" },
-          { id: "chat", label: tr("chat"), icon: "chat" },
+          { id: "main_chat", label: state.lang === "sl" ? "Glavni chat" : "Main chat", icon: "chat" },
+          { id: "chat", label: tr("chat"), icon: "users" },
           { id: "world", label: tr("world"), icon: "net" },
+          { id: "overview", label: tr("overview"), icon: "home" },
           { id: "tasks", label: tr("tasks"), icon: "tasks", badge: state.tasks.filter((t) => t.state === "awaiting_approval").length },
           { id: "usage", label: tr("usage"), icon: "bars" }
         ]
@@ -647,14 +657,14 @@
 
     const bottom = document.getElementById("bottom-nav");
     const mobileTabs = [
-      { id: "overview", label: tr("overview"), icon: "home" },
-      { id: "chat", label: "Chat", icon: "chat" },
+      { id: "main_chat", label: "Chat", icon: "chat" },
+      { id: "chat", label: "Seje", icon: "users" },
       { id: "world", label: "Svet", icon: "net" },
       { id: "usage", label: "TPM", icon: "bars" },
       { id: "more", label: tr("more"), icon: "more" }
     ];
     bottom.innerHTML = mobileTabs.map((it) => {
-      const active = state.view === it.id || (it.id === "more" && ["tasks", "profiles", "rooms", "integrations", "security"].includes(state.view));
+      const active = state.view === it.id || (it.id === "more" && ["overview", "tasks", "profiles", "rooms", "integrations", "security"].includes(state.view));
       return `<button class="bnav-btn ${active ? "active" : ""}" data-nav="${it.id}" type="button">${svgIcon(it.icon, 20)}<span>${esc(it.label)}</span></button>`;
     }).join("");
   }
@@ -763,25 +773,21 @@
     `;
   }
 
-  // 2. CHAT & SESSIONS
-  function viewChat() {
+  // 2A. GLAVNI CHAT (dedicated page with ONLY the chosen main agent from settings)
+  function viewMainChat() {
+    const mainAgent = state.agents.find((a) => a.id === state.mainChatAgentId) || state.agents[0];
     return `
       <div class="chat-wrap">
         <div class="chat-head">
           <span style="position:relative;display:inline-flex">
-            <span class="halo"></span>
-            <span class="avatar" style="background:#3D63DD;color:#fff;width:40px;height:40px;font-size:16px">M</span>
+            <span class="halo" style="border-color:${esc(mainAgent ? mainAgent.color : "#3D63DD")}"></span>
+            <span class="avatar" style="background:${esc(mainAgent ? mainAgent.color : "#3D63DD")};color:#fff;width:42px;height:42px;font-size:17px">${esc(mainAgent ? mainAgent.name.slice(0, 1) : "M")}</span>
           </span>
           <div style="min-width:0;margin-right:auto">
-            <h2>${esc(tr("chatTitle"))}</h2>
-            <p class="muted small">${esc(tr("chatSub"))}</p>
+            <h2>${esc(mainAgent ? mainAgent.name : tr("chatTitle"))}</h2>
+            <p class="muted small">${esc(mainAgent ? `${mainAgent.model} · Glavni pogovor` : tr("chatSub"))}</p>
           </div>
-          ${state.sessions.length ? `
-            <select id="session-select" class="input" style="width:auto;min-height:36px;padding:4px 10px">
-              ${state.sessions.map((s) => `<option value="${esc(s.id)}" ${s.id === state.activeSessionId ? "selected" : ""}>${esc(s.title)}</option>`).join("")}
-            </select>
-          ` : ""}
-          <button id="btn-new-session" class="btn sm" type="button">${svgIcon("plus", 15)} ${esc(tr("newSession"))}</button>
+          <button class="btn sm" data-nav="security" type="button">Nastavi agenta</button>
         </div>
 
         <div id="chat-scroll" class="chat-scroll">
@@ -790,22 +796,94 @@
               <div class="msg-user rise"><div class="bubble">${esc(m.text)}</div></div>
             ` : `
               <div class="msg-bot rise">
-                <span class="avatar" style="background:#E6ECFD;color:#2745B8">${esc(m.who.slice(0, 1))}</span>
+                <span class="avatar" style="background:#E6ECFD;color:#2745B8">${esc(mainAgent ? mainAgent.name.slice(0, 1) : "A")}</span>
                 <div class="bubble">
-                  <div style="font-size:12px;font-weight:600;margin-bottom:3px">${esc(m.who)} <span class="muted" style="font-weight:500">· ${esc(m.time)}</span></div>
+                  <div style="font-size:12px;font-weight:600;margin-bottom:3px">${esc(mainAgent ? mainAgent.name : m.who)} <span class="muted" style="font-weight:500">· ${esc(m.time)}</span></div>
                   <div>${esc(m.text)}</div>
                 </div>
               </div>
-            `).join("") : `<div class="card" style="padding:20px;text-align:center"><p class="muted">Seja je prazna. Napiši prvo sporočilo spodaj.</p></div>`}
+            `).join("") : `<div class="card" style="padding:24px;text-align:center"><p class="muted">Začni pogovor z agentom <b>${esc(mainAgent ? mainAgent.name : "Agent")}</b> spodaj.</p></div>`}
           </div>
         </div>
 
         <div class="chat-composer">
-          <form id="chat-form" class="composer-box">
+          <form id="chat-form" data-target-agent="${esc(mainAgent ? mainAgent.id : "")}" class="composer-box">
             <textarea id="chat-input" rows="1" placeholder="${esc(tr("chatPlaceholder"))}"></textarea>
             <button class="btn primary icon" type="submit" aria-label="${esc(tr("send"))}" style="border-radius:50%">${svgIcon("send", 18)}</button>
           </form>
         </div>
+      </div>
+    `;
+  }
+
+  // 2B. CHAT & SEJE (3-column: Left = Agents, Middle = Sessions + New Session, Right = Chat)
+  function viewChat() {
+    const selAgentId = state.selectedSessionAgentId || (state.agents[0] ? state.agents[0].id : null);
+    const selAgent = state.agents.find((a) => a.id === selAgentId) || state.agents[0];
+    const agentSessions = state.sessions.filter((s) => !s.agent_id || !selAgent || s.agent_id === selAgent.id);
+    return `
+      <div class="sessions-layout">
+        <!-- LEFT: AGENTS -->
+        <aside class="sess-col" aria-label="Seznam agentov">
+          <div class="sess-col-head">
+            <span class="eyebrow">Agenti</span>
+            <span class="chip t-mute">${state.agents.length}</span>
+          </div>
+          <div class="sess-list">
+            ${state.agents.map((a) => `
+              <button class="sess-item ${selAgent && selAgent.id === a.id ? "active" : ""}" data-sess-agent="${esc(a.id)}" type="button">
+                <span class="avatar" style="background:${esc(a.color)};color:#fff;width:28px;height:28px;font-size:12px">${esc(a.name.slice(0, 1))}</span>
+                <span style="min-width:0;overflow:hidden;text-overflow:ellipsis">${esc(a.name)}</span>
+              </button>
+            `).join("")}
+          </div>
+        </aside>
+
+        <!-- MIDDLE: SESSIONS FOR SELECTED AGENT -->
+        <aside class="sess-col" aria-label="Seje agenta">
+          <div class="sess-col-head">
+            <span class="eyebrow">Seje</span>
+            <button id="btn-new-session" data-for-agent="${esc(selAgent ? selAgent.id : "")}" class="btn primary sm" type="button" style="min-height:30px;padding:0 10px;font-size:12px">${svgIcon("plus", 14)} Nova</button>
+          </div>
+          <div class="sess-list">
+            ${agentSessions.length ? agentSessions.map((s) => `
+              <button class="sess-item ${s.id === state.activeSessionId ? "active" : ""}" data-select-session="${esc(s.id)}" type="button">
+                <span style="min-width:0;overflow:hidden;text-overflow:ellipsis">${esc(s.title)}</span>
+              </button>
+            `).join("") : `<div class="muted small" style="padding:10px">Ni sej. Klikni <b>+ Nova</b> zgoraj.</div>`}
+          </div>
+        </aside>
+
+        <!-- RIGHT: CHAT -->
+        <section class="chat-wrap">
+          <div class="chat-head">
+            <div style="min-width:0;margin-right:auto">
+              <h2>${esc(selAgent ? selAgent.name : "Chat")}</h2>
+              <p class="muted small">${esc(selAgent ? selAgent.model : "")}</p>
+            </div>
+          </div>
+          <div id="chat-scroll" class="chat-scroll">
+            <div class="chat-feed">
+              ${state.chatMessages.length ? state.chatMessages.map((m) => m.role === "user" ? `
+                <div class="msg-user rise"><div class="bubble">${esc(m.text)}</div></div>
+              ` : `
+                <div class="msg-bot rise">
+                  <span class="avatar" style="background:#E6ECFD;color:#2745B8">${esc(m.who.slice(0, 1))}</span>
+                  <div class="bubble">
+                    <div style="font-size:12px;font-weight:600;margin-bottom:3px">${esc(m.who)} <span class="muted" style="font-weight:500">· ${esc(m.time)}</span></div>
+                    <div>${esc(m.text)}</div>
+                  </div>
+                </div>
+              `).join("") : `<div class="card" style="padding:20px;text-align:center"><p class="muted">Seja je prazna. Napiši sporočilo spodaj.</p></div>`}
+            </div>
+          </div>
+          <div class="chat-composer">
+            <form id="chat-form" data-target-agent="${esc(selAgent ? selAgent.id : "")}" class="composer-box">
+              <textarea id="chat-input" rows="1" placeholder="${esc(tr("chatPlaceholder"))}"></textarea>
+              <button class="btn primary icon" type="submit" aria-label="${esc(tr("send"))}" style="border-radius:50%">${svgIcon("send", 18)}</button>
+            </form>
+          </div>
+        </section>
       </div>
     `;
   }
@@ -984,7 +1062,8 @@
             <button id="btn-new-room" class="btn sm" type="button">${svgIcon("plus", 15)} Soba</button>
           </div>
 
-          <div class="world-canvas">
+          <div id="world-viewport" class="world-viewport">
+            <div id="world-pan-layer" class="world-pan-layer" style="transform:translate(${state.worldPanX}px,${state.worldPanY}px) scale(${state.worldZoom})">
             <!-- TIER 1: AUTOMATIONS & ROUTINES -->
             <div class="world-tier rise">
               <div class="world-tier-head">
@@ -1017,8 +1096,9 @@
                     <span class="chip t-info">${state.departments.length} oddelkov</span>
                     <span class="chip t-mute">${state.agents.length} agentov</span>
                   </button>
-                  <div style="display:flex;gap:6px;flex-wrap:wrap">
-                    ${state.rooms.slice(0, 4).map((r) => `<button class="chip t-mute" data-nav="rooms" type="button" style="border:0"># ${esc(r.name)}</button>`).join("")}
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+                    <span class="chip t-mute" title="Sobe in sodelovanje nastavljajo agenti samodejno">Sobe urejajo agenti samodejno (${state.rooms.length})</span>
+                    ${state.rooms.slice(0, 3).map((r) => `<button class="chip t-info" data-nav="rooms" type="button" style="border:0"># ${esc(r.name)}</button>`).join("")}
                   </div>
                 </div>
 
@@ -1044,7 +1124,13 @@
                 </div>
 
                 <div>
-                  <div class="eyebrow" style="margin-bottom:8px">Agenti</div>
+                  <div class="eyebrow" style="margin-bottom:6px">Agenti & živa komunikacija</div>
+                  <svg class="comm-svg" viewBox="0 0 600 44" aria-hidden="true">
+                    <path id="comm-p1" d="M 90 36 Q 300 4 510 36" fill="none" stroke="#3D63DD" stroke-width="2" stroke-opacity="0.4" class="flow-line"/>
+                    <path id="comm-p2" d="M 510 36 Q 300 22 90 36" fill="none" stroke="#14633B" stroke-width="1.6" stroke-opacity="0.35" class="flow-line"/>
+                    <circle r="4.5" class="comm-pkt"><animateMotion dur="2.6s" repeatCount="indefinite"><mpath href="#comm-p1"/></animateMotion></circle>
+                    <circle r="4" fill="#14633B"><animateMotion dur="3.2s" repeatCount="indefinite"><mpath href="#comm-p2"/></animateMotion></circle>
+                  </svg>
                   <div class="world-row">
                     ${state.agents.map((a) => `
                       <button class="wcard ${sel === `agent:${a.id}` ? "sel" : ""}" data-world-node="agent:${esc(a.id)}" type="button">
@@ -1083,6 +1169,13 @@
                   </button>
                 `).join("")}
               </div>
+            </div>
+            </div>
+            <div class="world-zoom-bar">
+              <button class="btn ghost sm" data-world-zoom="-0.15" type="button" aria-label="Pomanjšaj">−</button>
+              <span class="num small" style="min-width:44px;text-align:center;font-weight:700">${Math.round(state.worldZoom * 100)}%</span>
+              <button class="btn ghost sm" data-world-zoom="0.15" type="button" aria-label="Povečaj">+</button>
+              <button class="btn ghost sm" data-world-zoom="reset" type="button">Prilagodi</button>
             </div>
           </div>
         </div>
@@ -1360,7 +1453,13 @@
           </section>
 
           <section class="card" style="padding:20px;display:flex;flex-direction:column;gap:12px">
-            <h2>Nastavitve odgovorov (/preferences)</h2>
+            <h2>Glavni chat & Nastavitve (/preferences)</h2>
+            <div>
+              <label class="eyebrow" for="main-agent-select">Glavni agent (za stran Glavni chat)</label>
+              <select id="main-agent-select" class="input">
+                ${state.agents.map((a) => `<option value="${esc(a.id)}" ${(state.mainChatAgentId ? a.id === state.mainChatAgentId : a === state.agents[0]) ? "selected" : ""}>${esc(a.name)} (${esc(a.model)})</option>`).join("")}
+              </select>
+            </div>
             <form id="prefs-form" style="display:flex;flex-direction:column;gap:10px">
               <div>
                 <label class="eyebrow" for="pref-lang">Jezik odgovorov</label>
@@ -1383,15 +1482,46 @@
         </div>
 
         ${state.token ? `
-          <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:10px">
-            <h2>Aktivni žetoni (/tokens)</h2>
-            ${state.tokens.length ? state.tokens.map((tk) => `
-              <div class="kv">
-                <div><span class="mono">${esc(String(tk.id).slice(0, 12))}…</span> <span class="chip t-mute">${esc(tk.scope || "")}</span></div>
-                <button class="btn sm" data-revoke-token="${esc(tk.id)}" type="button">Prekliči</button>
-              </div>
-            `).join("") : `<p class="muted small">Ni podatkov o žetonih.</p>`}
-          </section>
+          <div class="two-col">
+            <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px">
+              <h2>Uporabniki in pravice (/users)</h2>
+              ${state.users.length ? state.users.map((u) => `
+                <div class="kv">
+                  <b>${esc(u.username)}</b>
+                  <span class="chip ${u.role === "owner" || u.role === "admin" ? "t-info" : "t-mute"}">${esc(u.role)}</span>
+                </div>
+              `).join("") : `<p class="muted small">Seznam uporabnikov ni na voljo.</p>`}
+              <form id="add-user-form" style="display:flex;flex-direction:column;gap:8px;padding-top:8px;border-top:1px solid var(--border-soft)">
+                <span class="eyebrow">Dodaj novega uporabnika</span>
+                <input id="nu-name" class="input" required placeholder="Uporabniško ime (npr. ana)">
+                <input id="nu-pass" class="input" type="password" minlength="12" required placeholder="Geslo (vsaj 12 znakov)">
+                <div style="display:flex;gap:8px;flex-wrap:wrap">
+                  <select id="nu-role" class="input" style="flex:1">
+                    <option value="member">member (član)</option>
+                    <option value="admin">admin (skrbnik)</option>
+                    <option value="reader">reader (bralec)</option>
+                    <option value="guest">guest (gost)</option>
+                  </select>
+                  <select id="nu-scope" class="input" style="flex:1">
+                    <option value="write">write (pisanje)</option>
+                    <option value="admin">admin (polni dostop)</option>
+                    <option value="read">read (samo branje)</option>
+                  </select>
+                </div>
+                <button class="btn primary sm" type="submit">Dodaj uporabnika</button>
+              </form>
+            </section>
+
+            <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:10px">
+              <h2>Aktivni žetoni (/tokens)</h2>
+              ${state.tokens.length ? state.tokens.map((tk) => `
+                <div class="kv">
+                  <div><span class="mono">${esc(String(tk.id).slice(0, 12))}…</span> <span class="chip t-mute">${esc(tk.scope || "")}</span></div>
+                  <button class="btn sm" data-revoke-token="${esc(tk.id)}" type="button">Prekliči</button>
+                </div>
+              `).join("") : `<p class="muted small">Ni podatkov o žetonih.</p>`}
+            </section>
+          </div>
         ` : ""}
       </div></div>
     `;
@@ -1413,6 +1543,7 @@
     openModal(`
       <div class="modal-head"><h2>${esc(tr("more"))}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
       <div class="modal-body">
+        <button class="btn" data-nav="overview" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("home", 18)} ${esc(tr("overview"))}</button>
         <button class="btn" data-nav="tasks" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("tasks", 18)} ${esc(tr("tasks"))}</button>
         <button class="btn" data-nav="profiles" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("key", 18)} ${esc(tr("profiles"))}</button>
         <button class="btn" data-nav="rooms" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("users", 18)} ${esc(tr("rooms"))}</button>
@@ -1539,11 +1670,19 @@
     const appEl = document.getElementById("app");
     if (loginEl) loginEl.hidden = loggedOrPreview;
     if (appEl) appEl.hidden = !loggedOrPreview;
+    const setupForm = document.getElementById("setup-form");
+    const mainLoginForm = document.getElementById("main-login-form");
+    if (setupForm && mainLoginForm) {
+      setupForm.hidden = state.setupInitialized;
+      mainLoginForm.hidden = !state.setupInitialized;
+    }
 
     const sl = state.lang === "sl";
     const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
     setTxt("btn-login-lang", state.lang.toUpperCase());
-    setTxt("login-subtitle", sl ? "Prijava v nadzorno ploščo" : "Sign in to dashboard");
+    setTxt("login-subtitle", state.setupInitialized
+      ? (sl ? "Prijava v nadzorno ploščo" : "Sign in to dashboard")
+      : (sl ? "Prvi zagon · ustvari organizacijo" : "First run · create organization"));
     setTxt("lbl-lg-user", tr("username"));
     setTxt("lbl-lg-pass", tr("password"));
     setTxt("lbl-lg-mfa-toggle", sl ? "Imam dvostopenjsko kodo (MFA / TOTP)" : "I have a 2FA code (MFA / TOTP)");
@@ -1559,7 +1698,8 @@
     updateHeaderMetrics();
     renderNav();
     const main = document.getElementById("main");
-    if (state.view === "chat") main.innerHTML = viewChat();
+    if (state.view === "main_chat") main.innerHTML = viewMainChat();
+    else if (state.view === "chat") main.innerHTML = viewChat();
     else if (state.view === "world") main.innerHTML = viewWorld();
     else if (state.view === "usage") main.innerHTML = viewUsage();
     else if (state.view === "profiles") main.innerHTML = viewProfiles();
@@ -1568,7 +1708,7 @@
     else if (state.view === "integrations") main.innerHTML = viewIntegrations();
     else if (state.view === "security") main.innerHTML = viewSecurity();
     else main.innerHTML = viewOverview();
-    if (state.view === "chat") {
+    if (state.view === "chat" || state.view === "main_chat") {
       const sc = document.getElementById("chat-scroll");
       if (sc) sc.scrollTop = sc.scrollHeight;
     }
@@ -1588,6 +1728,28 @@
     if (e.target.closest("[data-close-modal]") || e.target.id === "modal-root") { closeModal(); return; }
     const worldNode = e.target.closest("[data-world-node]");
     if (worldNode) { state.selectedWorldNode = worldNode.getAttribute("data-world-node"); render(); return; }
+    const zoomBtn = e.target.closest("[data-world-zoom]");
+    if (zoomBtn) {
+      const v = zoomBtn.getAttribute("data-world-zoom");
+      if (v === "reset") { state.worldZoom = 1; state.worldPanX = 0; state.worldPanY = 0; }
+      else { state.worldZoom = Math.min(1.6, Math.max(0.55, Number((state.worldZoom + Number(v)).toFixed(2)))); }
+      render();
+      return;
+    }
+    const sessAgentBtn = e.target.closest("[data-sess-agent]");
+    if (sessAgentBtn) {
+      state.selectedSessionAgentId = sessAgentBtn.getAttribute("data-sess-agent");
+      const first = state.sessions.find((s) => !s.agent_id || s.agent_id === state.selectedSessionAgentId);
+      state.activeSessionId = first ? first.id : null;
+      await refreshFromApi();
+      return;
+    }
+    const selSessBtn = e.target.closest("[data-select-session]");
+    if (selSessBtn) {
+      state.activeSessionId = selSessBtn.getAttribute("data-select-session");
+      await refreshFromApi();
+      return;
+    }
     const filterBtn = e.target.closest("[data-task-filter]");
     if (filterBtn) { state.taskFilter = filterBtn.getAttribute("data-task-filter"); render(); return; }
 
@@ -1645,11 +1807,13 @@
       return;
     }
 
-    if (e.target.closest("#btn-new-session") && state.token && state.orgId) {
+    const newSessBtn = e.target.closest("#btn-new-session");
+    if (newSessBtn && state.token && state.orgId) {
+      const forAgent = newSessBtn.getAttribute("data-for-agent") || (state.agents[0] ? state.agents[0].id : null);
       try {
         const res = await apiFetch(`/v1/orgs/${state.orgId}/sessions`, {
           method: "POST",
-          body: { title: `Seja ${state.sessions.length + 1}`, agent_id: state.agents[0] ? state.agents[0].id : null, shared: false }
+          body: { title: `Seja ${state.sessions.length + 1}`, agent_id: forAgent, shared: false }
         });
         state.activeSessionId = res.data.id;
         showToast("Nova seja ustvarjena");
@@ -1736,6 +1900,11 @@
       const box = document.getElementById("pf-endpoint-fields");
       if (box) box.style.display = e.target.value === "openai_endpoint" ? "block" : "none";
     }
+    if (e.target && e.target.id === "main-agent-select") {
+      state.mainChatAgentId = e.target.value;
+      try { localStorage.setItem("botbook_main_agent_id", state.mainChatAgentId); } catch (_) {}
+      showToast("Glavni agent za Glavni chat shranjen");
+    }
     if (e.target && e.target.id === "session-select") {
       state.activeSessionId = e.target.value;
       await refreshFromApi();
@@ -1772,6 +1941,51 @@
         render();
         showToast("Prijavi se pod Varnost za živo izvajanje");
       }
+      return;
+    }
+
+    if (e.target.id === "setup-form") {
+      e.preventDefault();
+      const organization = document.getElementById("su-org").value.trim();
+      const username = document.getElementById("su-user").value.trim();
+      const password = document.getElementById("su-pass").value;
+      const pass2 = document.getElementById("su-pass2").value;
+      const errBox = document.getElementById("login-error");
+      if (errBox) { errBox.hidden = true; errBox.textContent = ""; }
+      if (password !== pass2) {
+        if (errBox) { errBox.textContent = "Gesli se ne ujemata."; errBox.hidden = false; }
+        return;
+      }
+      try {
+        const res = await apiFetch("/v1/setup/initialize", { method: "POST", body: { organization, username, password } });
+        state.token = res.data.token;
+        state.orgId = res.data.organization_id;
+        state.userName = username;
+        state.setupInitialized = true;
+        state.previewMode = false;
+        showToast("Organizacija ustvarjena!");
+        state.view = "main_chat";
+        await refreshFromApi();
+        startSse();
+      } catch (err) {
+        if (errBox) { errBox.textContent = `Napaka nastavitve: ${err.message}`; errBox.hidden = false; }
+      }
+      return;
+    }
+
+    if (e.target.id === "add-user-form" && state.token && state.orgId) {
+      e.preventDefault();
+      const username = document.getElementById("nu-name").value.trim();
+      const password = document.getElementById("nu-pass").value;
+      const role = document.getElementById("nu-role").value;
+      const scope = document.getElementById("nu-scope").value;
+      try {
+        await apiFetch(`/v1/orgs/${state.orgId}/users`, { method: "POST", body: { username, password, role, scope } });
+        document.getElementById("nu-name").value = "";
+        document.getElementById("nu-pass").value = "";
+        showToast(`Uporabnik ${username} (${role}) dodan`);
+        await refreshFromApi();
+      } catch (err) { showToast(err.message); }
       return;
     }
 
@@ -1983,6 +2197,41 @@
       updateHeaderMetrics();
     }
   }, 4500);
+
+  // Interactive pan & wheel-zoom on Svet canvas
+  let dragState = null;
+  document.addEventListener("pointerdown", (e) => {
+    const vp = e.target.closest("#world-viewport");
+    if (!vp || e.target.closest("button, input, select, .world-zoom-bar")) return;
+    dragState = { x: e.clientX - state.worldPanX, y: e.clientY - state.worldPanY, vp };
+    vp.classList.add("dragging");
+  });
+  document.addEventListener("pointermove", (e) => {
+    if (!dragState) return;
+    state.worldPanX = e.clientX - dragState.x;
+    state.worldPanY = e.clientY - dragState.y;
+    const layer = document.getElementById("world-pan-layer");
+    if (layer) layer.style.transform = `translate(${state.worldPanX}px,${state.worldPanY}px) scale(${state.worldZoom})`;
+  });
+  document.addEventListener("pointerup", () => {
+    if (dragState) { dragState.vp.classList.remove("dragging"); dragState = null; }
+  });
+  document.addEventListener("wheel", (e) => {
+    if (!e.target.closest("#world-viewport")) return;
+    e.preventDefault();
+    const delta = e.deltaY < 0 ? 0.08 : -0.08;
+    state.worldZoom = Math.min(1.6, Math.max(0.55, Number((state.worldZoom + delta).toFixed(2))));
+    const layer = document.getElementById("world-pan-layer");
+    if (layer) layer.style.transform = `translate(${state.worldPanX}px,${state.worldPanY}px) scale(${state.worldZoom})`;
+  }, { passive: false });
+
+  // Check first-run setup status on boot
+  apiFetch("/v1/setup/status").then((res) => {
+    if (res.data && typeof res.data.initialized === "boolean") {
+      state.setupInitialized = res.data.initialized;
+      syncLoginScreen();
+    }
+  }).catch(() => {});
 
   render();
 })();

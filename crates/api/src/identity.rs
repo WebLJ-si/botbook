@@ -130,10 +130,84 @@ pub(super) async fn logout(
     .await?;
     Ok(StatusCode::NO_CONTENT)
 }
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CreateUser {
+    username: String,
+    #[schema(value_type=String,format=Password,write_only)]
+    password: Secret,
+    role: botbook_core::Role,
+    scope: Scope,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct CreatedUser {
+    username: String,
+    role: botbook_core::Role,
+    scope: Scope,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct UserItem {
+    id: Uuid,
+    username: String,
+    role: botbook_core::Role,
+}
+
+#[utoipa::path(get,path="/v1/orgs/{org}/users",params(("org"=Uuid,Path)),responses((status=200,body=Vec<UserItem>),(status=401),(status=403)),security(("bearer"=[])))]
+pub(super) async fn list_users(
+    State(state): State<ApiState>,
+    Path(org): Path<Uuid>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<UserItem>>, ApiError> {
+    let users = db(state.store, org, bearer(&headers)?, |db, actor| {
+        db.list_users(&actor)
+    })
+    .await?;
+    Ok(Json(
+        users
+            .into_iter()
+            .map(|u| UserItem {
+                id: u.id,
+                username: u.username,
+                role: u.role,
+            })
+            .collect(),
+    ))
+}
+
+#[utoipa::path(post,path="/v1/orgs/{org}/users",params(("org"=Uuid,Path)),request_body=CreateUser,responses((status=201,body=CreatedUser),(status=400),(status=401),(status=403),(status=409)),security(("bearer"=[])))]
+pub(super) async fn create_user(
+    State(state): State<ApiState>,
+    Path(org): Path<Uuid>,
+    headers: HeaderMap,
+    body: Result<Json<CreateUser>, axum::extract::rejection::JsonRejection>,
+) -> Result<(StatusCode, Json<CreatedUser>), ApiError> {
+    let Json(body) = body.map_err(|_| Error::InvalidInput)?;
+    let username = body.username.trim().to_owned();
+    let role = body.role;
+    let scope = body.scope;
+    let u2 = username.clone();
+    db(state.store, org, bearer(&headers)?, move |db, actor| {
+        db.create_user(&actor, &u2, &body.password, role, scope)
+            .map(|_| ())
+    })
+    .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(CreatedUser {
+            username,
+            role,
+            scope,
+        }),
+    ))
+}
+
 pub(super) fn router() -> Router<ApiState> {
     Router::new()
         .route("/v1/orgs/{org}/auth/login", post(login))
         .route("/v1/orgs/{org}/auth/logout", post(logout))
+        .route("/v1/orgs/{org}/users", get(list_users).post(create_user))
         .route("/v1/orgs/{org}/tokens", get(list_tokens).post(create_token))
         .route("/v1/orgs/{org}/tokens/rotate", post(rotate))
         .route("/v1/orgs/{org}/tokens/{token}", delete(revoke))
