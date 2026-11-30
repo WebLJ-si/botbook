@@ -188,6 +188,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let listener = tokio::net::TcpListener::bind(address).await?;
     let runtime = std::sync::Arc::new(botbook_drivers::runtime::CliRuntime::from_env()?);
     let connections = std::sync::Arc::new(botbook_drivers::cli_connections::CliConnections::new());
+    if !runtime.sandbox_available() {
+        botbook_drivers::k3s_cli_sandbox::keep_warm(store.root().to_path_buf())?;
+    }
     let origins = match std::env::var("UI_ORIGINS") {
         Ok(value) if value.trim().is_empty() => Vec::new(),
         Ok(value) => value

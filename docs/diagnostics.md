@@ -63,3 +63,10 @@ Store/API tests cover owner isolation, strict metadata, correlation, redaction, 
 - `model_error_body`: the first 500 bytes of an error response, for local endpoints only.
 
 Credentials, headers, query strings, prompts and answers are never logged.
+
+## Sandbox events
+
+- `cli_warm_pod_start`: a profile's warm pod was requested (`profile_id`, `started`).
+- `cli_task_sandbox`: a CLI task started; `warm` says whether the warm pod took it.
+- `provider_login_finished`: a Claude sign-in ended (`signed_in`, pod `phase`, redacted `detail`).
+- `desktop_create_refused`: the cluster refused a desktop `deployment` or `service`.

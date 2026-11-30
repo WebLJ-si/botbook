@@ -1,10 +1,14 @@
 //! True Kubernetes (k3s) Per-Profile Pod Sandbox for Claude Code & Codex CLI.
 //!
 //! Used on Linux hosts without Landlock LSM (such as TrueNAS SCALE Dragonfish) when
-//! `BOTBOOK_DESKTOP_RUNNER_ENABLED=1` and running inside k3s. Each login or task spawns an
-//! ephemeral Pod mounting ONLY that single profile's directory (`/profile`), providing full
-//! mount/PID/container namespace isolation with zero access to `vault.key`, `store.sqlite`,
-//! or other profiles. Secrets are never placed in Pod specs or environment literals.
+//! `BOTBOOK_DESKTOP_RUNNER_ENABLED=1` and running inside k3s. Every Pod mounts ONLY that single
+//! profile's directory (`/profile`), providing mount/PID/container namespace isolation with zero
+//! access to `vault.key`, `store.sqlite`, or other profiles. Tasks run in the profile's warm pod
+//! (see `warm`) or in a one-shot pod; sign-ins and limit reads always use one-shot pods.
+//! Secrets are never placed in Pod specs or environment literals.
+mod warm;
+pub use warm::keep_warm;
+
 use crate::DriverResponse;
 use crate::limits::{self, LimitsReport, LimitsState};
 use botbook_core::log::{Level, emit};
@@ -88,6 +92,17 @@ fn spawn_profile_pod(
     script: &str,
     extra_env: Vec<Value>,
 ) -> Result<()> {
+    spawn_pod(pod_name, org_id, profile_id, script, extra_env, "Never")
+}
+
+fn spawn_pod(
+    pod_name: &str,
+    org_id: Uuid,
+    profile_id: Uuid,
+    script: &str,
+    extra_env: Vec<Value>,
+    restart_policy: &str,
+) -> Result<()> {
     let (http, base, ns, token) = k8s_client().ok_or(Error::DriverUnavailable)?;
     let host_dir = host_profile_dir(org_id, profile_id)?;
     #[cfg(unix)]
@@ -128,7 +143,7 @@ fn spawn_profile_pod(
             }
         },
         "spec": {
-            "restartPolicy": "Never",
+            "restartPolicy": restart_policy,
             "automountServiceAccountToken": false,
             "securityContext": {
                 "runAsUser": puid,
@@ -944,6 +959,19 @@ fn pod_cli_arguments(kind: DriverKind) -> Result<String> {
         .join(" "))
 }
 
+/// The warm pod has a fixed environment, so a job exports its own variables.
+fn job_exports(env: &[Value]) -> String {
+    env.iter()
+        .filter_map(|entry| {
+            let (name, value) = (entry["name"].as_str()?, entry["value"].as_str()?);
+            Some(format!(
+                "export {name}='{}'\n",
+                value.replace('\'', "'\"'\"'")
+            ))
+        })
+        .collect()
+}
+
 /// Reject overflow while reading, rather than allocating an entire provider-created file.
 fn read_bounded_output(path: &Path, limit: usize) -> Result<Vec<u8>> {
     use std::io::Read;
@@ -1069,17 +1097,35 @@ where
         }
     };
 
-    let launch = spawn_profile_pod(&pod_name, org_id, profile_id, &script, extra_env);
-    if let Err(err) = launch {
-        let _ = fs::remove_file(&local_prompt);
-        return Err((
-            err,
-            Some("Ni bilo mogoče zagnati izoliranega k3s CLI poda.".to_owned()),
-        ));
+    let warm_script = format!("{}{script}", job_exports(&extra_env));
+    let warm_job = warm::Job::submit(profile_id, workspace_dir, short, &warm_script);
+    if warm_job.is_none() {
+        let launch = spawn_profile_pod(&pod_name, org_id, profile_id, &script, extra_env);
+        if let Err(err) = launch {
+            let _ = fs::remove_file(&local_prompt);
+            return Err((
+                err,
+                Some("Ni bilo mogoče zagnati izoliranega k3s CLI poda.".to_owned()),
+            ));
+        }
     }
+    emit(
+        Level::Info,
+        "cli_task_sandbox",
+        json!({ "profile_id": profile_id, "warm": warm_job.is_some() }),
+    );
+    let status = || match &warm_job {
+        Some(job) => job.phase(),
+        None => pod_phase_and_reason(&pod_name),
+    };
 
     let mut last_progress = LiveCliProgress {
-        phase: "Zaganjam izoliran k3s pod...".to_owned(),
+        phase: if warm_job.is_some() {
+            "Agent razmišlja..."
+        } else {
+            "Zaganjam izoliran k3s pod..."
+        }
+        .to_owned(),
         ..Default::default()
     };
     on_progress(&last_progress);
@@ -1087,7 +1133,7 @@ where
     let deadline = Instant::now() + Duration::from_secs(180);
     let mut succeeded = false;
     while Instant::now() < deadline {
-        let (phase_now, _) = pod_phase_and_reason(&pod_name);
+        let (phase_now, _) = status();
         if kind == DriverKind::ClaudeCli
             && let Ok(bytes) = read_bounded_output(&local_out, MAX_OUTPUT_BYTES)
             && !bytes.is_empty()
@@ -1117,9 +1163,12 @@ where
             _ => std::thread::sleep(Duration::from_millis(600)),
         }
     }
-    let (last_phase_opt, pod_reason) = pod_phase_and_reason(&pod_name);
+    let (last_phase_opt, pod_reason) = status();
     let last_phase = last_phase_opt.unwrap_or_else(|| "Unknown".to_owned());
-    delete_pod(&pod_name);
+    match &warm_job {
+        Some(job) => job.finish(),
+        None => delete_pod(&pod_name),
+    }
 
     let output = read_bounded_output(&local_out, MAX_OUTPUT_BYTES);
     let raw_out = output

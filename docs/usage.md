@@ -48,3 +48,9 @@ The numbers come from the profile's own CLI inside its pod, without a model requ
 ## Provider sign-in
 
 Claude profiles on the k3s runtime sign in with `claude auth login`: Botbook shows the sign-in URL and passes the returned code to the waiting pod. The resulting `.credentials.json` is refreshed by the CLI and replaces any earlier pasted token (the login pod removes it, even if the dialog was closed). A profile has one sign-in at a time: starting another stops the earlier pod. A submitted code the provider does not accept within 90 seconds ends the sign-in with the CLI's message. When a run reports that the sign-in expired or was revoked, the task fails with `provider_login_required`.
+
+## CLI sandboxes on k3s
+
+Every profile with a Claude or Codex sign-in keeps one pod online (`botbook-warm-<profile>`, requests 100m CPU and 256Mi, limits 2 CPU and 2Gi), so a task does not wait for a pod to start. Tasks hand it a job through the profile's `workspace/.jobs` directory; if the pod does not take the job within 5 seconds, the task uses a one-shot pod as before. Botbook checks the pods every 30 seconds and replaces them after its own restart. A task which exceeds its 180 second limit stops the warm pod.
+
+Unlike a one-shot pod, the warm pod keeps its container between the tasks of one profile. It mounts only that profile's directory, and neither CLI is given a tool that writes files. Set `BOTBOOK_CLI_WARM_PODS=0` to use one-shot pods only. Sign-ins and limit reads always use one-shot pods.
