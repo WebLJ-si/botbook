@@ -405,6 +405,8 @@ fn collect_system_metrics(
 
     // 5. Check live Ollama /api/ps VRAM usage if running
     let mut ps_vram_pct: Option<u8> = None;
+    // Vulkan can count mapped system RAM as GPU memory, so "100%" may not fit on the card.
+    let mut exceeds_vram = false;
     if ollama_running
         && let Some(origin) = resolve_managed_ollama_origin_blocking()
         && let Ok(client) = reqwest::blocking::Client::builder()
@@ -427,6 +429,9 @@ fn collect_system_metrics(
         if total_vram > 0 && m.vram_used_gb.is_none() {
             m.vram_used_gb = Some(((total_vram as f32 / 1_073_741_824.0) * 10.0).round() / 10.0);
         }
+        exceeds_vram = m
+            .vram_total_gb
+            .is_some_and(|card| total_vram as f64 > f64::from(card) * 1_073_741_824.0);
         if let Some(pct) = total_vram.saturating_mul(100).checked_div(total_size) {
             ps_vram_pct = Some(pct.min(100) as u8);
         }
@@ -437,7 +442,12 @@ fn collect_system_metrics(
     m.ollama_gpu_mode = if !ollama_running {
         "Ollama strežnik ustavljen".to_owned()
     } else if let Some(vp) = ps_vram_pct {
-        if vp >= 95 {
+        if exceeds_vram {
+            format!(
+                "GPU aktiven ({}) · model je večji od VRAM, del je v sistemskem RAM",
+                gpu_vendor.to_uppercase()
+            )
+        } else if vp >= 95 {
             format!("GPU aktiven ({} · 100% v VRAM)", gpu_vendor.to_uppercase())
         } else if vp > 0 {
             format!("Hibridni GPU + RAM ({vp}% VRAM / {}% RAM)", 100 - vp)

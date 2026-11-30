@@ -883,7 +883,9 @@ try {
       const actHint = act && act.state === "error" && act.task_id === latestTask.id && act.error_hint ? String(act.error_hint) : "";
       const hint = actHint
         ? actHint
-        : errCode.includes("driver_unavailable")
+        : errCode.includes("interrupted_repeatedly")
+          ? "Opravilo je bilo dvakrat prekinjeno zaradi ponovnega zagona strežnika, zato ga ne poganjam znova. Pošlji sporočilo še enkrat."
+          : errCode.includes("driver_unavailable")
           ? "AI ponudnik ali lokalni Ollama strežnik ni bil dosegljiv ali pa model ni pripravljen. Preveri profil pod Modeli & Profili."
           : errCode.includes("quota")
             ? "Dosežena je omejitev/kvota ponudnika."
@@ -1155,6 +1157,8 @@ try {
       state.desktopContainers = desktopStatus || { enabled: false, docker_reachable: false, containers: [] };
       state.passkeys = Array.isArray(passkeysList) ? passkeysList : [];
       state.ollamaRuntime = ollamaRt || { state: "stopped", progress_percent: 0, message: "", logs: "", gpu_detected: false, gpu_vendor: "none", gpu_summary: "" };
+      // A restart with the box unticked moves Ollama to the CPU, so tick it when a GPU exists.
+      if (!state._gpuVendorTouched) state.useGpu = Boolean(state.ollamaRuntime.gpu_detected);
       if (!state._gpuVendorTouched && state.ollamaRuntime.gpu_vendor && state.ollamaRuntime.gpu_vendor !== "none") {
         state.gpuVendor = state.ollamaRuntime.gpu_vendor;
       }
@@ -2417,7 +2421,7 @@ try {
                 : null;
               const busy = state.localModelBusy === pr.id || Boolean(lm && lm.pulling);
               const badge = lm
-                ? (lm.pulling ? `<span class="chip t-warn">Prenašam ${lm.pull_percent || 0}%</span>` : lm.running ? `<span class="chip t-ok">Teče v VRAM</span>` : lm.installed ? `<span class="chip t-info">Nameščen (spi)</span>` : `<span class="chip t-mute">Ni nameščen</span>`)
+                ? (lm.pulling ? `<span class="chip t-warn">Prenašam ${lm.pull_percent || 0}%</span>` : lm.running ? `<span class="chip t-ok">Naložen v pomnilnik</span>` : lm.installed ? `<span class="chip t-info">Nameščen (spi)</span>` : `<span class="chip t-mute">Ni nameščen</span>`)
                 : `<span class="chip t-info">${esc(pr.quantization)}</span>`;
               const ollamaUp = Boolean((state.localModelsStatus && state.localModelsStatus.reachable) || (state.ollamaRuntime && state.ollamaRuntime.state === "running"));
               const canManage = Boolean(state.token && state.localModelsStatus && state.localModelsStatus.enabled && ollamaUp);
@@ -2940,7 +2944,7 @@ try {
               <span class="chip ${(lm && lm.reachable) || (state.ollamaRuntime && state.ollamaRuntime.state === "running") ? "t-ok" : "t-mute"}">${(lm && lm.reachable) || (state.ollamaRuntime && state.ollamaRuntime.state === "running") ? "aktiven" : "izklopljen"}</span>
             </div>
             <div class="kv"><span class="muted">Samodejni izklop</span><b>${esc((lm && lm.auto_unload_idle) || "5m")}</b></div>
-            ${lmModels.map((m) => `<div class="kv"><span><b>${esc(m.display_name)}</b></span><span class="chip ${m.running ? "t-ok" : (m.pulling ? "t-warn" : (m.installed ? "t-info" : "t-mute"))}">${m.pulling ? `Prenašam ${m.pull_percent || 0}%` : m.running ? "Teče v VRAM" : (m.installed ? "Nameščen (spi)" : "Ni nameščen")}</span></div>`).join("")}
+            ${lmModels.map((m) => `<div class="kv"><span><b>${esc(m.display_name)}</b></span><span class="chip ${m.running ? "t-ok" : (m.pulling ? "t-warn" : (m.installed ? "t-info" : "t-mute"))}">${m.pulling ? `Prenašam ${m.pull_percent || 0}%` : m.running ? "Naložen v pomnilnik" : (m.installed ? "Nameščen (spi)" : "Ni nameščen")}</span></div>`).join("")}
           </section>
         </div>
 
@@ -3988,6 +3992,7 @@ try {
       const vendorSel = document.getElementById("sel-ollama-gpu-vendor");
       state.useGpu = gpuChk ? gpuChk.checked : state.useGpu;
       state.gpuVendor = vendorSel ? vendorSel.value : state.gpuVendor;
+      state._gpuVendorTouched = true;
       state.localModelBusy = "runtime";
       render();
       try {
