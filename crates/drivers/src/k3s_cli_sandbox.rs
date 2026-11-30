@@ -489,21 +489,18 @@ fn short_file_label(raw: &str) -> String {
 }
 
 fn parse_usage_obj(u: &Value) -> TokenUsage {
-    let input = u.get("input_tokens").and_then(Value::as_u64).unwrap_or(0);
-    let cached_input = u
-        .get("cache_read_input_tokens")
-        .and_then(Value::as_u64)
-        .unwrap_or(0)
-        .saturating_add(
-            u.get("cache_creation_input_tokens")
-                .and_then(Value::as_u64)
-                .unwrap_or(0),
-        );
-    let output = u.get("output_tokens").and_then(Value::as_u64).unwrap_or(0);
+    let count = |key: &str| u.get(key).and_then(Value::as_u64).unwrap_or(0);
+    // Claude reports cache reads and writes outside `input_tokens`; ours is the total with the
+    // cache hits as a subset. SQLite integers are signed.
+    let cached_input = count("cache_read_input_tokens").min(i64::MAX as u64);
+    let input = count("input_tokens")
+        .saturating_add(count("cache_creation_input_tokens"))
+        .saturating_add(cached_input)
+        .min(i64::MAX as u64);
     TokenUsage {
         input,
         cached_input,
-        output,
+        output: count("output_tokens").min(i64::MAX as u64),
     }
 }
 
@@ -968,6 +965,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn claude_cache_tokens_count_inside_the_input_total() {
+        let usage = parse_usage_obj(&json!({
+            "input_tokens": 3,
+            "cache_creation_input_tokens": 500,
+            "cache_read_input_tokens": 14000,
+            "output_tokens": 7
+        }));
+        assert_eq!(
+            (usage.input, usage.cached_input, usage.output),
+            (14503, 14000, 7)
+        );
+        let huge = parse_usage_obj(&json!({"cache_read_input_tokens": u64::MAX}));
+        assert!(huge.cached_input <= huge.input && huge.input <= i64::MAX as u64);
+    }
+
+    #[test]
     fn pod_transport_retains_native_cli_tool_and_config_restrictions() {
         let claude = pod_cli_arguments(DriverKind::ClaudeCli).unwrap();
         for required in [
@@ -1050,8 +1063,8 @@ mod tests {
         let parsed = parse_claude_json_output(sample).unwrap();
         assert_eq!(parsed.answer, "Pozdrav iz Claude!");
         let u = parsed.usage.unwrap();
-        assert_eq!(u.input, 120);
-        assert_eq!(u.cached_input, 480);
+        assert_eq!(u.input, 600);
+        assert_eq!(u.cached_input, 450);
         assert_eq!(u.output, 64);
     }
 
@@ -1081,7 +1094,7 @@ mod tests {
         let resp = resp.unwrap();
         assert_eq!(resp.answer, "Končano!");
         let u = resp.usage.unwrap();
-        assert_eq!(u.input, 50);
+        assert_eq!(u.input, 60);
         assert_eq!(u.cached_input, 10);
         assert_eq!(u.output, 25);
     }
