@@ -12,7 +12,7 @@ function fixture() {
   const timers = new Map();
   let timerId = 0;
   const context = {
-    console, window: { isSecureContext: true }, TextDecoder, AbortController, setTimeout(fn, delay) { timers.set(++timerId, { fn, delay }); return timerId; }, clearTimeout(id) { timers.delete(id); },
+    console, window: { isSecureContext: true, location: { hostname: 'botbook.test' } }, TextDecoder, AbortController, setTimeout(fn, delay) { timers.set(++timerId, { fn, delay }); return timerId; }, clearTimeout(id) { timers.delete(id); },
     setInterval: () => 1, clearInterval() {},
     document: {
       addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },
@@ -27,7 +27,7 @@ function fixture() {
   };
   vm.createContext(context);
   vm.runInContext(source.slice(0, source.indexOf('  // Restore persisted session')) + `
-    globalThis.test = { state, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, renderProviderQuotaPills,
+    globalThis.test = { state, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, renderProviderQuotaPills,
       replaceRefresh(fn) { refreshFromApi = fn; },
       replaceRender(fn) { render = fn; }, viewSecurity };
   })();`, context);
@@ -60,6 +60,13 @@ function fixture() {
   const usage = limits.context.test.viewUsage();
   assert.match(usage, /91 % porabljeno/);
   assert.match(usage, /data-cli-login="x"/, 'an expired sign-in offers signing in again');
+
+  const desktops = fixture();
+  desktops.state.desktopContainers = { enabled: true, docker_reachable: true, containers: [
+    { name: 'botbook-desktop-a', state: 'starting', status: 'k3s 0/1 · 1 Insufficient cpu.', url: 'https://0.0.0.0:1' } ] };
+  const machines = desktops.context.test.viewMachines();
+  assert.match(machines, /nima dovolj prostega procesorja/);
+  assert.doesNotMatch(machines, /Upravljaj/, 'a desktop which cannot start offers no remote link');
 
   const signIn = fixture();
   const signInBox = {};

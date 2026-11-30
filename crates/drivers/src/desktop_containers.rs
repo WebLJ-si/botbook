@@ -1,7 +1,7 @@
 //! Opt-in virtual desktop container manager (off by default unless `BOTBOOK_DESKTOP_RUNNER_ENABLED=1`).
 //! Supports both Docker CLI (Docker/Compose hosts) and in-cluster Kubernetes/k3s API (TrueNAS SCALE Dragonfish).
 //! Strictly scoped to `botbook-desktop-*` workloads with resource caps and `/data/desktops/<name>` storage.
-use botbook_core::{Error, Result, Uuid};
+use botbook_core::{Error, Result, Uuid, log};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -422,6 +422,38 @@ fn k8s_list(org: Uuid) -> DesktopContainersStatus {
     }
 }
 
+/// The chosen size is a cap. Reserving all of it left a small host unable to schedule a second
+/// desktop, or any CLI pod ("Insufficient cpu").
+fn desktop_resources(cpus: u8, memory_mb: u32) -> Value {
+    json!({
+        "requests": { "cpu": "250m", "memory": "512Mi" },
+        "limits": { "cpu": cpus.to_string(), "memory": format!("{memory_mb}Mi") }
+    })
+}
+
+/// A refused create must be visible in the server log; the API only reports "unavailable".
+fn accepted(response: reqwest::blocking::Response, kind: &str) -> Result<()> {
+    let status = response.status();
+    if status.is_success() {
+        return Ok(());
+    }
+    let message = response
+        .json::<Value>()
+        .ok()
+        .and_then(|body| body["message"].as_str().map(str::to_owned))
+        .unwrap_or_default();
+    log::emit(
+        log::Level::Error,
+        "desktop_create_refused",
+        json!({
+            "kind": kind,
+            "status": status.as_u16(),
+            "message": message.chars().take(200).collect::<String>(),
+        }),
+    );
+    Err(Error::DriverUnavailable)
+}
+
 fn k8s_create(
     org: Uuid,
     name: &str,
@@ -482,12 +514,7 @@ fn k8s_create(
                             "periodSeconds": 5,
                             "timeoutSeconds": 3
                         },
-                        "resources": {
-                            "limits": {
-                                "cpu": cpus.to_string(),
-                                "memory": format!("{memory_mb}Mi")
-                            }
-                        },
+                        "resources": desktop_resources(cpus, memory_mb),
                         "volumeMounts": [
                             { "name": "desktop-data", "mountPath": "/config" },
                             { "name": "desktop-data", "mountPath": "/data" },
@@ -524,9 +551,7 @@ fn k8s_create(
         .json(&deployment)
         .send()
         .map_err(|_| Error::DriverUnavailable)?;
-    if !dep_resp.status().is_success() {
-        return Err(Error::DriverUnavailable);
-    }
+    accepted(dep_resp, "deployment")?;
 
     let mut port_spec = json!({
         "name": "vnc-https",
@@ -567,10 +592,7 @@ fn k8s_create(
         .json(&service)
         .send()
         .map_err(|_| Error::DriverUnavailable)?;
-    if !svc_resp.status().is_success() {
-        return Err(Error::DriverUnavailable);
-    }
-    Ok(())
+    accepted(svc_resp, "service")
 }
 
 fn k8s_control(org: Uuid, name: &str, action: &str) -> Result<()> {
@@ -877,6 +899,14 @@ pub fn control(org: Uuid, name: &str, action: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_desktop_reserves_less_than_its_limit() {
+        let resources = desktop_resources(2, 2048);
+        assert_eq!(resources["requests"]["cpu"], "250m");
+        assert_eq!(resources["limits"]["cpu"], "2");
+        assert_eq!(resources["limits"]["memory"], "2048Mi");
+    }
 
     #[test]
     fn workload_names_bind_the_complete_organization_and_reject_foreign_control() {

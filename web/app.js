@@ -63,7 +63,7 @@
       worldTitle: "Agenti & Svet",
       worldSub: "Organiziraj agente, oddelke, vloge, modele in dodeljena namizja na enem mestu.",
       newAgent: "Nov agent",
-      loginStarting: "Zaganjam prijavno okolje", loginReady: "Povezava je pripravljena, čakam na prijavo", loginChecking: "Preverjam prijavo pri ponudniku", loginSlow: "traja dlje kot običajno", copyLink: "Kopiraj povezavo", copied: "Kopirano v odložišče", copyFailed: "Kopiranje ni uspelo",
+      loginStarting: "Zaganjam prijavno okolje", loginReady: "Povezava je pripravljena, čakam na prijavo", loginChecking: "Preverjam prijavo pri ponudniku", loginSlow: "traja dlje kot običajno", copyLink: "Kopiraj povezavo", copied: "Kopirano v odložišče", copyFailed: "Kopiranje ni uspelo", desktopNoCapacity: "Strežnik nima dovolj prostega procesorja ali pomnilnika za to namizje. Ustavi ali izbriši drugo namizje, ali pa izberi manj jeder.",
       waitingQuestion: "Čaka odgovor človeka",
       waitingBus: "Čaka drugega agenta",
       roomQuestionsTitle: "Vprašanja v sobi",
@@ -161,7 +161,7 @@
       worldTitle: "World & agents",
       worldSub: "Active agents, profile bindings, routes, and schedules. Tap any agent to manage.",
       newAgent: "New agent",
-      loginStarting: "Starting the sign-in environment", loginReady: "The link is ready, waiting for your sign-in", loginChecking: "Checking the sign-in with the provider", loginSlow: "taking longer than usual", copyLink: "Copy link", copied: "Copied to the clipboard", copyFailed: "Copying failed",
+      loginStarting: "Starting the sign-in environment", loginReady: "The link is ready, waiting for your sign-in", loginChecking: "Checking the sign-in with the provider", loginSlow: "taking longer than usual", copyLink: "Copy link", copied: "Copied to the clipboard", copyFailed: "Copying failed", desktopNoCapacity: "The server has no free CPU or memory for this desktop. Stop or delete another desktop, or choose fewer cores.",
       waitingQuestion: "Awaiting human answer",
       waitingBus: "Waiting for another agent",
       roomQuestionsTitle: "Room questions",
@@ -3101,12 +3101,14 @@ try {
                       </span>
                     </div>
                     <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-                      ${liveUrl && (isRunning || isStarting)
+                      ${liveUrl && isRunning
                         ? `<a class="btn primary sm" href="${esc(liveUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">🖥 Upravljaj</a>`
+                        : isStarting ? ""
                         : `<button class="btn primary sm" data-vm-act="start" data-vm-name="${esc(c.name)}" type="button">▶ Zaženi</button>`}
                     </div>
                   </div>
-                  <div class="small muted">${esc(c.status)}${liveUrl ? ` · <a href="${esc(liveUrl)}" target="_blank" rel="noopener noreferrer" class="mono" style="color:var(--primary)">${esc(liveUrl)}</a>` : ""}</div>
+                  ${isStarting && /Insufficient (cpu|memory)/.test(c.status) ? `<p class="small" role="alert" style="margin:0;color:var(--bad-ink)">${esc(tr("desktopNoCapacity"))}</p>` : ""}
+                  <div class="small muted">${esc(c.status)}${liveUrl && isRunning ? ` · <a href="${esc(liveUrl)}" target="_blank" rel="noopener noreferrer" class="mono" style="color:var(--primary)">${esc(liveUrl)}</a>` : ""}</div>
                   <div class="desktop-metrics">
                     <div class="desktop-metric"><span>CPU</span><b class="num">${esc(c.cpu_percent || "—")}</b></div>
                     <div class="desktop-metric"><span>RAM</span><b class="num">${esc(c.mem_usage || "—")}</b></div>
