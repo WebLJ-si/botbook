@@ -4,19 +4,36 @@ use botbook_daemon::{lock, primary_org, store};
 use botbook_drivers::MockDriver;
 use std::{future::IntoFuture, net::SocketAddr, time::Duration};
 
+fn read_agent_setting(
+    root: &std::path::Path,
+    org_id: botbook_core::Uuid,
+    agent_id: botbook_core::Uuid,
+    filename: &str,
+) -> Option<String> {
+    let path = root
+        .join("organizations")
+        .join(org_id.to_string())
+        .join(filename);
+    let bytes = std::fs::read(path).ok()?;
+    let map: std::collections::HashMap<botbook_core::Uuid, String> =
+        serde_json::from_slice(&bytes).ok()?;
+    map.get(&agent_id).cloned()
+}
+
 fn read_agent_effort(
     root: &std::path::Path,
     org_id: botbook_core::Uuid,
     agent_id: botbook_core::Uuid,
 ) -> Option<String> {
-    let path = root
-        .join("organizations")
-        .join(org_id.to_string())
-        .join("agent_effort.json");
-    let bytes = std::fs::read(path).ok()?;
-    let map: std::collections::HashMap<botbook_core::Uuid, String> =
-        serde_json::from_slice(&bytes).ok()?;
-    map.get(&agent_id).cloned()
+    read_agent_setting(root, org_id, agent_id, "agent_effort.json")
+}
+
+fn read_agent_model(
+    root: &std::path::Path,
+    org_id: botbook_core::Uuid,
+    agent_id: botbook_core::Uuid,
+) -> Option<String> {
+    read_agent_setting(root, org_id, agent_id, "agent_models.json")
 }
 
 #[tokio::main]
@@ -274,11 +291,16 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                         organization_id,
                                         task.agent_id,
                                     );
+                                    let custom_model = read_agent_model(
+                                        store.root(),
+                                        organization_id,
+                                        task.agent_id,
+                                    );
                                     let driver =
                                         botbook_drivers::openai_endpoint::OpenAiEndpoint::new(
                                             botbook_drivers::openai_endpoint::Config {
                                                 origin: configuration.origin,
-                                                model: configuration.model,
+                                                model: custom_model.unwrap_or(configuration.model),
                                                 source: configuration.source,
                                                 api_key: configuration.api_key,
                                                 api_key_opt_in: configuration.api_key_opt_in,
@@ -304,6 +326,11 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                         organization_id,
                                         task.agent_id,
                                     );
+                                    let custom_model = read_agent_model(
+                                        store.root(),
+                                        organization_id,
+                                        task.agent_id,
+                                    );
                                     if !runtime.sandbox_available()
                                         && botbook_drivers::k3s_cli_sandbox::is_available()
                                         && matches!(
@@ -311,13 +338,29 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                             DriverKind::ClaudeCli | DriverKind::CodexCli
                                         )
                                     {
+                                        let prompt_with_role = organization
+                                            .agent_directory
+                                            .iter()
+                                            .find(|a| a.agent_id == task.agent_id)
+                                            .filter(|a| !a.description.trim().is_empty())
+                                            .map(|a| {
+                                                format!(
+                                                    "Agent name: {}\nRole & instructions: {}\n\nUser request:\n{}",
+                                                    a.name,
+                                                    a.description.trim(),
+                                                    task.input
+                                                )
+                                            });
                                         botbook_drivers::k3s_cli_sandbox::run_task(
                                             organization_id,
                                             profile.id,
                                             profile.kind,
                                             &paths.workspace,
-                                            &task.input,
+                                            prompt_with_role
+                                                .as_deref()
+                                                .unwrap_or(&task.input),
                                             effort.as_deref(),
+                                            custom_model.as_deref(),
                                         )
                                         .map(botbook_daemon::TaskRunOutcome::Complete)
                                     } else {

@@ -317,8 +317,21 @@ fn extract_device_code(text: &str) -> Option<String> {
     None
 }
 
+fn safe_model_arg(model: Option<&str>) -> Option<&str> {
+    let m = model?.trim();
+    if !m.is_empty()
+        && m.len() <= 120
+        && m.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':' | b'/'))
+    {
+        Some(m)
+    } else {
+        None
+    }
+}
+
 /// Executes a single-turn Claude Code or Codex CLI task inside an isolated per-profile k3s Pod,
-/// honoring the configured agent `effort` level (`low` | `medium` | `high` | `max`).
+/// honoring the configured agent `effort` level (`low` | `medium` | `high` | `max`) and `model`.
 pub fn run_task(
     org_id: Uuid,
     profile_id: Uuid,
@@ -326,6 +339,7 @@ pub fn run_task(
     workspace_dir: &Path,
     prompt: &str,
     effort: Option<&str>,
+    model: Option<&str>,
 ) -> Result<DriverResponse> {
     if !is_available() {
         return Err(Error::SandboxUnavailable);
@@ -350,6 +364,13 @@ pub fn run_task(
         _ => "medium",
     };
 
+    let model_flag_claude = safe_model_arg(model)
+        .map(|m| format!("--model \"{m}\" "))
+        .unwrap_or_default();
+    let model_flag_codex = safe_model_arg(model)
+        .map(|m| format!("-m \"{m}\" "))
+        .unwrap_or_default();
+
     let (script, extra_env) = match kind {
         DriverKind::ClaudeCli => (
             format!(
@@ -358,7 +379,7 @@ pub fn run_task(
                    TOK=\"$(cat /profile/config/.claude_token)\"; \
                    case \"$TOK\" in sk-ant-oat*) export CLAUDE_CODE_OAUTH_TOKEN=\"$TOK\";; *) export ANTHROPIC_API_KEY=\"$TOK\";; esac; \
                  fi; \
-                 claude -p --output-format text < /profile/workspace/{prompt_file} > /profile/workspace/{out_file} 2>/profile/workspace/{err_file}"
+                 claude -p {model_flag_claude}--output-format text < /profile/workspace/{prompt_file} > /profile/workspace/{out_file} 2>/profile/workspace/{err_file}"
             ),
             vec![json!({ "name": "CLAUDE_CODE_EFFORT_LEVEL", "value": eff })],
         ),
@@ -367,7 +388,7 @@ pub fn run_task(
             (
                 format!(
                     "mkdir -p /profile/home /profile/config /profile/workspace/.tmp /profile/workspace/.cache; \
-                     codex exec --skip-git-repo-check -c model_reasoning_effort=\"{codex_eff}\" - < /profile/workspace/{prompt_file} > /profile/workspace/{out_file} 2>/profile/workspace/{err_file}"
+                     codex exec {model_flag_codex}--skip-git-repo-check -c model_reasoning_effort=\"{codex_eff}\" - < /profile/workspace/{prompt_file} > /profile/workspace/{out_file} 2>/profile/workspace/{err_file}"
                 ),
                 Vec::new(),
             )
@@ -445,5 +466,17 @@ mod tests {
             dir.path(),
             dir.path()
         ));
+    }
+
+    #[test]
+    fn safe_model_arg_accepts_valid_models_and_rejects_injection() {
+        assert_eq!(
+            safe_model_arg(Some("claude-sonnet-4-6")),
+            Some("claude-sonnet-4-6")
+        );
+        assert_eq!(safe_model_arg(Some("gpt-5.3-codex")), Some("gpt-5.3-codex"));
+        assert_eq!(safe_model_arg(Some("  ")), None);
+        assert_eq!(safe_model_arg(Some("claude; rm -rf /")), None);
+        assert_eq!(safe_model_arg(Some("\"$(id)\"")), None);
     }
 }

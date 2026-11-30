@@ -269,6 +269,11 @@
     vaultsState: { vaults: [], universal_skill: null },
     catalogItems: [],
     agentEfforts: {},
+    agentModels: {},
+    agentDirectory: {},
+    chatThinking: null,
+    chatThinkingTimer: null,
+    bgActivityTargetView: "profiles",
     passkeys: [],
     totpEnrollment: null,
     taskFilter: "all",
@@ -504,13 +509,143 @@ try {
     return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
   }
 
-  function showToast(msg) {
+  function showToast(msg, tone) {
     const el = document.getElementById("toast");
     if (!el) return;
-    el.textContent = msg;
+    const text = String(msg || "");
+    const resolvedTone = tone || (/^(napaka|error|http\s+\d|failed|invalid|unauthorized|forbidden)/i.test(text) ? "bad" : "info");
+    const icon = resolvedTone === "ok" ? "✓" : resolvedTone === "bad" ? "✕" : "ℹ";
+    el.className = `toast ${resolvedTone}`;
+    el.innerHTML = `<span style="font-weight:800">${icon}</span><span>${esc(text)}</span>`;
     el.hidden = false;
     clearTimeout(showToast._t);
-    showToast._t = setTimeout(() => { el.hidden = true; }, 3200);
+    showToast._t = setTimeout(() => { el.hidden = true; }, resolvedTone === "bad" ? 4500 : 3200);
+  }
+
+  function setButtonBusy(btn, busyText) {
+    if (!btn) return () => {};
+    const prevHtml = btn.innerHTML;
+    const prevDisabled = btn.disabled;
+    btn.disabled = true;
+    btn.classList.add("loading");
+    btn.innerHTML = `<span class="spinner sm-spin"></span><span>${esc(busyText)}</span>`;
+    return () => {
+      btn.disabled = prevDisabled;
+      btn.classList.remove("loading");
+      btn.innerHTML = prevHtml;
+    };
+  }
+
+  function getModelChoicesForProfile(profile) {
+    const kind = profile ? profile.kind : "";
+    const choices = [];
+    if (kind === "claude_cli") {
+      choices.push(
+        { value: "", label: "Privzeti model profila (Claude CLI)" },
+        { value: "claude-sonnet-4-6", label: "Claude Sonnet 4.6 (priporočeno · hitro in pametno)" },
+        { value: "claude-opus-4-6", label: "Claude Opus 4.6 (najmočnejši · kompleksne naloge)" },
+        { value: "claude-haiku-4-5", label: "Claude Haiku 4.5 (najhitrejši · nizka poraba)" }
+      );
+    } else if (kind === "codex_cli") {
+      choices.push(
+        { value: "", label: "Privzeti model profila (Codex CLI)" },
+        { value: "gpt-5.3-codex", label: "GPT-5.3 Codex (priporočeno za kodo)" },
+        { value: "gpt-5.2", label: "GPT-5.2 (splošno)" },
+        { value: "o4-mini", label: "o4-mini (hitro razmišljanje)" }
+      );
+    } else if (kind === "antigravity_cli") {
+      choices.push(
+        { value: "", label: "Privzeti model profila (Antigravity)" },
+        { value: "gemini-2.5-pro", label: "Gemini 2.5 Pro (priporočeno)" },
+        { value: "gemini-2.5-flash", label: "Gemini 2.5 Flash (hitro)" }
+      );
+    } else {
+      const defLabel = profile && profile.model ? `Privzeti model profila (${profile.model})` : "Privzeti model profila";
+      choices.push({ value: "", label: defLabel });
+      const seen = new Set([""]);
+      const addOpt = (val, lbl) => {
+        if (!val || seen.has(val)) return;
+        seen.add(val);
+        choices.push({ value: val, label: lbl });
+      };
+      for (const pr of (state.presets || [])) {
+        const tag = pr.ollama_tag || pr.model;
+        addOpt(tag, `${pr.display_name} (${tag})`);
+      }
+      const lmModels = (state.localModelsStatus && Array.isArray(state.localModelsStatus.models)) ? state.localModelsStatus.models : [];
+      for (const m of lmModels) {
+        if (m.installed) addOpt(m.ollama_tag || m.model, `${m.display_name} · nameščen`);
+      }
+      const pulls = (state.ollamaRuntime && Array.isArray(state.ollamaRuntime.pulls)) ? state.ollamaRuntime.pulls : [];
+      for (const p of pulls) {
+        if (p.model_tag && !p.error) addOpt(p.model_tag, `${p.model_tag} (lokalni Ollama)`);
+      }
+    }
+    choices.push({ value: "__custom__", label: "✏️ Vnesi poljuben model..." });
+    return choices;
+  }
+
+  function renderModelPickerHtml(prefix, profileId, currentModel) {
+    const prof = state.profiles.find((p) => p.id === profileId) || state.profiles[0] || null;
+    const choices = getModelChoicesForProfile(prof);
+    const cur = (currentModel || "").trim();
+    const isKnown = choices.some((c) => c.value === cur);
+    const selVal = cur && !isKnown ? "__custom__" : cur;
+    return `
+      <select id="${prefix}-model-sel" data-model-select="${prefix}" class="input">
+        ${choices.map((c) => `<option value="${esc(c.value)}" ${selVal === c.value ? "selected" : ""}>${esc(c.label)}</option>`).join("")}
+      </select>
+      <input id="${prefix}-model-custom" class="input mono" placeholder="npr. claude-opus-4-6, gpt-5.3-codex, qwen3:8b" value="${esc(cur && !isKnown ? cur : "")}" style="margin-top:6px;${selVal === "__custom__" ? "" : "display:none"}">
+    `;
+  }
+
+  function readModelPickerValue(prefix) {
+    const sel = document.getElementById(`${prefix}-model-sel`);
+    if (!sel) return "";
+    if (sel.value === "__custom__") {
+      const cust = document.getElementById(`${prefix}-model-custom`);
+      return cust ? cust.value.trim() : "";
+    }
+    return sel.value.trim();
+  }
+
+  function stopChatThinking() {
+    state.chatThinking = null;
+    if (state.chatThinkingTimer) {
+      clearInterval(state.chatThinkingTimer);
+      state.chatThinkingTimer = null;
+    }
+  }
+
+  function startChatThinking(agentName, sessionId) {
+    stopChatThinking();
+    const prevBotCount = state.chatMessages.filter((m) => m.role !== "user").length;
+    state.chatThinking = { startedAt: Date.now(), agentName: agentName || "Agent", sessionId, prevBotCount };
+    state.chatThinkingTimer = setInterval(() => {
+      const el = document.getElementById("chat-thinking-elapsed");
+      if (el && state.chatThinking) {
+        const secs = Math.max(1, Math.floor((Date.now() - state.chatThinking.startedAt) / 1000));
+        el.textContent = `${secs}s`;
+      } else if (!state.chatThinking) {
+        stopChatThinking();
+      }
+    }, 1000);
+  }
+
+  function renderThinkingBubble(fallbackName) {
+    if (!state.chatThinking) return "";
+    const secs = Math.max(1, Math.floor((Date.now() - state.chatThinking.startedAt) / 1000));
+    const who = state.chatThinking.agentName || fallbackName || "Agent";
+    return `
+      <div class="msg-bot rise">
+        <span class="avatar" style="background:#E8EEFF;color:#243EA8">${esc(who.slice(0, 1))}</span>
+        <div class="thinking-bubble">
+          <span class="dots"><i></i><i></i><i></i></span>
+          <span>${esc(who)} razmišlja in pripravlja odgovor...</span>
+          <span id="chat-thinking-elapsed" class="thinking-timer">${secs}s</span>
+        </div>
+      </div>
+    `;
   }
 
   function computeMetrics() {
@@ -600,6 +735,47 @@ try {
     if (authLabel) authLabel.textContent = state.token ? tr("connected") : tr("login");
     const langBtn = document.getElementById("btn-lang");
     if (langBtn) langBtn.textContent = state.lang.toUpperCase();
+
+    // Update persistent global background activity pill across all pages
+    const bgPill = document.getElementById("bg-activity-pill");
+    const bgText = document.getElementById("bg-activity-text");
+    if (bgPill && bgText) {
+      const presetPulls = (state.localModelsStatus && Array.isArray(state.localModelsStatus.models))
+        ? state.localModelsStatus.models.filter((x) => x.pulling)
+        : [];
+      const customPulls = (state.ollamaRuntime && Array.isArray(state.ollamaRuntime.pulls))
+        ? state.ollamaRuntime.pulls.filter((x) => x.pulling)
+        : [];
+      const startingVms = (state.desktopContainers && Array.isArray(state.desktopContainers.containers))
+        ? state.desktopContainers.containers.filter((c) => c.state === "starting")
+        : [];
+      const activeTasks = (state.tasks || []).filter((t) => t.state === "running" || t.state === "queued");
+
+      if (presetPulls.length || customPulls.length) {
+        const p = presetPulls[0] || customPulls[0];
+        const name = (p.display_name || p.model_tag || p.id || "Model").split("/").pop();
+        const pct = p.pull_percent != null ? p.pull_percent : (p.percent || 0);
+        const total = presetPulls.length + customPulls.length;
+        bgText.textContent = `⬇ ${name} · ${pct}%${total > 1 ? ` (+${total - 1})` : ""}`;
+        state.bgActivityTargetView = "profiles";
+        bgPill.hidden = false;
+      } else if (state.ollamaRuntime && state.ollamaRuntime.state === "starting") {
+        bgText.textContent = `⚡ Ollama se prižiga · ${state.ollamaRuntime.progress_percent || 0}%`;
+        state.bgActivityTargetView = "profiles";
+        bgPill.hidden = false;
+      } else if (startingVms.length) {
+        const vmName = startingVms[0].name.replace(/^botbook-desktop-/, "");
+        bgText.textContent = `🖥 Namizje ${vmName} se zaganja...`;
+        state.bgActivityTargetView = "machines";
+        bgPill.hidden = false;
+      } else if (activeTasks.length || state.chatThinking) {
+        bgText.textContent = `🤖 Agent obdeluje (${Math.max(1, activeTasks.length)})...`;
+        state.bgActivityTargetView = state.chatThinking ? state.view : "tasks";
+        bgPill.hidden = false;
+      } else {
+        bgPill.hidden = true;
+      }
+    }
   }
 
   async function apiFetch(path, opts = {}) {
@@ -631,7 +807,7 @@ try {
         me, profs, agents, taskPage, sessions, presets,
         runtimeCaps, charter, node, depts, rooms, scheds,
         bridges, tg, mail, hooks, rdNodes,
-        tokens, diags, prefs, budget, budgetUsage, planner, ineff, localModStatus, usersList, backupsList, sandboxBindings, desktopStatus, passkeysList, ollamaRt, vaultsData, catalogData, effortsData
+        tokens, diags, prefs, budget, budgetUsage, planner, ineff, localModStatus, usersList, backupsList, sandboxBindings, desktopStatus, passkeysList, ollamaRt, vaultsData, catalogData, effortsData, dirData
       ] = await Promise.all([
         apiFetch(`/v1/orgs/${o}/auth/me`).then((r) => r.data),
         safeGet(`/v1/orgs/${o}/profiles`, []),
@@ -666,7 +842,8 @@ try {
         safeGet(`/v1/orgs/${o}/local-models/runtime`, { state: "stopped", progress_percent: 0, message: "", logs: "" }),
         safeGet(`/v1/orgs/${o}/vaults`, { vaults: [], universal_skill: null }),
         safeGet(`/v1/orgs/${o}/catalog`, []),
-        safeGet(`/v1/orgs/${o}/agents/efforts`, { efforts: {} })
+        safeGet(`/v1/orgs/${o}/agents/efforts`, { efforts: {}, models: {} }),
+        safeGet(`/v1/orgs/${o}/agent-directory`, { agents: [] })
       ]);
 
       if (me && me.organization) {
@@ -694,25 +871,18 @@ try {
       state.desktopContainers = desktopStatus || { enabled: false, docker_reachable: false, containers: [] };
       state.passkeys = Array.isArray(passkeysList) ? passkeysList : [];
       state.ollamaRuntime = ollamaRt || { state: "stopped", progress_percent: 0, message: "", logs: "" };
+      state.localModelsStatus = localModStatus;
       state.vaultsState = vaultsData && Array.isArray(vaultsData.vaults) ? vaultsData : { vaults: [], universal_skill: null };
       state.catalogItems = Array.isArray(catalogData) ? catalogData : [];
       state.agentEfforts = (effortsData && effortsData.efforts) || {};
-      const anyPulling = Boolean(
-        (state.localModelsStatus && Array.isArray(state.localModelsStatus.models) && state.localModelsStatus.models.some((m) => m.pulling))
-        || (state.ollamaRuntime && Array.isArray(state.ollamaRuntime.pulls) && state.ollamaRuntime.pulls.some((p) => p.pulling))
-      );
-      const anyDesktopStarting = Boolean(
-        state.desktopContainers && Array.isArray(state.desktopContainers.containers)
-        && state.desktopContainers.containers.some((c) => c.state === "starting")
-      );
-      if (state.ollamaRuntime.state === "starting" || anyPulling || anyDesktopStarting) {
-        if (!state.ollamaPollTimer) {
-          state.ollamaPollTimer = setTimeout(() => { state.ollamaPollTimer = null; refreshFromApi(); }, 2500);
+      state.agentModels = (effortsData && effortsData.models) || {};
+      const dirMap = {};
+      if (dirData && Array.isArray(dirData.agents)) {
+        for (const entry of dirData.agents) {
+          dirMap[entry.agent_id] = { description: entry.description || "", revision: entry.revision || 0 };
         }
-      } else if (state.ollamaPollTimer) {
-        clearTimeout(state.ollamaPollTimer);
-        state.ollamaPollTimer = null;
       }
+      state.agentDirectory = dirMap;
       state.tokens = Array.isArray(tokens) ? tokens : [];
       state.diagnostics = Array.isArray(diags) ? diags : [];
       if (prefs) state.preferences = prefs;
@@ -720,7 +890,6 @@ try {
       state.orgBudgetUsage = budgetUsage;
       state.planner = planner;
       state.inefficiency = ineff;
-      state.localModelsStatus = localModStatus;
       state.users = Array.isArray(usersList) ? usersList : [];
       state.backups = Array.isArray(backupsList) ? backupsList : [];
       const deskMap = {};
@@ -772,9 +941,17 @@ try {
           const prof = state.profiles.find((p) => p.id === a.profile_id);
           const dash = await safeGet(`/v1/orgs/${o}/agents/${a.id}/dashboard`, null);
           const hasDashboard = Boolean(dash && dash.enabled && dash.code && dash.code.trim());
+          const dir = state.agentDirectory[a.id] || { description: "", revision: 0 };
+          const desc = dir.description || a.description || "";
+          const customModel = state.agentModels[a.id] || "";
           return {
-            id: a.id, name: a.name, role: a.description || "Agent",
-            profileId: a.profile_id, model: prof ? prof.model : "profil",
+            id: a.id, name: a.name,
+            description: desc,
+            descriptionRevision: dir.revision || 0,
+            role: desc || "Agent",
+            profileId: a.profile_id,
+            customModel,
+            model: customModel || (prof ? prof.model : "profil"),
             status: prof ? prof.status : "active",
             hasDashboard,
             dashboardTitle: (dash && dash.title) || "",
@@ -795,7 +972,7 @@ try {
           id: t.id,
           title: `${t.execution_kind || "agent"} · ${String(t.id).slice(0, 8)}`,
           agent: ag ? ag.name : String(t.agent_id || "").slice(0, 8),
-          model: prof ? prof.model : String(t.profile_id || "").slice(0, 8),
+          model: (ag && ag.model) || (prof ? prof.model : String(t.profile_id || "").slice(0, 8)),
           state: t.state, error: t.error || null,
           updated: t.created_at ? new Date(t.created_at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""
         };
@@ -814,6 +991,34 @@ try {
         state.chatMessages = [];
       }
 
+      if (state.chatThinking) {
+        const botCount = state.chatMessages.filter((m) => m.role !== "user").length;
+        const elapsedMs = Date.now() - state.chatThinking.startedAt;
+        const anyRunning = state.tasks.some((t) => t.state === "running" || t.state === "queued");
+        if (botCount > state.chatThinking.prevBotCount || (!anyRunning && elapsedMs > 5000)) {
+          stopChatThinking();
+        }
+      }
+
+      const anyPulling = Boolean(
+        (state.localModelsStatus && Array.isArray(state.localModelsStatus.models) && state.localModelsStatus.models.some((m) => m.pulling))
+        || (state.ollamaRuntime && Array.isArray(state.ollamaRuntime.pulls) && state.ollamaRuntime.pulls.some((p) => p.pulling))
+      );
+      const anyDesktopStarting = Boolean(
+        state.desktopContainers && Array.isArray(state.desktopContainers.containers)
+        && state.desktopContainers.containers.some((c) => c.state === "starting")
+      );
+      const anyTaskRunning = state.tasks.some((t) => t.state === "running" || t.state === "queued");
+      if (state.ollamaRuntime.state === "starting" || anyPulling || anyDesktopStarting || anyTaskRunning || state.chatThinking) {
+        if (!state.ollamaPollTimer) {
+          const delay = (state.chatThinking || anyTaskRunning) ? 1800 : 2500;
+          state.ollamaPollTimer = setTimeout(() => { state.ollamaPollTimer = null; refreshFromApi(); }, delay);
+        }
+      } else if (state.ollamaPollTimer) {
+        clearTimeout(state.ollamaPollTimer);
+        state.ollamaPollTimer = null;
+      }
+
       if (!state.activeRoomId && state.rooms.length) state.activeRoomId = state.rooms[0].id;
       if (state.activeRoomId) {
         const rPage = await safeGet(`/v1/orgs/${o}/collaboration/rooms/${state.activeRoomId}/messages`, { messages: [] });
@@ -822,10 +1027,10 @@ try {
         state.roomMessages = [];
       }
 
-      // Per-profile usage -> real TPM & tok/s
+      // Per-profile usage -> real TPM & tok/s (fetched in parallel for speed)
       const attempts = [];
       const nowSec = Math.floor(Date.now() / 1000);
-      for (const p of state.profiles.slice(0, 10)) {
+      await Promise.all(state.profiles.slice(0, 10).map(async (p) => {
         const u = await safeGet(`/v1/orgs/${o}/profiles/${p.id}/usage`, null);
         if (u && Array.isArray(u.attempts)) {
           let recentTok = 0, tpsSum = 0, tpsCnt = 0;
@@ -843,7 +1048,7 @@ try {
           p.tpm = Math.round(recentTok / 5);
           p.tps = tpsCnt > 0 ? Math.round(tpsSum / tpsCnt) : 0;
         }
-      }
+      }));
       attempts.sort((a, b) => (b.started_at || 0) - (a.started_at || 0));
       state.attempts = attempts;
       for (const a of state.agents) {
@@ -1068,7 +1273,7 @@ try {
           </span>
           <div style="min-width:0;margin-right:auto">
             <h2>${esc(mainAgent ? mainAgent.name : tr("chatTitle"))}</h2>
-            <p class="muted small">${esc(mainAgent ? `${mainAgent.model} · Glavni pogovor` : tr("chatSub"))}</p>
+            <p class="muted small">${esc(mainAgent ? `${mainAgent.model}${mainAgent.description ? ` · ${mainAgent.description.slice(0, 80)}` : " · Glavni pogovor"}` : tr("chatSub"))}</p>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
             ${renderInlineEffortSelect(mainAgent)}
@@ -1081,6 +1286,7 @@ try {
         <div id="chat-scroll" class="chat-scroll">
           <div class="chat-feed">
             ${state.chatMessages.length ? state.chatMessages.map((m) => renderChatMessage(m, mainAgent ? mainAgent.name : "Agent")).join("") : `<div class="card" style="padding:24px;text-align:center"><p class="muted">Začni pogovor z agentom <b>${esc(mainAgent ? mainAgent.name : "Agent")}</b> spodaj.</p></div>`}
+            ${renderThinkingBubble(mainAgent ? mainAgent.name : "Agent")}
           </div>
         </div>
 
@@ -1138,7 +1344,7 @@ try {
           <div class="chat-head">
             <div style="min-width:0;margin-right:auto">
               <h2>${esc(selAgent ? selAgent.name : "Chat")}</h2>
-              <p class="muted small">${esc(selAgent ? selAgent.model : "")}</p>
+              <p class="muted small">${esc(selAgent ? `${selAgent.model}${selAgent.description ? ` · ${selAgent.description.slice(0, 80)}` : ""}` : "")}</p>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
               ${renderInlineEffortSelect(selAgent)}
@@ -1149,6 +1355,7 @@ try {
           <div id="chat-scroll" class="chat-scroll">
             <div class="chat-feed">
               ${state.chatMessages.length ? state.chatMessages.map((m) => renderChatMessage(m, selAgent ? selAgent.name : "Agent")).join("") : `<div class="card" style="padding:20px;text-align:center"><p class="muted">Seja je prazna. Napiši sporočilo spodaj.</p></div>`}
+              ${renderThinkingBubble(selAgent ? selAgent.name : "Agent")}
             </div>
           </div>
           <div class="chat-composer">
@@ -1202,22 +1409,27 @@ try {
         inspectorHtml = `
           <div style="display:flex;align-items:center;gap:12px">
             <span class="avatar" style="background:${esc(ag.color)};color:#fff;width:42px;height:42px;font-size:16px">${esc(ag.name.slice(0, 1))}</span>
-            <div><h2>${esc(ag.name)}</h2><p class="muted small">${esc(ag.role)} · ${esc(state.orgName)}</p></div>
+            <div style="min-width:0"><h2>${esc(ag.name)}</h2><p class="muted small">${esc(state.orgName)}</p></div>
           </div>
-          <div class="kv"><span class="muted">Aktivni model</span><span class="mono">${esc(ag.model)}</span></div>
+          ${ag.description ? `<div class="agent-desc-text">${esc(ag.description)}</div>` : ""}
+          <div class="kv"><span class="muted">Aktivni model</span><span class="mono" style="text-align:right;word-break:break-all">${esc(ag.model)}</span></div>
           <div class="kv"><span class="muted">Stanje</span><span class="chip ${ag.status === "ready" || ag.status === "active" ? "t-ok" : "t-warn"}">${esc(ag.status)}</span></div>
           ${ag.tps ? `<div class="kv"><span class="muted">Hitrost</span><span class="num" style="font-weight:700;color:var(--ok-ink)">${ag.tps} tok/s</span></div>` : ""}
           ${state.profiles.length ? `
-            <form id="rebind-form" data-agent-id="${esc(ag.id)}" style="display:flex;flex-direction:column;gap:8px;margin-top:4px">
-              <label class="eyebrow" for="rebind-profile">Zamenjaj model / profil</label>
+            <form id="rebind-form" data-agent-id="${esc(ag.id)}" data-desc-rev="${esc(ag.descriptionRevision || 0)}" style="display:flex;flex-direction:column;gap:8px;margin-top:4px">
+              <label class="eyebrow" for="rebind-desc">Opis / Vloga agenta</label>
+              <textarea id="rebind-desc" class="input" rows="2" maxlength="1024" placeholder="npr. DevOps inženir za TrueNAS, odgovarjaj v slovenščini...">${esc(ag.description || "")}</textarea>
+              <label class="eyebrow" for="rebind-profile">Profil / Ponudnik</label>
               <select id="rebind-profile" class="input">
-                ${state.profiles.map((p) => `<option value="${esc(p.id)}" ${p.id === ag.profileId ? "selected" : ""}>${esc(p.name)} (${esc(p.model)})</option>`).join("")}
+                ${state.profiles.map((p) => `<option value="${esc(p.id)}" ${p.id === ag.profileId ? "selected" : ""}>${esc(p.name)} (${esc(p.kind)})</option>`).join("")}
               </select>
+              <label class="eyebrow" for="rebind-model-sel">Model ponudnika</label>
+              <div id="rebind-model-wrap">${renderModelPickerHtml("rebind", ag.profileId, ag.customModel)}</div>
               <label class="eyebrow" for="rebind-effort">Stopnja razmišljanja (Effort)</label>
               <select id="rebind-effort" class="input">
                 ${["low", "medium", "high", "max"].map((lv) => `<option value="${lv}" ${(state.agentEfforts[ag.id] || "medium") === lv ? "selected" : ""}>${lv === "low" ? "Nizka (low)" : lv === "medium" ? "Srednja (medium)" : lv === "high" ? "Visoka (high)" : "Maksimalna (max)"}</option>`).join("")}
               </select>
-              <button class="btn primary sm" type="submit">Shrani profil in Effort</button>
+              <button class="btn primary sm" type="submit">Shrani nastavitve agenta</button>
             </form>
           ` : ""}
           ${((state.vaultsState.vaults || []).length || (state.catalogItems || []).length) ? `
@@ -1903,93 +2115,93 @@ try {
     const lmModels = (lm && Array.isArray(lm.models)) ? lm.models : [];
     const reqMatch = state.serverMetricsText.match(/botbook_http_requests_total[^\n]*\s+(\d+)/g) || [];
     const totalHttp = reqMatch.reduce((acc, line) => acc + Number((line.split(/\s+/).pop()) || 0), 0);
+    const containers = (state.desktopContainers && Array.isArray(state.desktopContainers.containers)) ? state.desktopContainers.containers : [];
+    const runningDesktops = containers.filter((c) => c.state === "running").length;
     return `
       <div class="page"><div class="page-inner">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
           <div>
-            <h1>Namizja, Oddaljen dostop, Statistike & Backupi</h1>
-            <p class="muted">Oddaljen dostop v namizja, statistike strežnika, sandbox in SQLite spletne varnostne kopije.</p>
+            <h1>Namizja & Oddaljen dostop</h1>
+            <p class="muted">En klik do oddaljenega namizja v brskalniku, pregled sistema in SQLite varnostne kopije.</p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button id="btn-create-backup" class="btn sm" type="button" ${state.token ? "" : "disabled"}>${svgIcon("plus", 15)} Ustvari backup zdaj</button>
-            <button id="btn-new-machine" class="btn primary sm" type="button">${svgIcon("plus", 16)} Dodaj namizje</button>
+            <button id="btn-create-backup" class="btn sm" type="button" ${state.token ? "" : "disabled"}>${svgIcon("plus", 15)} Ustvari backup</button>
+            ${state.desktopContainers.enabled
+              ? `<button id="btn-new-desktop-vm" class="btn primary sm" type="button">${svgIcon("plus", 16)} Novo virtualno namizje</button>`
+              : `<button id="btn-new-machine" class="btn primary sm" type="button">${svgIcon("plus", 16)} Dodaj namizje</button>`}
           </div>
         </div>
 
         <div class="kpi-grid">
-          <div class="card kpi-card"><span class="eyebrow">HTTP zahtevki (/metrics)</span><span class="kpi-value">${fmtNum(totalHttp)}</span><span class="kpi-sub">strežnik aktiven</span></div>
+          <div class="card kpi-card"><span class="eyebrow">Aktivna namizja</span><span class="kpi-value">${runningDesktops} / ${containers.length}</span><span class="kpi-sub">${state.desktopContainers.docker_reachable ? "Runner pripravljen" : "Runner neaktiven"}</span></div>
           <div class="card kpi-card"><span class="eyebrow">Agenti & Profili</span><span class="kpi-value">${state.agents.length} / ${state.profiles.length}</span><span class="kpi-sub">${state.departments.length} oddelkov</span></div>
-          <div class="card kpi-card"><span class="eyebrow">Opravila & Seje</span><span class="kpi-value">${state.tasks.length} / ${state.sessions.length}</span><span class="kpi-sub">${state.diagnostics.length} diagnostik</span></div>
+          <div class="card kpi-card"><span class="eyebrow">HTTP zahtevki</span><span class="kpi-value">${fmtNum(totalHttp)}</span><span class="kpi-sub">${state.tasks.length} opravil · ${state.sessions.length} sej</span></div>
           <div class="card kpi-card"><span class="eyebrow">Varnostne kopije</span><span class="kpi-value">${state.backups.length}</span><span class="kpi-sub">SQLite online backup</span></div>
         </div>
 
-        <!-- VIRTUAL DESKTOP CONTAINERS (DOCKER VMs) -->
-        <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px">
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+        <!-- UNIFIED VIRTUAL DESKTOPS + DIRECT 1-CLICK REMOTE SCREEN SHARING -->
+        <section class="card" style="padding:20px;display:flex;flex-direction:column;gap:14px">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
             <div>
-              <h2>Virtualna namizja v Dockerju (VM + VNC + Analitika)</h2>
-              <p class="muted small">Izolirani Ubuntu XFCE kontejnerji z brskalniškim namizjem (KasmVNC), CPU/RAM/Net analitiko in upravljanjem v živo.</p>
+              <h2>Virtualna namizja & Screen Sharing</h2>
+              <p class="muted small">Izolirana Ubuntu XFCE namizja — klikni <b>Odpri namizje (Remote)</b> zraven namizja za takojšen oddaljen nadzor zaslona v brskalniku.</p>
             </div>
-            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-              <span class="chip ${state.desktopContainers.docker_reachable ? "t-ok" : (state.desktopContainers.enabled ? "t-warn" : "t-mute")}">
-                ${state.desktopContainers.docker_reachable ? "Docker VM runner aktiven" : state.desktopContainers.enabled ? "Docker ni dosegljiv" : "Izklopljeno (BOTBOOK_DESKTOP_RUNNER_ENABLED=1)"}
-              </span>
-              ${state.desktopContainers.enabled ? `<button id="btn-new-desktop-vm" class="btn primary sm" type="button">${svgIcon("plus", 15)} Novo Docker namizje</button>` : ""}
-            </div>
+            <span class="chip ${state.desktopContainers.docker_reachable ? "t-ok" : (state.desktopContainers.enabled ? "t-warn" : "t-mute")}">
+              ${state.desktopContainers.docker_reachable ? "● Namizja pripravljena" : state.desktopContainers.enabled ? "Runner ni dosegljiv" : "Izklopljeno (BOTBOOK_DESKTOP_RUNNER_ENABLED=1)"}
+            </span>
           </div>
-          ${state.desktopContainers.containers.length ? `
+          ${containers.length ? `
             <div class="model-grid">
-              ${state.desktopContainers.containers.map((c) => `
-                <div class="card" style="padding:16px;display:flex;flex-direction:column;gap:8px">
-                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-                    <h3>🖥 ${esc(c.name.replace(/^botbook-desktop-/, ""))}</h3>
-                    <span class="chip ${c.state === "running" ? "t-ok" : "t-mute"}">${esc(c.state)}</span>
+              ${containers.map((c) => {
+                const liveUrl = c.url ? c.url.replace("://0.0.0.0:", `://${window.location.hostname}:`) : "";
+                const isRunning = c.state === "running";
+                const isStarting = c.state === "starting";
+                return `
+                <div class="card desktop-card">
+                  <div class="desktop-head">
+                    <div style="display:flex;align-items:center;gap:8px;min-width:0">
+                      <h3 style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">🖥 ${esc(c.name.replace(/^botbook-desktop-/, ""))}</h3>
+                      <span class="chip ${isRunning ? "t-ok" : (isStarting ? "t-warn" : "t-mute")}">
+                        ${isStarting ? `<span class="spinner sm-spin"></span> Zaganjam...` : (isRunning ? "Aktiven" : esc(c.state))}
+                      </span>
+                    </div>
+                    ${isRunning && liveUrl
+                      ? `<a class="btn primary sm" href="${esc(liveUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">🖥 Odpri namizje (Remote)</a>`
+                      : (isStarting
+                        ? `<button class="btn sm loading" disabled type="button"><span class="spinner sm-spin"></span> Pripravljam zaslon...</button>`
+                        : `<button class="btn primary sm" data-vm-act="start" data-vm-name="${esc(c.name)}" type="button">▶ Zaženi namizje</button>`)}
                   </div>
                   <div class="small muted">${esc(c.status)}</div>
-                  <div class="kv"><span class="muted">CPU</span><b class="num">${esc(c.cpu_percent)}</b></div>
-                  <div class="kv"><span class="muted">RAM</span><b class="num">${esc(c.mem_usage)} (${esc(c.mem_percent)})</b></div>
-                  <div class="kv"><span class="muted">Omrežje (I/O)</span><span class="mono">${esc(c.net_io)}</span></div>
-                  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">
-                    ${c.state === "running" && c.url ? `<a class="btn primary sm" href="${esc(c.url.replace("://0.0.0.0:", `://${window.location.hostname}:`))}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Odpri namizje (HTTPS VNC)</a>` : ""}
-                    ${c.state !== "running" ? `<button class="btn primary sm" data-vm-act="start" data-vm-name="${esc(c.name)}" type="button">Zaženi</button>` : `<button class="btn sm" data-vm-act="stop" data-vm-name="${esc(c.name)}" type="button">Ustavi</button>`}
-                    <button class="btn sm" data-vm-act="remove" data-vm-name="${esc(c.name)}" type="button">Izbriši</button>
+                  <div class="desktop-metrics">
+                    <div class="desktop-metric"><span>CPU</span><b class="num">${esc(c.cpu_percent || "—")}</b></div>
+                    <div class="desktop-metric"><span>RAM</span><b class="num">${esc(c.mem_usage || "—")}</b></div>
+                    <div class="desktop-metric"><span>Omrežje</span><b class="mono">${esc(c.net_io || "—")}</b></div>
                   </div>
-                  ${c.state === "running" && c.url ? `<div class="muted small" style="font-size:11px">Ob prvem odprtju potrdi self-signed HTTPS certifikat v brskalniku (Advanced → Proceed).</div>` : ""}
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                    ${isRunning ? `<button class="btn sm" data-vm-act="stop" data-vm-name="${esc(c.name)}" type="button">Ustavi</button>` : ""}
+                    <button class="btn sm" data-vm-act="remove" data-vm-name="${esc(c.name)}" type="button">Izbriši</button>
+                    ${isRunning && liveUrl ? `<span class="muted small" style="font-size:11px;margin-left:auto">HTTPS KasmVNC (ob 1. obisku: Advanced → Proceed)</span>` : ""}
+                  </div>
                   ${c.logs ? `
-                    <details ${c.state === "starting" ? "open" : ""}>
+                    <details ${isStarting ? "open" : ""}>
                       <summary class="muted small" style="cursor:pointer">Logi namizja</summary>
-                      <pre style="margin:6px 0 0;padding:8px;background:#0F172A;color:#E2E8F0;border-radius:8px;font-size:11px;max-height:140px;overflow:auto;white-space:pre-wrap">${esc(c.logs)}</pre>
+                      <pre style="margin:6px 0 0;padding:8px;background:#0F172A;color:#E2E8F0;border-radius:10px;font-size:11px;max-height:150px;overflow:auto;white-space:pre-wrap">${esc(c.logs)}</pre>
                     </details>
                   ` : ""}
                 </div>
-              `).join("")}
+              `;
+              }).join("")}
             </div>
-          ` : `<p class="muted small">${state.desktopContainers.enabled ? "Ni še ustvarjenih Docker namizij. Klikni <b>+ Novo Docker namizje</b> zgoraj." : "Zaženi strežnik z <code>BOTBOOK_DESKTOP_RUNNER_ENABLED=1</code> ali <code>docker compose -f compose.yaml -f compose.desktops.yaml up -d</code> za ustvarjanje in nadzor virtualnih namizij."}</p>`}
-        </section>
-
-        <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px">
-          <div style="display:flex;justify-content:space-between;align-items:center">
-            <h2>Virtualna namizja (Sandboxi) & Oddaljen dostop</h2>
-            <span class="chip t-info">${state.remoteNodes.length} namizij</span>
-          </div>
-          <p class="muted small">Vsakemu oddelku ali agentu lahko dodeliš svoj namenski sandbox / virtualno namizje in odpreš oddaljen dostop (Remote Desktop).</p>
-          ${state.remoteNodes.length ? `
-            <div class="model-grid">
-              ${state.remoteNodes.map((n) => `
-                <div class="card" style="padding:16px;display:flex;flex-direction:column;gap:8px">
-                  <div style="display:flex;justify-content:space-between;align-items:center">
-                    <h3>🖥 ${esc(n.label || "Namizje")}</h3>
-                    <span class="chip ${n.state === "approved" ? "t-ok" : "t-mute"}">${esc(n.state || "approved")}</span>
-                  </div>
-                  <div class="mono muted">${esc(n.id)}</div>
-                  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
-                    ${n.state === "approved" ? `<button class="btn primary sm" data-rd-session="${esc(n.id)}" type="button">Odpri Remote Desktop sejo</button>` : ""}
-                    ${n.state === "approved" ? `<button class="btn sm" data-revoke-node="${esc(n.id)}" type="button">Prekliči dostop</button>` : ""}
-                  </div>
-                </div>
-              `).join("")}
+          ` : `
+            <div class="empty-state">
+              <div style="font-size:28px">🖥</div>
+              <h3>Še nimaš ustvarjenega virtualnega namizja</h3>
+              <p class="muted small" style="max-width:460px">${state.desktopContainers.enabled
+                ? "Ustvari izolirano Ubuntu namizje in se nanj poveži z enim klikom neposredno v brskalniku."
+                : "Zaženi strežnik z <code>BOTBOOK_DESKTOP_RUNNER_ENABLED=1</code> za ustvarjanje in oddaljen nadzor virtualnih namizij."}</p>
+              ${state.desktopContainers.enabled ? `<button id="btn-new-desktop-vm" class="btn primary sm" type="button">${svgIcon("plus", 15)} Ustvari prvo namizje</button>` : ""}
             </div>
-          ` : `<p class="muted small">Ni še dodanih virtualnih namizij. Klikni <b>+ Dodaj namizje</b> zgoraj; nato ga dodeliš v nastavitvah ali ob ustvarjanju oddelka/agenta.</p>`}
+          `}
         </section>
 
         <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px">
@@ -2010,8 +2222,8 @@ try {
 
         <div class="two-col">
           <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:10px">
-            <div style="display:flex;justify-content:space-between;align-items:center"><h2>Linux Sandbox (Landlock + seccomp)</h2><span class="chip ${sandboxOk ? "t-ok" : "t-warn"}">${sandboxOk ? "aktiven" : "zaklenjen"}</span></div>
-            <div class="kv"><span class="muted">Stanje</span><span class="mono">${esc(sandboxOk ? "available" : ((state.runtimeCaps && state.runtimeCaps.unavailable_reason) || "sandbox_unavailable"))}</span></div>
+            <div style="display:flex;justify-content:space-between;align-items:center"><h2>Izolacija (Sandbox)</h2><span class="chip ${sandboxOk ? "t-ok" : "t-info"}">${sandboxOk ? "Landlock aktiven" : "k3s Pod sandbox"}</span></div>
+            <div class="kv"><span class="muted">Jedro / način</span><span class="mono">${esc(sandboxOk ? "landlock+seccomp" : ((state.runtimeCaps && state.runtimeCaps.unavailable_reason) || "k3s_pod_isolation"))}</span></div>
             <div class="kv"><span class="muted">Maks. agentov</span><b>${esc(state.runtimeCaps ? state.runtimeCaps.max_agents : 32)}</b></div>
           </section>
 
@@ -2021,9 +2233,26 @@ try {
               <span class="chip ${(lm && lm.reachable) || (state.ollamaRuntime && state.ollamaRuntime.state === "running") ? "t-ok" : "t-mute"}">${(lm && lm.reachable) || (state.ollamaRuntime && state.ollamaRuntime.state === "running") ? "aktiven" : "izklopljen"}</span>
             </div>
             <div class="kv"><span class="muted">Samodejni izklop</span><b>${esc((lm && lm.auto_unload_idle) || "5m")}</b></div>
-            ${lmModels.map((m) => `<div class="kv"><span><b>${esc(m.display_name)}</b></span><span class="chip ${m.running ? "t-ok" : (m.installed ? "t-info" : "t-mute")}">${m.running ? "Teče v VRAM" : (m.installed ? "Nameščen (spi)" : "Ni nameščen")}</span></div>`).join("")}
+            ${lmModels.map((m) => `<div class="kv"><span><b>${esc(m.display_name)}</b></span><span class="chip ${m.running ? "t-ok" : (m.pulling ? "t-warn" : (m.installed ? "t-info" : "t-mute"))}">${m.pulling ? `Prenašam ${m.pull_percent || 0}%` : m.running ? "Teče v VRAM" : (m.installed ? "Nameščen (spi)" : "Ni nameščen")}</span></div>`).join("")}
           </section>
         </div>
+
+        ${state.remoteNodes.length ? `
+          <details class="card" style="padding:14px 18px">
+            <summary class="muted small" style="cursor:pointer;font-weight:600">Napredno: Registrirana vozlišča namizij (${state.remoteNodes.length})</summary>
+            <div style="display:flex;flex-direction:column;gap:6px;margin-top:10px">
+              ${state.remoteNodes.map((n) => `
+                <div class="kv">
+                  <div><b>🖥 ${esc(n.label || "Vozlišče")}</b> <span class="mono muted">${esc(String(n.id).slice(0, 8))}</span></div>
+                  <div style="display:flex;gap:6px;align-items:center">
+                    <span class="chip ${n.state === "approved" ? "t-ok" : "t-mute"}">${esc(n.state || "approved")}</span>
+                    ${n.state === "approved" ? `<button class="btn sm" data-revoke-node="${esc(n.id)}" type="button">Prekliči</button>` : ""}
+                  </div>
+                </div>
+              `).join("")}
+            </div>
+          </details>
+        ` : ""}
       </div></div>
     `;
   }
@@ -2374,19 +2603,22 @@ try {
     openModal(`
       <div class="modal-head"><h2>${esc(tr("newProfile"))}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
       <form id="profile-form" class="modal-body">
-        <div><label class="eyebrow" for="pf-name">${esc(tr("profileName"))}</label><input id="pf-name" class="input" required value="${esc(preset ? preset.display_name : "")}" placeholder="Qwen3 Coder Local"></div>
+        <div><label class="eyebrow" for="pf-name">${esc(tr("profileName"))}</label><input id="pf-name" class="input" required value="${esc(preset ? preset.display_name : "")}" placeholder="npr. Claude Pro, Codex, Qwen3 lokalno"></div>
         <div>
           <label class="eyebrow" for="pf-kind">${esc(tr("driverKind"))}</label>
           <select id="pf-kind" class="input">
-            <option value="openai_endpoint" selected>openai_endpoint (Qwen3 / llama.cpp / Ollama / vLLM)</option>
-            <option value="antigravity_cli">antigravity_cli (Antigravity agy)</option>
-            <option value="codex_cli">codex_cli (Codex CLI)</option>
-            <option value="claude_cli">claude_cli (Claude CLI)</option>
+            <option value="openai_endpoint" selected>openai_endpoint (Lokalni Ollama / Qwen3 / vLLM)</option>
+            <option value="claude_cli">claude_cli (Claude Code — Sonnet 4.6 / Opus 4.6 / Haiku 4.5)</option>
+            <option value="codex_cli">codex_cli (OpenAI Codex — GPT-5.3 Codex / GPT-5.2)</option>
+            <option value="antigravity_cli">antigravity_cli (Google Antigravity — Gemini 2.5 Pro/Flash)</option>
           </select>
         </div>
         <div id="pf-endpoint-fields">
           <div style="margin-bottom:10px"><label class="eyebrow" for="pf-origin">${esc(tr("endpointOrigin"))}</label><input id="pf-origin" class="input mono" value="${esc(preset ? preset.default_origin : "http://127.0.0.1:11434")}"></div>
-          <div><label class="eyebrow" for="pf-model">${esc(tr("modelName"))}</label><input id="pf-model" class="input mono" value="${esc(preset ? (preset.ollama_tag || preset.model) : "Qwen3-Coder-30B-A3B-Instruct-Q5_K_M")}"></div>
+          <div><label class="eyebrow" for="pf-model">${esc(tr("modelName"))}</label><input id="pf-model" class="input mono" value="${esc(preset ? (preset.ollama_tag || preset.model) : "qwen3-coder:30b")}"></div>
+        </div>
+        <div id="pf-cli-note" class="agent-desc-text" style="display:none">
+          Po shranjevanju se odpre prijava za ta račun. Točen model (npr. <b>Claude Opus 4.6</b>, <b>Claude Sonnet 4.6</b>, <b>GPT-5.3 Codex</b>, <b>Gemini 2.5 Pro</b>) ter opis vloge nato izbereš za vsakega agenta posebej.
         </div>
         <div class="modal-foot" style="padding:10px 0 0;border-top:0">
           <button class="btn ghost" data-close-modal type="button">${esc(tr("close"))}</button>
@@ -2436,18 +2668,18 @@ try {
   function openNewDesktopVmModal() {
     const nextPort = 3001 + (state.desktopContainers.containers.length || 0);
     openModal(`
-      <div class="modal-head"><h2>Novo virtualno namizje (Docker VM)</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+      <div class="modal-head"><h2>Novo virtualno namizje</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
       <form id="desktop-vm-form" class="modal-body">
         <div><label class="eyebrow" for="vm-label">Ime namizja</label><input id="vm-label" class="input" required placeholder="npr. razvoj, pisarna, marketing"></div>
         <div style="display:flex;gap:10px;flex-wrap:wrap">
           <div style="flex:1"><label class="eyebrow" for="vm-cpus">CPU jedra</label><input id="vm-cpus" type="number" min="1" max="16" class="input num" value="2"></div>
           <div style="flex:1"><label class="eyebrow" for="vm-mem">RAM (MB)</label><input id="vm-mem" type="number" min="512" max="32768" step="512" class="input num" value="2048"></div>
-          <div style="flex:1"><label class="eyebrow" for="vm-port">Lokalni port</label><input id="vm-port" type="number" min="1024" max="65535" class="input num" value="${nextPort}"></div>
+          <div style="flex:1"><label class="eyebrow" for="vm-port">Port (HTTPS VNC)</label><input id="vm-port" type="number" min="1024" max="65535" class="input num" value="${nextPort}"></div>
         </div>
-        <p class="muted small">Zažene izoliran Ubuntu XFCE kontejner (KasmVNC na 127.0.0.1) in ga samodejno odobri za dodelitev agentom in oddelkom.</p>
+        <p class="muted small">Zažene izolirano Ubuntu XFCE namizje z neposrednim <b>Odpri namizje (Remote)</b> gumbom v brskalniku.</p>
         <div class="modal-foot" style="padding:10px 0 0;border-top:0">
           <button class="btn ghost" data-close-modal type="button">${esc(tr("close"))}</button>
-          <button class="btn primary" type="submit">Ustvari in zaženi VM</button>
+          <button class="btn primary" type="submit">Ustvari in zaženi namizje</button>
         </div>
       </form>
     `);
@@ -2586,15 +2818,43 @@ try {
   }
 
   function openNewAgentModal() {
+    if (!state.profiles.length) {
+      openModal(`
+        <div class="modal-head"><h2>${esc(tr("newAgent"))}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+        <div class="modal-body">
+          <div class="empty-state">
+            <div style="font-size:26px">🔌</div>
+            <h3>Najprej dodaj AI profil</h3>
+            <p class="muted small">Pred ustvarjanjem agenta dodaj vsaj en profil (Claude Code, Codex, Antigravity ali lokalni Ollama model).</p>
+            <button class="btn primary sm" data-open-profile-modal="" type="button">${svgIcon("plus", 15)} Dodaj prvi profil</button>
+          </div>
+        </div>
+      `);
+      return;
+    }
+    const defaultProfId = state.profiles[0] ? state.profiles[0].id : "";
     openModal(`
       <div class="modal-head"><h2>${esc(tr("newAgent"))}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
       <form id="agent-form" class="modal-body">
-        <div><label class="eyebrow" for="ag-name">Ime agenta</label><input id="ag-name" class="input" required placeholder="koder-qwen3"></div>
         <div>
-          <label class="eyebrow" for="ag-prof">Profil</label>
+          <label class="eyebrow" for="ag-name">Ime agenta</label>
+          <input id="ag-name" class="input" required placeholder="npr. Claude DevOps, Koder Qwen3, Pomočnik">
+        </div>
+        <div>
+          <label class="eyebrow" for="ag-desc">Opis / Vloga agenta</label>
+          <textarea id="ag-desc" class="input" rows="2" maxlength="1024" placeholder="Kaj je naloga tega agenta? (npr. Ti si izkušen Rust & TrueNAS inženir. Odgovarjaj jasno v slovenščini.)"></textarea>
+          <div class="field-hint">Agent bo ta opis upošteval pri svoji vlogi in odgovorih.</div>
+        </div>
+        <div>
+          <label class="eyebrow" for="ag-prof">Profil / Ponudnik</label>
           <select id="ag-prof" class="input">
-            ${state.profiles.map((p) => `<option value="${esc(p.id)}">${esc(p.name)} (${esc(p.model)})</option>`).join("")}
+            ${state.profiles.map((p) => `<option value="${esc(p.id)}">${esc(p.name)} (${esc(p.kind)})</option>`).join("")}
           </select>
+        </div>
+        <div>
+          <label class="eyebrow" for="ag-model-sel">Model ponudnika</label>
+          <div id="ag-model-wrap">${renderModelPickerHtml("ag", defaultProfId, "")}</div>
+          <div class="field-hint">Izberi konkreten model za Claude, Codex, Antigravity ali lokalni Ollama — ali pusti privzeto.</div>
         </div>
         <div>
           <label class="eyebrow" for="ag-effort">Stopnja razmišljanja (Effort)</label>
@@ -2605,13 +2865,15 @@ try {
             <option value="max">Maksimalna (max — najzahtevnejše naloge)</option>
           </select>
         </div>
-        <div>
-          <label class="eyebrow" for="ag-desk">Sandbox namizje (neobvezno)</label>
-          <select id="ag-desk" class="input">
-            <option value="">Podeduj od oddelka / brez</option>
-            ${state.remoteNodes.map((n) => `<option value="${esc(n.id)}">🖥 ${esc(n.label)}</option>`).join("")}
-          </select>
-        </div>
+        ${state.remoteNodes.length ? `
+          <div>
+            <label class="eyebrow" for="ag-desk">Sandbox namizje (neobvezno)</label>
+            <select id="ag-desk" class="input">
+              <option value="">Podeduj od oddelka / brez</option>
+              ${state.remoteNodes.map((n) => `<option value="${esc(n.id)}">🖥 ${esc(n.label)}</option>`).join("")}
+            </select>
+          </div>
+        ` : ""}
         ${(state.vaultsState.vaults || []).length ? `
           <div>
             <span class="eyebrow">Obsidian Vaulti</span>
@@ -2630,7 +2892,7 @@ try {
         ` : ""}
         <div class="modal-foot" style="padding:10px 0 0;border-top:0">
           <button class="btn ghost" data-close-modal type="button">${esc(tr("close"))}</button>
-          <button class="btn primary" type="submit">${esc(tr("save"))}</button>
+          <button class="btn primary" type="submit">Ustvari agenta</button>
         </div>
       </form>
     `);
@@ -3097,17 +3359,25 @@ try {
     if (lmBtn && state.token && state.orgId) {
       const action = lmBtn.getAttribute("data-lm-action");
       const id = lmBtn.getAttribute("data-lm-id");
+      const restore = setButtonBusy(lmBtn, action === "install" ? "Zaganjam prenos..." : action === "start" ? "Nalagam v VRAM..." : "Ugašam...");
       state.localModelBusy = id;
-      render();
-      showToast(action === "install" ? "Nameščanje modela poteka (lahko traja nekaj minut)..." : action === "start" ? "Nalagam model v VRAM..." : "Sproščam VRAM...");
+      showToast(action === "install" ? "Začenjam prenos modela v ozadju..." : action === "start" ? "Nalagam model v VRAM..." : "Sproščam VRAM...", "info");
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/local-models/${id}/${action}`, { method: "POST" });
-        showToast(action === "install" ? "Model nameščen" : action === "start" ? "Model teče v VRAM" : "Model ugasnjen, VRAM sproščen");
+        showToast(
+          action === "install"
+            ? "Prenos modela poteka v ozadju — lahko mirno brskaš po drugih zavihkih!"
+            : action === "start"
+              ? "Model uspešno naložen v VRAM"
+              : "Model ugasnjen, VRAM sproščen",
+          "ok"
+        );
       } catch (err) {
-        showToast(err.message);
+        showToast(err.message, "bad");
       } finally {
+        restore();
         state.localModelBusy = null;
-        await refreshFromApi();
+        refreshFromApi();
       }
       return;
     }
@@ -3168,12 +3438,17 @@ try {
     if (vmActBtn && state.token && state.orgId) {
       const action = vmActBtn.getAttribute("data-vm-act");
       const name = vmActBtn.getAttribute("data-vm-name");
+      const verb = action === "start" ? "Zaganjam..." : action === "stop" ? "Ustavljam..." : "Brišem...";
+      const restore = setButtonBusy(vmActBtn, verb);
       try {
-        showToast(`Izvajam ${action} za ${name}...`);
+        showToast(`${verb} (${name.replace(/^botbook-desktop-/, "")})`, "info");
         await apiFetch(`/v1/orgs/${state.orgId}/desktop-containers/${name}/${action}`, { method: "POST" });
-        showToast("Končano");
-        await refreshFromApi();
-      } catch (err) { showToast(err.message); }
+        showToast(action === "start" ? "Namizje se zaganja v ozadju" : action === "stop" ? "Namizje ustavljeno" : "Namizje izbrisano", "ok");
+        refreshFromApi();
+      } catch (err) {
+        restore();
+        showToast(err.message, "bad");
+      }
       return;
     }
     if (e.target.closest("#btn-new-machine")) { openNewMachineModal(); return; }
@@ -3264,6 +3539,7 @@ try {
     if (e.target.closest("#btn-login-lang")) { state.lang = state.lang === "sl" ? "en" : "sl"; document.documentElement.lang = state.lang; render(); return; }
     if (e.target.closest("#btn-enter-preview")) { state.previewMode = true; state.view = "overview"; render(); return; }
     if (e.target.closest("#btn-nav-toggle")) { state.navCollapsed = !state.navCollapsed; renderNav(); return; }
+    if (e.target.closest("#bg-activity-pill")) { state.view = state.bgActivityTargetView || "profiles"; render(); return; }
     if (e.target.closest("#btn-tpm-pill")) { state.view = "usage"; render(); return; }
     if (e.target.closest("#btn-anim-toggle")) { state.noAnim = !state.noAnim; showToast(state.noAnim ? tr("animOff") : tr("animOn")); render(); return; }
     if (e.target.closest("#btn-lang")) { state.lang = state.lang === "sl" ? "en" : "sl"; document.documentElement.lang = state.lang; render(); return; }
@@ -3325,28 +3601,39 @@ try {
       const input = document.getElementById("chat-input");
       const text = (input.value || "").trim();
       if (!text) return;
+      const targetAgentId = e.target.getAttribute("data-target-agent") || (state.agents[0] ? state.agents[0].id : null);
+      const targetAgent = state.agents.find((a) => a.id === targetAgentId) || state.agents[0];
       input.value = "";
+      input.style.height = "auto";
       if (state.token && state.orgId) {
+        // Optimistic user message + live thinking indicator immediately
+        state.chatMessages.push({ role: "user", who: state.userName || "Jaz", time: "zdaj", text });
+        startChatThinking(targetAgent ? targetAgent.name : "Agent", state.activeSessionId);
+        render();
         try {
           if (!state.activeSessionId) {
             const s = await apiFetch(`/v1/orgs/${state.orgId}/sessions`, {
               method: "POST",
-              body: { title: "Glavni chat", agent_id: state.agents[0] ? state.agents[0].id : null, shared: false }
+              body: { title: targetAgent ? `Pogovor · ${targetAgent.name}` : "Glavni chat", agent_id: targetAgentId, shared: false }
             });
             state.activeSessionId = s.data.id;
+            if (state.chatThinking) state.chatThinking.sessionId = state.activeSessionId;
           }
           await apiFetch(`/v1/orgs/${state.orgId}/sessions/${state.activeSessionId}/messages`, {
             method: "POST",
             headers: { "Idempotency-Key": `ui-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` },
             body: { content: text, approval: false, deferrable: false }
           });
-          showToast("Sporočilo poslano");
-          await refreshFromApi();
-        } catch (err) { showToast(err.message); }
+          refreshFromApi();
+        } catch (err) {
+          stopChatThinking();
+          render();
+          showToast(err.message, "bad");
+        }
       } else {
         state.chatMessages.push({ role: "user", who: state.userName, time: "zdaj", text });
         render();
-        showToast("Prijavi se pod Varnost za živo izvajanje");
+        showToast("Prijavi se pod Varnost za živo izvajanje", "info");
       }
       return;
     }
@@ -3438,12 +3725,14 @@ try {
       const inp = document.getElementById("ollama-custom-tag");
       const model = (inp && inp.value || "").trim();
       if (!model) return;
+      const restore = setButtonBusy(e.target.querySelector('button[type="submit"]'), "Zaganjam prenos...");
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/local-models/pull`, { method: "POST", body: { model } });
         if (inp) inp.value = "";
-        showToast(`Prenos modela ${model} se je začel v ozadju!`);
-        await refreshFromApi();
-      } catch (err) { showToast(`Napaka prenosa: ${err.message}`); }
+        showToast(`Prenos ${model} teče v ozadju — lahko mirno menjaš zavihke!`, "ok");
+        refreshFromApi();
+      } catch (err) { showToast(`Napaka prenosa: ${err.message}`, "bad"); }
+      finally { restore(); }
       return;
     }
 
@@ -3469,7 +3758,8 @@ try {
       const kind = document.getElementById("pf-kind").value;
       const origin = (document.getElementById("pf-origin").value || "").trim();
       const model = (document.getElementById("pf-model").value || "").trim();
-      if (!name || !state.token || !state.orgId) { showToast("Najprej se prijavi pod Varnost"); return; }
+      if (!name || !state.token || !state.orgId) { showToast("Najprej se prijavi pod Varnost", "info"); return; }
+      const restore = setButtonBusy(e.target.querySelector('button[type="submit"]'), "Shranjujem profil...");
       try {
         const isCli = kind === "claude_cli" || kind === "codex_cli" || kind === "antigravity_cli";
         const created = await apiFetch(`/v1/orgs/${state.orgId}/profiles`, { method: "POST", body: { name, kind, subscription_opt_in: isCli } });
@@ -3480,11 +3770,12 @@ try {
             body: { origin, model, source: "local", api_key: null, api_key_opt_in: false, enabled: true, expected_revision: 0 }
           });
         }
-        closeModal(); showToast("Profil shranjen"); await refreshFromApi();
+        closeModal(); showToast(`Profil "${name}" shranjen!`, "ok");
+        refreshFromApi();
         if (isCli && profileId) {
           startCliLoginFlow(profileId);
         }
-      } catch (err) { showToast(err.message); }
+      } catch (err) { restore(); showToast(err.message, "bad"); }
       return;
     }
 
@@ -3549,16 +3840,17 @@ try {
       const cpus = Number(document.getElementById("vm-cpus").value || 2);
       const memory_mb = Number(document.getElementById("vm-mem").value || 2048);
       const port = Number(document.getElementById("vm-port").value || 3001);
+      const restore = setButtonBusy(e.target.querySelector('button[type="submit"]'), "Ustvarjam namizje...");
       try {
-        showToast("Ustvarjam in zaganjam Docker virtualno namizje...");
+        showToast(`Ustvarjam virtualno namizje "${label}"...`, "info");
         await apiFetch(`/v1/orgs/${state.orgId}/desktop-containers`, {
           method: "POST",
           body: { label, cpus, memory_mb, port }
         });
         closeModal();
-        showToast("Virtualno namizje ustvarjeno!");
-        await refreshFromApi();
-      } catch (err) { showToast(err.message); }
+        showToast(`Namizje "${label}" se zaganja v ozadju — gumb Odpri se pojavi samodejno!`, "ok");
+        refreshFromApi();
+      } catch (err) { restore(); showToast(err.message, "bad"); }
       return;
     }
 
@@ -3658,13 +3950,15 @@ try {
       const agentId = e.target.getAttribute("data-agent-id");
       const checkedVaults = new Set(Array.from(e.target.querySelectorAll('input[name="ed-vaults"]:checked')).map((el) => el.value));
       const checkedCat = new Set(Array.from(e.target.querySelectorAll('input[name="ed-catalog"]:checked')).map((el) => el.value));
+      const restore = setButtonBusy(e.target.querySelector('button[type="submit"]'), "Shranjujem...");
       try {
+        const ops = [];
         for (const v of (state.vaultsState.vaults || [])) {
           const had = (v.assigned_agent_ids || []).includes(agentId);
           const want = checkedVaults.has(v.id);
           if (had !== want) {
             const next = want ? [...(v.assigned_agent_ids || []), agentId] : (v.assigned_agent_ids || []).filter((id) => id !== agentId);
-            await apiFetch(`/v1/orgs/${state.orgId}/vaults/${v.id}`, { method: "PUT", body: { assigned_agent_ids: next } });
+            ops.push(apiFetch(`/v1/orgs/${state.orgId}/vaults/${v.id}`, { method: "PUT", body: { assigned_agent_ids: next } }));
           }
         }
         for (const it of (state.catalogItems || [])) {
@@ -3672,69 +3966,117 @@ try {
           const want = checkedCat.has(it.id);
           if (had !== want) {
             const next = want ? [...(it.assigned_agent_ids || []), agentId] : (it.assigned_agent_ids || []).filter((id) => id !== agentId);
-            await apiFetch(`/v1/orgs/${state.orgId}/catalog/${it.id}`, { method: "PUT", body: { assigned_agent_ids: next } });
+            ops.push(apiFetch(`/v1/orgs/${state.orgId}/catalog/${it.id}`, { method: "PUT", body: { assigned_agent_ids: next } }));
           }
         }
-        showToast("Vaulti & Skilli agenta posodobljeni"); await refreshFromApi();
-      } catch (err) { showToast(err.message); }
+        await Promise.all(ops);
+        showToast("Vaulti & Skilli agenta posodobljeni", "ok");
+        refreshFromApi();
+      } catch (err) { showToast(err.message, "bad"); }
+      finally { restore(); }
       return;
     }
 
     if (e.target.id === "agent-form" && state.token && state.orgId) {
       e.preventDefault();
       const name = document.getElementById("ag-name").value.trim();
+      const description = (document.getElementById("ag-desc")?.value || "").trim();
       const profile_id = document.getElementById("ag-prof").value;
+      const model = readModelPickerValue("ag");
       const effort = (document.getElementById("ag-effort") || {}).value || "medium";
       const deskId = (document.getElementById("ag-desk") || {}).value || "";
       const selVaults = Array.from(e.target.querySelectorAll('input[name="ag-vaults"]:checked')).map((el) => el.value);
       const selCat = Array.from(e.target.querySelectorAll('input[name="ag-catalog"]:checked')).map((el) => el.value);
+      const restore = setButtonBusy(e.target.querySelector('button[type="submit"]'), "Ustvarjam agenta...");
       try {
         const res = await apiFetch(`/v1/orgs/${state.orgId}/agents`, { method: "POST", body: { name, profile_id } });
         const aid = res.data && res.data.id;
         if (aid) {
-          await apiFetch(`/v1/orgs/${state.orgId}/agents/${aid}/effort`, { method: "PUT", body: { effort } });
-        }
-        if (aid && deskId) {
-          await apiFetch(`/v1/orgs/${state.orgId}/agents/${aid}/sandbox-node`, {
-            method: "PUT",
-            body: { node_id: deskId }
-          });
-        }
-        if (aid) {
+          const followUps = [
+            apiFetch(`/v1/orgs/${state.orgId}/agents/${aid}/effort`, { method: "PUT", body: { effort, model } })
+          ];
+          if (description) {
+            followUps.push(
+              apiFetch(`/v1/orgs/${state.orgId}/agents/${aid}/description`, {
+                method: "PUT",
+                body: { description, expected_revision: 0 }
+              })
+            );
+          }
+          if (deskId) {
+            followUps.push(
+              apiFetch(`/v1/orgs/${state.orgId}/agents/${aid}/sandbox-node`, {
+                method: "PUT",
+                body: { node_id: deskId }
+              })
+            );
+          }
           for (const vid of selVaults) {
             const v = (state.vaultsState.vaults || []).find((x) => x.id === vid);
             if (v) {
-              await apiFetch(`/v1/orgs/${state.orgId}/vaults/${vid}`, {
+              followUps.push(apiFetch(`/v1/orgs/${state.orgId}/vaults/${vid}`, {
                 method: "PUT",
                 body: { assigned_agent_ids: [...new Set([...(v.assigned_agent_ids || []), aid])] }
-              });
+              }));
             }
           }
           for (const cid of selCat) {
             const it = (state.catalogItems || []).find((x) => x.id === cid);
             if (it) {
-              await apiFetch(`/v1/orgs/${state.orgId}/catalog/${cid}`, {
+              followUps.push(apiFetch(`/v1/orgs/${state.orgId}/catalog/${cid}`, {
                 method: "PUT",
                 body: { assigned_agent_ids: [...new Set([...(it.assigned_agent_ids || []), aid])] }
-              });
+              }));
             }
           }
+          await Promise.all(followUps);
+          state.selectedWorldNode = `agent:${aid}`;
+          state.agentEfforts[aid] = effort;
+          if (model) state.agentModels[aid] = model;
         }
-        closeModal(); showToast("Agent ustvarjen"); await refreshFromApi();
-      } catch (err) { showToast(err.message); }
+        closeModal();
+        showToast(`Agent "${name}" uspešno ustvarjen!`, "ok");
+        refreshFromApi();
+      } catch (err) {
+        restore();
+        showToast(err.message, "bad");
+      }
       return;
     }
 
     if (e.target.id === "rebind-form" && state.token && state.orgId) {
       e.preventDefault();
       const agentId = e.target.getAttribute("data-agent-id");
+      const descRev = Number(e.target.getAttribute("data-desc-rev") || 0);
+      const description = (document.getElementById("rebind-desc")?.value || "").trim();
       const profile_id = document.getElementById("rebind-profile").value;
+      const model = readModelPickerValue("rebind");
       const effort = (document.getElementById("rebind-effort") || {}).value || "medium";
+      const curAgent = state.agents.find((a) => a.id === agentId);
+      const restore = setButtonBusy(e.target.querySelector('button[type="submit"]'), "Shranjujem...");
       try {
-        await apiFetch(`/v1/orgs/${state.orgId}/agents/${agentId}/profile`, { method: "POST", body: { profile_id } });
-        await apiFetch(`/v1/orgs/${state.orgId}/agents/${agentId}/effort`, { method: "PUT", body: { effort } });
-        showToast("Profil in Effort agenta posodobljena"); await refreshFromApi();
-      } catch (err) { showToast(err.message); }
+        const ops = [
+          apiFetch(`/v1/orgs/${state.orgId}/agents/${agentId}/effort`, { method: "PUT", body: { effort, model } })
+        ];
+        if (!curAgent || curAgent.profileId !== profile_id) {
+          ops.push(apiFetch(`/v1/orgs/${state.orgId}/agents/${agentId}/profile`, { method: "POST", body: { profile_id } }));
+        }
+        if (!curAgent || (curAgent.description || "") !== description) {
+          ops.push(apiFetch(`/v1/orgs/${state.orgId}/agents/${agentId}/description`, {
+            method: "PUT",
+            body: { description, expected_revision: descRev }
+          }));
+        }
+        await Promise.all(ops);
+        state.agentEfforts[agentId] = effort;
+        if (model) state.agentModels[agentId] = model; else delete state.agentModels[agentId];
+        showToast("Nastavitve agenta shranjene!", "ok");
+        refreshFromApi();
+      } catch (err) {
+        showToast(err.message, "bad");
+      } finally {
+        restore();
+      }
       return;
     }
 
@@ -3832,6 +4174,35 @@ try {
   });
 
   document.addEventListener("change", async (e) => {
+    if (e.target && e.target.id === "pf-kind") {
+      const isEp = e.target.value === "openai_endpoint";
+      const epFields = document.getElementById("pf-endpoint-fields");
+      const cliNote = document.getElementById("pf-cli-note");
+      if (epFields) epFields.style.display = isEp ? "" : "none";
+      if (cliNote) cliNote.style.display = isEp ? "none" : "";
+      return;
+    }
+    if (e.target && e.target.id === "ag-prof") {
+      const wrap = document.getElementById("ag-model-wrap");
+      if (wrap) wrap.innerHTML = renderModelPickerHtml("ag", e.target.value, "");
+      return;
+    }
+    if (e.target && e.target.id === "rebind-profile") {
+      const wrap = document.getElementById("rebind-model-wrap");
+      if (wrap) wrap.innerHTML = renderModelPickerHtml("rebind", e.target.value, "");
+      return;
+    }
+    const modSel = e.target && e.target.closest ? e.target.closest("[data-model-select]") : null;
+    if (modSel) {
+      const prefix = modSel.getAttribute("data-model-select");
+      const customInp = document.getElementById(`${prefix}-model-custom`);
+      if (customInp) {
+        const show = modSel.value === "__custom__";
+        customInp.style.display = show ? "" : "none";
+        if (show) customInp.focus();
+      }
+      return;
+    }
     const effSel = e.target && e.target.closest ? e.target.closest("[data-inline-effort]") : null;
     if (effSel && state.token && state.orgId) {
       const aid = effSel.getAttribute("data-inline-effort");
@@ -3839,8 +4210,8 @@ try {
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/agents/${aid}/effort`, { method: "PUT", body: { effort } });
         state.agentEfforts[aid] = effort;
-        showToast(`Effort nastavljen na ${effort}`);
-      } catch (err) { showToast(err.message); }
+        showToast(`Effort nastavljen na ${effort}`, "ok");
+      } catch (err) { showToast(err.message, "bad"); }
       return;
     }
   });
