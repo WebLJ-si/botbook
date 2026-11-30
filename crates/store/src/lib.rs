@@ -910,6 +910,34 @@ impl Store {
     }
 }
 
+/// How many times one task may be found `running` after a restart. The first time it is run again;
+/// after that it fails, so a task which takes the daemon down cannot call a provider forever.
+const MAX_INTERRUPTED_ATTEMPTS: i64 = 2;
+
+fn fail_repeatedly_interrupted(tx: &Transaction<'_>) -> Result<()> {
+    let tasks = tx
+        .prepare("SELECT t.id FROM tasks t WHERE t.state='running' AND (SELECT COUNT(*) FROM execution_attempts a WHERE a.task_id=t.id AND a.state IN ('running','interrupted'))>=?1")
+        .map_err(storage)?
+        .query_map([MAX_INTERRUPTED_ATTEMPTS], |row| row.get::<_, String>(0))
+        .map_err(storage)?
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(storage)?;
+    for task in tasks {
+        let task = uuid(task)?;
+        bus::fail_request(tx, task)?;
+        tx.execute(
+            "UPDATE tasks SET state='failed',error_key='interrupted_repeatedly' WHERE id=?1 AND state='running'",
+            [task.to_string()],
+        )
+        .map_err(storage)?;
+        audit(tx, "daemon", "task.failed", &task.to_string())?;
+        usage::finish(tx, task, "failed")?;
+        runner_lease_ledger::revoke_active_for_task(tx, task)?;
+        event(tx, task, "failed", "interrupted_repeatedly")?;
+    }
+    Ok(())
+}
+
 struct StoredTaskRequest {
     id: String,
     input: String,
@@ -1584,6 +1612,7 @@ impl OrgStore {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage)?;
+        fail_repeatedly_interrupted(&tx)?;
         let n = tx
             .execute("UPDATE tasks SET state='queued' WHERE state='running'", [])
             .map_err(storage)?;
@@ -2152,6 +2181,24 @@ mod tests {
         ));
         org.validate_worker_attempt(task.id, second_attempt)
             .unwrap();
+    }
+    #[test]
+    fn a_task_interrupted_twice_is_failed_instead_of_run_again() {
+        let (_dir, store, id, token) = fixture();
+        let mut org = store.open(id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let task = org
+            .enqueue(&actor, "takes the daemon down", false, false, "poison-key")
+            .unwrap();
+        org.claim_for_worker().unwrap().unwrap();
+        assert_eq!(org.recover().unwrap(), 1, "one restart may run it again");
+        org.claim_for_worker().unwrap().unwrap();
+        assert_eq!(org.recover().unwrap(), 0);
+        let failed = org.task(&actor, task.id).unwrap();
+        assert_eq!(failed.state, "failed");
+        assert_eq!(failed.error.as_deref(), Some("interrupted_repeatedly"));
+        assert!(org.claim_for_worker().unwrap().is_none());
+        org.verify_audit().unwrap();
     }
     #[test]
     fn tenant_roles_scopes_and_approvals() {

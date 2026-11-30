@@ -111,6 +111,49 @@ pub fn install_panic_diagnostics(store: &Store) {
 }
 pub mod wizard;
 
+/// Runs one claimed task so that its error or panic fails that task only. Letting either reach the
+/// worker stops the daemon; the restart then runs the task again and calls the provider again.
+/// Integrity failures still stop the daemon.
+pub fn run_contained(
+    store: &Store,
+    organization_id: Uuid,
+    task_id: Uuid,
+    run: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    use botbook_core::diagnostics::{DiagnosticKind, Severity};
+    let (error, panicked) = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)) {
+        Ok(Ok(())) => return Ok(()),
+        Ok(Err(error @ (Error::AuditInvalid | Error::MigrationCompatibility))) => {
+            return Err(error);
+        }
+        Ok(Err(error)) => (error, false),
+        Err(_) => (Error::DriverUnavailable, true),
+    };
+    let failed = store
+        .open(organization_id)
+        .and_then(|mut database| database.fail(task_id, &error));
+    botbook_core::log::emit(
+        botbook_core::log::Level::Error,
+        "task_processing_failed",
+        serde_json::json!({
+            "task_id": task_id,
+            "error": error.to_string(),
+            "panicked": panicked,
+            "marked_failed": failed.is_ok(),
+        }),
+    );
+    store.diagnostics().record(
+        DiagnosticKind::TaskFailure,
+        Severity::Error,
+        Some(&error),
+        Some(organization_id),
+        Some(task_id),
+    );
+    // A task which could not be marked stays `running`: it is never claimed again until a restart,
+    // and `recover` limits how often that may repeat.
+    Ok(())
+}
+
 /// Serialized tool observations stay bounded before being returned to a driver.
 const MAX_TASK_TOOL_RESULT_JSON_BYTES: usize = 2 * 1024 * 1024;
 
@@ -795,6 +838,39 @@ mod task_tool_tests {
             org.verify_audit().unwrap() - audit_before,
             MAX_TASK_TOOL_CALLS
         );
+    }
+
+    #[test]
+    fn a_failing_or_panicking_task_fails_alone_and_the_worker_continues() {
+        let directory = tempdir().unwrap();
+        let store = Store::new(directory.path()).unwrap();
+        let (org_id, token) = store
+            .bootstrap(
+                "contain org",
+                "owner",
+                &Secret::new("correct horse battery staple".into()),
+            )
+            .unwrap();
+        for (key, panics) in [("error", false), ("panic", true)] {
+            let mut org = store.open(org_id).unwrap();
+            let actor = org.authenticate(&token).unwrap();
+            let task = org.enqueue(&actor, key, false, false, key).unwrap();
+            org.claim_for_worker().unwrap().unwrap();
+            super::run_contained(&store, org_id, task.id, || {
+                if panics {
+                    panic!("fixture panic");
+                }
+                Err(Error::InvalidInput)
+            })
+            .unwrap();
+            assert_eq!(org.task(&actor, task.id).unwrap().state, "failed", "{key}");
+        }
+        assert!(matches!(
+            super::run_contained(&store, org_id, botbook_core::Uuid::new_v4(), || Err(
+                Error::AuditInvalid
+            )),
+            Err(Error::AuditInvalid)
+        ));
     }
 
     #[test]

@@ -306,6 +306,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                 let mut org = store.open(org)?;
                 if let Some(claim) = org.claim_for_worker()? {
                     let (task, attempt_id) = claim.into_parts();
+                    botbook_daemon::run_contained(&store, organization_id, task.id, || {
                     let attempt = botbook_daemon::WorkerAttemptContext::new(task.id, attempt_id);
                     org.validate_worker_attempt(attempt.task_id(), attempt.attempt_id())?;
                     log(
@@ -721,8 +722,15 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     error_hint: None,
                                 },
                             );
-                            if let Some(tokens) = response.usage {
-                                org.record_task_tokens(task.id, tokens)?;
+                            // A usage figure we cannot store must not discard the answer.
+                            if let Some(tokens) = response.usage
+                                && let Err(error) = org.record_task_tokens(task.id, tokens)
+                            {
+                                log(
+                                    Level::Warn,
+                                    "task_usage_rejected",
+                                    serde_json::json!({"task_id": task.id, "error": error.to_string()}),
+                                );
                             }
                             match org.complete_collaboration_task(task.id, &response.answer) {
                                 Ok(true) => {}
@@ -842,6 +850,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                             org.fail(task.id, &error)?;
                         }
                     };
+                    Ok(())
+                    })?;
                 }
                 Ok(())
             })
