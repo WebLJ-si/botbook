@@ -1,5 +1,6 @@
 //! Opt-in, loopback-only local model lifecycle manager (install, start, stop/unload on demand).
 //! Off by default unless `BOTBOOK_LOCAL_MODEL_ORIGIN` is explicitly set to a canonical loopback origin.
+use botbook_core::log::{Level, emit};
 use botbook_core::{
     Error, Result,
     endpoint::{
@@ -149,6 +150,45 @@ fn has_k8s_node_gpu(resource_key: &str) -> bool {
         })
 }
 
+/// `gfx_target_version` of every AMD compute node the kernel driver exposes (CPU nodes report 0).
+fn amd_gfx_targets() -> Vec<u32> {
+    std::fs::read_dir("/sys/class/kfd/kfd/topology/nodes")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|node| std::fs::read_to_string(node.path().join("properties")).ok())
+        .filter_map(|properties| parse_gfx_target(&properties))
+        .collect()
+}
+
+fn parse_gfx_target(properties: &str) -> Option<u32> {
+    properties
+        .lines()
+        .find_map(|line| line.strip_prefix("gfx_target_version "))
+        .and_then(|value| value.trim().parse().ok())
+        .filter(|version| *version > 0)
+}
+
+/// 100302 is `gfx1032`.
+fn gfx_name(version: u32) -> String {
+    format!(
+        "gfx{}{:x}{:x}",
+        version / 10_000,
+        version / 100 % 100,
+        version % 100
+    )
+}
+
+/// ROCm ships no kernels for the smaller RDNA2 chips (e.g. RX 6600, gfx1032), so Ollama silently
+/// runs on the CPU. Ollama's GPU guide runs them as gfx1030 through this override.
+/// shortcut: one GPU of the 10.3.x family only; mixed-GPU hosts need per-device variables.
+fn hsa_override(targets: &[u32]) -> Option<&'static str> {
+    match targets {
+        [100_301..=100_399] => Some("10.3.0"),
+        _ => None,
+    }
+}
+
 fn detect_gpu() -> (bool, String, String) {
     let has_kfd = std::path::Path::new("/dev/kfd").exists();
     let has_dri = std::path::Path::new("/dev/dri").exists();
@@ -179,10 +219,20 @@ fn detect_gpu() -> (bool, String, String) {
         } else {
             "DRM"
         };
+        let targets = amd_gfx_targets();
+        let mut chips = targets.iter().map(|v| gfx_name(*v)).collect::<Vec<_>>();
+        if let Some(value) = hsa_override(&targets) {
+            chips.push(format!("HSA_OVERRIDE_GFX_VERSION={value}"));
+        }
+        let chips = if chips.is_empty() {
+            "čip neznan".to_owned()
+        } else {
+            chips.join(", ")
+        };
         return (
             true,
             "amd".to_owned(),
-            format!("AMD GPU zaznan ({dev_desc} · ROCm)"),
+            format!("AMD GPU zaznan ({dev_desc} · ROCm · {chips})"),
         );
     }
     if has_nvidia || sysfs_nvidia {
@@ -613,16 +663,33 @@ pub fn start_runtime(use_gpu: bool, gpu_vendor: &str) -> Result<()> {
                 sec_ctx = json!({ "privileged": true });
             }
         }
+        let mut env = vec![
+            json!({ "name": "OLLAMA_HOST", "value": "0.0.0.0:11434" }),
+            json!({ "name": "OLLAMA_KEEP_ALIVE", "value": DEFAULT_KEEP_ALIVE }),
+            json!({ "name": "OLLAMA_MAX_LOADED_MODELS", "value": "1" }),
+            json!({ "name": "OLLAMA_FLASH_ATTENTION", "value": "1" }),
+        ];
+        let targets = amd_gfx_targets();
+        let override_version = if is_amd { hsa_override(&targets) } else { None };
+        if let Some(value) = override_version {
+            env.push(json!({ "name": "HSA_OVERRIDE_GFX_VERSION", "value": value }));
+        }
+        emit(
+            Level::Info,
+            "ollama_start",
+            json!({
+                "image": image,
+                "use_gpu": use_gpu,
+                "gpu_vendor": gpu_vendor,
+                "gfx_targets": targets.iter().map(|v| gfx_name(*v)).collect::<Vec<_>>(),
+                "hsa_override": override_version,
+            }),
+        );
         let container = json!({
             "name": "ollama",
             "image": image,
             "ports": [{ "containerPort": 11434 }],
-            "env": [
-                { "name": "OLLAMA_HOST", "value": "0.0.0.0:11434" },
-                { "name": "OLLAMA_KEEP_ALIVE", "value": DEFAULT_KEEP_ALIVE },
-                { "name": "OLLAMA_MAX_LOADED_MODELS", "value": "1" },
-                { "name": "OLLAMA_FLASH_ATTENTION", "value": "1" }
-            ],
+            "env": env,
             "resources": { "limits": limits },
             "securityContext": sec_ctx,
             "volumeMounts": volume_mounts
@@ -727,7 +794,12 @@ pub fn start_runtime(use_gpu: bool, gpu_vendor: &str) -> Result<()> {
         "-e",
         "OLLAMA_FLASH_ATTENTION=1",
     ];
+    let override_env =
+        hsa_override(&amd_gfx_targets()).map(|value| format!("HSA_OVERRIDE_GFX_VERSION={value}"));
     if is_amd {
+        if let Some(value) = &override_env {
+            args.extend(["-e", value]);
+        }
         args.extend([
             "--device",
             "/dev/kfd",
@@ -1451,6 +1523,26 @@ mod tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
+
+    #[test]
+    fn only_a_single_small_rdna2_gpu_gets_the_rocm_override() {
+        let node = "cpu_cores_count 0\ngfx_target_version 100302\nvendor_id 4098\n";
+        assert_eq!(parse_gfx_target(node), Some(100_302));
+        assert_eq!(parse_gfx_target("gfx_target_version 0\n"), None);
+        assert_eq!(gfx_name(100_302), "gfx1032");
+        assert_eq!(gfx_name(90_012), "gfx90c");
+        assert_eq!(hsa_override(&[100_302]), Some("10.3.0"));
+        // Supported chips, other families and mixed hosts are left alone.
+        for targets in [
+            &[100_300][..],
+            &[110_002],
+            &[100_100],
+            &[100_302, 110_002],
+            &[],
+        ] {
+            assert_eq!(hsa_override(targets), None, "{targets:?}");
+        }
+    }
 
     #[tokio::test]
     async fn streaming_pull_uses_model_key_parses_progress_and_captures_errors() {
