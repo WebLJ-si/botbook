@@ -27,7 +27,7 @@ function fixture() {
   };
   vm.createContext(context);
   vm.runInContext(source.slice(0, source.indexOf('  // Restore persisted session')) + `
-    globalThis.test = { state, reconcileChatSession, loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics,
+    globalThis.test = { state, reconcileChatSession, loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview,
       replaceRefresh(fn) { refreshFromApi = fn; },
       replaceRender(fn) { render = fn; }, viewSecurity };
   })();`, context);
@@ -44,6 +44,11 @@ function fixture() {
 }
 
 (async () => {
+  const overview = fixture();
+  overview.context.fetch = async () => ({ ok: true, headers: {}, text: async () => JSON.stringify([{ id: 1, task_id: 't', role: 'user', content: 'recent hello' }]) });
+  await overview.context.test.loadActiveSessionMessages(false);
+  assert.match(overview.context.test.viewOverview(), /recent hello/, 'overview renders loaded messages');
+
   const f = fixture();
   f.state.mainChatAgentId = 'b';
   assert.equal(f.context.test.reconcileChatSession(), true);

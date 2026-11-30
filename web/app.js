@@ -1695,15 +1695,21 @@ try {
               <h2>${esc(tr("recentActivity"))}</h2>
               <button class="btn sm" data-nav="chat" type="button">${esc(tr("chat"))}</button>
             </div>
-            ${state.chatMessages.length ? state.chatMessages.slice(-3).map((msg) => `
+            ${state.chatMessages.length ? state.chatMessages.slice(-3).map((msg) => {
+              const session = state.sessions.find((s) => s.id === state.messagesSessionId);
+              const agent = state.agents.find((a) => session && a.id === session.agent_id);
+              const who = msg.role === "user" ? state.userName || "Jaz" : (agent ? agent.name : "Agent");
+              const task = state.tasks.find((t) => t.id === msg.taskId);
+              return `
               <div style="display:flex;gap:10px;align-items:flex-start">
-                <span class="avatar" style="background:${msg.role === "user" ? "#ECEEF1" : "#E8EEFF"};color:${msg.role === "user" ? "#1C2024" : "#243EA8"}">${esc(msg.who.slice(0, 1))}</span>
+                <span class="avatar" style="background:${msg.role === "user" ? "#ECEEF1" : "#E8EEFF"};color:${msg.role === "user" ? "#1C2024" : "#243EA8"}">${esc(who.slice(0, 1).toUpperCase())}</span>
                 <div style="flex:1;min-width:0">
-                  <div style="display:flex;justify-content:space-between;font-size:12px"><b>${esc(msg.who)}</b><span class="muted">${esc(msg.time)}</span></div>
+                  <div style="display:flex;justify-content:space-between;font-size:12px"><b>${esc(who)}</b><span class="muted">${esc(msg.role === "user" && task ? task.updated : "")}</span></div>
                   <p class="muted" style="font-size:13px;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">${esc(msg.text)}</p>
                 </div>
               </div>
-            `).join("") : `<p class="muted small">Ni še sporočil. Odpri <b>Glavni chat</b> in začni pogovor.</p>`}
+            `;
+            }).join("") : `<p class="muted small">Ni še sporočil. Odpri <b>Glavni chat</b> in začni pogovor.</p>`}
           </section>
         </div>
       </div></div>

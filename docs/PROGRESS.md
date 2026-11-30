@@ -323,3 +323,4 @@ Final startup/gate verification: `sh scripts/gate-f1.sh` exited0 after168 Rust t
 - [x] Structured request, task and local-model logs on stderr (`docs/diagnostics.md`).
 - [x] UI: hidden first-run form, message time and agent name, failed-send marker, stuck thinking indicator, mock agent no longer the default, unsent edits survive background refresh, inline `<think>` block collapsed.
 - [ ] Verification on the owner's TrueNAS host after the image update: COULD NOT TEST yet.
+- [x] TrueNAS pass: local Ollama chat answered (40 s, 0% VRAM). Fixed Claude `--mcp-config` rejection (reproduced and verified logged out with 2.1.220), overview crash, and added the ROCm override for a single gfx103x GPU. GPU use after the override: COULD NOT TEST until the host is updated.
