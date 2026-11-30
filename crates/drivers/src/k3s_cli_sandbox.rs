@@ -6,6 +6,8 @@
 //! mount/PID/container namespace isolation with zero access to `vault.key`, `store.sqlite`,
 //! or other profiles. Secrets are never placed in Pod specs or environment literals.
 use crate::DriverResponse;
+use crate::limits::{self, LimitsReport, LimitsState};
+use botbook_core::log::{Level, emit};
 use botbook_core::{DriverKind, Error, Result, Secret, Uuid, usage::TokenUsage};
 use serde_json::{Value, json};
 use std::{
@@ -371,6 +373,142 @@ pub fn start_codex_device_login(
     Ok((pod_name, log_path))
 }
 
+const LOGIN_CODE_FILE: &str = ".botbook_login_code";
+
+/// Starts `claude auth login`, which prints a sign-in URL and reads the resulting code from stdin.
+/// Unlike a pasted `setup-token`, this sign-in refreshes itself and may read subscription limits.
+pub fn start_claude_login(
+    org_id: Uuid,
+    profile_id: Uuid,
+    workspace_dir: &Path,
+) -> Result<(String, PathBuf)> {
+    fs::create_dir_all(workspace_dir).map_err(|_| Error::Storage)?;
+    let log_path = workspace_dir.join(".botbook_login.log");
+    let _ = fs::remove_file(&log_path);
+    let _ = fs::remove_file(workspace_dir.join(LOGIN_CODE_FILE));
+    let short = Uuid::new_v4().simple().to_string();
+    let pod_name = format!("botbook-login-{}", &short[..10]);
+    let script = format!(
+        "mkdir -p /profile/home /profile/config /profile/workspace/.tmp /profile/workspace/.cache && cd /profile/workspace; \
+         (i=0; while [ ! -s {LOGIN_CODE_FILE} ] && [ $i -lt 600 ]; do i=$((i+1)); sleep 1; done; cat {LOGIN_CODE_FILE} 2>/dev/null; rm -f {LOGIN_CODE_FILE}) \
+         | claude auth login --claudeai > .botbook_login.log 2>&1"
+    );
+    spawn_profile_pod(&pod_name, org_id, profile_id, &script, Vec::new())?;
+    Ok((pod_name, log_path))
+}
+
+/// Hands the code the user copied from the sign-in page to the waiting login pod.
+pub fn submit_claude_login_code(workspace_dir: &Path, code: &Secret) -> Result<()> {
+    let code = code.expose().trim();
+    if code.len() < 8 || code.len() > 2048 || !code.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err(Error::InvalidInput);
+    }
+    write_secret_file(&workspace_dir.join(LOGIN_CODE_FILE), &format!("{code}\n"))
+}
+
+/// URL of the pending Claude sign-in and the pod phase.
+pub fn poll_claude_login(pod_name: &str, log_path: &Path) -> (Option<String>, Option<String>) {
+    let text = strip_ansi(&fs::read_to_string(log_path).unwrap_or_default());
+    let url = extract_https_url(&text).filter(|url| is_claude_sign_in_url(url));
+    (url, pod_phase_and_reason(pod_name).0)
+}
+
+fn is_claude_sign_in_url(url: &str) -> bool {
+    [
+        "https://claude.com/",
+        "https://claude.ai/",
+        "https://platform.claude.com/",
+        "https://console.anthropic.com/",
+    ]
+    .iter()
+    .any(|origin| url.starts_with(origin))
+}
+
+/// After a successful `claude auth login`, a previously pasted token must not take precedence.
+pub fn forget_claude_token(config_dir: &Path) -> Result<()> {
+    match fs::remove_file(config_dir.join(".claude_token")) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(Error::Storage),
+        _ => Ok(()),
+    }
+}
+
+/// Asks the profile's own CLI for its subscription limits. No model request is made.
+pub fn read_limits(
+    org_id: Uuid,
+    profile_id: Uuid,
+    kind: DriverKind,
+    config_dir: &Path,
+    workspace_dir: &Path,
+) -> Result<LimitsReport> {
+    if !is_available() {
+        return Err(Error::SandboxUnavailable);
+    }
+    let signed_in_fully = match kind {
+        DriverKind::ClaudeCli => {
+            if config_dir.join(".claude_token").is_file() {
+                return Ok(LimitsReport::empty(LimitsState::LoginWithoutLimits));
+            }
+            config_dir.join(".credentials.json").is_file()
+        }
+        DriverKind::CodexCli => config_dir.join("auth.json").is_file(),
+        _ => return Err(Error::InvalidInput),
+    };
+    if !signed_in_fully {
+        return Ok(LimitsReport::empty(LimitsState::LoginRequired));
+    }
+    fs::create_dir_all(workspace_dir).map_err(|_| Error::Storage)?;
+    let short = Uuid::new_v4().simple().to_string()[..10].to_owned();
+    let out_file = format!(".botbook_limits_{short}.txt");
+    let command = if kind == DriverKind::ClaudeCli {
+        "claude --print --no-session-persistence --strict-mcp-config --mcp-config '{\"mcpServers\":{}}' --setting-sources '' /usage < /dev/null".to_owned()
+    } else {
+        // The server stops when stdin closes, so keep it open while it answers.
+        concat!(
+            "(printf '%s\\n' ",
+            "'{\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"botbook\",\"version\":\"1\"}}}' ",
+            "'{\"method\":\"initialized\"}' ",
+            "'{\"id\":2,\"method\":\"account/rateLimits/read\"}'; sleep 12) ",
+            "| codex app-server -c 'cli_auth_credentials_store=\"file\"'"
+        )
+        .to_owned()
+    };
+    let script = format!(
+        "mkdir -p /profile/home /profile/workspace/.tmp /profile/workspace/.cache && cd /profile/workspace; {command} > {out_file} 2>&1"
+    );
+    let pod_name = format!("botbook-limits-{short}");
+    spawn_profile_pod(&pod_name, org_id, profile_id, &script, Vec::new())?;
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while Instant::now() < deadline
+        && !matches!(
+            pod_phase_and_reason(&pod_name).0.as_deref(),
+            Some("Succeeded" | "Failed")
+        )
+    {
+        std::thread::sleep(Duration::from_millis(600));
+    }
+    delete_pod(&pod_name);
+    let out_path = workspace_dir.join(&out_file);
+    let output = read_bounded_output(&out_path, 64 * 1024).unwrap_or_default();
+    let _ = fs::remove_file(&out_path);
+    let output = String::from_utf8_lossy(&output);
+    let report = if kind == DriverKind::ClaudeCli {
+        limits::parse_claude_usage(&output)
+    } else {
+        limits::parse_codex_rate_limits(&output)
+    };
+    emit(
+        Level::Info,
+        "provider_limits_read",
+        json!({
+            "profile_id": profile_id,
+            "state": report.state,
+            "windows": report.windows.len(),
+            "output_bytes": output.len(),
+        }),
+    );
+    Ok(report)
+}
+
 pub fn poll_codex_device_login(
     pod_name: &str,
     log_path: &Path,
@@ -412,7 +550,7 @@ fn extract_https_url(text: &str) -> Option<String> {
     for tok in text.split_whitespace() {
         let cleaned =
             tok.trim_matches(|c: char| matches!(c, '(' | ')' | '[' | ']' | ',' | '.' | '"' | '\''));
-        if cleaned.starts_with("https://") && cleaned.len() <= 512 {
+        if cleaned.starts_with("https://") && cleaned.len() <= 2048 {
             return Some(cleaned.to_owned());
         }
     }
@@ -464,6 +602,16 @@ pub fn redact_error_preview(raw: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+fn login_expired() -> (Error, Option<String>) {
+    (
+        Error::ProviderLoginRequired,
+        Some(
+            "Prijava ponudnika je potekla ali je bila preklicana. Odpri Modeli & Profili in profil znova poveži."
+                .to_owned(),
+        ),
+    )
 }
 
 fn push_unique_capped(list: &mut Vec<String>, item: String, max_len: usize) {
@@ -936,6 +1084,9 @@ where
                 "{} botbook k3s_cli_sandbox claude stream error: phase={last_phase} err={serr}",
                 utc_stamp()
             );
+            if limits::is_auth_failure(&serr) {
+                return Err(login_expired());
+            }
             return Err((Error::DriverUnavailable, Some(format!("Claude: {serr}"))));
         }
     }
@@ -946,6 +1097,9 @@ where
             utc_stamp(),
             raw_out.len()
         );
+        if limits::is_auth_failure(&err_preview) || limits::is_auth_failure(&raw_out) {
+            return Err(login_expired());
+        }
         let hint = if !err_preview.is_empty() {
             format!("CLI napaka ({last_phase}): {err_preview}")
         } else if let Some(reason) = pod_reason {
@@ -963,6 +1117,21 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_provider_sign_in_pages_are_offered_to_the_user() {
+        let log = "Opening browser to sign in\u{2026}\nIf the browser didn't open, visit: https://claude.com/cai/oauth/authorize?code=true&client_id=x\nPaste code here if prompted > ";
+        let url = extract_https_url(log).unwrap();
+        assert!(is_claude_sign_in_url(&url));
+        assert!(!is_claude_sign_in_url("https://claude.com.example.net/"));
+        let dir = tempfile::tempdir().unwrap();
+        assert!(submit_claude_login_code(dir.path(), &Secret::new("bad code".into())).is_err());
+        submit_claude_login_code(dir.path(), &Secret::new("abcdEFGH#state123".into())).unwrap();
+        assert_eq!(
+            fs::read_to_string(dir.path().join(LOGIN_CODE_FILE)).unwrap(),
+            "abcdEFGH#state123\n"
+        );
+    }
 
     #[test]
     fn claude_cache_tokens_count_inside_the_input_total() {

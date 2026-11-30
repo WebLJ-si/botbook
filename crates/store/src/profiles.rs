@@ -313,6 +313,7 @@ impl OrgStore {
             "profile.connection_requested"
                 | "profile.connection_code_submitted"
                 | "profile.connection_cancel_requested"
+                | "profile.limits_requested"
         ) {
             return Err(Error::InvalidInput);
         }

@@ -31,6 +31,7 @@ struct K3sLoginSession {
     log_path: Option<PathBuf>,
     config_dir: PathBuf,
     home_dir: PathBuf,
+    workspace_dir: PathBuf,
     expires_at: u64,
 }
 
@@ -136,6 +137,7 @@ pub(super) async fn start(
                             log_path: Some(log_path),
                             config_dir: paths.config,
                             home_dir: paths.home,
+                            workspace_dir: paths.workspace,
                             expires_at,
                         },
                     );
@@ -152,6 +154,8 @@ pub(super) async fn start(
                 });
             }
             if metadata.kind == DriverKind::ClaudeCli {
+                let (pod_name, log_path) =
+                    k3s_cli_sandbox::start_claude_login(org, profile, &paths.workspace)?;
                 if let Ok(mut map) = k3s_sessions().lock() {
                     map.insert(
                         id,
@@ -160,10 +164,11 @@ pub(super) async fn start(
                             user: actor.user_id,
                             profile,
                             provider: DriverKind::ClaudeCli,
-                            pod_name: None,
-                            log_path: None,
+                            pod_name: Some(pod_name),
+                            log_path: Some(log_path),
                             config_dir: paths.config,
                             home_dir: paths.home,
+                            workspace_dir: paths.workspace,
                             expires_at,
                         },
                     );
@@ -172,9 +177,9 @@ pub(super) async fn start(
                     id,
                     profile_id: profile,
                     provider: DriverKind::ClaudeCli,
-                    state: ConnectionState::Waiting,
+                    state: ConnectionState::Starting,
                     expires_at,
-                    auth_url: Some("claude-setup-token".to_owned()),
+                    auth_url: None,
                     user_code: None,
                     error: None,
                 });
@@ -192,6 +197,7 @@ pub(super) async fn start(
                             log_path: None,
                             config_dir: paths.config,
                             home_dir: paths.home,
+                            workspace_dir: paths.workspace,
                             expires_at,
                         },
                     );
@@ -249,6 +255,34 @@ pub(super) async fn view(
                 });
             }
 
+            if sess.provider == DriverKind::ClaudeCli
+                && let (Some(pod), Some(log_path)) = (&sess.pod_name, &sess.log_path)
+            {
+                let (url, phase) = k3s_cli_sandbox::poll_claude_login(pod, log_path);
+                let st = match phase.as_deref() {
+                    Some("Succeeded") if sess.config_dir.join(".credentials.json").is_file() => {
+                        k3s_cli_sandbox::forget_claude_token(&sess.config_dir)?;
+                        ConnectionState::Completed
+                    }
+                    Some("Succeeded" | "Failed") => ConnectionState::Failed,
+                    _ if url.is_some() => ConnectionState::Waiting,
+                    _ => ConnectionState::Starting,
+                };
+                if matches!(st, ConnectionState::Completed | ConnectionState::Failed) {
+                    k3s_cli_sandbox::delete_pod(pod);
+                    let _ = std::fs::remove_file(log_path);
+                }
+                return Ok(ConnectionView {
+                    id: connection,
+                    profile_id: profile,
+                    provider: DriverKind::ClaudeCli,
+                    state: st,
+                    expires_at: sess.expires_at,
+                    auth_url: url.filter(|_| st == ConnectionState::Waiting),
+                    user_code: None,
+                    error: (st == ConnectionState::Failed).then_some("claude_login_failed"),
+                });
+            }
             if sess.provider == DriverKind::ClaudeCli || sess.provider == DriverKind::AntigravityCli
             {
                 let done = k3s_cli_sandbox::has_saved_credentials(
@@ -352,9 +386,32 @@ pub(super) async fn code(
             db.record_profile_connection(&actor, profile, "profile.connection_code_submitted")?;
 
             match sess.provider {
+                // Anything else is the code from the sign-in page, for the waiting login pod.
+                DriverKind::ClaudeCli if !body.code.expose().trim().starts_with("sk-") => {
+                    k3s_cli_sandbox::submit_claude_login_code(&sess.workspace_dir, &body.code)?;
+                    db.set_profile_consent(&actor, profile, true)?;
+                    return Ok(ConnectionView {
+                        id: connection,
+                        profile_id: profile,
+                        provider: DriverKind::ClaudeCli,
+                        state: ConnectionState::Exchanging,
+                        expires_at: sess.expires_at,
+                        auth_url: None,
+                        user_code: None,
+                        error: None,
+                    });
+                }
                 DriverKind::ClaudeCli => {
                     k3s_cli_sandbox::save_claude_token(&sess.config_dir, &body.code)?;
                     db.set_profile_consent(&actor, profile, true)?;
+                    if let Some(pod) = &sess.pod_name {
+                        k3s_cli_sandbox::delete_pod(pod);
+                    }
+                    if let Ok(mut map) = k3s_sessions().lock()
+                        && let Some(entry) = map.get_mut(&connection)
+                    {
+                        entry.pod_name = None;
+                    }
                     return Ok(ConnectionView {
                         id: connection,
                         profile_id: profile,
@@ -499,6 +556,7 @@ mod tests {
                 log_path: None,
                 config_dir: paths.config.clone(),
                 home_dir: paths.home,
+                workspace_dir: paths.workspace,
                 expires_at: 0,
             },
         );
