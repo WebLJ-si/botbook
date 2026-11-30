@@ -47,4 +47,4 @@ The numbers come from the profile's own CLI inside its pod, without a model requ
 
 ## Provider sign-in
 
-Claude profiles on the k3s runtime sign in with `claude auth login`: Botbook shows the sign-in URL and passes the returned code to the waiting pod. The resulting `.credentials.json` is refreshed by the CLI and replaces any earlier pasted token. When a run reports that the sign-in expired or was revoked, the task fails with `provider_login_required`.
+Claude profiles on the k3s runtime sign in with `claude auth login`: Botbook shows the sign-in URL and passes the returned code to the waiting pod. The resulting `.credentials.json` is refreshed by the CLI and replaces any earlier pasted token (the login pod removes it, even if the dialog was closed). When a run reports that the sign-in expired or was revoked, the task fails with `provider_login_required`.

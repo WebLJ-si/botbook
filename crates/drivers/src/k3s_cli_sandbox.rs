@@ -388,13 +388,25 @@ pub fn start_claude_login(
     let _ = fs::remove_file(workspace_dir.join(LOGIN_CODE_FILE));
     let short = Uuid::new_v4().simple().to_string();
     let pod_name = format!("botbook-login-{}", &short[..10]);
-    let script = format!(
+    spawn_profile_pod(
+        &pod_name,
+        org_id,
+        profile_id,
+        &claude_login_script(),
+        Vec::new(),
+    )?;
+    Ok((pod_name, log_path))
+}
+
+/// The pod itself drops an older pasted token once the sign-in succeeded, so this does not depend
+/// on someone still watching the sign-in dialog.
+fn claude_login_script() -> String {
+    format!(
         "mkdir -p /profile/home /profile/config /profile/workspace/.tmp /profile/workspace/.cache && cd /profile/workspace; \
          (i=0; while [ ! -s {LOGIN_CODE_FILE} ] && [ $i -lt 600 ]; do i=$((i+1)); sleep 1; done; cat {LOGIN_CODE_FILE} 2>/dev/null; rm -f {LOGIN_CODE_FILE}) \
-         | claude auth login --claudeai > .botbook_login.log 2>&1"
-    );
-    spawn_profile_pod(&pod_name, org_id, profile_id, &script, Vec::new())?;
-    Ok((pod_name, log_path))
+         | claude auth login --claudeai > .botbook_login.log 2>&1 \
+         && [ -s /profile/config/.credentials.json ] && rm -f /profile/config/.claude_token"
+    )
 }
 
 /// Hands the code the user copied from the sign-in page to the waiting login pod.
@@ -1131,6 +1143,37 @@ mod tests {
             fs::read_to_string(dir.path().join(LOGIN_CODE_FILE)).unwrap(),
             "abcdEFGH#state123\n"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_a_successful_sign_in_drops_the_pasted_token() {
+        use std::os::unix::fs::PermissionsExt;
+        for succeeds in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path().to_str().unwrap();
+            let (config, workspace) = (dir.path().join("config"), dir.path().join("workspace"));
+            fs::create_dir_all(&config).unwrap();
+            fs::create_dir_all(&workspace).unwrap();
+            fs::write(config.join(".claude_token"), "sk-ant-oat01-fixture").unwrap();
+            fs::write(workspace.join(LOGIN_CODE_FILE), "abcdEFGH#state123\n").unwrap();
+            let fake = dir.path().join("claude");
+            let body = if succeeds {
+                format!("read code && echo \"$code\" > '{root}/config/.credentials.json'")
+            } else {
+                "exit 1".to_owned()
+            };
+            fs::write(&fake, format!("#!/bin/sh\n{body}\n")).unwrap();
+            fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
+            let status = std::process::Command::new("sh")
+                .arg("-c")
+                .arg(claude_login_script().replace("/profile", root))
+                .env("PATH", format!("{root}:/usr/bin:/bin"))
+                .status()
+                .unwrap();
+            assert_eq!(status.success(), succeeds);
+            assert_eq!(config.join(".claude_token").exists(), !succeeds);
+        }
     }
 
     #[test]

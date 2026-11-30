@@ -3652,6 +3652,7 @@ try {
     try {
       const started = await apiFetch(`/v1/orgs/${state.orgId}/profiles/${profileId}/connections`, { method: "POST" });
       let conn = started.data;
+      let drawnForm = null;
       const renderConn = () => {
         const box = document.getElementById("cli-login-body");
         if (!box) { stopCliLoginPoll(); return; }
@@ -3689,8 +3690,16 @@ try {
           `;
           return;
         }
+        // Redrawing would erase the code being pasted, so redraw only when the sign-in step changes.
+        const form = `${conn.auth_url || ""}|${conn.user_code || ""}`;
+        if (form === drawnForm) {
+          const chip = document.getElementById("cli-login-state");
+          if (chip) chip.textContent = conn.state;
+          return;
+        }
+        drawnForm = form;
         box.innerHTML = `
-          <div class="kv"><span class="muted">Stanje</span><span class="chip t-info">${esc(conn.state)}</span></div>
+          <div class="kv"><span class="muted">Stanje</span><span id="cli-login-state" class="chip t-info">${esc(conn.state)}</span></div>
           ${conn.auth_url === "claude-setup-token" ? `
             <div class="card" style="padding:14px;background:#F9FAFF;display:flex;flex-direction:column;gap:8px">
               <p style="margin:0;font-size:13px"><b>Prijava v Claude (OAuth naročnina ali Anthropic API ključ):</b></p>
@@ -4921,6 +4930,8 @@ try {
           body: { code }
         });
         showToast("Koda poslana — preverjam prijavo...");
+        const sent = e.target.querySelector?.('button[type="submit"]');
+        if (sent) { sent.disabled = true; sent.textContent = "Preverjam prijavo..."; }
       } catch (err) { showToast(err.message); }
       return;
     }

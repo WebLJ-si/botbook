@@ -27,7 +27,7 @@ function fixture() {
   };
   vm.createContext(context);
   vm.runInContext(source.slice(0, source.indexOf('  // Restore persisted session')) + `
-    globalThis.test = { state, reconcileChatSession, loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, renderProviderQuotaPills,
+    globalThis.test = { state, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, renderProviderQuotaPills,
       replaceRefresh(fn) { refreshFromApi = fn; },
       replaceRender(fn) { render = fn; }, viewSecurity };
   })();`, context);
@@ -60,6 +60,26 @@ function fixture() {
   const usage = limits.context.test.viewUsage();
   assert.match(usage, /91 % porabljeno/);
   assert.match(usage, /data-cli-login="x"/, 'an expired sign-in offers signing in again');
+
+  const signIn = fixture();
+  const signInBox = {};
+  signIn.elements.set('cli-login-body', signInBox);
+  let connection = { id: 'conn', state: 'waiting', auth_url: 'https://claude.com/a', user_code: null };
+  signIn.context.fetch = async () => ({ ok: true, headers: { get() { return null; } }, text: async () => JSON.stringify(connection) });
+  const pollSignIn = async () => {
+    const [id, timer] = [...signIn.timers].find(([, t]) => t.delay === 1200 || t.delay === 1500);
+    signIn.timers.delete(id);
+    await timer.fn();
+  };
+  await signIn.context.test.startCliLoginFlow('c');
+  assert.match(signInBox.innerHTML, /id="cli-auth-code"/);
+  signInBox.innerHTML = 'code being pasted';
+  await pollSignIn();
+  await pollSignIn();
+  assert.equal(signInBox.innerHTML, 'code being pasted', 'polling must not redraw the sign-in form');
+  connection = { ...connection, state: 'completed', auth_url: null };
+  await pollSignIn();
+  assert.match(signInBox.innerHTML, /Uspešno prijavljeno/);
 
   const world = fixture();
   Object.assign(world.state, { token: null, departments: [{ id: 'd', name: 'Razvoj', agents: ['a'] }],
