@@ -144,6 +144,12 @@ fn spawn_profile_pod(
                     "allowPrivilegeEscalation": false
                 },
                 "resources": {
+                    // Without explicit requests Kubernetes reserves the whole limit, and a few
+                    // waiting sandboxes then block each other on a small host.
+                    "requests": {
+                        "cpu": "100m",
+                        "memory": "256Mi"
+                    },
                     "limits": {
                         "cpu": "2",
                         "memory": "2Gi"
@@ -226,13 +232,23 @@ fn pod_phase_and_reason(pod_name: &str) -> (Option<String>, Option<String>) {
             }
         }
     }
+    if reason.is_none() && phase.as_deref() == Some("Pending") {
+        reason = val
+            .pointer("/status/conditions")
+            .and_then(Value::as_array)
+            .and_then(|all| all.iter().find(|c| c["status"] == "False"))
+            .and_then(|c| c["message"].as_str())
+            .map(redact_error_preview);
+    }
     (phase, reason)
 }
 
 pub fn delete_pod(pod_name: &str) {
     if let Some((http, base, ns, token)) = k8s_client() {
         let _ = http
-            .delete(format!("{base}/api/v1/namespaces/{ns}/pods/{pod_name}"))
+            .delete(format!(
+                "{base}/api/v1/namespaces/{ns}/pods/{pod_name}?gracePeriodSeconds=0"
+            ))
             .bearer_auth(&token)
             .send();
     }
@@ -364,16 +380,36 @@ pub fn start_codex_device_login(
     workspace_dir: &Path,
 ) -> Result<(String, PathBuf)> {
     fs::create_dir_all(workspace_dir).map_err(|_| Error::Storage)?;
-    let log_path = workspace_dir.join(".botbook_login.log");
-    let _ = fs::remove_file(&log_path);
-    let short = Uuid::new_v4().simple().to_string();
-    let pod_name = format!("botbook-login-{}", &short[..10]);
-    let script = "mkdir -p /profile/home /profile/config /profile/workspace/.tmp /profile/workspace/.cache && cd /profile/workspace && codex login --device-auth > /profile/workspace/.botbook_login.log 2>&1";
-    spawn_profile_pod(&pod_name, org_id, profile_id, script, Vec::new())?;
+    let (pod_name, log_name) = login_names();
+    let log_path = workspace_dir.join(&log_name);
+    let script = format!(
+        "mkdir -p /profile/home /profile/config /profile/workspace/.tmp /profile/workspace/.cache && cd /profile/workspace && codex login --device-auth > {log_name} 2>&1"
+    );
+    spawn_profile_pod(&pod_name, org_id, profile_id, &script, Vec::new())?;
     Ok((pod_name, log_path))
 }
 
-const LOGIN_CODE_FILE: &str = ".botbook_login_code";
+/// Every sign-in gets its own files: two waiting pods must never read each other's code.
+fn login_names() -> (String, String) {
+    let short = Uuid::new_v4().simple().to_string()[..10].to_owned();
+    (
+        format!("botbook-login-{short}"),
+        format!(".botbook_login_{short}.log"),
+    )
+}
+
+const LOGIN_CODE_EXTENSION: &str = "code";
+
+/// Stops a sign-in which is finished or replaced and removes its files.
+pub fn discard_login(pod_name: Option<&str>, log_path: Option<&Path>) {
+    if let Some(pod) = pod_name {
+        delete_pod(pod);
+    }
+    if let Some(log) = log_path {
+        let _ = fs::remove_file(log);
+        let _ = fs::remove_file(log.with_extension(LOGIN_CODE_EXTENSION));
+    }
+}
 
 /// Starts `claude auth login`, which prints a sign-in URL and reads the resulting code from stdin.
 /// Unlike a pasted `setup-token`, this sign-in refreshes itself and may read subscription limits.
@@ -383,16 +419,13 @@ pub fn start_claude_login(
     workspace_dir: &Path,
 ) -> Result<(String, PathBuf)> {
     fs::create_dir_all(workspace_dir).map_err(|_| Error::Storage)?;
-    let log_path = workspace_dir.join(".botbook_login.log");
-    let _ = fs::remove_file(&log_path);
-    let _ = fs::remove_file(workspace_dir.join(LOGIN_CODE_FILE));
-    let short = Uuid::new_v4().simple().to_string();
-    let pod_name = format!("botbook-login-{}", &short[..10]);
+    let (pod_name, log_name) = login_names();
+    let log_path = workspace_dir.join(&log_name);
     spawn_profile_pod(
         &pod_name,
         org_id,
         profile_id,
-        &claude_login_script(),
+        &claude_login_script(&log_name),
         Vec::new(),
     )?;
     Ok((pod_name, log_path))
@@ -400,29 +433,55 @@ pub fn start_claude_login(
 
 /// The pod itself drops an older pasted token once the sign-in succeeded, so this does not depend
 /// on someone still watching the sign-in dialog.
-fn claude_login_script() -> String {
+fn claude_login_script(log_name: &str) -> String {
+    let code_file = Path::new(log_name).with_extension(LOGIN_CODE_EXTENSION);
+    let code_file = code_file.display();
     format!(
         "mkdir -p /profile/home /profile/config /profile/workspace/.tmp /profile/workspace/.cache && cd /profile/workspace; \
-         (i=0; while [ ! -s {LOGIN_CODE_FILE} ] && [ $i -lt 600 ]; do i=$((i+1)); sleep 1; done; cat {LOGIN_CODE_FILE} 2>/dev/null; rm -f {LOGIN_CODE_FILE}) \
-         | claude auth login --claudeai > .botbook_login.log 2>&1 \
+         (i=0; while [ ! -s {code_file} ] && [ $i -lt 600 ]; do i=$((i+1)); sleep 1; done; cat {code_file} 2>/dev/null; rm -f {code_file}) \
+         | claude auth login --claudeai > {log_name} 2>&1 \
          && [ -s /profile/config/.credentials.json ] && rm -f /profile/config/.claude_token"
     )
 }
 
 /// Hands the code the user copied from the sign-in page to the waiting login pod.
-pub fn submit_claude_login_code(workspace_dir: &Path, code: &Secret) -> Result<()> {
+pub fn submit_claude_login_code(log_path: &Path, code: &Secret) -> Result<()> {
     let code = code.expose().trim();
     if code.len() < 8 || code.len() > 2048 || !code.bytes().all(|b| b.is_ascii_graphic()) {
         return Err(Error::InvalidInput);
     }
-    write_secret_file(&workspace_dir.join(LOGIN_CODE_FILE), &format!("{code}\n"))
+    write_secret_file(
+        &log_path.with_extension(LOGIN_CODE_EXTENSION),
+        &format!("{code}\n"),
+    )
 }
 
-/// URL of the pending Claude sign-in and the pod phase.
-pub fn poll_claude_login(pod_name: &str, log_path: &Path) -> (Option<String>, Option<String>) {
+/// URL of the pending Claude sign-in, the pod phase and why the pod is waiting or ended.
+pub fn poll_claude_login(
+    pod_name: &str,
+    log_path: &Path,
+) -> (Option<String>, Option<String>, Option<String>) {
     let text = strip_ansi(&fs::read_to_string(log_path).unwrap_or_default());
     let url = extract_https_url(&text).filter(|url| is_claude_sign_in_url(url));
-    (url, pod_phase_and_reason(pod_name).0)
+    let (phase, reason) = pod_phase_and_reason(pod_name);
+    (url, phase, reason)
+}
+
+/// The CLI's own failure message from a sign-in transcript, without links or long tokens.
+pub fn login_failure(log_path: &Path) -> Option<String> {
+    let text = strip_ansi(&fs::read_to_string(log_path).ok()?);
+    let line = text[text.rfind("Login failed")?..].lines().next()?;
+    let without_links = line
+        .split_whitespace()
+        .filter(|word| !word.contains("://"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    Some(
+        redact_error_preview(&without_links)
+            .chars()
+            .take(200)
+            .collect(),
+    )
 }
 
 fn is_claude_sign_in_url(url: &str) -> bool {
@@ -1137,12 +1196,26 @@ mod tests {
         assert!(is_claude_sign_in_url(&url));
         assert!(!is_claude_sign_in_url("https://claude.com.example.net/"));
         let dir = tempfile::tempdir().unwrap();
-        assert!(submit_claude_login_code(dir.path(), &Secret::new("bad code".into())).is_err());
-        submit_claude_login_code(dir.path(), &Secret::new("abcdEFGH#state123".into())).unwrap();
+        let log_path = dir.path().join(".botbook_login_a.log");
+        assert!(submit_claude_login_code(&log_path, &Secret::new("bad code".into())).is_err());
+        submit_claude_login_code(&log_path, &Secret::new("abcdEFGH#state123".into())).unwrap();
+        let code_path = dir.path().join(".botbook_login_a.code");
         assert_eq!(
-            fs::read_to_string(dir.path().join(LOGIN_CODE_FILE)).unwrap(),
+            fs::read_to_string(&code_path).unwrap(),
             "abcdEFGH#state123\n"
         );
+        assert_ne!(login_names().1, login_names().1);
+        fs::write(
+            &log_path,
+            "Paste code here > Login failed: status 400 https://claude.com/x?code=secret\n",
+        )
+        .unwrap();
+        assert_eq!(
+            login_failure(&log_path).as_deref(),
+            Some("Login failed: status 400")
+        );
+        discard_login(None, Some(&log_path));
+        assert!(!log_path.exists() && !code_path.exists());
     }
 
     #[cfg(unix)]
@@ -1156,7 +1229,7 @@ mod tests {
             fs::create_dir_all(&config).unwrap();
             fs::create_dir_all(&workspace).unwrap();
             fs::write(config.join(".claude_token"), "sk-ant-oat01-fixture").unwrap();
-            fs::write(workspace.join(LOGIN_CODE_FILE), "abcdEFGH#state123\n").unwrap();
+            fs::write(workspace.join("login.code"), "abcdEFGH#state123\n").unwrap();
             let fake = dir.path().join("claude");
             let body = if succeeds {
                 format!("read code && echo \"$code\" > '{root}/config/.credentials.json'")
@@ -1167,7 +1240,7 @@ mod tests {
             fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
             let status = std::process::Command::new("sh")
                 .arg("-c")
-                .arg(claude_login_script().replace("/profile", root))
+                .arg(claude_login_script("login.log").replace("/profile", root))
                 .env("PATH", format!("{root}:/usr/bin:/bin"))
                 .status()
                 .unwrap();

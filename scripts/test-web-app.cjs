@@ -74,8 +74,13 @@ function fixture() {
   await signIn.context.test.startCliLoginFlow('c');
   assert.match(signInBox.innerHTML, /id="cli-auth-code"/);
   signInBox.innerHTML = 'code being pasted';
+  const progress = {};
+  signIn.elements.set('cli-login-progress', progress);
   await pollSignIn();
+  assert.match(progress.textContent, /čakam na prijavo · 0 s/, 'waiting shows what is happening and for how long');
+  connection = { ...connection, state: 'exchanging', auth_url: null };
   await pollSignIn();
+  assert.match(progress.textContent, /Preverjam prijavo/);
   assert.equal(signInBox.innerHTML, 'code being pasted', 'polling must not redraw the sign-in form');
   connection = { ...connection, state: 'completed', auth_url: null };
   await pollSignIn();

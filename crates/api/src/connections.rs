@@ -7,7 +7,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::post,
 };
-use botbook_core::{DriverKind, Error, Secret, Uuid};
+use botbook_core::{DriverKind, Error, Secret, Uuid, log};
 use botbook_drivers::{
     cli_connections::{ConnectionState, ConnectionView},
     k3s_cli_sandbox,
@@ -31,8 +31,45 @@ struct K3sLoginSession {
     log_path: Option<PathBuf>,
     config_dir: PathBuf,
     home_dir: PathBuf,
-    workspace_dir: PathBuf,
     expires_at: u64,
+    code_sent_at: Option<u64>,
+}
+
+/// A profile has one sign-in at a time; an earlier one only wastes a pod and confuses the user.
+fn discard_profile_logins(org: Uuid, profile: Uuid) {
+    let replaced: Vec<K3sLoginSession> = match k3s_sessions().lock() {
+        Ok(mut map) => {
+            let ids: Vec<Uuid> = map
+                .iter()
+                .filter(|(_, s)| s.org == org && s.profile == profile)
+                .map(|(id, _)| *id)
+                .collect();
+            ids.iter().filter_map(|id| map.remove(id)).collect()
+        }
+        Err(_) => return,
+    };
+    for session in replaced {
+        k3s_cli_sandbox::discard_login(session.pod_name.as_deref(), session.log_path.as_deref());
+    }
+}
+
+/// How long the provider may take to accept a submitted code before the sign-in is given up.
+const CODE_EXCHANGE_SECONDS: u64 = 90;
+
+fn claude_login_state(
+    phase: Option<&str>,
+    signed_in: bool,
+    has_url: bool,
+    code_age: Option<u64>,
+) -> ConnectionState {
+    match (phase, code_age) {
+        (Some("Succeeded"), _) if signed_in => ConnectionState::Completed,
+        (Some("Succeeded" | "Failed"), _) => ConnectionState::Failed,
+        (_, Some(age)) if age > CODE_EXCHANGE_SECONDS => ConnectionState::Failed,
+        (_, Some(_)) => ConnectionState::Exchanging,
+        _ if has_url => ConnectionState::Waiting,
+        _ => ConnectionState::Starting,
+    }
 }
 
 fn k3s_sessions() -> &'static Mutex<HashMap<Uuid, K3sLoginSession>> {
@@ -57,6 +94,7 @@ pub struct Connection {
     auth_url: Option<String>,
     user_code: Option<String>,
     error: Option<String>,
+    detail: Option<String>,
 }
 impl From<ConnectionView> for Connection {
     fn from(view: ConnectionView) -> Self {
@@ -78,6 +116,7 @@ impl From<ConnectionView> for Connection {
             auth_url: view.auth_url,
             user_code: view.user_code,
             error: view.error.map(str::to_owned),
+            detail: view.detail,
         }
     }
 }
@@ -122,6 +161,7 @@ pub(super) async fn start(
             db.record_profile_connection(&actor, profile, "profile.connection_requested")?;
             let id = Uuid::new_v4();
             let expires_at = now_secs() + 600;
+            discard_profile_logins(org, profile);
             if metadata.kind == DriverKind::CodexCli {
                 let (pod_name, log_path) =
                     k3s_cli_sandbox::start_codex_device_login(org, profile, &paths.workspace)?;
@@ -137,8 +177,8 @@ pub(super) async fn start(
                             log_path: Some(log_path),
                             config_dir: paths.config,
                             home_dir: paths.home,
-                            workspace_dir: paths.workspace,
                             expires_at,
+                            code_sent_at: None,
                         },
                     );
                 }
@@ -151,6 +191,7 @@ pub(super) async fn start(
                     auth_url: None,
                     user_code: None,
                     error: None,
+                    detail: None,
                 });
             }
             if metadata.kind == DriverKind::ClaudeCli {
@@ -168,8 +209,8 @@ pub(super) async fn start(
                             log_path: Some(log_path),
                             config_dir: paths.config,
                             home_dir: paths.home,
-                            workspace_dir: paths.workspace,
                             expires_at,
+                            code_sent_at: None,
                         },
                     );
                 }
@@ -182,6 +223,7 @@ pub(super) async fn start(
                     auth_url: None,
                     user_code: None,
                     error: None,
+                    detail: None,
                 });
             }
             if metadata.kind == DriverKind::AntigravityCli {
@@ -197,8 +239,8 @@ pub(super) async fn start(
                             log_path: None,
                             config_dir: paths.config,
                             home_dir: paths.home,
-                            workspace_dir: paths.workspace,
                             expires_at,
+                            code_sent_at: None,
                         },
                     );
                 }
@@ -211,6 +253,7 @@ pub(super) async fn start(
                     auth_url: Some("google-api-key".to_owned()),
                     user_code: None,
                     error: None,
+                    detail: None,
                 });
             }
         }
@@ -237,12 +280,7 @@ pub(super) async fn view(
             .filter(|s| s.org == org && s.user == actor.user_id && s.profile == profile);
         if let Some(sess) = k3s_entry {
             if sess.expires_at <= now_secs() {
-                if let Some(pod) = &sess.pod_name {
-                    k3s_cli_sandbox::delete_pod(pod);
-                }
-                if let Some(log) = &sess.log_path {
-                    let _ = std::fs::remove_file(log);
-                }
+                k3s_cli_sandbox::discard_login(sess.pod_name.as_deref(), sess.log_path.as_deref());
                 return Ok(ConnectionView {
                     id: connection,
                     profile_id: profile,
@@ -252,25 +290,44 @@ pub(super) async fn view(
                     auth_url: None,
                     user_code: None,
                     error: None,
+                    detail: None,
                 });
             }
 
             if sess.provider == DriverKind::ClaudeCli
                 && let (Some(pod), Some(log_path)) = (&sess.pod_name, &sess.log_path)
             {
-                let (url, phase) = k3s_cli_sandbox::poll_claude_login(pod, log_path);
-                let st = match phase.as_deref() {
-                    Some("Succeeded") if sess.config_dir.join(".credentials.json").is_file() => {
-                        k3s_cli_sandbox::forget_claude_token(&sess.config_dir)?;
-                        ConnectionState::Completed
-                    }
-                    Some("Succeeded" | "Failed") => ConnectionState::Failed,
-                    _ if url.is_some() => ConnectionState::Waiting,
-                    _ => ConnectionState::Starting,
+                let (url, phase, reason) = k3s_cli_sandbox::poll_claude_login(pod, log_path);
+                let st = claude_login_state(
+                    phase.as_deref(),
+                    sess.config_dir.join(".credentials.json").is_file(),
+                    url.is_some(),
+                    sess.code_sent_at
+                        .map(|sent| now_secs().saturating_sub(sent)),
+                );
+                let detail = match st {
+                    ConnectionState::Failed => k3s_cli_sandbox::login_failure(log_path).or(reason),
+                    ConnectionState::Starting => reason,
+                    _ => None,
                 };
                 if matches!(st, ConnectionState::Completed | ConnectionState::Failed) {
-                    k3s_cli_sandbox::delete_pod(pod);
-                    let _ = std::fs::remove_file(log_path);
+                    if st == ConnectionState::Completed {
+                        k3s_cli_sandbox::forget_claude_token(&sess.config_dir)?;
+                    }
+                    log::emit(
+                        log::Level::Info,
+                        "provider_login_finished",
+                        serde_json::json!({
+                            "profile_id": profile,
+                            "signed_in": st == ConnectionState::Completed,
+                            "phase": phase,
+                            "detail": detail,
+                        }),
+                    );
+                    k3s_cli_sandbox::discard_login(Some(pod), Some(log_path));
+                    if let Ok(mut map) = k3s_sessions().lock() {
+                        map.remove(&connection);
+                    }
                 }
                 return Ok(ConnectionView {
                     id: connection,
@@ -281,6 +338,7 @@ pub(super) async fn view(
                     auth_url: url.filter(|_| st == ConnectionState::Waiting),
                     user_code: None,
                     error: (st == ConnectionState::Failed).then_some("claude_login_failed"),
+                    detail,
                 });
             }
             if sess.provider == DriverKind::ClaudeCli || sess.provider == DriverKind::AntigravityCli
@@ -308,6 +366,7 @@ pub(super) async fn view(
                     auth_url: if done { None } else { Some(marker.to_owned()) },
                     user_code: None,
                     error: None,
+                    detail: None,
                 });
             }
             if sess.provider == DriverKind::CodexCli
@@ -329,6 +388,7 @@ pub(super) async fn view(
                     auth_url: None,
                     user_code: None,
                     error: None,
+                    detail: None,
                 });
             }
             if let (Some(pod), Some(log_path)) = (&sess.pod_name, &sess.log_path) {
@@ -355,6 +415,7 @@ pub(super) async fn view(
                     auth_url: url,
                     user_code: code,
                     error: (st == ConnectionState::Failed).then_some("codex_login_failed"),
+                    detail: None,
                 });
             }
         }
@@ -388,7 +449,13 @@ pub(super) async fn code(
             match sess.provider {
                 // Anything else is the code from the sign-in page, for the waiting login pod.
                 DriverKind::ClaudeCli if !body.code.expose().trim().starts_with("sk-") => {
-                    k3s_cli_sandbox::submit_claude_login_code(&sess.workspace_dir, &body.code)?;
+                    let log_path = sess.log_path.as_deref().ok_or(Error::Conflict)?;
+                    k3s_cli_sandbox::submit_claude_login_code(log_path, &body.code)?;
+                    if let Ok(mut map) = k3s_sessions().lock()
+                        && let Some(entry) = map.get_mut(&connection)
+                    {
+                        entry.code_sent_at = Some(now_secs());
+                    }
                     db.set_profile_consent(&actor, profile, true)?;
                     return Ok(ConnectionView {
                         id: connection,
@@ -399,6 +466,7 @@ pub(super) async fn code(
                         auth_url: None,
                         user_code: None,
                         error: None,
+                        detail: None,
                     });
                 }
                 DriverKind::ClaudeCli => {
@@ -421,6 +489,7 @@ pub(super) async fn code(
                         auth_url: None,
                         user_code: None,
                         error: None,
+                        detail: None,
                     });
                 }
                 DriverKind::CodexCli => {
@@ -437,6 +506,7 @@ pub(super) async fn code(
                         auth_url: None,
                         user_code: None,
                         error: None,
+                        detail: None,
                     });
                 }
                 DriverKind::AntigravityCli => {
@@ -450,6 +520,7 @@ pub(super) async fn code(
                         auth_url: None,
                         user_code: None,
                         error: None,
+                        detail: None,
                     });
                 }
                 _ => {}
@@ -479,12 +550,7 @@ pub(super) async fn cancel(
             if matches { m.remove(&connection) } else { None }
         });
         if let Some(sess) = removed {
-            if let Some(pod) = &sess.pod_name {
-                k3s_cli_sandbox::delete_pod(pod);
-            }
-            if let Some(log) = &sess.log_path {
-                let _ = std::fs::remove_file(log);
-            }
+            k3s_cli_sandbox::discard_login(sess.pod_name.as_deref(), sess.log_path.as_deref());
             db.record_profile_connection(&actor, profile, "profile.connection_cancel_requested")?;
             return Ok(ConnectionView {
                 id: connection,
@@ -495,6 +561,7 @@ pub(super) async fn cancel(
                 auth_url: None,
                 user_code: None,
                 error: None,
+                detail: None,
             });
         }
         manager.view(org, actor.user_id, profile, connection)?;
@@ -520,6 +587,26 @@ pub(super) fn router() -> Router<ApiState> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn claude_sign_in_never_waits_forever_for_a_submitted_code() {
+        use ConnectionState::*;
+        let state = claude_login_state;
+        assert_eq!(state(Some("Pending"), false, false, None), Starting);
+        assert_eq!(state(Some("Running"), false, true, None), Waiting);
+        assert_eq!(state(Some("Running"), false, true, Some(5)), Exchanging);
+        assert_eq!(
+            state(
+                Some("Running"),
+                false,
+                true,
+                Some(CODE_EXCHANGE_SECONDS + 1)
+            ),
+            Failed
+        );
+        assert_eq!(state(Some("Succeeded"), true, true, Some(500)), Completed);
+        assert_eq!(state(Some("Succeeded"), false, true, Some(1)), Failed);
+    }
     use axum::{
         body::{Body, to_bytes},
         http::Request,
@@ -556,8 +643,8 @@ mod tests {
                 log_path: None,
                 config_dir: paths.config.clone(),
                 home_dir: paths.home,
-                workspace_dir: paths.workspace,
                 expires_at: 0,
+                code_sent_at: None,
             },
         );
         let before = db.verify_audit().unwrap();

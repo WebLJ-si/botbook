@@ -63,6 +63,7 @@
       worldTitle: "Agenti & Svet",
       worldSub: "Organiziraj agente, oddelke, vloge, modele in dodeljena namizja na enem mestu.",
       newAgent: "Nov agent",
+      loginStarting: "Zaganjam prijavno okolje", loginReady: "Povezava je pripravljena, čakam na prijavo", loginChecking: "Preverjam prijavo pri ponudniku", loginSlow: "traja dlje kot običajno", copyLink: "Kopiraj povezavo", copied: "Kopirano v odložišče", copyFailed: "Kopiranje ni uspelo",
       waitingQuestion: "Čaka odgovor človeka",
       waitingBus: "Čaka drugega agenta",
       roomQuestionsTitle: "Vprašanja v sobi",
@@ -160,6 +161,7 @@
       worldTitle: "World & agents",
       worldSub: "Active agents, profile bindings, routes, and schedules. Tap any agent to manage.",
       newAgent: "New agent",
+      loginStarting: "Starting the sign-in environment", loginReady: "The link is ready, waiting for your sign-in", loginChecking: "Checking the sign-in with the provider", loginSlow: "taking longer than usual", copyLink: "Copy link", copied: "Copied to the clipboard", copyFailed: "Copying failed",
       waitingQuestion: "Awaiting human answer",
       waitingBus: "Waiting for another agent",
       roomQuestionsTitle: "Room questions",
@@ -3653,6 +3655,17 @@ try {
       const started = await apiFetch(`/v1/orgs/${state.orgId}/profiles/${profileId}/connections`, { method: "POST" });
       let conn = started.data;
       let drawnForm = null;
+      let phase = "";
+      let phaseSince = Date.now();
+      const renderProgress = () => {
+        const line = document.getElementById("cli-login-progress");
+        if (!line) return;
+        const next = conn.state === "exchanging" ? "loginChecking" : conn.auth_url ? "loginReady" : "loginStarting";
+        if (next !== phase) { phase = next; phaseSince = Date.now(); }
+        const secs = Math.floor((Date.now() - phaseSince) / 1000);
+        const slow = phase !== "loginReady" && secs >= 30 ? ` · ${tr("loginSlow")}` : "";
+        line.textContent = `${tr(phase)} · ${secs} s${slow}${conn.detail ? ` · ${conn.detail}` : ""}`;
+      };
       const renderConn = () => {
         const box = document.getElementById("cli-login-body");
         if (!box) { stopCliLoginPoll(); return; }
@@ -3674,6 +3687,7 @@ try {
           stopCliLoginPoll();
           box.innerHTML = `
             <div class="chip t-bad" style="white-space:normal">Prijava ni uspela (${esc(conn.state)})${conn.error ? `: ${esc(conn.error)}` : ""}</div>
+            ${conn.detail ? `<p class="muted small">${esc(conn.detail)}</p>` : ""}
             ${prof.kind === "codex_cli" ? `
               <form id="cli-code-form" data-profile-id="${esc(profileId)}" data-conn-id="${esc(conn.id)}" style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
                 <label class="eyebrow" for="cli-auth-code">Hitra povezava z OpenAI API ključem (sk-...)</label>
@@ -3692,14 +3706,13 @@ try {
         }
         // Redrawing would erase the code being pasted, so redraw only when the sign-in step changes.
         const form = `${conn.auth_url || ""}|${conn.user_code || ""}`;
-        if (form === drawnForm) {
-          const chip = document.getElementById("cli-login-state");
-          if (chip) chip.textContent = conn.state;
+        if (drawnForm !== null && (conn.state === "exchanging" || form === drawnForm)) {
+          renderProgress();
           return;
         }
         drawnForm = form;
         box.innerHTML = `
-          <div class="kv"><span class="muted">Stanje</span><span id="cli-login-state" class="chip t-info">${esc(conn.state)}</span></div>
+          <div role="status" style="display:flex;align-items:center;gap:8px"><span class="dots"><i></i><i></i><i></i></span><span id="cli-login-progress" class="muted small"></span></div>
           ${conn.auth_url === "claude-setup-token" ? `
             <div class="card" style="padding:14px;background:#F9FAFF;display:flex;flex-direction:column;gap:8px">
               <p style="margin:0;font-size:13px"><b>Prijava v Claude (OAuth naročnina ali Anthropic API ključ):</b></p>
@@ -3730,6 +3743,7 @@ try {
             <div class="card" style="padding:14px;background:#F9FAFF;display:flex;flex-direction:column;gap:10px">
               <p style="margin:0;font-size:13px"><b>1. korak:</b> Odpri prijavno stran ponudnika in potrdi prijavo:</p>
               <a class="btn primary" href="${esc(conn.auth_url)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;justify-content:center">Odpri prijavno stran (OAuth)</a>
+              <button class="btn sm" data-copy-text="${esc(conn.auth_url)}" type="button">${esc(tr("copyLink"))}</button>
               ${conn.user_code ? `
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px;background:#fff;border:1px solid var(--border-soft);border-radius:8px">
                   <div>
@@ -3767,6 +3781,7 @@ try {
             `}
           `}
         `;
+        renderProgress();
       };
       renderConn();
       const poll = async () => {
@@ -4076,7 +4091,16 @@ try {
     if (copyBtn) {
       const txt = copyBtn.getAttribute("data-copy-text") || "";
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(txt).then(() => showToast("Kopirano v odložišče")).catch(() => {});
+        navigator.clipboard.writeText(txt).then(() => showToast(tr("copied"))).catch(() => showToast(tr("copyFailed")));
+      } else {
+        // Plain http on a LAN address has no Clipboard API.
+        const area = document.createElement("textarea");
+        area.value = txt;
+        document.body.appendChild(area);
+        area.select();
+        const ok = document.execCommand("copy");
+        area.remove();
+        showToast(tr(ok ? "copied" : "copyFailed"));
       }
       return;
     }

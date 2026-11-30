@@ -22,7 +22,7 @@ const TTL: Duration = Duration::from_secs(600);
 const MAX_LINE: usize = 8192;
 const MAX_STREAM: usize = 65536;
 
-#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ConnectionState {
     Starting,
@@ -54,6 +54,8 @@ pub struct ConnectionView {
     pub auth_url: Option<String>,
     pub user_code: Option<String>,
     pub error: Option<&'static str>,
+    /// Redacted explanation from the runtime, for the profile owner.
+    pub detail: Option<String>,
 }
 
 struct Shared {
@@ -190,6 +192,7 @@ impl CliConnections {
                 auth_url: None,
                 user_code: None,
                 error: None,
+                detail: None,
             };
             let shared = Arc::new(Shared {
                 view: Mutex::new(view.clone()),
