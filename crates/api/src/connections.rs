@@ -179,6 +179,34 @@ pub(super) async fn start(
                     error: None,
                 });
             }
+            if metadata.kind == DriverKind::AntigravityCli {
+                if let Ok(mut map) = k3s_sessions().lock() {
+                    map.insert(
+                        id,
+                        K3sLoginSession {
+                            org,
+                            user: actor.user_id,
+                            profile,
+                            provider: DriverKind::AntigravityCli,
+                            pod_name: None,
+                            log_path: None,
+                            config_dir: paths.config,
+                            home_dir: paths.home,
+                            expires_at,
+                        },
+                    );
+                }
+                return Ok(ConnectionView {
+                    id,
+                    profile_id: profile,
+                    provider: DriverKind::AntigravityCli,
+                    state: ConnectionState::Waiting,
+                    expires_at,
+                    auth_url: Some("google-api-key".to_owned()),
+                    user_code: None,
+                    error: None,
+                });
+            }
         }
         let runner = runtime.runner(&root, &metadata, paths.home, paths.config, paths.workspace)?;
         db.record_profile_connection(&actor, profile, "profile.connection_requested")?;
@@ -202,27 +230,50 @@ pub(super) async fn view(
             .and_then(|m| m.get(&connection).cloned())
             .filter(|s| s.org == org && s.user == actor.user_id && s.profile == profile);
         if let Some(sess) = k3s_entry {
-            if sess.provider == DriverKind::ClaudeCli {
+            if sess.provider == DriverKind::ClaudeCli || sess.provider == DriverKind::AntigravityCli
+            {
                 let done = k3s_cli_sandbox::has_saved_credentials(
-                    DriverKind::ClaudeCli,
+                    sess.provider,
                     &sess.home_dir,
                     &sess.config_dir,
                 );
+                let marker = if sess.provider == DriverKind::ClaudeCli {
+                    "claude-setup-token"
+                } else {
+                    "google-api-key"
+                };
                 return Ok(ConnectionView {
                     id: connection,
                     profile_id: profile,
-                    provider: DriverKind::ClaudeCli,
+                    provider: sess.provider,
                     state: if done {
                         ConnectionState::Completed
                     } else {
                         ConnectionState::Waiting
                     },
                     expires_at: sess.expires_at,
-                    auth_url: if done {
-                        None
-                    } else {
-                        Some("claude-setup-token".to_owned())
-                    },
+                    auth_url: if done { None } else { Some(marker.to_owned()) },
+                    user_code: None,
+                    error: None,
+                });
+            }
+            if sess.provider == DriverKind::CodexCli
+                && k3s_cli_sandbox::has_saved_credentials(
+                    DriverKind::CodexCli,
+                    &sess.home_dir,
+                    &sess.config_dir,
+                )
+            {
+                if let Some(pod) = &sess.pod_name {
+                    k3s_cli_sandbox::delete_pod(pod);
+                }
+                return Ok(ConnectionView {
+                    id: connection,
+                    profile_id: profile,
+                    provider: DriverKind::CodexCli,
+                    state: ConnectionState::Completed,
+                    expires_at: sess.expires_at,
+                    auth_url: None,
                     user_code: None,
                     error: None,
                 });
@@ -275,22 +326,68 @@ pub(super) async fn code(
             .ok()
             .and_then(|m| m.get(&connection).cloned())
             .filter(|s| s.org == org && s.user == actor.user_id && s.profile == profile);
-        if let Some(sess) = k3s_entry
-            && sess.provider == DriverKind::ClaudeCli
-        {
-            k3s_cli_sandbox::save_claude_token(&sess.config_dir, &body.code)?;
-            let _ = db.set_profile_consent(&actor, profile, true);
-            db.record_profile_connection(&actor, profile, "profile.connection_code_submitted")?;
-            return Ok(ConnectionView {
-                id: connection,
-                profile_id: profile,
-                provider: DriverKind::ClaudeCli,
-                state: ConnectionState::Completed,
-                expires_at: sess.expires_at,
-                auth_url: None,
-                user_code: None,
-                error: None,
-            });
+        if let Some(sess) = k3s_entry {
+            match sess.provider {
+                DriverKind::ClaudeCli => {
+                    k3s_cli_sandbox::save_claude_token(&sess.config_dir, &body.code)?;
+                    let _ = db.set_profile_consent(&actor, profile, true);
+                    db.record_profile_connection(
+                        &actor,
+                        profile,
+                        "profile.connection_code_submitted",
+                    )?;
+                    return Ok(ConnectionView {
+                        id: connection,
+                        profile_id: profile,
+                        provider: DriverKind::ClaudeCli,
+                        state: ConnectionState::Completed,
+                        expires_at: sess.expires_at,
+                        auth_url: None,
+                        user_code: None,
+                        error: None,
+                    });
+                }
+                DriverKind::CodexCli => {
+                    k3s_cli_sandbox::save_openai_api_key(&sess.config_dir, &body.code)?;
+                    if let Some(pod) = &sess.pod_name {
+                        k3s_cli_sandbox::delete_pod(pod);
+                    }
+                    db.record_profile_connection(
+                        &actor,
+                        profile,
+                        "profile.connection_code_submitted",
+                    )?;
+                    return Ok(ConnectionView {
+                        id: connection,
+                        profile_id: profile,
+                        provider: DriverKind::CodexCli,
+                        state: ConnectionState::Completed,
+                        expires_at: sess.expires_at,
+                        auth_url: None,
+                        user_code: None,
+                        error: None,
+                    });
+                }
+                DriverKind::AntigravityCli => {
+                    k3s_cli_sandbox::save_google_api_key(&sess.config_dir, &body.code)?;
+                    db.record_profile_connection(
+                        &actor,
+                        profile,
+                        "profile.connection_code_submitted",
+                    )?;
+                    return Ok(ConnectionView {
+                        id: connection,
+                        profile_id: profile,
+                        provider: DriverKind::AntigravityCli,
+                        state: ConnectionState::Completed,
+                        expires_at: sess.expires_at,
+                        auth_url: None,
+                        user_code: None,
+                        error: None,
+                    });
+                }
+                _ => {}
+            }
         }
         // Check exact session scope before recording a requested side effect.
         manager.view(org, actor.user_id, profile, connection)?;

@@ -510,7 +510,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                         && botbook_drivers::k3s_cli_sandbox::is_available()
                                         && matches!(
                                             profile.kind,
-                                            DriverKind::ClaudeCli | DriverKind::CodexCli
+                                            DriverKind::ClaudeCli
+                                                | DriverKind::CodexCli
+                                                | DriverKind::AntigravityCli
                                         )
                                     {
                                         let prompt_with_role = organization

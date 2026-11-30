@@ -2101,18 +2101,17 @@ try {
   function viewProfiles() {
     const rt = state.ollamaRuntime || { state: "stopped", progress_percent: 0, message: "", logs: "", gpu_detected: false, gpu_vendor: "none", gpu_summary: "", metrics: null };
     const m = rt.metrics || {};
-    const ramUsedGb = m.ram_used_mb ? (m.ram_used_mb / 1024).toFixed(1) : null;
-    const ramTotalGb = m.ram_total_mb ? (m.ram_total_mb / 1024).toFixed(1) : null;
+    const ramUsedGb = m.ram_used_gb !== undefined && m.ram_used_gb !== null && m.ram_total_gb ? Number(m.ram_used_gb).toFixed(1) : null;
+    const ramTotalGb = m.ram_total_gb ? Number(m.ram_total_gb).toFixed(1) : null;
     const ramPct = Number(m.ram_percent || 0);
     const ramTone = ramPct >= 90 ? "bad" : ramPct >= 75 ? "warn" : "ok";
-    const cpuFreqLabel = m.cpu_freq_mhz ? `${(m.cpu_freq_mhz / 1000).toFixed(2)} GHz` : "—";
+    const cpuFreqLabel = m.cpu_freq_ghz ? `${Number(m.cpu_freq_ghz).toFixed(2)} GHz` : "—";
     const cpuLoadLabel = m.cpu_load_1m !== undefined && m.cpu_load_1m !== null ? Number(m.cpu_load_1m).toFixed(2) : "—";
-    const tempVal = m.temp_celsius !== undefined && m.temp_celsius !== null ? Number(m.temp_celsius) : null;
+    const tempVal = m.temp_c !== undefined && m.temp_c !== null ? Number(m.temp_c) : null;
     const tempLabel = tempVal !== null ? `${tempVal.toFixed(1)} °C` : "Ni senzorja";
     const tempTone = tempVal !== null ? (tempVal >= 85 ? "bad" : tempVal >= 72 ? "warn" : "ok") : "mute";
-    const vramUsedGb = m.vram_used_mb ? (m.vram_used_mb / 1024).toFixed(1) : null;
-    const vramTotalGb = m.vram_total_mb ? (m.vram_total_mb / 1024).toFixed(1) : null;
-    const ollamaVramMb = Number(m.ollama_vram_mb || 0);
+    const vramUsedGb = m.vram_used_gb !== undefined && m.vram_used_gb !== null ? Number(m.vram_used_gb).toFixed(1) : null;
+    const vramTotalGb = m.vram_total_gb ? Number(m.vram_total_gb).toFixed(1) : null;
     const gpuActive = Boolean(m.ollama_gpu_active);
     const gpuModeLabel = m.ollama_gpu_mode || (state.localModelsStatus && state.localModelsStatus.reachable ? (gpuActive ? "GPU aktiven" : "CPU način") : "Strežnik ustavljen");
     const limitsText = m.limits_status || "Brez zaznanih omejitev";
@@ -2164,8 +2163,8 @@ try {
             </div>
             <div class="hw-tile">
               <span class="hw-tile-label">GPU / VRAM</span>
-              <span class="hw-tile-val">${vramTotalGb ? `${vramUsedGb} / ${vramTotalGb} GB` : (ollamaVramMb > 0 ? `${(ollamaVramMb / 1024).toFixed(1)} GB (Ollama)` : (rt.gpu_detected ? (rt.gpu_vendor || "GPU").toUpperCase() : "Ni GPU"))}</span>
-              <span class="hw-tile-sub">${ollamaVramMb > 0 ? `Ollama v VRAM: ${ollamaVramMb} MB` : (gpuActive ? "GPU passthrough aktiven" : "0 MB v VRAM")}</span>
+              <span class="hw-tile-val">${vramTotalGb ? `${vramUsedGb || "0.0"} / ${vramTotalGb} GB` : (vramUsedGb ? `${vramUsedGb} GB v VRAM` : (rt.gpu_detected ? (rt.gpu_vendor || "GPU").toUpperCase() : "Ni GPU"))}</span>
+              <span class="hw-tile-sub">${vramUsedGb ? `Aktivno v VRAM: ${vramUsedGb} GB` : (gpuActive ? "GPU passthrough aktiven" : "0 GB v VRAM")}</span>
             </div>
             <div class="hw-tile">
               <span class="hw-tile-label">Omejitve</span>
@@ -3156,7 +3155,15 @@ try {
           stopCliLoginPoll();
           box.innerHTML = `
             <div class="chip t-bad" style="white-space:normal">Prijava ni uspela (${esc(conn.state)})${conn.error ? `: ${esc(conn.error)}` : ""}</div>
-            <p class="muted small">Preveri, da je CLI gonilnik na voljo v okolju, in poskusi ponovno.</p>
+            ${prof.kind === "codex_cli" ? `
+              <form id="cli-code-form" data-profile-id="${esc(profileId)}" data-conn-id="${esc(conn.id)}" style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
+                <label class="eyebrow" for="cli-auth-code">Hitra povezava z OpenAI API ključem (sk-...)</label>
+                <input id="cli-auth-code" class="input mono" type="password" required placeholder="sk-proj-..." autocomplete="off">
+                <div style="display:flex;gap:8px;justify-content:flex-end">
+                  <button class="btn primary sm" type="submit">Shrani in poveži OpenAI / Codex</button>
+                </div>
+              </form>
+            ` : `<p class="muted small">Preveri, da je CLI gonilnik na voljo v okolju, in poskusi ponovno.</p>`}
             <div class="modal-foot" style="padding:10px 0 0;border-top:0">
               <button class="btn ghost" data-close-modal type="button">${esc(tr("close"))}</button>
               <button class="btn primary" data-cli-login="${esc(profileId)}" type="button">Poskusi ponovno</button>
@@ -3168,15 +3175,28 @@ try {
           <div class="kv"><span class="muted">Stanje</span><span class="chip t-info">${esc(conn.state)}</span></div>
           ${conn.auth_url === "claude-setup-token" ? `
             <div class="card" style="padding:14px;background:#F9FAFF;display:flex;flex-direction:column;gap:8px">
-              <p style="margin:0;font-size:13px"><b>Prijava v Claude Code (k3s izoliran pod):</b></p>
-              <p class="muted small" style="margin:0">Na svojem računalniku (ali znotraj Botbook virtualnega namizja) zaženi ukaz <code>claude setup-token</code>, se prijavi v brskalniku in prilepi dobljeni žeton (<code>sk-ant-oat01-...</code>) spodaj. Žeton se shrani samo v izolirano mapo tega profila pod <code>/data</code>.</p>
+              <p style="margin:0;font-size:13px"><b>Prijava v Claude (OAuth naročnina ali Anthropic API ključ):</b></p>
+              <p class="muted small" style="margin:0">Prilepi <b>Anthropic API ključ</b> (<code>sk-ant-api03-...</code> — najhitrejše, deluje takoj) ali <b>Claude OAuth žeton</b> iz ukaza <code>claude setup-token</code> (<code>sk-ant-oat01-...</code>). Žeton se shrani samo v izolirano mapo tega profila pod <code>/data</code>.</p>
             </div>
             <form id="cli-code-form" data-profile-id="${esc(profileId)}" data-conn-id="${esc(conn.id)}" style="display:flex;flex-direction:column;gap:8px">
-              <label class="eyebrow" for="cli-auth-code">Claude OAuth žeton (sk-ant-oat01-...) ali API ključ (sk-ant-api03-...)</label>
-              <input id="cli-auth-code" class="input mono" type="password" required placeholder="sk-ant-oat01-..." autocomplete="off">
+              <label class="eyebrow" for="cli-auth-code">Claude API ključ (sk-ant-api03-...) ali OAuth žeton (sk-ant-oat01-...)</label>
+              <input id="cli-auth-code" class="input mono" type="password" required placeholder="sk-ant-api03-... ali sk-ant-oat01-..." autocomplete="off">
               <div style="display:flex;gap:8px;justify-content:flex-end">
                 <button class="btn sm" data-cli-cancel="${esc(profileId)}:${esc(conn.id)}" type="button">Prekliči</button>
                 <button class="btn primary sm" type="submit">Shrani in poveži Claude</button>
+              </div>
+            </form>
+          ` : conn.auth_url === "google-api-key" ? `
+            <div class="card" style="padding:14px;background:#F9FAFF;display:flex;flex-direction:column;gap:8px">
+              <p style="margin:0;font-size:13px"><b>Prijava v Google (Gemini 2.5 Pro / Flash):</b></p>
+              <p class="muted small" style="margin:0">Ustvari brezplačen ali plačljiv Google Gemini API ključ na <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">aistudio.google.com/apikey</a> (začne se z <code>AIza...</code>) in ga prilepi spodaj. Shrani se samo v izolirano mapo tega profila pod <code>/data</code>.</p>
+            </div>
+            <form id="cli-code-form" data-profile-id="${esc(profileId)}" data-conn-id="${esc(conn.id)}" style="display:flex;flex-direction:column;gap:8px">
+              <label class="eyebrow" for="cli-auth-code">Google Gemini API ključ (AIza...)</label>
+              <input id="cli-auth-code" class="input mono" type="password" required placeholder="AIzaSy..." autocomplete="off">
+              <div style="display:flex;gap:8px;justify-content:flex-end">
+                <button class="btn sm" data-cli-cancel="${esc(profileId)}:${esc(conn.id)}" type="button">Prekliči</button>
+                <button class="btn primary sm" type="submit">Shrani in poveži Google</button>
               </div>
             </form>
           ` : conn.auth_url ? `
@@ -3194,18 +3214,29 @@ try {
               ` : ""}
             </div>
             <form id="cli-code-form" data-profile-id="${esc(profileId)}" data-conn-id="${esc(conn.id)}" style="display:flex;flex-direction:column;gap:8px">
-              <label class="eyebrow" for="cli-auth-code">2. korak (če ponudnik prikaže kodo po prijavi — npr. Claude)</label>
-              <input id="cli-auth-code" class="input mono" placeholder="Prilepi potrditveno kodo sem..." autocomplete="off">
+              <label class="eyebrow" for="cli-auth-code">${prof.kind === "codex_cli" ? "Ali pa prilepi OpenAI API ključ (sk-...) za takojšnjo povezavo" : "2. korak (če ponudnik prikaže kodo po prijavi)"}</label>
+              <input id="cli-auth-code" class="input mono" type="password" placeholder="${prof.kind === "codex_cli" ? "sk-proj-..." : "Prilepi potrditveno kodo sem..."}" autocomplete="off">
               <div style="display:flex;gap:8px;justify-content:flex-end">
                 <button class="btn sm" data-cli-cancel="${esc(profileId)}:${esc(conn.id)}" type="button">Prekliči</button>
-                <button class="btn primary sm" type="submit">Pošlji kodo</button>
+                <button class="btn primary sm" type="submit">Shrani / Pošlji</button>
               </div>
             </form>
           ` : `
             <p class="muted small">Pripravljam prijavno povezavo (OAuth / Device Code)... Prosim počakaj nekaj sekund.</p>
-            <div style="display:flex;justify-content:flex-end">
-              <button class="btn sm" data-cli-cancel="${esc(profileId)}:${esc(conn.id)}" type="button">Prekliči</button>
-            </div>
+            ${prof.kind === "codex_cli" ? `
+              <form id="cli-code-form" data-profile-id="${esc(profileId)}" data-conn-id="${esc(conn.id)}" style="display:flex;flex-direction:column;gap:8px;margin-top:8px;padding-top:10px;border-top:1px solid var(--border-soft)">
+                <label class="eyebrow" for="cli-auth-code">Ali takoj poveži z OpenAI API ključem (sk-...)</label>
+                <input id="cli-auth-code" class="input mono" type="password" required placeholder="sk-proj-..." autocomplete="off">
+                <div style="display:flex;gap:8px;justify-content:flex-end">
+                  <button class="btn sm" data-cli-cancel="${esc(profileId)}:${esc(conn.id)}" type="button">Prekliči</button>
+                  <button class="btn primary sm" type="submit">Shrani in poveži OpenAI / Codex</button>
+                </div>
+              </form>
+            ` : `
+              <div style="display:flex;justify-content:flex-end">
+                <button class="btn sm" data-cli-cancel="${esc(profileId)}:${esc(conn.id)}" type="button">Prekliči</button>
+              </div>
+            `}
           `}
         `;
       };

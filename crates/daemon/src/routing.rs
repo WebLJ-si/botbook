@@ -108,7 +108,10 @@ pub fn observe_route_profiles(
                     }
                 } else if !runtime.sandbox_available()
                     && botbook_drivers::k3s_cli_sandbox::is_available()
-                    && matches!(profile.kind, DriverKind::ClaudeCli | DriverKind::CodexCli)
+                    && matches!(
+                        profile.kind,
+                        DriverKind::ClaudeCli | DriverKind::CodexCli | DriverKind::AntigravityCli
+                    )
                 {
                     let paths = org.route_profile_paths_for_task(task, profile_id)?;
                     if botbook_drivers::k3s_cli_sandbox::has_saved_credentials(

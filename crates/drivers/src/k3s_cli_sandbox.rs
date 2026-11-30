@@ -137,7 +137,6 @@ fn spawn_profile_pod(
                 "image": profile_image(),
                 "imagePullPolicy": "IfNotPresent",
                 "command": ["sh", "-c", script],
-                "workingDir": "/profile/workspace",
                 "env": env,
                 "securityContext": {
                     "allowPrivilegeEscalation": false
@@ -187,20 +186,45 @@ fn spawn_profile_pod(
     Ok(())
 }
 
-fn pod_phase(pod_name: &str) -> Option<String> {
-    let (http, base, ns, token) = k8s_client()?;
-    let resp = http
+fn pod_phase_and_reason(pod_name: &str) -> (Option<String>, Option<String>) {
+    let Some((http, base, ns, token)) = k8s_client() else {
+        return (None, None);
+    };
+    let Ok(resp) = http
         .get(format!("{base}/api/v1/namespaces/{ns}/pods/{pod_name}"))
         .bearer_auth(&token)
         .send()
-        .ok()?;
+    else {
+        return (None, None);
+    };
     if !resp.status().is_success() {
-        return None;
+        return (None, None);
     }
-    let val: Value = resp.json().ok()?;
-    val.pointer("/status/phase")
+    let Ok(val) = resp.json::<Value>() else {
+        return (None, None);
+    };
+    let phase = val
+        .pointer("/status/phase")
         .and_then(Value::as_str)
-        .map(str::to_owned)
+        .map(str::to_owned);
+    let mut reason = None;
+    if let Some(cs) = val.pointer("/status/containerStatuses/0") {
+        if let Some(w) = cs.pointer("/state/waiting") {
+            let r = w.get("reason").and_then(Value::as_str).unwrap_or("");
+            let m = w.get("message").and_then(Value::as_str).unwrap_or("");
+            if !r.is_empty() {
+                reason = Some(redact_error_preview(&format!("{r}: {m}")));
+            }
+        } else if let Some(t) = cs.pointer("/state/terminated") {
+            let r = t.get("reason").and_then(Value::as_str).unwrap_or("");
+            let code = t.get("exitCode").and_then(Value::as_i64).unwrap_or(0);
+            let m = t.get("message").and_then(Value::as_str).unwrap_or("");
+            if code != 0 || !r.is_empty() {
+                reason = Some(redact_error_preview(&format!("{r} (exit {code}) {m}")));
+            }
+        }
+    }
+    (phase, reason)
 }
 
 pub fn delete_pod(pod_name: &str) {
@@ -212,8 +236,32 @@ pub fn delete_pod(pod_name: &str) {
     }
 }
 
-/// Stores a headless Claude Code OAuth/API token (`claude setup-token` -> `sk-ant-oat01-...`)
-/// strictly inside the owning profile's isolated config directory (mode 0600).
+fn write_secret_file(path: &Path, trimmed: &str) -> Result<()> {
+    #[cfg(unix)]
+    {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut f = fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(path)
+            .map_err(|_| Error::Storage)?;
+        f.write_all(trimmed.as_bytes())
+            .map_err(|_| Error::Storage)?;
+        f.sync_all().map_err(|_| Error::Storage)?;
+    }
+    #[cfg(not(unix))]
+    {
+        fs::write(path, trimmed.as_bytes()).map_err(|_| Error::Storage)?;
+    }
+    Ok(())
+}
+
+/// Stores a headless Claude Code OAuth/API token (`claude setup-token` -> `sk-ant-oat01-...`
+/// or Anthropic API key `sk-ant-api03-...`) strictly inside the owning profile's isolated
+/// config directory (mode 0600).
 pub fn save_claude_token(config_dir: &Path, token: &Secret) -> Result<()> {
     let trimmed = token.expose().trim();
     if trimmed.len() < 16
@@ -224,27 +272,37 @@ pub fn save_claude_token(config_dir: &Path, token: &Secret) -> Result<()> {
         return Err(Error::InvalidInput);
     }
     fs::create_dir_all(config_dir).map_err(|_| Error::Storage)?;
-    let path = config_dir.join(".claude_token");
-    #[cfg(unix)]
+    write_secret_file(&config_dir.join(".claude_token"), trimmed)
+}
+
+/// Stores an OpenAI API key (`sk-...`) strictly inside the owning Codex profile's isolated
+/// config directory (mode 0600).
+pub fn save_openai_api_key(config_dir: &Path, token: &Secret) -> Result<()> {
+    let trimmed = token.expose().trim();
+    if trimmed.len() < 16
+        || trimmed.len() > 4096
+        || !trimmed.bytes().all(|b| b.is_ascii_graphic())
+        || !trimmed.starts_with("sk-")
     {
-        use std::io::Write;
-        use std::os::unix::fs::OpenOptionsExt;
-        let mut f = fs::OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&path)
-            .map_err(|_| Error::Storage)?;
-        f.write_all(trimmed.as_bytes())
-            .map_err(|_| Error::Storage)?;
-        f.sync_all().map_err(|_| Error::Storage)?;
+        return Err(Error::InvalidInput);
     }
-    #[cfg(not(unix))]
+    fs::create_dir_all(config_dir).map_err(|_| Error::Storage)?;
+    write_secret_file(&config_dir.join(".openai_api_key"), trimmed)
+}
+
+/// Stores a Google Gemini API key (`AIza...`) strictly inside the owning Google/Antigravity
+/// profile's isolated config directory (mode 0600).
+pub fn save_google_api_key(config_dir: &Path, token: &Secret) -> Result<()> {
+    let trimmed = token.expose().trim();
+    if trimmed.len() < 16
+        || trimmed.len() > 4096
+        || !trimmed.bytes().all(|b| b.is_ascii_graphic())
+        || !trimmed.starts_with("AIza")
     {
-        fs::write(&path, trimmed.as_bytes()).map_err(|_| Error::Storage)?;
+        return Err(Error::InvalidInput);
     }
-    Ok(())
+    fs::create_dir_all(config_dir).map_err(|_| Error::Storage)?;
+    write_secret_file(&config_dir.join(".google_api_key"), trimmed)
 }
 
 pub fn has_saved_credentials(kind: DriverKind, home_dir: &Path, config_dir: &Path) -> bool {
@@ -255,8 +313,11 @@ pub fn has_saved_credentials(kind: DriverKind, home_dir: &Path, config_dir: &Pat
                 || home_dir.join(".claude/.credentials.json").is_file()
         }
         DriverKind::CodexCli => {
-            config_dir.join("auth.json").is_file() || home_dir.join(".codex/auth.json").is_file()
+            config_dir.join(".openai_api_key").is_file()
+                || config_dir.join("auth.json").is_file()
+                || home_dir.join(".codex/auth.json").is_file()
         }
+        DriverKind::AntigravityCli => config_dir.join(".google_api_key").is_file(),
         _ => false,
     }
 }
@@ -274,7 +335,7 @@ pub fn start_codex_device_login(
     let _ = fs::remove_file(&log_path);
     let short = Uuid::new_v4().simple().to_string();
     let pod_name = format!("botbook-login-{}", &short[..10]);
-    let script = "mkdir -p /profile/home /profile/config /profile/workspace/.tmp /profile/workspace/.cache && codex login --device-auth > /profile/workspace/.botbook_login.log 2>&1";
+    let script = "mkdir -p /profile/home /profile/config /profile/workspace/.tmp /profile/workspace/.cache && cd /profile/workspace && codex login --device-auth > /profile/workspace/.botbook_login.log 2>&1";
     spawn_profile_pod(&pod_name, org_id, profile_id, script, Vec::new())?;
     Ok((pod_name, log_path))
 }
@@ -287,8 +348,236 @@ pub fn poll_codex_device_login(
     let stripped = strip_ansi(&text);
     let url = extract_https_url(&stripped);
     let code = extract_device_code(&stripped);
-    let phase = pod_phase(pod_name);
+    let (phase, reason) = pod_phase_and_reason(pod_name);
+    if phase.as_deref() == Some("Failed") {
+        let log_hint = redact_error_preview(&stripped);
+        eprintln!(
+            "{} botbook codex device login pod failed: pod={pod_name} reason={reason:?} log={log_hint}",
+            utc_stamp()
+        );
+    }
     (url, code, phase)
+}
+
+fn resolve_claude_api_model(model: Option<&str>) -> String {
+    match safe_model_arg(model).unwrap_or("sonnet") {
+        "sonnet" => "claude-sonnet-4-6".to_owned(),
+        "opus" => "claude-opus-4-6".to_owned(),
+        "haiku" => "claude-haiku-4-5".to_owned(),
+        other => other.to_owned(),
+    }
+}
+
+fn run_anthropic_api(
+    api_key: &str,
+    prompt: &str,
+    model: Option<&str>,
+) -> std::result::Result<DriverResponse, (Error, Option<String>)> {
+    let model_id = resolve_claude_api_model(model);
+    let client = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(120))
+        .build()
+        .map_err(|_| {
+            (
+                Error::DriverUnavailable,
+                Some("HTTP odjemalec za Anthropic ni uspel.".to_owned()),
+            )
+        })?;
+    let body = json!({
+        "model": model_id,
+        "max_tokens": 4096,
+        "messages": [{ "role": "user", "content": prompt }]
+    });
+    let resp = client
+        .post("https://api.anthropic.com/v1/messages")
+        .header("x-api-key", api_key)
+        .header("anthropic-version", "2023-06-01")
+        .json(&body)
+        .send()
+        .map_err(|err| {
+            let msg = redact_error_preview(&format!("Anthropic omrežna napaka: {err}"));
+            eprintln!(
+                "{} botbook anthropic api transport error: {msg}",
+                utc_stamp()
+            );
+            (Error::DriverUnavailable, Some(msg))
+        })?;
+    let status = resp.status();
+    let val: Value = resp.json().unwrap_or(Value::Null);
+    if !status.is_success() {
+        let api_msg = val
+            .pointer("/error/message")
+            .and_then(Value::as_str)
+            .unwrap_or("Anthropic API napaka");
+        let hint = redact_error_preview(&format!("Claude API HTTP {status}: {api_msg}"));
+        eprintln!("{} botbook anthropic api error: {hint}", utc_stamp());
+        return Err((Error::DriverUnavailable, Some(hint)));
+    }
+    let answer = val
+        .get("content")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter(|item| item.get("type").and_then(Value::as_str) == Some("text"))
+                .filter_map(|item| item.get("text").and_then(Value::as_str))
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
+    if answer.is_empty() {
+        return Err((
+            Error::DriverUnavailable,
+            Some("Claude API je vrnil prazen odgovor.".to_owned()),
+        ));
+    }
+    let usage = val.get("usage").map(parse_usage_obj);
+    Ok(DriverResponse { answer, usage })
+}
+
+fn run_openai_api(
+    api_key: &str,
+    prompt: &str,
+    model: Option<&str>,
+) -> std::result::Result<DriverResponse, (Error, Option<String>)> {
+    let model_id = safe_model_arg(model).unwrap_or("gpt-4.1");
+    let client = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(120))
+        .build()
+        .map_err(|_| {
+            (
+                Error::DriverUnavailable,
+                Some("HTTP odjemalec za OpenAI ni uspel.".to_owned()),
+            )
+        })?;
+    let body = json!({
+        "model": model_id,
+        "messages": [{ "role": "user", "content": prompt }]
+    });
+    let resp = client
+        .post("https://api.openai.com/v1/chat/completions")
+        .bearer_auth(api_key)
+        .json(&body)
+        .send()
+        .map_err(|err| {
+            let msg = redact_error_preview(&format!("OpenAI omrežna napaka: {err}"));
+            eprintln!("{} botbook openai api transport error: {msg}", utc_stamp());
+            (Error::DriverUnavailable, Some(msg))
+        })?;
+    let status = resp.status();
+    let val: Value = resp.json().unwrap_or(Value::Null);
+    if !status.is_success() {
+        let api_msg = val
+            .pointer("/error/message")
+            .and_then(Value::as_str)
+            .unwrap_or("OpenAI API napaka");
+        let hint = redact_error_preview(&format!("OpenAI API HTTP {status}: {api_msg}"));
+        eprintln!("{} botbook openai api error: {hint}", utc_stamp());
+        return Err((Error::DriverUnavailable, Some(hint)));
+    }
+    let answer = val
+        .pointer("/choices/0/message/content")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_owned();
+    if answer.is_empty() {
+        return Err((
+            Error::DriverUnavailable,
+            Some("OpenAI API je vrnil prazen odgovor.".to_owned()),
+        ));
+    }
+    let usage = val.get("usage").map(|u| TokenUsage {
+        input: u.get("prompt_tokens").and_then(Value::as_u64).unwrap_or(0),
+        cached_input: u
+            .pointer("/prompt_tokens_details/cached_tokens")
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
+        output: u
+            .get("completion_tokens")
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
+    });
+    Ok(DriverResponse { answer, usage })
+}
+
+fn run_google_gemini_api(
+    api_key: &str,
+    prompt: &str,
+    model: Option<&str>,
+) -> std::result::Result<DriverResponse, (Error, Option<String>)> {
+    let model_id = safe_model_arg(model).unwrap_or("gemini-2.5-flash");
+    let client = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(120))
+        .build()
+        .map_err(|_| {
+            (
+                Error::DriverUnavailable,
+                Some("HTTP odjemalec za Google Gemini ni uspel.".to_owned()),
+            )
+        })?;
+    let url = format!(
+        "https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent"
+    );
+    let body = json!({
+        "contents": [{ "role": "user", "parts": [{ "text": prompt }] }]
+    });
+    let resp = client
+        .post(&url)
+        .header("x-goog-api-key", api_key)
+        .json(&body)
+        .send()
+        .map_err(|err| {
+            let msg = redact_error_preview(&format!("Google Gemini omrežna napaka: {err}"));
+            eprintln!("{} botbook gemini api transport error: {msg}", utc_stamp());
+            (Error::DriverUnavailable, Some(msg))
+        })?;
+    let status = resp.status();
+    let val: Value = resp.json().unwrap_or(Value::Null);
+    if !status.is_success() {
+        let api_msg = val
+            .pointer("/error/message")
+            .and_then(Value::as_str)
+            .unwrap_or("Google Gemini API napaka");
+        let hint = redact_error_preview(&format!("Google Gemini HTTP {status}: {api_msg}"));
+        eprintln!("{} botbook gemini api error: {hint}", utc_stamp());
+        return Err((Error::DriverUnavailable, Some(hint)));
+    }
+    let answer = val
+        .pointer("/candidates/0/content/parts")
+        .and_then(Value::as_array)
+        .map(|parts| {
+            parts
+                .iter()
+                .filter_map(|p| p.get("text").and_then(Value::as_str))
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
+    if answer.is_empty() {
+        return Err((
+            Error::DriverUnavailable,
+            Some("Google Gemini je vrnil prazen odgovor.".to_owned()),
+        ));
+    }
+    let usage = val.get("usageMetadata").map(|u| TokenUsage {
+        input: u
+            .get("promptTokenCount")
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
+        cached_input: u
+            .get("cachedContentTokenCount")
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
+        output: u
+            .get("candidatesTokenCount")
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
+    });
+    Ok(DriverResponse { answer, usage })
 }
 
 fn strip_ansi(input: &str) -> String {
@@ -653,6 +942,60 @@ where
             Some("k3s CLI sandbox ni na voljo.".to_owned()),
         ));
     }
+    let config_dir = workspace_dir
+        .parent()
+        .map(|p| p.join("config"))
+        .unwrap_or_else(|| workspace_dir.to_path_buf());
+
+    // Direct API fast-path for API keys (Google Gemini, OpenAI API key, Anthropic API key).
+    match kind {
+        DriverKind::AntigravityCli => {
+            let key = fs::read_to_string(config_dir.join(".google_api_key"))
+                .ok()
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| {
+                    (
+                        Error::ProviderLoginRequired,
+                        Some(
+                            "Google profil nima shranjenega Gemini API ključa — odpri Modeli & Profili in poveži Google račun."
+                                .to_owned(),
+                        ),
+                    )
+                })?;
+            on_progress(&LiveCliProgress {
+                phase: "Povezujem z Google Gemini...".to_owned(),
+                ..Default::default()
+            });
+            return run_google_gemini_api(&key, prompt, model);
+        }
+        DriverKind::CodexCli => {
+            if let Ok(key) = fs::read_to_string(config_dir.join(".openai_api_key")) {
+                let key = key.trim();
+                if !key.is_empty() {
+                    on_progress(&LiveCliProgress {
+                        phase: "Povezujem z OpenAI...".to_owned(),
+                        ..Default::default()
+                    });
+                    return run_openai_api(key, prompt, model);
+                }
+            }
+        }
+        DriverKind::ClaudeCli => {
+            if let Ok(key) = fs::read_to_string(config_dir.join(".claude_token")) {
+                let key = key.trim();
+                if key.starts_with("sk-ant-api") {
+                    on_progress(&LiveCliProgress {
+                        phase: "Povezujem s Claude API...".to_owned(),
+                        ..Default::default()
+                    });
+                    return run_anthropic_api(key, prompt, model);
+                }
+            }
+        }
+        _ => {}
+    }
+
     fs::create_dir_all(workspace_dir).map_err(|_| (Error::Storage, None))?;
     let run_id = Uuid::new_v4().simple().to_string();
     let short = &run_id[..10];
@@ -683,7 +1026,7 @@ where
     let (script, extra_env) = match kind {
         DriverKind::ClaudeCli => (
             format!(
-                "mkdir -p /profile/home /profile/config /profile/workspace/.tmp /profile/workspace/.cache; \
+                "mkdir -p /profile/home /profile/config /profile/workspace/.tmp /profile/workspace/.cache && cd /profile/workspace; \
                  if [ -f /profile/config/.claude_token ]; then \
                    TOK=\"$(cat /profile/config/.claude_token)\"; \
                    case \"$TOK\" in sk-ant-oat*) export CLAUDE_CODE_OAUTH_TOKEN=\"$TOK\";; *) export ANTHROPIC_API_KEY=\"$TOK\";; esac; \
@@ -696,7 +1039,7 @@ where
             let codex_eff = if eff == "max" { "high" } else { eff };
             (
                 format!(
-                    "mkdir -p /profile/home /profile/config /profile/workspace/.tmp /profile/workspace/.cache; \
+                    "mkdir -p /profile/home /profile/config /profile/workspace/.tmp /profile/workspace/.cache && cd /profile/workspace; \
                      codex exec {model_flag_codex}--skip-git-repo-check -c model_reasoning_effort=\"{codex_eff}\" - < /profile/workspace/{prompt_file} > /profile/workspace/{out_file} 2>/profile/workspace/{err_file}"
                 ),
                 Vec::new(),
@@ -726,7 +1069,7 @@ where
     let deadline = Instant::now() + Duration::from_secs(180);
     let mut succeeded = false;
     while Instant::now() < deadline {
-        let phase_now = pod_phase(&pod_name);
+        let (phase_now, _) = pod_phase_and_reason(&pod_name);
         if kind == DriverKind::ClaudeCli
             && let Ok(bytes) = fs::read(&local_out)
             && !bytes.is_empty()
@@ -756,7 +1099,8 @@ where
             _ => std::thread::sleep(Duration::from_millis(600)),
         }
     }
-    let last_phase = pod_phase(&pod_name).unwrap_or_else(|| "Unknown".to_owned());
+    let (last_phase_opt, pod_reason) = pod_phase_and_reason(&pod_name);
+    let last_phase = last_phase_opt.unwrap_or_else(|| "Unknown".to_owned());
     delete_pod(&pod_name);
 
     let raw_out = fs::read(&local_out)
@@ -802,12 +1146,14 @@ where
 
     if !succeeded || raw_out.is_empty() {
         eprintln!(
-            "{} botbook k3s_cli_sandbox task failed: kind={kind:?} phase={last_phase} succeeded={succeeded} out_len={} err={err_preview}",
+            "{} botbook k3s_cli_sandbox task failed: kind={kind:?} phase={last_phase} reason={pod_reason:?} succeeded={succeeded} out_len={} err={err_preview}",
             utc_stamp(),
             raw_out.len()
         );
         let hint = if !err_preview.is_empty() {
             format!("CLI napaka ({last_phase}): {err_preview}")
+        } else if let Some(reason) = pod_reason {
+            format!("CLI pod ni uspel ({last_phase}): {reason}")
         } else if !succeeded {
             format!("CLI pod ni uspel (faza: {last_phase}).")
         } else {
@@ -912,5 +1258,37 @@ mod tests {
         assert_eq!(safe_model_arg(Some("  ")), None);
         assert_eq!(safe_model_arg(Some("claude; rm -rf /")), None);
         assert_eq!(safe_model_arg(Some("\"$(id)\"")), None);
+    }
+
+    #[test]
+    fn saves_openai_and_google_api_keys_and_resolves_claude_aliases() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(save_openai_api_key(dir.path(), &Secret::new("bad-key".into())).is_err());
+        save_openai_api_key(
+            dir.path(),
+            &Secret::new("sk-proj-example-valid-openai-key-123456".into()),
+        )
+        .unwrap();
+        assert!(has_saved_credentials(
+            DriverKind::CodexCli,
+            dir.path(),
+            dir.path()
+        ));
+
+        assert!(save_google_api_key(dir.path(), &Secret::new("bad-google-key".into())).is_err());
+        save_google_api_key(
+            dir.path(),
+            &Secret::new("AIzaSyExampleValidGoogleGeminiKey123456".into()),
+        )
+        .unwrap();
+        assert!(has_saved_credentials(
+            DriverKind::AntigravityCli,
+            dir.path(),
+            dir.path()
+        ));
+
+        assert_eq!(resolve_claude_api_model(None), "claude-sonnet-4-6");
+        assert_eq!(resolve_claude_api_model(Some("opus")), "claude-opus-4-6");
+        assert_eq!(resolve_claude_api_model(Some("haiku")), "claude-haiku-4-5");
     }
 }
