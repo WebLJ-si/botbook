@@ -26,6 +26,22 @@ pub struct PullProgressView {
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct SystemMetricsView {
+    pub ram_used_gb: f32,
+    pub ram_total_gb: f32,
+    pub ram_percent: u8,
+    pub cpu_cores: u16,
+    pub cpu_load_1m: f32,
+    pub cpu_freq_ghz: Option<f32>,
+    pub temp_c: Option<f32>,
+    pub vram_used_gb: Option<f32>,
+    pub vram_total_gb: Option<f32>,
+    pub ollama_gpu_active: bool,
+    pub ollama_gpu_mode: String,
+    pub limits_status: String,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct OllamaRuntimeStatusView {
     pub state: String,
     pub progress_percent: u8,
@@ -34,6 +50,7 @@ pub struct OllamaRuntimeStatusView {
     pub gpu_detected: bool,
     pub gpu_vendor: String,
     pub gpu_summary: String,
+    pub metrics: SystemMetricsView,
     pub pulls: Vec<PullProgressView>,
 }
 
@@ -143,6 +160,20 @@ pub(super) async fn runtime_status(
         gpu_detected: st.gpu_detected,
         gpu_vendor: st.gpu_vendor,
         gpu_summary: st.gpu_summary,
+        metrics: SystemMetricsView {
+            ram_used_gb: st.metrics.ram_used_gb,
+            ram_total_gb: st.metrics.ram_total_gb,
+            ram_percent: st.metrics.ram_percent,
+            cpu_cores: st.metrics.cpu_cores,
+            cpu_load_1m: st.metrics.cpu_load_1m,
+            cpu_freq_ghz: st.metrics.cpu_freq_ghz,
+            temp_c: st.metrics.temp_c,
+            vram_used_gb: st.metrics.vram_used_gb,
+            vram_total_gb: st.metrics.vram_total_gb,
+            ollama_gpu_active: st.metrics.ollama_gpu_active,
+            ollama_gpu_mode: st.metrics.ollama_gpu_mode,
+            limits_status: st.metrics.limits_status,
+        },
         pulls,
     }))
 }

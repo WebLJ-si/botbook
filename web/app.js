@@ -276,6 +276,7 @@
     catalogItems: [],
     agentEfforts: {},
     agentModels: {},
+    agentActivity: {},
     agentDirectory: {},
     profileRuntimeCache: {},
     chatThinking: null,
@@ -684,27 +685,94 @@ try {
     render();
   }
 
+  function fmtDurationMs(ms) {
+    const n = Number(ms || 0);
+    if (!n || n < 0) return "0.1s";
+    if (n < 1000) return `${Math.max(100, Math.round(n))}ms`;
+    const secs = n / 1000;
+    if (secs < 60) return `${secs.toFixed(1)}s`;
+    const mins = Math.floor(secs / 60);
+    const rem = Math.round(secs % 60);
+    return `${mins}m ${rem}s`;
+  }
+
+  function renderActivityChips(act) {
+    if (!act) return "";
+    const tools = Array.isArray(act.tools) ? act.tools : [];
+    const files = Array.isArray(act.files) ? act.files : [];
+    if (!tools.length && !files.length) return "";
+    return `
+      <div class="chat-activity-chips">
+        ${tools.map((t) => `<span class="chat-chip-tool">🔧 ${esc(t)}</span>`).join("")}
+        ${files.map((f) => `<span class="chat-chip-file" title="${esc(f)}">📄 ${esc(f)}</span>`).join("")}
+      </div>
+    `;
+  }
+
   function renderChatFeedMessages(fallbackName, agent) {
     const msgs = state.chatMessages || [];
+    const act = agent && state.agentActivity ? state.agentActivity[agent.id] : null;
+    let lastAssistantIdx = -1;
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      if (msgs[i].role !== "user") {
+        lastAssistantIdx = i;
+        break;
+      }
+    }
     let html = "";
     for (let i = 0; i < msgs.length; i++) {
       const hasReplyAfter = msgs[i].role === "user" && msgs.slice(i + 1).some((x) => x.role !== "user");
       html += renderChatMessage(msgs[i], fallbackName, hasReplyAfter);
+      if (i === lastAssistantIdx && act && act.state === "done") {
+        const hasThinking = Boolean(act.thinking && String(act.thinking).trim());
+        const hasToolsOrFiles = (Array.isArray(act.tools) && act.tools.length > 0) || (Array.isArray(act.files) && act.files.length > 0);
+        const durLabel = act.duration_ms ? fmtDurationMs(act.duration_ms) : null;
+        if (durLabel || hasThinking || hasToolsOrFiles) {
+          html += `
+            <div class="chat-trace-strip">
+              <div class="chat-trace-meta">
+                ${durLabel ? `<span class="chat-duration-pill">⏱ ${esc(durLabel)}</span>` : ""}
+                ${renderActivityChips(act)}
+              </div>
+              ${hasThinking ? `
+                <details class="chat-trace-details">
+                  <summary>💭 Prikaži razmišljanje agenta</summary>
+                  <pre class="chat-thinking-pre" style="margin-top:6px">${esc(act.thinking)}</pre>
+                </details>
+              ` : ""}
+            </div>
+          `;
+        }
+      }
     }
     const lastMsg = msgs.length ? msgs[msgs.length - 1] : null;
     const waitingForReply = Boolean(lastMsg && lastMsg.role === "user");
     const agentTasks = agent ? (state.tasks || []).filter((t) => t.agentId === agent.id) : [];
     const latestTask = agentTasks.length ? agentTasks[0] : null;
+    const liveWorking = Boolean(act && act.state === "working");
 
-    if (state.chatThinking) {
-      html += renderThinkingBubble(fallbackName);
-    } else if (waitingForReply && latestTask && (latestTask.state === "running" || latestTask.state === "queued")) {
+    if (state.chatThinking || (waitingForReply && latestTask && (latestTask.state === "running" || latestTask.state === "queued")) || (waitingForReply && liveWorking)) {
+      const startedAt = (liveWorking && act.started_at_ms)
+        ? act.started_at_ms
+        : (state.chatThinking && state.chatThinking.startedAt) || Date.now();
+      const secs = Math.max(1, Math.floor((Date.now() - startedAt) / 1000));
+      const who = (state.chatThinking && state.chatThinking.agentName) || fallbackName || "Agent";
+      const phaseText = (liveWorking && act.phase)
+        ? act.phase
+        : (latestTask && latestTask.state === "queued" ? "V vrsti za izvedbo..." : "Razmišlja in pripravlja odgovor...");
       html += `
         <div class="msg-bot rise">
-          <span class="avatar" style="background:#E8EEFF;color:#243EA8">${esc((fallbackName || "A").slice(0, 1))}</span>
-          <div class="thinking-bubble">
-            <span class="dots"><i></i><i></i><i></i></span>
-            <span>${esc(fallbackName || "Agent")} obdeluje sporočilo (${latestTask.state === "queued" ? "v vrsti" : "v teku"})...</span>
+          <span class="avatar" style="background:#E8EEFF;color:#243EA8">${esc(who.slice(0, 1))}</span>
+          <div class="chat-activity-box">
+            <div class="chat-activity-head">
+              <div style="display:flex;align-items:center;gap:8px">
+                <span class="dots"><i></i><i></i><i></i></span>
+                <span><b>${esc(who)}</b> · ${esc(phaseText)}</span>
+              </div>
+              <span id="chat-thinking-elapsed" class="chat-duration-pill">⏱ ${secs}s</span>
+            </div>
+            ${liveWorking ? renderActivityChips(act) : ""}
+            ${liveWorking && act.thinking ? `<pre class="chat-thinking-pre">💭 ${esc(act.thinking)}</pre>` : ""}
           </div>
         </div>
       `;
@@ -717,16 +785,23 @@ try {
       `;
     } else if (waitingForReply && latestTask && latestTask.state === "failed") {
       const errCode = String(latestTask.error || "driver_unavailable");
-      const hint = errCode.includes("driver_unavailable")
-        ? "AI ponudnik ali lokalni Ollama strežnik ni bil dosegljiv ali pa model ni pripravljen. Preveri profil pod Modeli & Profili."
-        : errCode.includes("quota")
-          ? "Dosežena je omejitev/kvota ponudnika."
-          : errCode.includes("sandbox")
-            ? "Izolirani sandbox za tega ponudnika ni na voljo."
-            : `Razlog: ${errCode}`;
+      const actHint = act && act.state === "error" && act.error_hint ? String(act.error_hint) : "";
+      const hint = actHint
+        ? actHint
+        : errCode.includes("driver_unavailable")
+          ? "AI ponudnik ali lokalni Ollama strežnik ni bil dosegljiv ali pa model ni pripravljen. Preveri profil pod Modeli & Profili."
+          : errCode.includes("quota")
+            ? "Dosežena je omejitev/kvota ponudnika."
+            : errCode.includes("sandbox")
+              ? "Izolirani sandbox za tega ponudnika ni na voljo."
+              : `Razlog: ${errCode}`;
+      const durBadge = act && act.duration_ms ? `<span class="chat-duration-pill">⏱ ${esc(fmtDurationMs(act.duration_ms))}</span>` : "";
       html += `
         <div class="card rise" style="padding:14px 16px;background:var(--bad-bg);border-color:rgba(220,38,38,.28);display:flex;flex-direction:column;gap:8px">
-          <div style="font-size:13.5px;font-weight:700;color:var(--bad-ink)">⚠️ Agent ni mogel odgovoriti (${esc(errCode)})</div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+            <div style="font-size:13.5px;font-weight:700;color:var(--bad-ink)">⚠️ Agent ni mogel odgovoriti (${esc(errCode)})</div>
+            ${durBadge}
+          </div>
           <div class="small" style="color:var(--bad-ink)">${esc(hint)}</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button class="btn sm" data-nav="profiles" type="button">Odpri Modele & Profile</button>
@@ -985,6 +1060,7 @@ try {
       state.catalogItems = Array.isArray(catalogData) ? catalogData : [];
       state.agentEfforts = (effortsData && effortsData.efforts) || {};
       state.agentModels = (effortsData && effortsData.models) || {};
+      state.agentActivity = (effortsData && effortsData.activity) || {};
       const dirMap = {};
       if (dirData && Array.isArray(dirData.agents)) {
         for (const entry of dirData.agents) {
@@ -2023,12 +2099,95 @@ try {
 
   // 5. PROFILES & LOCAL MODELS
   function viewProfiles() {
+    const rt = state.ollamaRuntime || { state: "stopped", progress_percent: 0, message: "", logs: "", gpu_detected: false, gpu_vendor: "none", gpu_summary: "", metrics: null };
+    const m = rt.metrics || {};
+    const ramUsedGb = m.ram_used_mb ? (m.ram_used_mb / 1024).toFixed(1) : null;
+    const ramTotalGb = m.ram_total_mb ? (m.ram_total_mb / 1024).toFixed(1) : null;
+    const ramPct = Number(m.ram_percent || 0);
+    const ramTone = ramPct >= 90 ? "bad" : ramPct >= 75 ? "warn" : "ok";
+    const cpuFreqLabel = m.cpu_freq_mhz ? `${(m.cpu_freq_mhz / 1000).toFixed(2)} GHz` : "—";
+    const cpuLoadLabel = m.cpu_load_1m !== undefined && m.cpu_load_1m !== null ? Number(m.cpu_load_1m).toFixed(2) : "—";
+    const tempVal = m.temp_celsius !== undefined && m.temp_celsius !== null ? Number(m.temp_celsius) : null;
+    const tempLabel = tempVal !== null ? `${tempVal.toFixed(1)} °C` : "Ni senzorja";
+    const tempTone = tempVal !== null ? (tempVal >= 85 ? "bad" : tempVal >= 72 ? "warn" : "ok") : "mute";
+    const vramUsedGb = m.vram_used_mb ? (m.vram_used_mb / 1024).toFixed(1) : null;
+    const vramTotalGb = m.vram_total_mb ? (m.vram_total_mb / 1024).toFixed(1) : null;
+    const ollamaVramMb = Number(m.ollama_vram_mb || 0);
+    const gpuActive = Boolean(m.ollama_gpu_active);
+    const gpuModeLabel = m.ollama_gpu_mode || (state.localModelsStatus && state.localModelsStatus.reachable ? (gpuActive ? "GPU aktiven" : "CPU način") : "Strežnik ustavljen");
+    const limitsText = m.limits_status || "Brez zaznanih omejitev";
+    const hasLimitWarn = limitsText && !limitsText.toLowerCase().includes("brez");
+
     return `
       <div class="page"><div class="page-inner">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
           <div><h1>${esc(tr("profilesTitle"))}</h1><p class="muted">${esc(tr("profilesSub"))}</p></div>
           <button class="btn primary" data-open-profile-modal="" type="button">${svgIcon("plus", 18)} ${esc(tr("newProfile"))}</button>
         </div>
+
+        <section class="hw-telemetry-banner">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <span class="chip ${gpuActive ? "t-ok" : (state.localModelsStatus && state.localModelsStatus.reachable ? "t-warn" : "t-mute")}">
+                ${gpuActive ? "🟢 Seja zagnana z GPU" : (state.localModelsStatus && state.localModelsStatus.reachable ? "🟡 Seja v CPU načinu" : "⚪ AI strežnik ustavljen")} · ${esc(gpuModeLabel)}
+              </span>
+              <span class="chip ${rt.gpu_detected ? "t-info" : "t-mute"}" title="Zaznana grafična kartica v okolju">
+                🎮 ${esc(rt.gpu_summary || "Preverjam GPU...")}
+              </span>
+            </div>
+            ${state.token && state.localModelsStatus && state.localModelsStatus.enabled ? `
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                <button id="btn-lm-auto-gpu" class="btn primary sm" ${state.localModelBusy === "runtime" ? "disabled" : ""} type="button">
+                  ⚡ ${state.localModelBusy === "runtime" ? "Nastavljam GPU..." : "Samodejno nastavi z GPU"}
+                </button>
+                ${state.localModelsStatus.reachable ? `<button id="btn-lm-runtime-stop" class="btn sm" ${state.localModelBusy === "runtime" ? "disabled" : ""} type="button">Ustavi (0 RAM/VRAM)</button>` : ""}
+              </div>
+            ` : ""}
+          </div>
+
+          <div class="hw-grid">
+            <div class="hw-tile">
+              <span class="hw-tile-label">RAM</span>
+              <span class="hw-tile-val">${ramTotalGb ? `${ramUsedGb} / ${ramTotalGb} GB` : "—"}</span>
+              <span class="hw-tile-sub">${ramTotalGb ? `${ramPct}% porabe` : "Ni podatka"}</span>
+              ${ramTotalGb ? `<div class="hw-bar"><div class="hw-bar-fill ${ramTone}" style="width:${Math.min(100, ramPct)}%"></div></div>` : ""}
+            </div>
+            <div class="hw-tile">
+              <span class="hw-tile-label">CPU</span>
+              <span class="hw-tile-val">${esc(cpuFreqLabel)}</span>
+              <span class="hw-tile-sub">Load ${esc(cpuLoadLabel)} · ${m.cpu_cores || "?"} jeder</span>
+            </div>
+            <div class="hw-tile">
+              <span class="hw-tile-label">Temperatura</span>
+              <span class="hw-tile-val" style="color:${tempTone === "bad" ? "var(--bad)" : tempTone === "warn" ? "var(--warn)" : "var(--ink)"}">${esc(tempLabel)}</span>
+              <span class="hw-tile-sub">${tempVal !== null ? (tempVal >= 85 ? "Visoka temp." : "Normalno") : "Host senzor skrit"}</span>
+            </div>
+            <div class="hw-tile">
+              <span class="hw-tile-label">GPU / VRAM</span>
+              <span class="hw-tile-val">${vramTotalGb ? `${vramUsedGb} / ${vramTotalGb} GB` : (ollamaVramMb > 0 ? `${(ollamaVramMb / 1024).toFixed(1)} GB (Ollama)` : (rt.gpu_detected ? (rt.gpu_vendor || "GPU").toUpperCase() : "Ni GPU"))}</span>
+              <span class="hw-tile-sub">${ollamaVramMb > 0 ? `Ollama v VRAM: ${ollamaVramMb} MB` : (gpuActive ? "GPU passthrough aktiven" : "0 MB v VRAM")}</span>
+            </div>
+            <div class="hw-tile">
+              <span class="hw-tile-label">Omejitve</span>
+              <span class="hw-tile-val" style="font-size:13px;color:${hasLimitWarn ? "var(--warn-ink)" : "var(--ok)"}">${hasLimitWarn ? "⚠️ Opozorilo" : "✓ Brez omejitev"}</span>
+              <span class="hw-tile-sub" title="${esc(limitsText)}">${esc(limitsText)}</span>
+            </div>
+          </div>
+
+          ${state.token && state.localModelsStatus && state.localModelsStatus.enabled ? `
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding-top:8px;border-top:1px solid var(--border-soft)">
+              <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer">
+                <input id="chk-ollama-gpu" type="checkbox" ${state.useGpu ? "checked" : ""}>
+                <span>Uporabi GPU (VRAM + RAM razbremenitev)</span>
+              </label>
+              <select id="sel-ollama-gpu-vendor" class="input" style="width:auto;min-height:30px;padding:3px 8px;font-size:12px">
+                <option value="nvidia" ${state.gpuVendor === "nvidia" ? "selected" : ""}>NVIDIA GPU (CUDA)</option>
+                <option value="amd" ${state.gpuVendor === "amd" ? "selected" : ""}>AMD GPU (ROCm)</option>
+              </select>
+              <button id="btn-lm-runtime-start" class="btn sm" ${state.localModelBusy === "runtime" ? "disabled" : ""} type="button">${state.localModelBusy === "runtime" ? "Zaganjam..." : (state.localModelsStatus.reachable ? "Uporabi nastavitve (ponovni zagon)" : "Zaženi Ollama ročno")}</button>
+            </div>
+          ` : ""}
+        </section>
 
         <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px;background:#F9FAFF;border-color:#D6DFFB">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
@@ -2044,24 +2203,8 @@ try {
             ` : ""}
           </div>
           ${state.token && state.localModelsStatus && state.localModelsStatus.enabled ? `
-            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 12px;background:#fff;border:1px solid var(--border-soft);border-radius:10px">
-              <span class="chip ${state.ollamaRuntime && state.ollamaRuntime.gpu_detected ? "t-ok" : "t-mute"}" title="Zaznana grafična kartica v okolju">
-                🎮 ${esc((state.ollamaRuntime && state.ollamaRuntime.gpu_summary) || "Preverjam GPU...")}
-              </span>
-              <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer">
-                <input id="chk-ollama-gpu" type="checkbox" ${state.useGpu ? "checked" : ""}>
-                <span>Uporabi GPU (tudi delna razbremenitev VRAM + RAM)</span>
-              </label>
-              <select id="sel-ollama-gpu-vendor" class="input" style="width:auto;min-height:32px;padding:4px 8px;font-size:12px">
-                <option value="nvidia" ${state.gpuVendor === "nvidia" ? "selected" : ""}>NVIDIA GPU (CUDA)</option>
-                <option value="amd" ${state.gpuVendor === "amd" ? "selected" : ""}>AMD GPU (ROCm)</option>
-              </select>
-              <button id="btn-lm-runtime-start" class="btn primary sm" ${state.localModelBusy === "runtime" ? "disabled" : ""} type="button">${state.localModelBusy === "runtime" ? "Zaganjam Ollama..." : (state.localModelsStatus.reachable ? "Ponovno zaženi z nastavitvami" : "Zaženi lokalni AI strežnik (Ollama)")}</button>
-              ${state.localModelsStatus.reachable ? `<button id="btn-lm-runtime-stop" class="btn sm" ${state.localModelBusy === "runtime" ? "disabled" : ""} type="button">Ustavi strežnik (0 RAM/VRAM)</button>` : ""}
-            </div>
             <p class="muted small" style="margin:0">Modeli se shranjujejo v <code>/data/models/ollama</code>. Če GPU nima dovolj VRAM za cel model, Ollama samodejno razdeli plasti med GPU in sistemski RAM ter model po 5 min neaktivnosti sam izprazni.</p>
             ${(() => {
-              const rt = state.ollamaRuntime || { state: "stopped", progress_percent: 0, message: "", logs: "" };
               const pct = state.localModelsStatus.reachable ? 100 : (rt.progress_percent || 0);
               const tone = rt.state === "error" ? "var(--bad)" : (state.localModelsStatus.reachable || rt.state === "running") ? "var(--ok)" : "var(--brand)";
               const label = state.localModelsStatus.reachable ? "Prižgan in pripravljen (100%)" : (rt.message || (rt.state === "starting" ? "Se prižiga..." : "Ustavljen"));
@@ -3411,6 +3554,27 @@ try {
 
     const profBtn = e.target.closest("[data-open-profile-modal]");
     if (profBtn) { openProfileModal(profBtn.getAttribute("data-open-profile-modal")); return; }
+    if (e.target.closest("#btn-lm-auto-gpu") && state.token && state.orgId) {
+      const detectedVendor = state.ollamaRuntime && state.ollamaRuntime.gpu_vendor && state.ollamaRuntime.gpu_vendor !== "none"
+        ? state.ollamaRuntime.gpu_vendor
+        : (state.gpuVendor || "amd");
+      state.useGpu = true;
+      state.gpuVendor = detectedVendor;
+      state._gpuVendorTouched = true;
+      state.localModelBusy = "runtime";
+      render();
+      try {
+        await apiFetch(`/v1/orgs/${state.orgId}/local-models/runtime/start`, {
+          method: "POST",
+          body: { use_gpu: true, gpu_vendor: detectedVendor }
+        });
+        showToast(`Samodejno nastavljam Ollama z ${detectedVendor.toUpperCase()} GPU pospeševanjem...`);
+        setTimeout(() => refreshFromApi(), 4000);
+      } catch (err) { showToast(`Samodejni GPU zagon ni uspel: ${err.message}`); }
+      finally { state.localModelBusy = null; await refreshFromApi(); }
+      return;
+    }
+
     if (e.target.closest("#btn-lm-runtime-start") && state.token && state.orgId) {
       const gpuChk = document.getElementById("chk-ollama-gpu");
       const vendorSel = document.getElementById("sel-ollama-gpu-vendor");

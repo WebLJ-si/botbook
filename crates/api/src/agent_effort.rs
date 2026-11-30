@@ -24,10 +24,27 @@ pub struct SetAgentEffortRequest {
     pub model: Option<String>,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+pub struct AgentActivitySnapshot {
+    pub task_id: Option<Uuid>,
+    pub state: String,
+    pub phase: String,
+    pub started_at_ms: u64,
+    pub finished_at_ms: Option<u64>,
+    pub duration_ms: Option<u64>,
+    pub thinking: Option<String>,
+    #[serde(default)]
+    pub tools: Vec<String>,
+    #[serde(default)]
+    pub files: Vec<String>,
+    pub error_hint: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct AgentEffortsView {
     pub efforts: HashMap<Uuid, String>,
     pub models: HashMap<Uuid, String>,
+    pub activity: HashMap<Uuid, AgentActivitySnapshot>,
 }
 
 fn setting_path(root: &FsPath, org: Uuid, filename: &str) -> PathBuf {
@@ -87,6 +104,14 @@ fn normalize_model(raw: &str) -> Result<Option<String>, Error> {
     Ok(Some(trimmed.to_owned()))
 }
 
+fn load_activity_map(root: &FsPath, org: Uuid) -> HashMap<Uuid, AgentActivitySnapshot> {
+    let path = setting_path(root, org, "agent_activity.json");
+    std::fs::read(&path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
 #[utoipa::path(get,path="/v1/orgs/{org}/agents/efforts",params(("org"=Uuid,Path)),responses((status=200,body=AgentEffortsView),(status=401)),security(("bearer"=[])))]
 pub(super) async fn list(
     State(state): State<ApiState>,
@@ -98,14 +123,19 @@ pub(super) async fn list(
         actor.read(false)
     })
     .await?;
-    let (efforts, models) = tokio::task::spawn_blocking(move || -> Result<_, Error> {
+    let (efforts, models, activity) = tokio::task::spawn_blocking(move || -> Result<_, Error> {
         let efforts = load_map(&root, org, "agent_effort.json")?;
         let models = load_map(&root, org, "agent_models.json")?;
-        Ok((efforts, models))
+        let activity = load_activity_map(&root, org);
+        Ok((efforts, models, activity))
     })
     .await
     .map_err(|_| Error::Storage)??;
-    Ok(Json(AgentEffortsView { efforts, models }))
+    Ok(Json(AgentEffortsView {
+        efforts,
+        models,
+        activity,
+    }))
 }
 
 #[utoipa::path(put,path="/v1/orgs/{org}/agents/{agent}/effort",params(("org"=Uuid,Path),("agent"=Uuid,Path)),request_body=SetAgentEffortRequest,responses((status=204),(status=400),(status=401),(status=403)),security(("bearer"=[])))]

@@ -54,6 +54,22 @@ pub fn active_pulls() -> Vec<PullProgress> {
         .unwrap_or_default()
 }
 
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct SystemMetrics {
+    pub ram_used_gb: f32,
+    pub ram_total_gb: f32,
+    pub ram_percent: u8,
+    pub cpu_cores: u16,
+    pub cpu_load_1m: f32,
+    pub cpu_freq_ghz: Option<f32>,
+    pub temp_c: Option<f32>,
+    pub vram_used_gb: Option<f32>,
+    pub vram_total_gb: Option<f32>,
+    pub ollama_gpu_active: bool,
+    pub ollama_gpu_mode: String,
+    pub limits_status: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct OllamaRuntimeStatus {
     pub state: String,
@@ -63,6 +79,7 @@ pub struct OllamaRuntimeStatus {
     pub gpu_detected: bool,
     pub gpu_vendor: String,
     pub gpu_summary: String,
+    pub metrics: SystemMetrics,
 }
 
 const ENV_ORIGIN: &str = "BOTBOOK_LOCAL_MODEL_ORIGIN";
@@ -203,6 +220,195 @@ fn detect_gpu() -> (bool, String, String) {
         "none".to_owned(),
         "GPU ni zaznan v kontejnerju (CPU način; za AMD deli /dev/dri in /dev/kfd)".to_owned(),
     )
+}
+
+fn collect_system_metrics(
+    gpu_detected: bool,
+    gpu_vendor: &str,
+    ollama_running: bool,
+    deployment_uses_gpu: bool,
+) -> SystemMetrics {
+    let mut m = SystemMetrics {
+        cpu_cores: std::thread::available_parallelism()
+            .map(|n| n.get() as u16)
+            .unwrap_or(1),
+        ..SystemMetrics::default()
+    };
+
+    // 1. RAM from /proc/meminfo (Linux/TrueNAS)
+    if let Ok(meminfo) = std::fs::read_to_string("/proc/meminfo") {
+        let mut total_kb: u64 = 0;
+        let mut avail_kb: u64 = 0;
+        for line in meminfo.lines() {
+            if let Some(rest) = line.strip_prefix("MemTotal:") {
+                total_kb = rest
+                    .split_whitespace()
+                    .next()
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(0);
+            } else if let Some(rest) = line.strip_prefix("MemAvailable:") {
+                avail_kb = rest
+                    .split_whitespace()
+                    .next()
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(0);
+            }
+        }
+        if total_kb > 0 {
+            let used_kb = total_kb.saturating_sub(avail_kb);
+            m.ram_total_gb = ((total_kb as f32 / 1_048_576.0) * 10.0).round() / 10.0;
+            m.ram_used_gb = ((used_kb as f32 / 1_048_576.0) * 10.0).round() / 10.0;
+            m.ram_percent = ((used_kb.saturating_mul(100)) / total_kb).min(100) as u8;
+        }
+    }
+
+    // 2. CPU 1-min load from /proc/loadavg + frequency from /proc/cpuinfo
+    if let Ok(loadavg) = std::fs::read_to_string("/proc/loadavg")
+        && let Some(first) = loadavg.split_whitespace().next()
+        && let Ok(val) = first.parse::<f32>()
+    {
+        m.cpu_load_1m = (val * 100.0).round() / 100.0;
+    }
+    if let Ok(cpuinfo) = std::fs::read_to_string("/proc/cpuinfo") {
+        let mut sum_mhz = 0.0f32;
+        let mut cnt = 0u32;
+        for line in cpuinfo.lines() {
+            if line.starts_with("cpu MHz")
+                && let Some((_, rhs)) = line.split_once(':')
+                && let Ok(mhz) = rhs.trim().parse::<f32>()
+            {
+                sum_mhz += mhz;
+                cnt += 1;
+            }
+        }
+        if cnt > 0 {
+            m.cpu_freq_ghz = Some(((sum_mhz / cnt as f32 / 1000.0) * 100.0).round() / 100.0);
+        }
+    }
+
+    // 3. Temperature from /sys/class/thermal & /sys/class/hwmon
+    let mut max_temp_c: Option<f32> = None;
+    for dir in ["/sys/class/thermal", "/sys/class/hwmon"] {
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                let candidates = [p.join("temp"), p.join("temp1_input"), p.join("temp2_input")];
+                for c in candidates {
+                    if let Ok(raw) = std::fs::read_to_string(&c)
+                        && let Ok(milli) = raw.trim().parse::<f32>()
+                    {
+                        let deg = if milli > 1000.0 {
+                            milli / 1000.0
+                        } else {
+                            milli
+                        };
+                        if (15.0..=120.0).contains(&deg) {
+                            max_temp_c = Some(max_temp_c.map_or(deg, |prev| prev.max(deg)));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    m.temp_c = max_temp_c.map(|t| (t * 10.0).round() / 10.0);
+
+    // 4. AMD DRM sysfs VRAM (when shared into container)
+    if let Ok(entries) = std::fs::read_dir("/sys/class/drm") {
+        for entry in entries.flatten() {
+            let dev = entry.path().join("device");
+            let total_b = std::fs::read_to_string(dev.join("mem_info_vram_total"))
+                .ok()
+                .and_then(|s| s.trim().parse::<u64>().ok());
+            let used_b = std::fs::read_to_string(dev.join("mem_info_vram_used"))
+                .ok()
+                .and_then(|s| s.trim().parse::<u64>().ok());
+            if let Some(tb) = total_b
+                && tb > 0
+            {
+                m.vram_total_gb = Some(((tb as f32 / 1_073_741_824.0) * 10.0).round() / 10.0);
+                if let Some(ub) = used_b {
+                    m.vram_used_gb = Some(((ub as f32 / 1_073_741_824.0) * 10.0).round() / 10.0);
+                }
+                break;
+            }
+        }
+    }
+
+    // 5. Check live Ollama /api/ps VRAM usage if running
+    let mut ps_vram_pct: Option<u8> = None;
+    if ollama_running
+        && let Some(origin) = resolve_managed_ollama_origin_blocking()
+        && let Ok(client) = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(2))
+            .build()
+        && let Ok(resp) = client.get(format!("{origin}/api/ps")).send()
+        && resp.status().is_success()
+        && let Ok(val) = resp.json::<Value>()
+        && let Some(models) = val.get("models").and_then(Value::as_array)
+    {
+        let mut total_size: u64 = 0;
+        let mut total_vram: u64 = 0;
+        for item in models {
+            total_size =
+                total_size.saturating_add(item.get("size").and_then(Value::as_u64).unwrap_or(0));
+            total_vram = total_vram
+                .saturating_add(item.get("size_vram").and_then(Value::as_u64).unwrap_or(0));
+        }
+        if total_vram > 0 && m.vram_used_gb.is_none() {
+            m.vram_used_gb = Some(((total_vram as f32 / 1_073_741_824.0) * 10.0).round() / 10.0);
+        }
+        if let Some(pct) = total_vram.saturating_mul(100).checked_div(total_size) {
+            ps_vram_pct = Some(pct.min(100) as u8);
+        }
+    }
+
+    m.ollama_gpu_active =
+        ollama_running && (deployment_uses_gpu || ps_vram_pct.is_some_and(|p| p > 0));
+    m.ollama_gpu_mode = if !ollama_running {
+        "Ollama strežnik ustavljen".to_owned()
+    } else if let Some(vp) = ps_vram_pct {
+        if vp >= 95 {
+            format!("GPU aktiven ({} · 100% v VRAM)", gpu_vendor.to_uppercase())
+        } else if vp > 0 {
+            format!("Hibridni GPU + RAM ({vp}% VRAM / {}% RAM)", 100 - vp)
+        } else {
+            "CPU način (0% v VRAM)".to_owned()
+        }
+    } else if deployment_uses_gpu {
+        format!(
+            "Seja zagnana z GPU ({}) · čaka model",
+            if gpu_vendor == "amd" {
+                "AMD ROCm"
+            } else {
+                "NVIDIA CUDA"
+            }
+        )
+    } else {
+        "Seja zagnana brez GPU (CPU način)".to_owned()
+    };
+
+    // 6. Throttling / limits check
+    let mut warnings = Vec::new();
+    if m.temp_c.is_some_and(|t| t >= 85.0) {
+        warnings.push("Visoka temperatura (>85 °C — možen thermal throttling)");
+    }
+    if m.ram_percent >= 90 {
+        warnings.push("Visoka zasedenost RAM (>90%)");
+    }
+    if m.cpu_cores > 0 && m.cpu_load_1m > (m.cpu_cores as f32 * 1.5) {
+        warnings.push("Visoka obremenitev CPU");
+    }
+    if ollama_running && !m.ollama_gpu_active && gpu_detected {
+        warnings.push("GPU je na voljo, vendar seja teče na CPU — vklopi GPU");
+    }
+    m.limits_status = if warnings.is_empty() {
+        "Brez omejitev".to_owned()
+    } else {
+        warnings.join(" · ")
+    };
+
+    m
 }
 
 fn is_k8s_environment() -> bool {
@@ -548,18 +754,26 @@ pub fn start_runtime(use_gpu: bool, gpu_vendor: &str) -> Result<()> {
     Ok(())
 }
 
-/// Inspects live state, progress percentage, GPU detection, and timestamped logs of Ollama runtime.
+/// Inspects live state, progress percentage, GPU detection, hardware telemetry, and timestamped logs of Ollama runtime.
 pub fn runtime_status() -> OllamaRuntimeStatus {
     let (gpu_detected, gpu_vendor, gpu_summary) = detect_gpu();
     let make_status =
-        |state: &str, progress_percent: u8, message: String, logs: String| OllamaRuntimeStatus {
-            state: state.to_owned(),
-            progress_percent,
-            message,
-            logs,
-            gpu_detected,
-            gpu_vendor: gpu_vendor.clone(),
-            gpu_summary: gpu_summary.clone(),
+        |state: &str, progress_percent: u8, message: String, logs: String, dep_uses_gpu: bool| {
+            OllamaRuntimeStatus {
+                state: state.to_owned(),
+                progress_percent,
+                message,
+                logs,
+                gpu_detected,
+                gpu_vendor: gpu_vendor.clone(),
+                gpu_summary: gpu_summary.clone(),
+                metrics: collect_system_metrics(
+                    gpu_detected,
+                    &gpu_vendor,
+                    state == "running",
+                    dep_uses_gpu,
+                ),
+            }
         };
     if !crate::desktop_containers::is_enabled() {
         return make_status(
@@ -567,6 +781,7 @@ pub fn runtime_status() -> OllamaRuntimeStatus {
             0,
             "Lokalni runtime ni vklopljen.".to_owned(),
             String::new(),
+            false,
         );
     }
     let ts = utc_stamp();
@@ -577,6 +792,7 @@ pub fn runtime_status() -> OllamaRuntimeStatus {
                 0,
                 "k3s API ni dosegljiv.".to_owned(),
                 String::new(),
+                false,
             );
         };
         let dep_resp = http
@@ -591,6 +807,7 @@ pub fn runtime_status() -> OllamaRuntimeStatus {
                 0,
                 "Ollama strežnik še ni ustvarjen.".to_owned(),
                 String::new(),
+                false,
             );
         };
         if !dep_resp.status().is_success() {
@@ -599,9 +816,32 @@ pub fn runtime_status() -> OllamaRuntimeStatus {
                 0,
                 "Ollama strežnik je ustavljen (klikni Zaženi).".to_owned(),
                 String::new(),
+                false,
             );
         }
         let dep: Value = dep_resp.json().unwrap_or(Value::Null);
+        let dep_uses_gpu = dep
+            .pointer("/spec/template/spec/containers/0/image")
+            .and_then(Value::as_str)
+            .map(|img| img.contains("rocm"))
+            .unwrap_or(false)
+            || dep
+                .pointer("/spec/template/spec/containers/0/resources/limits")
+                .and_then(Value::as_object)
+                .map(|m| m.contains_key("nvidia.com/gpu") || m.contains_key("amd.com/gpu"))
+                .unwrap_or(false)
+            || dep
+                .pointer("/spec/template/spec/containers/0/volumeMounts")
+                .and_then(Value::as_array)
+                .map(|arr| {
+                    arr.iter().any(|v| {
+                        matches!(
+                            v.get("mountPath").and_then(Value::as_str),
+                            Some("/dev/kfd" | "/dev/dri")
+                        )
+                    })
+                })
+                .unwrap_or(false);
         let desired = dep
             .pointer("/spec/replicas")
             .and_then(Value::as_i64)
@@ -616,6 +856,7 @@ pub fn runtime_status() -> OllamaRuntimeStatus {
                 0,
                 "Ollama strežnik je ustavljen (0 RAM/VRAM).".to_owned(),
                 String::new(),
+                dep_uses_gpu,
             );
         }
 
@@ -770,6 +1011,7 @@ pub fn runtime_status() -> OllamaRuntimeStatus {
                 100,
                 format!("Aktiven (k3s {ready}/{desired} ready)"),
                 logs,
+                dep_uses_gpu,
             );
         }
         let lower = detail.to_ascii_lowercase();
@@ -783,6 +1025,7 @@ pub fn runtime_status() -> OllamaRuntimeStatus {
                 35,
                 format!("Napaka pri zagonu: {detail}"),
                 if logs.is_empty() { detail } else { logs },
+                dep_uses_gpu,
             );
         }
         let (pct, msg) = if lower.contains("containercreating") || phase == "Pending" {
@@ -802,7 +1045,7 @@ pub fn runtime_status() -> OllamaRuntimeStatus {
         } else {
             (25, "Ustvarjam Ollama pod v k3s...".to_owned())
         };
-        return make_status("starting", pct, msg, logs);
+        return make_status("starting", pct, msg, logs, dep_uses_gpu);
     }
 
     // Docker fallback
@@ -818,9 +1061,15 @@ pub fn runtime_status() -> OllamaRuntimeStatus {
         Ok(o) if o.status.success() => {
             let st = String::from_utf8_lossy(&o.stdout).trim().to_owned();
             if st == "running" {
-                make_status("running", 100, "Ollama kontejner teče".to_owned(), logs)
+                make_status(
+                    "running",
+                    100,
+                    "Ollama kontejner teče".to_owned(),
+                    logs,
+                    gpu_detected,
+                )
             } else {
-                make_status("stopped", 0, format!("Ollama kontejner: {st}"), logs)
+                make_status("stopped", 0, format!("Ollama kontejner: {st}"), logs, false)
             }
         }
         _ => make_status(
@@ -828,6 +1077,7 @@ pub fn runtime_status() -> OllamaRuntimeStatus {
             0,
             "Ollama kontejner še ni zagnan.".to_owned(),
             String::new(),
+            false,
         ),
     }
 }

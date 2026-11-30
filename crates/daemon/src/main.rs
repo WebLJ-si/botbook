@@ -28,6 +28,105 @@ fn read_agent_effort(
     read_agent_setting(root, org_id, agent_id, "agent_effort.json")
 }
 
+#[derive(Debug, Clone, Default)]
+struct AgentActivityRecord {
+    task_id: Option<botbook_core::Uuid>,
+    state: String,
+    phase: String,
+    started_at_ms: u64,
+    finished_at_ms: Option<u64>,
+    duration_ms: Option<u64>,
+    thinking: Option<String>,
+    tools: Vec<String>,
+    files: Vec<String>,
+    error_hint: Option<String>,
+}
+
+fn now_unix_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn write_agent_activity(
+    root: &std::path::Path,
+    org_id: botbook_core::Uuid,
+    agent_id: botbook_core::Uuid,
+    record: AgentActivityRecord,
+) {
+    let dir = root.join("organizations").join(org_id.to_string());
+    let path = dir.join("agent_activity.json");
+    let mut map: serde_json::Map<String, serde_json::Value> = std::fs::read(&path)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    map.insert(
+        agent_id.to_string(),
+        serde_json::json!({
+            "task_id": record.task_id,
+            "state": record.state,
+            "phase": record.phase,
+            "started_at_ms": record.started_at_ms,
+            "finished_at_ms": record.finished_at_ms,
+            "duration_ms": record.duration_ms,
+            "thinking": record.thinking,
+            "tools": record.tools,
+            "files": record.files,
+            "error_hint": record.error_hint,
+        }),
+    );
+    if std::fs::create_dir_all(&dir).is_ok()
+        && let Ok(bytes) = serde_json::to_vec_pretty(&map)
+    {
+        let tmp = path.with_extension("json.tmp");
+        if std::fs::write(&tmp, bytes).is_ok() {
+            let _ = std::fs::rename(&tmp, &path);
+        }
+    }
+}
+
+fn extract_think_block(answer: &str) -> Option<String> {
+    let start = answer.find("<think>")?;
+    let rest = &answer[start + 7..];
+    let end = rest.find("</think>")?;
+    let trimmed = rest[..end].trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.chars().take(1400).collect())
+    }
+}
+
+fn routing_failure_hint(
+    observations: &[botbook_drivers::router::ProfileRuntime],
+    fallback: &str,
+) -> String {
+    for obs in observations {
+        if matches!(
+            obs.source,
+            botbook_drivers::router::ProfileSource::SubscriptionCli(DriverKind::ClaudeCli)
+        ) {
+            if !obs.logged_in {
+                return "Claude profil ni prijavljen — odpri Modeli & Profili in vstavi Claude token."
+                    .to_owned();
+            }
+            if !obs.claude_subscription_opt_in {
+                return "Claude profil nima omogočenega soglasja za naročnino — odpri Modeli & Profili in klikni ✓ Omogoči Claude naročnino."
+                    .to_owned();
+            }
+        }
+        if !obs.logged_in {
+            return "Profil ni prijavljen — odpri Modeli & Profili in poveži račun.".to_owned();
+        }
+        if !obs.available {
+            return "AI ponudnik ali lokalni Ollama strežnik trenutno ni dosegljiv — preveri status pod Modeli & Profili."
+                .to_owned();
+        }
+    }
+    fallback.to_owned()
+}
+
 fn read_agent_model(
     root: &std::path::Path,
     org_id: botbook_core::Uuid,
@@ -204,6 +303,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                     let (task, attempt_id) = claim.into_parts();
                     let attempt = botbook_daemon::WorkerAttemptContext::new(task.id, attempt_id);
                     org.validate_worker_attempt(attempt.task_id(), attempt.attempt_id())?;
+                    let task_started_ms = now_unix_ms();
+                    let task_started_instant = std::time::Instant::now();
                     if matches!(task.execution, Execution::Mock | Execution::Agent) {
                         let (frozen_route, current_index) = org.route_for_running_task(task.id)?;
                         let mut policy_route = frozen_route.clone();
@@ -259,6 +360,27 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                         "botbook task_worker route deferred->failed: task={} profile={} observations={:?}",
                                         task.id, task.profile_id, observations
                                     );
+                                    let hint = routing_failure_hint(
+                                        &observations,
+                                        "Profil ni pripravljen za izvedbo — preveri Modeli & Profili.",
+                                    );
+                                    write_agent_activity(
+                                        store.root(),
+                                        organization_id,
+                                        task.agent_id,
+                                        AgentActivityRecord {
+                                            task_id: Some(task.id),
+                                            state: "error".to_owned(),
+                                            phase: "Napaka profila".to_owned(),
+                                            started_at_ms: task_started_ms,
+                                            finished_at_ms: Some(now_unix_ms()),
+                                            duration_ms: Some(
+                                                task_started_instant.elapsed().as_millis() as u64,
+                                            ),
+                                            error_hint: Some(hint),
+                                            ..Default::default()
+                                        },
+                                    );
                                     org.fail(task.id, &Error::DriverUnavailable)?;
                                 }
                                 return Ok(());
@@ -268,11 +390,47 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     "botbook task_worker route unavailable: task={} profile={} reason={reason:?} observations={:?}",
                                     task.id, task.profile_id, observations
                                 );
+                                let hint = routing_failure_hint(
+                                    &observations,
+                                    &format!("Usmerjanje profila ni na voljo ({reason:?})."),
+                                );
+                                write_agent_activity(
+                                    store.root(),
+                                    organization_id,
+                                    task.agent_id,
+                                    AgentActivityRecord {
+                                        task_id: Some(task.id),
+                                        state: "error".to_owned(),
+                                        phase: "Profil ni na voljo".to_owned(),
+                                        started_at_ms: task_started_ms,
+                                        finished_at_ms: Some(now_unix_ms()),
+                                        duration_ms: Some(
+                                            task_started_instant.elapsed().as_millis() as u64,
+                                        ),
+                                        error_hint: Some(hint),
+                                        ..Default::default()
+                                    },
+                                );
                                 org.fail(task.id, &Error::DriverUnavailable)?;
                                 return Ok(());
                             }
                         }
                     }
+                    write_agent_activity(
+                        store.root(),
+                        organization_id,
+                        task.agent_id,
+                        AgentActivityRecord {
+                            task_id: Some(task.id),
+                            state: "working".to_owned(),
+                            phase: "Razmišljam...".to_owned(),
+                            started_at_ms: task_started_ms,
+                            ..Default::default()
+                        },
+                    );
+                    let mut live_cli_progress =
+                        botbook_drivers::k3s_cli_sandbox::LiveCliProgress::default();
+                    let mut cli_error_hint: Option<String> = None;
                     let context = org.context_for_worker(task.id)?;
                     let result = match &task.execution {
                         Execution::Mock | Execution::Agent => (|| {
@@ -368,7 +526,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                                     task.input
                                                 )
                                             });
-                                        botbook_drivers::k3s_cli_sandbox::run_task(
+                                        let act_root = store.root().to_path_buf();
+                                        let act_agent = task.agent_id;
+                                        let act_task = task.id;
+                                        match botbook_drivers::k3s_cli_sandbox::run_task_with_progress(
                                             organization_id,
                                             profile.id,
                                             profile.kind,
@@ -378,8 +539,41 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                                 .unwrap_or(&task.input),
                                             effort.as_deref(),
                                             custom_model.as_deref(),
-                                        )
-                                        .map(botbook_daemon::TaskRunOutcome::Complete)
+                                            |prog| {
+                                                live_cli_progress = prog.clone();
+                                                write_agent_activity(
+                                                    &act_root,
+                                                    organization_id,
+                                                    act_agent,
+                                                    AgentActivityRecord {
+                                                        task_id: Some(act_task),
+                                                        state: "working".to_owned(),
+                                                        phase: if prog.phase.is_empty() {
+                                                            "Razmišljam...".to_owned()
+                                                        } else {
+                                                            prog.phase.clone()
+                                                        },
+                                                        started_at_ms: task_started_ms,
+                                                        thinking: if prog.thinking.is_empty() {
+                                                            None
+                                                        } else {
+                                                            Some(prog.thinking.clone())
+                                                        },
+                                                        tools: prog.tools.clone(),
+                                                        files: prog.files.clone(),
+                                                        ..Default::default()
+                                                    },
+                                                );
+                                            },
+                                        ) {
+                                            Ok(resp) => {
+                                                Ok(botbook_daemon::TaskRunOutcome::Complete(resp))
+                                            }
+                                            Err((err, hint)) => {
+                                                cli_error_hint = hint;
+                                                Err(err)
+                                            }
+                                        }
                                     } else {
                                         let driver = runtime.runner(
                                             store.root(),
@@ -431,10 +625,33 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                         Err(Error::Conflict) => return Ok(()),
                         Err(error) => return Err(error),
                     }
+                    let elapsed_ms = task_started_instant.elapsed().as_millis() as u64;
                     match result {
                         Ok(botbook_daemon::TaskRunOutcome::WaitingForBus) => {}
                         Ok(botbook_daemon::TaskRunOutcome::WaitingForQuestion) => {}
                         Ok(botbook_daemon::TaskRunOutcome::Complete(response)) => {
+                            let final_thinking = if !live_cli_progress.thinking.is_empty() {
+                                Some(live_cli_progress.thinking.clone())
+                            } else {
+                                extract_think_block(&response.answer)
+                            };
+                            write_agent_activity(
+                                store.root(),
+                                organization_id,
+                                task.agent_id,
+                                AgentActivityRecord {
+                                    task_id: Some(task.id),
+                                    state: "done".to_owned(),
+                                    phase: "Zaključeno".to_owned(),
+                                    started_at_ms: task_started_ms,
+                                    finished_at_ms: Some(now_unix_ms()),
+                                    duration_ms: Some(elapsed_ms),
+                                    thinking: final_thinking,
+                                    tools: live_cli_progress.tools.clone(),
+                                    files: live_cli_progress.files.clone(),
+                                    error_hint: None,
+                                },
+                            );
                             if let Some(tokens) = response.usage {
                                 org.record_task_tokens(task.id, tokens)?;
                             }
@@ -494,6 +711,45 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                             eprintln!(
                                 "botbook task_worker task failed: task={} profile={} error={error:?}",
                                 task.id, task.profile_id
+                            );
+                            let hint = cli_error_hint.unwrap_or_else(|| match error {
+                                Error::SubscriptionRequired => {
+                                    "Profil zahteva potrditev naročnine — odpri Modeli & Profili in klikni ✓ Omogoči Claude naročnino."
+                                        .to_owned()
+                                }
+                                Error::ProviderLoginRequired => {
+                                    "Profil ni prijavljen — odpri Modeli & Profili in poveži račun."
+                                        .to_owned()
+                                }
+                                Error::SandboxUnavailable => {
+                                    "Izoliran CLI sandbox ni na voljo.".to_owned()
+                                }
+                                Error::DriverUnavailable => {
+                                    "AI ponudnik ali lokalni Ollama strežnik ni bil dosegljiv ali pa model ni odgovoril."
+                                        .to_owned()
+                                }
+                                _ => format!("Napaka pri izvedbi ({error})."),
+                            });
+                            write_agent_activity(
+                                store.root(),
+                                organization_id,
+                                task.agent_id,
+                                AgentActivityRecord {
+                                    task_id: Some(task.id),
+                                    state: "error".to_owned(),
+                                    phase: "Napaka".to_owned(),
+                                    started_at_ms: task_started_ms,
+                                    finished_at_ms: Some(now_unix_ms()),
+                                    duration_ms: Some(elapsed_ms),
+                                    thinking: if live_cli_progress.thinking.is_empty() {
+                                        None
+                                    } else {
+                                        Some(live_cli_progress.thinking.clone())
+                                    },
+                                    tools: live_cli_progress.tools.clone(),
+                                    files: live_cli_progress.files.clone(),
+                                    error_hint: Some(hint),
+                                },
                             );
                             store.diagnostics().record(
                                 DiagnosticKind::TaskFailure,

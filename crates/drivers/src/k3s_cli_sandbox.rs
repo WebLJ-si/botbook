@@ -338,6 +338,76 @@ fn extract_device_code(text: &str) -> Option<String> {
     None
 }
 
+/// Live progress parsed from an executing CLI sandbox pod (thinking, tools, files).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LiveCliProgress {
+    pub phase: String,
+    pub thinking: String,
+    pub tools: Vec<String>,
+    pub files: Vec<String>,
+}
+
+/// Redacts token-like substrings and trims raw CLI stderr/error strings for safe display/logging.
+pub fn redact_error_preview(raw: &str) -> String {
+    let truncated: String = raw.chars().take(512).collect();
+    truncated
+        .split_whitespace()
+        .map(|w| {
+            if w.starts_with("sk-")
+                || w.starts_with("Bearer")
+                || w.contains("token=")
+                || w.len() > 56
+            {
+                "[REDACTED]"
+            } else {
+                w
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn push_unique_capped(list: &mut Vec<String>, item: String, max_len: usize) {
+    let trimmed = item.trim();
+    if trimmed.is_empty() || list.len() >= max_len {
+        return;
+    }
+    if !list.iter().any(|existing| existing == trimmed) {
+        list.push(trimmed.to_owned());
+    }
+}
+
+fn short_file_label(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.len() <= 64 {
+        return trimmed.to_owned();
+    }
+    Path::new(trimmed)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .map(str::to_owned)
+        .unwrap_or_else(|| trimmed.chars().take(64).collect())
+}
+
+fn parse_usage_obj(u: &Value) -> TokenUsage {
+    let input = u.get("input_tokens").and_then(Value::as_u64).unwrap_or(0);
+    let cached_input = u
+        .get("cache_read_input_tokens")
+        .and_then(Value::as_u64)
+        .unwrap_or(0)
+        .saturating_add(
+            u.get("cache_creation_input_tokens")
+                .and_then(Value::as_u64)
+                .unwrap_or(0),
+        );
+    let output = u.get("output_tokens").and_then(Value::as_u64).unwrap_or(0);
+    TokenUsage {
+        input,
+        cached_input,
+        output,
+    }
+}
+
 fn parse_claude_json_output(raw: &str) -> Option<DriverResponse> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -350,25 +420,154 @@ fn parse_claude_json_output(raw: &str) -> Option<DriverResponse> {
         .map(str::trim)
         .filter(|s| !s.is_empty())?
         .to_owned();
-    let usage = val.get("usage").map(|u| {
-        let input = u.get("input_tokens").and_then(Value::as_u64).unwrap_or(0);
-        let cached_input = u
-            .get("cache_read_input_tokens")
-            .and_then(Value::as_u64)
-            .unwrap_or(0)
-            .saturating_add(
-                u.get("cache_creation_input_tokens")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(0),
-            );
-        let output = u.get("output_tokens").and_then(Value::as_u64).unwrap_or(0);
-        TokenUsage {
-            input,
-            cached_input,
-            output,
-        }
-    });
+    let usage = val.get("usage").map(parse_usage_obj);
     Some(DriverResponse { answer, usage })
+}
+
+/// Parses Claude Code `--output-format stream-json --verbose` NDJSON output (and falls back to
+/// single-object JSON) into live progress (thinking, tools, files), optional final response,
+/// and optional redacted error string.
+pub fn parse_claude_stream_output(
+    raw: &str,
+) -> (LiveCliProgress, Option<DriverResponse>, Option<String>) {
+    let mut progress = LiveCliProgress::default();
+    let mut final_response: Option<DriverResponse> = None;
+    let mut stream_error: Option<String> = None;
+    let mut fallback_text = String::new();
+    let mut last_usage: Option<TokenUsage> = None;
+
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || !trimmed.starts_with('{') {
+            continue;
+        }
+        let Ok(val) = serde_json::from_str::<Value>(trimmed) else {
+            continue;
+        };
+        let ev_type = val.get("type").and_then(Value::as_str).unwrap_or("");
+        match ev_type {
+            "system" => {
+                if progress.phase.is_empty() {
+                    progress.phase = "Povezujem s Claude...".to_owned();
+                }
+            }
+            "assistant" => {
+                if let Some(u) = val.pointer("/message/usage") {
+                    last_usage = Some(parse_usage_obj(u));
+                }
+                if let Some(items) = val.pointer("/message/content").and_then(Value::as_array) {
+                    for item in items {
+                        let kind = item.get("type").and_then(Value::as_str).unwrap_or("");
+                        match kind {
+                            "thinking" => {
+                                if let Some(t) = item.get("thinking").and_then(Value::as_str) {
+                                    let t = t.trim();
+                                    if !t.is_empty() {
+                                        if !progress.thinking.is_empty() {
+                                            progress.thinking.push_str("\n\n");
+                                        }
+                                        progress.thinking.push_str(t);
+                                        if progress.thinking.len() > 1400 {
+                                            let skip = progress.thinking.len() - 1400;
+                                            let cut = progress
+                                                .thinking
+                                                .char_indices()
+                                                .find(|(idx, _)| *idx >= skip)
+                                                .map(|(idx, _)| idx)
+                                                .unwrap_or(0);
+                                            progress.thinking = progress.thinking[cut..].to_owned();
+                                        }
+                                        progress.phase = "Razmišljam...".to_owned();
+                                    }
+                                }
+                            }
+                            "tool_use" => {
+                                let tool_name = item
+                                    .get("name")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("Tool")
+                                    .to_owned();
+                                push_unique_capped(&mut progress.tools, tool_name.clone(), 12);
+                                let mut file_found = None;
+                                if let Some(inp) = item.get("input").and_then(Value::as_object) {
+                                    for key in ["file_path", "path", "notebook_path", "pattern"] {
+                                        if let Some(v) = inp.get(key).and_then(Value::as_str) {
+                                            let label = short_file_label(v);
+                                            if !label.is_empty() {
+                                                push_unique_capped(
+                                                    &mut progress.files,
+                                                    label.clone(),
+                                                    16,
+                                                );
+                                                if file_found.is_none() {
+                                                    file_found = Some(label);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                progress.phase = match file_found {
+                                    Some(f) => format!("{tool_name}: {f}"),
+                                    None => format!("Uporabljam {tool_name}..."),
+                                };
+                            }
+                            "text" => {
+                                if let Some(t) = item.get("text").and_then(Value::as_str) {
+                                    let t = t.trim();
+                                    if !t.is_empty() {
+                                        fallback_text = t.to_owned();
+                                        progress.phase = "Pišem odgovor...".to_owned();
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            "result" => {
+                let is_err = val
+                    .get("is_error")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                if let Some(u) = val.get("usage") {
+                    last_usage = Some(parse_usage_obj(u));
+                }
+                let result_text = val
+                    .get("result")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or("");
+                if is_err {
+                    let err_msg = if !result_text.is_empty() {
+                        redact_error_preview(result_text)
+                    } else {
+                        "Claude CLI vrnil napako.".to_owned()
+                    };
+                    stream_error = Some(err_msg);
+                } else if !result_text.is_empty() {
+                    final_response = Some(DriverResponse {
+                        answer: result_text.to_owned(),
+                        usage: last_usage,
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+
+    if final_response.is_none() && stream_error.is_none() {
+        if let Some(single) = parse_claude_json_output(raw) {
+            final_response = Some(single);
+        } else if !fallback_text.is_empty() {
+            final_response = Some(DriverResponse {
+                answer: fallback_text,
+                usage: last_usage,
+            });
+        }
+    }
+
+    (progress, final_response, stream_error)
 }
 
 fn utc_stamp() -> String {
@@ -418,10 +617,43 @@ pub fn run_task(
     effort: Option<&str>,
     model: Option<&str>,
 ) -> Result<DriverResponse> {
+    run_task_with_progress(
+        org_id,
+        profile_id,
+        kind,
+        workspace_dir,
+        prompt,
+        effort,
+        model,
+        |_| {},
+    )
+    .map_err(|(err, _)| err)
+}
+
+/// Executes a single-turn Claude Code or Codex CLI task inside an isolated per-profile k3s Pod,
+/// invoking `on_progress` as thinking/tools/files stream in, and returning a redacted error hint
+/// alongside the typed error if the pod fails.
+#[allow(clippy::too_many_arguments)]
+pub fn run_task_with_progress<F>(
+    org_id: Uuid,
+    profile_id: Uuid,
+    kind: DriverKind,
+    workspace_dir: &Path,
+    prompt: &str,
+    effort: Option<&str>,
+    model: Option<&str>,
+    mut on_progress: F,
+) -> std::result::Result<DriverResponse, (Error, Option<String>)>
+where
+    F: FnMut(&LiveCliProgress),
+{
     if !is_available() {
-        return Err(Error::SandboxUnavailable);
+        return Err((
+            Error::SandboxUnavailable,
+            Some("k3s CLI sandbox ni na voljo.".to_owned()),
+        ));
     }
-    fs::create_dir_all(workspace_dir).map_err(|_| Error::Storage)?;
+    fs::create_dir_all(workspace_dir).map_err(|_| (Error::Storage, None))?;
     let run_id = Uuid::new_v4().simple().to_string();
     let short = &run_id[..10];
     let pod_name = format!("botbook-cli-{short}");
@@ -432,7 +664,7 @@ pub fn run_task(
     let local_prompt = workspace_dir.join(&prompt_file);
     let local_out = workspace_dir.join(&out_file);
     let local_err = workspace_dir.join(&err_file);
-    fs::write(&local_prompt, prompt.as_bytes()).map_err(|_| Error::Storage)?;
+    fs::write(&local_prompt, prompt.as_bytes()).map_err(|_| (Error::Storage, None))?;
 
     let eff = match effort.map(str::trim) {
         Some("low") => "low",
@@ -456,7 +688,7 @@ pub fn run_task(
                    TOK=\"$(cat /profile/config/.claude_token)\"; \
                    case \"$TOK\" in sk-ant-oat*) export CLAUDE_CODE_OAUTH_TOKEN=\"$TOK\";; *) export ANTHROPIC_API_KEY=\"$TOK\";; esac; \
                  fi; \
-                 claude -p {model_flag_claude}--output-format json < /profile/workspace/{prompt_file} > /profile/workspace/{out_file} 2>/profile/workspace/{err_file}"
+                 claude -p {model_flag_claude}--output-format stream-json --verbose < /profile/workspace/{prompt_file} > /profile/workspace/{out_file} 2>/profile/workspace/{err_file}"
             ),
             vec![json!({ "name": "CLAUDE_CODE_EFFORT_LEVEL", "value": eff })],
         ),
@@ -472,20 +704,50 @@ pub fn run_task(
         }
         _ => {
             let _ = fs::remove_file(&local_prompt);
-            return Err(Error::DriverUnavailable);
+            return Err((Error::DriverUnavailable, None));
         }
     };
 
     let launch = spawn_profile_pod(&pod_name, org_id, profile_id, &script, extra_env);
     if let Err(err) = launch {
         let _ = fs::remove_file(&local_prompt);
-        return Err(err);
+        return Err((
+            err,
+            Some("Ni bilo mogoče zagnati izoliranega k3s CLI poda.".to_owned()),
+        ));
     }
 
-    let deadline = Instant::now() + Duration::from_secs(120);
+    let mut last_progress = LiveCliProgress {
+        phase: "Zaganjam izoliran k3s pod...".to_owned(),
+        ..Default::default()
+    };
+    on_progress(&last_progress);
+
+    let deadline = Instant::now() + Duration::from_secs(180);
     let mut succeeded = false;
     while Instant::now() < deadline {
-        match pod_phase(&pod_name).as_deref() {
+        let phase_now = pod_phase(&pod_name);
+        if kind == DriverKind::ClaudeCli
+            && let Ok(bytes) = fs::read(&local_out)
+            && !bytes.is_empty()
+        {
+            let partial = String::from_utf8_lossy(&bytes);
+            let (mut live, _, _) = parse_claude_stream_output(&partial);
+            if live.phase.is_empty() {
+                live.phase = "Claude razmišlja...".to_owned();
+            }
+            if live != last_progress {
+                on_progress(&live);
+                last_progress = live;
+            }
+        } else if phase_now.as_deref() == Some("Running")
+            && last_progress.phase == "Zaganjam izoliran k3s pod..."
+        {
+            last_progress.phase = "Agent razmišlja...".to_owned();
+            on_progress(&last_progress);
+        }
+
+        match phase_now.as_deref() {
             Some("Succeeded") => {
                 succeeded = true;
                 break;
@@ -497,7 +759,7 @@ pub fn run_task(
     let last_phase = pod_phase(&pod_name).unwrap_or_else(|| "Unknown".to_owned());
     delete_pod(&pod_name);
 
-    let answer = fs::read(&local_out)
+    let raw_out = fs::read(&local_out)
         .ok()
         .map(|mut b| {
             b.truncate(MAX_OUTPUT_BYTES);
@@ -508,38 +770,52 @@ pub fn run_task(
         .ok()
         .map(|mut b| {
             b.truncate(512);
-            let s = String::from_utf8_lossy(&b);
-            // Redact any token-like substring before logging to stderr
-            s.split_whitespace()
-                .map(|w| {
-                    if w.starts_with("sk-") || w.len() > 48 {
-                        "[REDACTED]"
-                    } else {
-                        w
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join(" ")
+            redact_error_preview(&String::from_utf8_lossy(&b))
         })
         .unwrap_or_default();
     let _ = fs::remove_file(&local_prompt);
     let _ = fs::remove_file(&local_out);
     let _ = fs::remove_file(&local_err);
 
-    if !succeeded || answer.is_empty() {
+    if kind == DriverKind::ClaudeCli {
+        let (final_prog, parsed_resp, stream_err) = parse_claude_stream_output(&raw_out);
+        if final_prog != last_progress
+            && (!final_prog.thinking.is_empty()
+                || !final_prog.tools.is_empty()
+                || !final_prog.files.is_empty())
+        {
+            on_progress(&final_prog);
+        }
+        if let Some(resp) = parsed_resp
+            && succeeded
+        {
+            return Ok(resp);
+        }
+        if let Some(serr) = stream_err {
+            eprintln!(
+                "{} botbook k3s_cli_sandbox claude stream error: phase={last_phase} err={serr}",
+                utc_stamp()
+            );
+            return Err((Error::DriverUnavailable, Some(format!("Claude: {serr}"))));
+        }
+    }
+
+    if !succeeded || raw_out.is_empty() {
         eprintln!(
             "{} botbook k3s_cli_sandbox task failed: kind={kind:?} phase={last_phase} succeeded={succeeded} out_len={} err={err_preview}",
             utc_stamp(),
-            answer.len()
+            raw_out.len()
         );
-        return Err(Error::DriverUnavailable);
+        let hint = if !err_preview.is_empty() {
+            format!("CLI napaka ({last_phase}): {err_preview}")
+        } else if !succeeded {
+            format!("CLI pod ni uspel (faza: {last_phase}).")
+        } else {
+            "CLI pod je vrnil prazen odgovor.".to_owned()
+        };
+        return Err((Error::DriverUnavailable, Some(hint)));
     }
-    if kind == DriverKind::ClaudeCli
-        && let Some(parsed) = parse_claude_json_output(&answer)
-    {
-        return Ok(parsed);
-    }
-    Ok(DriverResponse::unmeasured(answer))
+    Ok(DriverResponse::unmeasured(raw_out))
 }
 
 #[cfg(test)]
@@ -555,6 +831,47 @@ mod tests {
         assert_eq!(u.input, 120);
         assert_eq!(u.cached_input, 480);
         assert_eq!(u.output, 64);
+    }
+
+    #[test]
+    fn parses_claude_stream_json_thinking_tools_files_and_result() {
+        let stream = concat!(
+            r#"{"type":"system","subtype":"init"}"#,
+            "\n",
+            r#"{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"Checking README.md first."},{"type":"tool_use","name":"Read","input":{"file_path":"/profile/workspace/README.md"}}]}}"#,
+            "\n",
+            r#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Edit","input":{"file_path":"/profile/workspace/src/main.rs"}}]}}"#,
+            "\n",
+            r#"{"type":"result","is_error":false,"result":"Končano!","usage":{"input_tokens":50,"cache_read_input_tokens":10,"output_tokens":25}}"#,
+            "\n"
+        );
+        let (prog, resp, err) = parse_claude_stream_output(stream);
+        assert!(err.is_none());
+        assert_eq!(prog.thinking, "Checking README.md first.");
+        assert_eq!(prog.tools, vec!["Read", "Edit"]);
+        assert_eq!(
+            prog.files,
+            vec![
+                "/profile/workspace/README.md",
+                "/profile/workspace/src/main.rs"
+            ]
+        );
+        let resp = resp.unwrap();
+        assert_eq!(resp.answer, "Končano!");
+        let u = resp.usage.unwrap();
+        assert_eq!(u.input, 50);
+        assert_eq!(u.cached_input, 10);
+        assert_eq!(u.output, 25);
+    }
+
+    #[test]
+    fn parses_claude_stream_json_error_and_redacts_secrets() {
+        let stream = r#"{"type":"result","is_error":true,"result":"Authentication failed for sk-ant-oat01-secret-token-value"}"#;
+        let (_prog, resp, err) = parse_claude_stream_output(stream);
+        assert!(resp.is_none());
+        let err = err.unwrap();
+        assert!(err.contains("Authentication failed"));
+        assert!(!err.contains("sk-ant-oat01"));
     }
 
     #[test]
