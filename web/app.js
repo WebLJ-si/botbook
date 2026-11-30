@@ -1053,7 +1053,8 @@ try {
           const dk = fmtDriverKind(p.kind);
           const note = (cached && cached.note) || (status === "ready" ? `${dk.label} · povezan` : `${dk.label}`);
           return {
-            id: p.id, name: p.name, kind: p.kind, model, origin, endpointRev, status, tps: 0, tpm: 0, note
+            id: p.id, name: p.name, kind: p.kind, model, origin, endpointRev, status, tps: 0, tpm: 0, note,
+            subscriptionOptIn: Boolean(p.subscription_opt_in)
           };
         }));
       }
@@ -2186,7 +2187,8 @@ try {
                 </div>
                 ${state.token ? `
                   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:auto;padding-top:4px">
-                    ${isCli && !st.ready ? `<button class="btn primary sm" data-cli-login="${esc(p.id)}" type="button">${svgIcon("key", 14)} Prijavi se / Poveži</button>` : ""}
+                    ${p.kind === "claude_cli" && (!p.subscriptionOptIn || p.status === "subscription_required") ? `<button class="btn primary sm" data-enable-claude-consent="${esc(p.id)}" type="button">✓ Omogoči Claude naročnino</button>` : ""}
+                    ${isCli && !st.ready && p.status !== "subscription_required" ? `<button class="btn primary sm" data-cli-login="${esc(p.id)}" type="button">${svgIcon("key", 14)} Prijavi se / Poveži</button>` : ""}
                     ${st.ready ? `<button class="btn primary sm" data-new-agent-for-profile="${esc(p.id)}" type="button">${svgIcon("plus", 14)} Nov agent</button>` : ""}
                     ${isCli && st.ready ? `<button class="btn sm" data-cli-login="${esc(p.id)}" type="button">Ponovno poveži</button>` : ""}
                     ${p.kind === "openai_endpoint" ? `<button class="btn sm" data-edit-endpoint="${esc(p.id)}" type="button">Uredi endpoint</button>` : ""}
@@ -3816,6 +3818,25 @@ try {
         showToast(enabled ? "Urnik vklopljen" : "Urnik izklopljen");
         await refreshFromApi();
       } catch (err) { showToast(err.message); }
+      return;
+    }
+
+    const consentBtn = e.target.closest("[data-enable-claude-consent]");
+    if (consentBtn && state.token && state.orgId) {
+      const pid = consentBtn.getAttribute("data-enable-claude-consent");
+      const restore = setButtonBusy(consentBtn, "Omogočam...");
+      try {
+        await apiFetch(`/v1/orgs/${state.orgId}/profiles/${pid}/consent`, {
+          method: "POST",
+          body: { subscription_opt_in: true }
+        });
+        delete state.profileRuntimeCache[pid];
+        showToast("Claude naročnina omogočena — profil je pripravljen!", "ok");
+        await refreshFromApi();
+      } catch (err) {
+        restore();
+        showToast(err.message, "bad");
+      }
       return;
     }
 

@@ -279,6 +279,7 @@ pub(super) async fn code(
             && sess.provider == DriverKind::ClaudeCli
         {
             k3s_cli_sandbox::save_claude_token(&sess.config_dir, &body.code)?;
+            let _ = db.set_profile_consent(&actor, profile, true);
             db.record_profile_connection(&actor, profile, "profile.connection_code_submitted")?;
             return Ok(ConnectionView {
                 id: connection,

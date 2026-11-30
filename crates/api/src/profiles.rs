@@ -76,6 +76,13 @@ fn resolve_view(
                     &paths.config,
                 );
                 if logged {
+                    if profile.kind == DriverKind::ClaudeCli && !profile.subscription_opt_in {
+                        return ProfileView {
+                            profile,
+                            execution_available: Some(false),
+                            unavailable_reason: Some("subscription_required".into()),
+                        };
+                    }
                     return ProfileView {
                         profile,
                         execution_available: Some(true),
