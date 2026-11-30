@@ -2365,7 +2365,7 @@ try {
               </label>
               <select id="sel-ollama-gpu-vendor" class="input" style="width:auto;min-height:30px;padding:3px 8px;font-size:12px">
                 <option value="nvidia" ${state.gpuVendor === "nvidia" ? "selected" : ""}>NVIDIA GPU (CUDA)</option>
-                <option value="amd" ${state.gpuVendor === "amd" ? "selected" : ""}>AMD GPU (ROCm)</option>
+                <option value="amd" ${state.gpuVendor === "amd" ? "selected" : ""}>AMD GPU</option>
               </select>
               <button id="btn-lm-runtime-start" class="btn sm" ${state.localModelBusy === "runtime" ? "disabled" : ""} type="button">${state.localModelBusy === "runtime" ? "Zaganjam..." : (state.localModelsStatus.reachable ? "Uporabi nastavitve (ponovni zagon)" : "Zaženi Ollama ročno")}</button>
             </div>

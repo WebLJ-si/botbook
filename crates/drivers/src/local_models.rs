@@ -189,6 +189,20 @@ fn hsa_override(targets: &[u32]) -> Option<&'static str> {
     }
 }
 
+/// ROCm dropped everything older than gfx900 (e.g. RX 470-590, gfx803). Those cards work through
+/// Ollama's Vulkan backend, which ships in the default image and not in the `:rocm` one.
+fn needs_vulkan(targets: &[u32]) -> bool {
+    !targets.is_empty() && targets.iter().all(|version| *version < 90_000)
+}
+
+fn amd_image(targets: &[u32]) -> &'static str {
+    if needs_vulkan(targets) {
+        OLLAMA_IMAGE
+    } else {
+        OLLAMA_ROCM_IMAGE
+    }
+}
+
 fn detect_gpu() -> (bool, String, String) {
     let has_kfd = std::path::Path::new("/dev/kfd").exists();
     let has_dri = std::path::Path::new("/dev/dri").exists();
@@ -224,6 +238,11 @@ fn detect_gpu() -> (bool, String, String) {
         if let Some(value) = hsa_override(&targets) {
             chips.push(format!("HSA_OVERRIDE_GFX_VERSION={value}"));
         }
+        let backend = if needs_vulkan(&targets) {
+            "Vulkan"
+        } else {
+            "ROCm"
+        };
         let chips = if chips.is_empty() {
             "čip neznan".to_owned()
         } else {
@@ -232,7 +251,7 @@ fn detect_gpu() -> (bool, String, String) {
         return (
             true,
             "amd".to_owned(),
-            format!("AMD GPU zaznan ({dev_desc} · ROCm · {chips})"),
+            format!("AMD GPU zaznan ({dev_desc} · {backend} · {chips})"),
         );
     }
     if has_nvidia || sysfs_nvidia {
@@ -429,7 +448,7 @@ fn collect_system_metrics(
         format!(
             "Seja zagnana z GPU ({}) · čaka model",
             if gpu_vendor == "amd" {
-                "AMD ROCm"
+                "AMD"
             } else {
                 "NVIDIA CUDA"
             }
@@ -629,8 +648,9 @@ pub fn start_runtime(use_gpu: bool, gpu_vendor: &str) -> Result<()> {
         let (http, base, ns, token) = k8s_client().ok_or(Error::DriverUnavailable)?;
         let is_amd = use_gpu && gpu_vendor.eq_ignore_ascii_case("amd");
         let is_nvidia = use_gpu && !is_amd;
+        let targets = amd_gfx_targets();
         let image = if is_amd {
-            OLLAMA_ROCM_IMAGE
+            amd_image(&targets)
         } else {
             OLLAMA_IMAGE
         };
@@ -669,7 +689,10 @@ pub fn start_runtime(use_gpu: bool, gpu_vendor: &str) -> Result<()> {
             json!({ "name": "OLLAMA_MAX_LOADED_MODELS", "value": "1" }),
             json!({ "name": "OLLAMA_FLASH_ATTENTION", "value": "1" }),
         ];
-        let targets = amd_gfx_targets();
+        if is_amd && needs_vulkan(&targets) {
+            // Default in current releases; explicit for older cached images.
+            env.push(json!({ "name": "OLLAMA_VULKAN", "value": "1" }));
+        }
         let override_version = if is_amd { hsa_override(&targets) } else { None };
         if let Some(value) = override_version {
             env.push(json!({ "name": "HSA_OVERRIDE_GFX_VERSION", "value": value }));
@@ -794,11 +817,15 @@ pub fn start_runtime(use_gpu: bool, gpu_vendor: &str) -> Result<()> {
         "-e",
         "OLLAMA_FLASH_ATTENTION=1",
     ];
+    let targets = amd_gfx_targets();
     let override_env =
-        hsa_override(&amd_gfx_targets()).map(|value| format!("HSA_OVERRIDE_GFX_VERSION={value}"));
+        hsa_override(&targets).map(|value| format!("HSA_OVERRIDE_GFX_VERSION={value}"));
     if is_amd {
         if let Some(value) = &override_env {
             args.extend(["-e", value]);
+        }
+        if needs_vulkan(&targets) {
+            args.extend(["-e", "OLLAMA_VULKAN=1"]);
         }
         args.extend([
             "--device",
@@ -808,7 +835,7 @@ pub fn start_runtime(use_gpu: bool, gpu_vendor: &str) -> Result<()> {
             "--group-add",
             "video",
         ]);
-        args.push(OLLAMA_ROCM_IMAGE);
+        args.push(amd_image(&targets));
     } else {
         if use_gpu {
             args.push("--gpus");
@@ -1523,6 +1550,14 @@ mod tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
+
+    #[test]
+    fn pre_vega_cards_use_the_vulkan_image() {
+        assert_eq!(amd_image(&[80_003]), OLLAMA_IMAGE);
+        for targets in [&[90_000][..], &[100_302], &[80_003, 100_300], &[]] {
+            assert_eq!(amd_image(targets), OLLAMA_ROCM_IMAGE, "{targets:?}");
+        }
+    }
 
     #[test]
     fn only_a_single_small_rdna2_gpu_gets_the_rocm_override() {
