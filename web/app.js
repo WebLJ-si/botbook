@@ -83,8 +83,8 @@
       newProfile: "Nov AI profil",
       quickPresets: "Lokalni AI strežnik (Ollama) & prednastavljeni modeli",
       usePreset: "Ustvari profil",
-      usageTitle: "Poraba žetonov & proračun",
-      usageSub: "Realno izmerjeni žetoni, hitrost generiranja (tok/s) in tedenski proračun organizacije.",
+      usageTitle: "Limiti in poraba",
+      usageSub: "Limiti naročnin v odstotkih ter izmerjeni žetoni in hitrost.",
       usageNotice: "Vsi prikazani podatki prihajajo iz realnih izvedb. Če cenik profila ni nastavljen, strošek ostane neznan.",
       tasksTitle: "Opravila & Odobritve",
       tasksSub: "Spremljaj tekoče naloge agentov in odobri opravila, ki čakajo na potrditev.",
@@ -180,8 +180,8 @@
       newProfile: "New profile",
       quickPresets: "Recommended local models (1-tap setup)",
       usePreset: "Configure profile",
-      usageTitle: "Token usage, TPM & planner",
-      usageSub: "Recorded attempts, TPM, tok/s, 7-day budget, and weekly usage planner.",
+      usageTitle: "Limits and usage",
+      usageSub: "Subscription limits in percent, plus recorded tokens and speed.",
       usageNotice: "Recorded attempt ledger. When no rate schedule is configured, cost stays unknown (never fake 0 €).",
       tasksTitle: "Tasks",
       tasksSub: "Task queue, task creation, and approvals.",
@@ -315,6 +315,16 @@
     agentEfforts: {},
     agentModels: {},
     agentActivity: {},
+    limits: {},
+    limitsAsked: {},
+    limitsPending: {},
+    limitsLoading: false,
+    worldFeed: {},
+    worldLoading: false,
+    worldLoadedAt: 0,
+    worldFitted: false,
+    worldDesks: true,
+    proactivePolicy: null,
     agentDirectory: {},
     profileRuntimeCache: {},
     chatThinking: null,
@@ -990,14 +1000,105 @@ try {
     </select>`;
   }
 
+  // SUBSCRIPTION LIMITS: percentages come from each profile's own CLI, never from our token counts.
+  const LIMITS_STALE_SECONDS = 15 * 60;
+  const limitProfiles = () => state.profiles.filter((p) => p.kind === "claude_cli" || p.kind === "codex_cli");
+  const limitTone = (pct) => (pct >= 85 ? "t-bad" : pct >= 60 ? "t-warn" : "t-ok");
+  function limitWindowLabel(w) {
+    if (w.key === "five_hour") return "5 ur";
+    if (w.key === "seven_day") return "Teden";
+    if (w.key === "seven_day_model") return `Teden · ${w.scope || "model"}`;
+    return "Okno";
+  }
+  function limitReset(w) {
+    if (w.resets_text) return `ponastavi se ${w.resets_text}`;
+    if (!w.resets_at) return "";
+    return `ponastavi se ${new Date(w.resets_at * 1000).toLocaleString([], { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })}`;
+  }
+  function limitProblem(report) {
+    if (!report) return "";
+    if (report.state === "login_required") return "Prijava je potrebna";
+    if (report.state === "login_without_limits") return "Ta prijava ne sporoča limitov";
+    if (report.state === "unavailable") return "Limiti niso na voljo";
+    return "";
+  }
+
+  async function refreshLimits(profileId) {
+    if (!state.token || !state.orgId || state.limitsPending[profileId]) return;
+    const token = state.token, org = state.orgId;
+    state.limitsAsked[profileId] = Date.now();
+    state.limitsPending[profileId] = true;
+    render();
+    try {
+      const res = await apiFetch(`/v1/orgs/${org}/profiles/${profileId}/limits`, { method: "POST" });
+      if (token === state.token && org === state.orgId) state.limits[profileId] = res.data;
+    } catch (err) {
+      if (token === state.token && err.status !== 429) showToast(`Limitov ni bilo mogoče prebrati: ${err.message}`, "bad");
+    } finally {
+      delete state.limitsPending[profileId];
+      if (token === state.token) render();
+    }
+  }
+
+  async function loadLimits() {
+    const token = state.token, org = state.orgId;
+    for (const p of limitProfiles()) {
+      const cached = await safeGet(`/v1/orgs/${org}/profiles/${p.id}/limits`, null);
+      if (token !== state.token || org !== state.orgId) return;
+      if (!cached || typeof cached !== "object") continue;
+      if (cached.report) state.limits[p.id] = cached;
+      const age = Date.now() / 1000 - Number(cached.observed_at || 0);
+      // One automatic read per profile and quarter hour; each one starts a short-lived CLI pod.
+      const askedLately = Date.now() - (state.limitsAsked[p.id] || 0) < LIMITS_STALE_SECONDS * 1000;
+      if (age > LIMITS_STALE_SECONDS && !askedLately) await refreshLimits(p.id);
+    }
+  }
+
   function renderProviderQuotaPills() {
-    const m = computeMetrics();
-    return Object.values(m.providers).map((p) => {
-      const p5 = p.pct5h != null ? `${p.pct5h}%` : `${fmtNum(p.h5)} tok`;
-      const p7 = p.pct7d != null ? `${p.pct7d}%` : `${fmtNum(p.d7)} tok`;
-      const maxPct = Math.max(p.pct5h || 0, p.pct7d || 0);
-      const tone = maxPct >= 85 ? "t-bad" : maxPct >= 60 ? "t-warn" : "t-info";
-      return `<span class="chip ${tone}" title="${esc(p.label)} · 5h: ${fmtNum(p.h5)} žet. · 7d: ${fmtNum(p.d7)} žet.">${esc(p.label)} 5h:${p5} · 7d:${p7}</span>`;
+    return limitProfiles().map((p) => {
+      const report = state.limits[p.id] && state.limits[p.id].report;
+      const windows = report && report.state === "ok" ? report.windows.slice(0, 2) : [];
+      const text = windows.length
+        ? windows.map((w) => `${limitWindowLabel(w)} ${w.used_percent} %`).join(" · ")
+        : state.limitsPending[p.id] ? "berem limite…" : limitProblem(report) || "limiti še niso prebrani";
+      const tone = windows.length ? limitTone(Math.max(...windows.map((w) => w.used_percent))) : "t-mute";
+      return `<button class="chip ${tone}" data-nav="usage" type="button" style="cursor:pointer;border:0">${esc(p.name)}: ${esc(text)}</button>`;
+    }).join("");
+  }
+
+  function renderLimitCards() {
+    const profiles = limitProfiles();
+    if (!profiles.length) return `<p class="muted small">Dodaj Claude Code ali Codex profil, da se tu prikažejo limiti naročnine.</p>`;
+    return profiles.map((p) => {
+      const entry = state.limits[p.id];
+      const report = entry && entry.report;
+      const pending = Boolean(state.limitsPending[p.id]);
+      let body;
+      if (report && report.state === "ok") {
+        body = report.windows.map((w) => `
+          <div style="display:flex;flex-direction:column;gap:5px">
+            <div style="display:flex;justify-content:space-between;gap:8px"><span>${esc(limitWindowLabel(w))}</span><b class="num">${esc(w.used_percent)} % porabljeno</b></div>
+            <div class="bar-track" role="progressbar" aria-label="${esc(`${p.name} · ${limitWindowLabel(w)}`)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${esc(w.used_percent)}"><div class="bar-fill ${w.used_percent >= 85 ? "warn" : "ok"}" style="width:${Math.max(1, Math.min(100, w.used_percent))}%"></div></div>
+            <span class="muted small">${esc(limitReset(w))}</span>
+          </div>`).join("");
+      } else if (report && report.state === "login_without_limits") {
+        body = `<p class="small">Profil je povezan z žetonom <code>setup-token</code>, ki ne sme brati limitov. Za odstotke se prijavi s prijavo prek brskalnika.</p>`;
+      } else if (report && report.state === "login_required") {
+        body = `<p class="small">Odjemalec zahteva ponovno prijavo. Dokler se ne prijaviš, opravila tega profila ne uspejo.</p>`;
+      } else {
+        body = `<p class="muted small">${pending ? "Odjemalca vprašam po limitih (do minute)…" : report ? "Odjemalec ni sporočil limitov." : "Limiti še niso prebrani."}</p>`;
+      }
+      const needsLogin = report && (report.state === "login_required" || report.state === "login_without_limits");
+      return `
+        <div class="card" style="padding:16px;display:flex;flex-direction:column;gap:12px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h3>${esc(p.name)}</h3><span class="muted small">${esc(fmtDriverKind(p.kind).label)}</span></div>
+          ${body}
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:auto">
+            ${needsLogin ? `<button class="btn primary sm" data-cli-login="${esc(p.id)}" type="button">Prijavi se znova</button>` : ""}
+            <button class="btn sm" data-limits-refresh="${esc(p.id)}" type="button" ${pending ? "disabled" : ""}>${pending ? "Berem…" : "Osveži limite"}</button>
+            ${entry && entry.observed_at ? `<span class="muted small">prebrano ${esc(new Date(entry.observed_at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))}</span>` : ""}
+          </div>
+        </div>`;
     }).join("");
   }
 
@@ -1146,7 +1247,8 @@ try {
       state.runtimeCaps = runtimeCaps;
       state.charter = charter || { purpose: "", instructions: "", revision: 0 };
       state.node = node || { node_id: null, label: "" };
-      state.departments = Array.isArray(depts) ? depts : [];
+      // The API calls a department's agents `members`.
+      state.departments = Array.isArray(depts) ? depts.map((d) => ({ ...d, agents: d.members || d.agents || [] })) : [];
       state.rooms = Array.isArray(rooms) ? rooms : [];
       state.scheduledTasks = Array.isArray(scheds) ? scheds : [];
       state.bridges = Array.isArray(bridges) ? bridges : [];
@@ -1279,10 +1381,7 @@ try {
         // Defaults use the first agent: put the hidden mock-profile agent behind real ones.
         const usable = (a) => (state.profiles.some((p) => p.id === a.profileId) ? 0 : 1);
         state.agents = loadedAgents.sort((a, b) => usable(a) - usable(b));
-        if (state.agents.length && !state.selectedWorldNode) {
-          state.selectedWorldNode = `agent:${state.agents[0].id}`;
         }
-      }
 
       const rawTasks = (taskPage && Array.isArray(taskPage.tasks)) ? taskPage.tasks : [];
       state.tasks = rawTasks.map((t) => {
@@ -1380,6 +1479,11 @@ try {
       const m = computeMetrics();
       state.tpmSeries = state.tpmSeries.slice(1).concat([m.tpm]);
       render();
+      if (!state.limitsLoading) {
+        state.limitsLoading = true;
+        loadLimits().then(() => { state.limitsLoading = false; if (current()) render(); },
+          () => { state.limitsLoading = false; });
+      }
     } catch (err) {
       if (!current()) return;
       if (String(err.message || "").includes("401") || String(err.message || "").toLowerCase().includes("unauthorized")) {
@@ -1858,37 +1962,253 @@ try {
     `;
   }
 
-  // 3. WORLD & ARCHITECTURE (Automations, Organizations, Agents, Machines & Sandboxes)
+  // 3. WORLD: organization, its agents, the rooms between them and what can start work
+  const WORLD = { cardW: 188, cardH: 64, gapX: 14, gapY: 24, pad: 14, folderHead: 32, orgHead: 62, chipRow: 40 };
+  const AUTOMATIONS = [
+    { key: "auto:schedules", title: "Urniki", icon: "bolt", list: () => state.scheduledTasks,
+      what: "Urnik v nastavljenem razmiku sam ustvari nalogo za izbranega agenta. Odgovor se zapiše v izbrano sobo." },
+    { key: "auto:webhooks", title: "Webhooki", icon: "link", list: () => state.webhooks,
+      what: "Zunanja storitev pošlje podpisan zahtevek; Botbook preveri podpis, vsebino zapiše v sobo in ustvari nalogo za agenta." },
+    { key: "auto:mail", title: "E-pošta (IMAP)", icon: "send", list: () => state.mailRules,
+      what: "Botbook bere izbrani nabiralnik. Novo sporočilo pride v sobo kot nezaupanja vredna vsebina in ustvari nalogo za agenta." },
+    { key: "auto:telegram", title: "Telegram", icon: "chat", list: () => state.telegramChannels,
+      what: "Dovoljeni uporabniki pišejo botu; sporočilo gre v izbrano sejo agenta, odgovor se vrne v klepet." }
+  ];
+
+  const agentName = (id) => (state.agents.find((a) => a.id === id) || {}).name || "Neznan agent";
+  const roomName = (id) => {
+    const room = state.rooms.find((r) => r.id === id);
+    if (!room) return "—";
+    return room.kind === "organization" ? "Soba organizacije" : room.name;
+  };
+  function authorName(message) {
+    const author = (message && message.author) || {};
+    if (author.kind === "agent") return agentName(author.agent_id);
+    if (author.kind === "mail") return "E-pošta";
+    return state.userName || "Uporabnik";
+  }
+  const shortTime = (unix) => (unix ? new Date(unix * 1000).toLocaleString([], { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" }) : "—");
+  function everyText(seconds) {
+    const s = Number(seconds || 0);
+    if (s >= 86400 && s % 86400 === 0) return `vsakih ${s / 86400} dni`;
+    if (s >= 3600 && s % 3600 === 0) return `vsakih ${s / 3600} h`;
+    if (s >= 60 && s % 60 === 0) return `vsakih ${s / 60} min`;
+    return `vsakih ${s} s`;
+  }
+
+  async function loadWorldData() {
+    const token = state.token, org = state.orgId;
+    if (!token || !org || state.worldLoading || Date.now() - state.worldLoadedAt < 15000) return;
+    state.worldLoading = true;
+    try {
+      const rooms = state.rooms.slice(0, 8);
+      const [policy, ...pages] = await Promise.all([
+        safeGet(`/v1/orgs/${org}/collaboration/proactive-policy`, null),
+        ...rooms.map((r) => safeGet(`/v1/orgs/${org}/collaboration/rooms/${r.id}/messages?limit=20`, { messages: [] }))
+      ]);
+      if (token !== state.token || org !== state.orgId) return;
+      state.proactivePolicy = policy;
+      state.worldFeed = {};
+      rooms.forEach((r, i) => { state.worldFeed[r.id] = (pages[i] && Array.isArray(pages[i].messages)) ? pages[i].messages : []; });
+      state.worldLoadedAt = Date.now();
+      if (state.view === "world") render();
+    } finally {
+      state.worldLoading = false;
+    }
+  }
+
+  function agentHealth(agent) {
+    const activity = state.agentActivity[agent.id];
+    if (activity && activity.state === "working") return { tone: "t-info", label: "Dela", icon: "bolt" };
+    if (!(agent.status === "ready" || agent.status === "active")) return { tone: "t-warn", label: fmtProfileStatus(agent.status).label, icon: "shield" };
+    const latest = state.tasks.find((t) => t.agentId === agent.id);
+    if (latest && latest.state === "failed") return { tone: "t-bad", label: "Zadnja naloga ni uspela", icon: "x" };
+    if (latest && latest.state === "awaiting_approval") return { tone: "t-warn", label: "Čaka odobritev", icon: "tasks" };
+    return { tone: "t-ok", label: "Pripravljen", icon: "check" };
+  }
+
+  function deskForAgent(agentId, deptId) {
+    const nodeId = state.deskAssignments[`agent:${agentId}`] || (deptId ? state.deskAssignments[`dept:${deptId}`] : null);
+    const node = nodeId ? state.remoteNodes.find((n) => n.id === nodeId) : null;
+    return node ? node.label : "";
+  }
+
+  // Deterministic positions: folders in rows of three, room chips in a band above them.
+  function worldLayout() {
+    const W = WORLD;
+    const grouped = new Set();
+    const groups = state.departments.map((d) => {
+      const agents = state.agents.filter((a) => (d.agents || []).includes(a.id));
+      agents.forEach((a) => grouped.add(a.id));
+      return { id: d.id, name: d.name, agents };
+    });
+    const loose = state.agents.filter((a) => !grouped.has(a.id));
+    if (loose.length || !groups.length) groups.push({ id: null, name: groups.length ? "Brez oddelka" : "Agenti", agents: loose });
+    const rooms = state.rooms.filter((r) => r.kind !== "organization");
+    const orgX = 24, orgY = 24;
+    const chipsPerRow = 3;
+    const band = rooms.length ? Math.ceil(rooms.length / chipsPerRow) * W.chipRow + 20 : 0;
+    const folders = [];
+    let x = orgX + W.pad, y = orgY + W.orgHead + band, rowHeight = 0, right = x;
+    groups.forEach((group, index) => {
+      const columns = groups.length === 1 ? Math.min(3, Math.max(1, group.agents.length)) : 1;
+      const rows = Math.max(1, Math.ceil(group.agents.length / columns));
+      const w = columns * (W.cardW + W.gapX) - W.gapX + W.pad * 2;
+      const h = W.folderHead + rows * (W.cardH + W.gapY) + W.pad / 2;
+      if (index && index % 3 === 0) { x = orgX + W.pad; y += rowHeight + W.pad; rowHeight = 0; }
+      const bots = group.agents.map((agent, i) => ({
+        agent, deptId: group.id,
+        x: x + W.pad + (i % columns) * (W.cardW + W.gapX),
+        y: y + W.folderHead + Math.floor(i / columns) * (W.cardH + W.gapY)
+      }));
+      folders.push({ id: group.id, name: group.name, x, y, w, h, bots });
+      rowHeight = Math.max(rowHeight, h);
+      x += w + W.pad;
+      right = Math.max(right, x);
+    });
+    const orgW = Math.max(right - orgX, 640);
+    const orgH = y + rowHeight + W.pad - orgY;
+    const bots = folders.flatMap((f) => f.bots);
+    const slot = orgW / chipsPerRow;
+    const chips = rooms.map((room, i) => ({
+      room,
+      x: orgX + slot * (i % chipsPerRow) + slot / 2,
+      y: orgY + W.orgHead + Math.floor(i / chipsPerRow) * W.chipRow + 14,
+      members: bots.filter((b) => (room.members || []).includes(b.agent.id))
+    }));
+    const entryY = orgY + orgH + 56;
+    const entries = AUTOMATIONS.map((automation, i) => ({ automation, x: orgX + i * (W.cardW + W.gapX), y: entryY }));
+    const bridges = state.bridges.map((bridge, i) => ({ bridge, x: orgX + orgW + 130, y: orgY + 40 + i * 96 }));
+    const width = Math.max(orgX + orgW, entries.length * (W.cardW + W.gapX) + orgX, bridges.length ? orgX + orgW + 130 + W.cardW : 0) + 24;
+    const height = entryY + W.cardH + 96;
+    return { org: { x: orgX, y: orgY, w: orgW, h: orgH }, folders, bots, chips, entries, bridges, width, height };
+  }
+
+  function worldAttention() {
+    const items = [];
+    for (const t of state.tasks.filter((x) => x.state === "awaiting_approval").slice(0, 3)) {
+      items.push({ tone: "t-warn", icon: "tasks", title: "Naloga čaka na tvojo odobritev", text: t.agent, nav: "tasks" });
+    }
+    const seen = new Set();
+    for (const t of state.tasks) {
+      if (!t.agentId || seen.has(t.agentId)) continue;
+      seen.add(t.agentId);
+      if (t.state === "failed") items.push({ tone: "t-bad", icon: "x", title: `Zadnja naloga agenta ${t.agent} ni uspela`, text: t.error || "", node: `agent:${t.agentId}` });
+    }
+    for (const p of state.profiles) {
+      const report = state.limits[p.id] && state.limits[p.id].report;
+      if ((report && report.state === "login_required") || p.status === "login_required" || p.status === "provider_login_required") {
+        items.push({ tone: "t-warn", icon: "shield", title: `Profil ${p.name} potrebuje prijavo`, text: "Njegovi agenti do prijave ne morejo delati.", nav: "profiles" });
+      } else if (report && report.windows.some((w) => w.used_percent >= 85)) {
+        items.push({ tone: "t-warn", icon: "bars", title: `Profil ${p.name} je blizu limita`, text: report.windows.map((w) => `${limitWindowLabel(w)} ${w.used_percent} %`).join(" · "), nav: "usage" });
+      }
+    }
+    return items.slice(0, 8);
+  }
+
+  const backToOverview = `<button class="btn ghost sm" data-world-node="" type="button" style="align-self:flex-start">‹ Nazaj na pregled</button>`;
+  const rows = (pairs) => `<div class="card" style="padding:4px 14px">${pairs.map(([k, v]) => `<div class="kv"><span class="muted">${esc(k)}</span><span style="text-align:right;overflow-wrap:anywhere">${esc(v)}</span></div>`).join("")}</div>`;
+
+  function roomMessageList(messages) {
+    if (!messages.length) return `<p class="muted small">V tej sobi še ni sporočil.</p>`;
+    return messages.slice(-12).map((m) => `
+      <div class="w-msg">
+        <span class="avatar" style="width:28px;height:28px;font-size:12px;background:var(--primary-soft);color:var(--primary-ink)">${esc(authorName(m).slice(0, 1).toUpperCase())}</span>
+        <div class="w-bubble">
+          <div style="display:flex;justify-content:space-between;gap:8px;font-size:12px"><b>${esc(authorName(m))}</b><span class="muted">${esc(shortTime(m.created_at))}</span></div>
+          <div style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(String(m.content || "").slice(0, 600))}</div>
+        </div>
+      </div>`).join("");
+  }
+
+  function renderOverviewInspector() {
+    const attention = worldAttention();
+    const feed = Object.entries(state.worldFeed || {})
+      .flatMap(([roomId, messages]) => messages.map((m) => ({ roomId, m })))
+      .sort((a, b) => (b.m.created_at || 0) - (a.m.created_at || 0)).slice(0, 6);
+    return `
+      <div><h2>Kaj se dogaja</h2><p class="muted small">Izberi agenta, sobo, organizacijo ali sprožilec. Spodaj je to, kar čaka nate.</p></div>
+      <div style="display:flex;flex-direction:column;gap:8px">
+        <h3>Potrebuje pozornost</h3>
+        ${attention.length ? attention.map((a) => `
+          <button class="w-alert" ${a.node ? `data-world-node="${esc(a.node)}"` : `data-nav="${esc(a.nav)}"`} type="button">
+            <span class="${a.tone}" style="display:inline-flex;padding:6px;border-radius:10px">${svgIcon(a.icon, 16)}</span>
+            <span style="min-width:0"><b style="display:block">${esc(a.title)}</b><span class="muted small">${esc(a.text)}</span></span>
+          </button>`).join("") : `<p class="muted small">Nič ne čaka nate.</p>`}
+      </div>
+      <div style="display:flex;flex-direction:column;gap:10px">
+        <h3>Zadnji pogovori</h3>
+        ${feed.length ? feed.map(({ roomId, m }) => `
+          <button class="w-msg" data-world-node="room:${esc(roomId)}" type="button">
+            <span class="avatar" style="width:28px;height:28px;font-size:12px;background:var(--primary-soft);color:var(--primary-ink)">${esc(authorName(m).slice(0, 1).toUpperCase())}</span>
+            <span class="w-bubble">
+              <span style="display:flex;justify-content:space-between;gap:8px;font-size:12px"><span><b>${esc(authorName(m))}</b> <span class="muted">· ${esc(roomName(roomId))}</span></span><span class="muted">${esc(shortTime(m.created_at))}</span></span>
+              <span style="display:block">${esc(String(m.content || "").slice(0, 160))}</span>
+            </span>
+          </button>`).join("") : `<p class="muted small">V sobah še ni pogovorov.</p>`}
+      </div>`;
+  }
+
+  function renderAutomationInspector(automation) {
+    const list = automation.list();
+    const active = list.filter((x) => x.enabled).length;
+    const entry = (item) => {
+      if (automation.key === "auto:schedules") {
+        return `<div style="display:flex;flex-direction:column;gap:6px">
+          <p style="margin:0;white-space:pre-wrap">${esc(String(item.prompt || "").slice(0, 300))}</p>
+          ${rows([["Agent", agentName(item.agent_id)], ["Soba", roomName(item.room_id)], ["Ponavljanje", everyText(item.interval_seconds)], ["Največ na uro", item.max_runs_per_hour], ["Naslednji zagon", item.enabled ? shortTime(item.next_run_at) : "izklopljen"]])}
+          <button class="btn sm" data-toggle-sched="${esc(item.id)}" data-sched-next="${item.enabled ? "0" : "1"}" type="button" style="align-self:flex-start">${item.enabled ? "Izklopi urnik" : "Vklopi urnik"}</button>
+        </div>`;
+      }
+      const pairs = [];
+      if (item.mailbox) pairs.push(["Nabiralnik", `${item.mailbox} na ${item.host}`]);
+      if (item.agent_id) pairs.push(["Agent", agentName(item.agent_id)]);
+      if (item.room_id) pairs.push(["Soba", roomName(item.room_id)]);
+      pairs.push(["Stanje", item.enabled ? "vklopljen" : "izklopljen"]);
+      return `<div style="display:flex;flex-direction:column;gap:6px"><b>${esc(item.name || item.mailbox || String(item.id).slice(0, 8))}</b>${rows(pairs)}</div>`;
+    };
+    return `
+      <div><span class="muted small">Sprožilec</span><h2>${esc(automation.title)}</h2>
+        <span class="chip ${active ? "t-ok" : "t-mute"}">${list.length ? `${active} od ${list.length} vklopljenih` : "ni nastavljen"}</span></div>
+      <p>${esc(automation.what)}</p>
+      ${list.length ? list.map(entry).join("") : `<p class="muted small">Dokler ne dodaš pravila, ta sprožilec ne naredi ničesar. Vsi so privzeto izklopljeni.</p>`}
+      <button class="btn sm" data-nav="integrations" type="button" style="align-self:flex-start">Odpri integracije</button>
+      ${backToOverview}`;
+  }
+
+  function renderRoomInspector(room) {
+    const members = room.kind === "organization" ? state.agents.map((a) => a.id) : room.members || [];
+    return `
+      <div><span class="muted small">Soba</span><h2>${esc(roomName(room.id))}</h2><p class="muted small">${esc(members.map(agentName).join(", ") || "Brez članov")}</p></div>
+      <div style="display:flex;flex-direction:column;gap:10px">${roomMessageList((state.worldFeed || {})[room.id] || [])}</div>
+      ${canWriteRoom() ? `<form id="room-msg-form" style="display:flex;flex-direction:column;gap:8px">
+        <label class="small" for="room-msg-input">Sporočilo v sobo (kot ti)</label>
+        <textarea id="room-msg-input" class="input" rows="3" maxlength="8000"></textarea>
+        <button class="btn primary sm" type="submit" style="align-self:flex-end">${esc(tr("send"))}</button>
+        <p class="muted small">Agenti sporočilo preberejo ob svojem naslednjem opravilu; samo od sebe ne odgovorijo.</p>
+      </form>` : ""}
+      ${backToOverview}`;
+  }
+
+  function renderPolicyInspector() {
+    const policy = state.proactivePolicy;
+    return `
+      <div><span class="muted small">Samodejno sodelovanje</span><h2>${esc(state.orgName)}</h2>
+        <span class="chip ${policy && policy.enabled ? "t-ok" : "t-mute"}">${policy ? (policy.enabled ? "Vključeno" : "Izključeno") : "Neznano"}</span></div>
+      <p>Agenti se lahko v sobah sami odzivajo drug drugemu, vendar znotraj strogih mej. Privzeto je izključeno.</p>
+      ${policy ? rows([["Preverjanje", everyText(policy.interval_seconds)], ["Najmanjši preostali proračun", `${policy.min_budget_percent} %`], ["Največ obratov", policy.max_turns], ["Premor med odzivi", `${policy.cooldown_seconds} s`], ["Največ nalog na uro", policy.max_tasks_per_hour], ["Neznana kvota naročnine", policy.allow_unknown_subscription_quota ? "dovoljena" : "ni dovoljena"]]) : `<p class="muted small">Politiko lahko vidi le skrbnik.</p>`}
+      ${backToOverview}`;
+  }
+
   function viewWorld() {
-    const sel = state.selectedWorldNode || (state.agents[0] ? `agent:${state.agents[0].id}` : "org:main");
+    const sel = state.selectedWorldNode || "";
     const sandboxOk = state.runtimeCaps ? Boolean(state.runtimeCaps.sandbox_available) : false;
     const lmStatus = state.localModelsStatus;
     const lmModels = (lmStatus && Array.isArray(lmStatus.models)) ? lmStatus.models : [];
-    const runningLm = lmModels.filter((m) => m.running);
-    const activeScheds = state.scheduledTasks.filter((s) => s.enabled).length;
+    loadWorldData();
+    const layout = worldLayout();
+    const W = WORLD;
 
-    const automations = [
-      { key: "auto:schedules", title: "Urniki & Rutine", sub: `${activeScheds}/${state.scheduledTasks.length} aktivnih`, active: activeScheds > 0, icon: "bolt" },
-      { key: "auto:webhooks", title: "Webhooki", sub: `${state.webhooks.length} pravil`, active: state.webhooks.some((w) => w.enabled), icon: "link" },
-      { key: "auto:mail", title: "E-pošta / IMAP", sub: `${state.mailRules.length} pravil`, active: state.mailRules.some((m) => m.enabled), icon: "send" },
-      { key: "auto:telegram", title: "Telegram", sub: `${state.telegramChannels.length} kanalov`, active: state.telegramChannels.some((c) => c.enabled), icon: "chat" },
-      { key: "auto:bridges", title: "Mostovi", sub: `${state.bridges.length} povezav`, active: state.bridges.some((b) => b.enabled), icon: "net" }
-    ];
-
-    const machines = [
-      { key: "mach:host", title: "Primarni strežnik", sub: `${state.node.label || state.orgName} · SQLite WAL`, tone: "t-ok", status: "teče" },
-      { key: "mach:sandbox", title: "Sandbox izolacija", sub: sandboxOk ? "Izoliran sandbox aktiven (k3s / Linux)" : "Lokalni način brez izolacije", tone: sandboxOk ? "t-ok" : "t-warn", status: sandboxOk ? "aktiven" : "omejen" },
-      { key: "mach:vram", title: "Lokalni modeli (VRAM)", sub: runningLm.length ? runningLm.map((m) => m.display_name).join(", ") : (lmStatus && lmStatus.reachable ? "pripravljen · auto-izklop 5m" : "Docker overlay izklopljen"), tone: runningLm.length ? "t-ok" : (lmStatus && lmStatus.reachable ? "t-info" : "t-mute"), status: runningLm.length ? "v VRAM" : (lmStatus && lmStatus.reachable ? "spi" : "izklopljen") },
-      ...state.remoteNodes.map((n) => ({
-        key: `node:${n.id}`,
-        title: n.label || "Mašina",
-        sub: `Oddaljeno namizje · ${String(n.id).slice(0, 8)}`,
-        tone: n.state === "approved" ? "t-ok" : "t-mute",
-        status: n.state || "approved"
-      }))
-    ];
-
-    // Build Inspector content for selected item
     let inspectorHtml = "";
     if (sel.startsWith("agent:")) {
       const aid = sel.slice(6);
@@ -1996,35 +2316,22 @@ try {
       }
     } else if (sel === "org:main") {
       inspectorHtml = `
-        <div><span class="eyebrow">Organizacija</span><h2>${esc(state.orgName)}</h2></div>
-        <div class="kv"><span class="muted">Vozlišče</span><span class="mono">${esc(state.node.label || "primarni")}</span></div>
-        <div class="kv"><span class="muted">Agenti</span><b>${state.agents.length}</b></div>
-        <div class="kv"><span class="muted">Oddelki / mape</span><b>${state.departments.length}</b></div>
-        <div class="kv"><span class="muted">Sobe</span><b>${state.rooms.length}</b></div>
-        <p class="muted small">${esc(state.charter.purpose || "Namen organizacije še ni nastavljen.")}</p>
-        <button class="btn primary sm" data-nav="rooms" type="button">Uredi listino & sobe</button>
-      `;
+        <div><span class="muted small">Organizacija</span><h2>${esc(state.orgName)}</h2></div>
+        <div><h3>Namen</h3><p>${esc(state.charter.purpose || "Ni nastavljen.")}</p></div>
+        <div><h3>Skupna navodila</h3><p style="white-space:pre-wrap">${esc(state.charter.instructions || "Ni nastavljenih.")}</p><p class="muted small">Agenti jih dobijo kot podatke. Ne spreminjajo pravil strežnika.</p></div>
+        <div><h3>Agenti (${state.agents.length})</h3><div style="display:flex;gap:8px;flex-wrap:wrap">${state.agents.map((a) => `<button class="btn sm" data-world-node="agent:${esc(a.id)}" type="button">${esc(a.name)}</button>`).join("")}</div></div>
+        ${rows([["Strežnik", state.node.label || "primarni"], ["Oddelki", state.departments.length], ["Sobe", state.rooms.length]])}
+        <button class="btn primary sm" data-nav="rooms" type="button" style="align-self:flex-start">Uredi listino in sobe</button>
+        ${backToOverview}`;
     } else if (sel.startsWith("auto:")) {
-      const kind = sel.slice(5);
-      if (kind === "schedules") {
-        inspectorHtml = `
-          <div><span class="eyebrow">Avtomatizacije</span><h2>Urniki & Rutine</h2></div>
-          <p class="muted small">Ponavljajoče se naloge agentov (privzeto izklopljene).</p>
-          ${state.scheduledTasks.length ? state.scheduledTasks.map((s) => `
-            <div class="kv">
-              <div><b>${esc(s.title || s.id)}</b><div class="muted small">vsakih ${esc(s.interval_seconds)} s</div></div>
-              <button class="btn sm" data-toggle-sched="${esc(s.id)}" data-sched-next="${s.enabled ? "0" : "1"}" type="button">${s.enabled ? "Izklopi" : "Vklopi"}</button>
-            </div>
-          `).join("") : `<p class="muted small">Trenutno ni nastavljenih urnikov.</p>`}
-        `;
-      } else {
-        inspectorHtml = `
-          <div><span class="eyebrow">Vstopna točka</span><h2>${esc(kind.toUpperCase())}</h2></div>
-          <p class="muted small">Vsi zunanji sprožilci so privzeto izklopljeni in varovani z overitvijo.</p>
-          <button class="btn primary sm" data-nav="integrations" type="button">Odpri Integracije</button>
-        `;
-      }
-    } else if (sel.startsWith("mach:")) {
+      const automation = AUTOMATIONS.find((a) => a.key === sel);
+      if (automation) inspectorHtml = renderAutomationInspector(automation);
+    } else if (sel.startsWith("room:")) {
+      const room = state.rooms.find((r) => r.id === sel.slice(5));
+      if (room) inspectorHtml = renderRoomInspector(room);
+    } else if (sel === "policy") {
+      inspectorHtml = renderPolicyInspector();
+        } else if (sel.startsWith("mach:")) {
       const mk = sel.slice(5);
       if (mk === "vram") {
         inspectorHtml = `
@@ -2062,176 +2369,115 @@ try {
         `;
       }
     }
-
-    const runningTask = state.tasks.find((t) => t.state === "running");
-    const lastRoomMsg = state.roomMessages.length ? state.roomMessages[state.roomMessages.length - 1] : null;
-    const isBotsTalking = Boolean(runningTask || lastRoomMsg);
-    const liveTalkTitle = lastRoomMsg
-      ? `${lastRoomMsg.sender_kind || "Agent"} · soba`
-      : (runningTask ? `${runningTask.agent} (${runningTask.model})` : "");
-    const liveTalkText = lastRoomMsg
-      ? String(lastRoomMsg.content || "").slice(0, 140)
-      : (runningTask ? `Obdeluje nalogo: ${runningTask.title}` : "");
-
-    const deskLabelForAgent = (ag, deptId) => {
-      const nodeId = state.deskAssignments[`agent:${ag.id}`] || (deptId ? state.deskAssignments[`dept:${deptId}`] : null);
-      if (!nodeId) return null;
-      const nd = state.remoteNodes.find((n) => n.id === nodeId);
-      return nd ? nd.label : null;
-    };
-    const assignedAgentIds = new Set();
-    for (const d of state.departments) {
-      if (Array.isArray(d.agents)) d.agents.forEach((id) => assignedAgentIds.add(id));
+    if (inspectorHtml && (sel.startsWith("agent:") || sel.startsWith("dept:") || sel.startsWith("node:") || sel.startsWith("mach:"))) {
+      if (sel.startsWith("agent:")) {
+        const id = sel.slice(6);
+        const triggers = AUTOMATIONS.flatMap((a) => a.list().filter((x) => x.agent_id === id).map((x) => ({ a, x })));
+        inspectorHtml += `<div style="display:flex;flex-direction:column;gap:6px"><h3>Kaj ga lahko sproži</h3>
+          ${triggers.length ? triggers.map(({ a, x }) => `<button class="w-alert" data-world-node="${a.key}" type="button">${svgIcon(a.icon, 16)}<span><b style="display:block">${esc(a.title)}</b><span class="muted small">${esc(x.enabled ? "vklopljen" : "izklopljen")} · soba ${esc(roomName(x.room_id))}</span></span></button>`).join("") : `<p class="muted small">Samo tvoja sporočila in naloge.</p>`}</div>`;
+      }
+      inspectorHtml += backToOverview;
     }
-    const standaloneAgents = state.agents.filter((a) => !assignedAgentIds.has(a.id));
 
-    const renderAgentNode = (a, deptId, idx) => {
-      const deskName = deskLabelForAgent(a, deptId);
-      return `
-        <button class="wcard ${sel === `agent:${a.id}` ? "sel" : ""}" data-world-node="agent:${esc(a.id)}" type="button" style="flex-direction:column;align-items:stretch;gap:8px;padding:13px 14px">
-          <div style="display:flex;align-items:center;gap:10px">
-            <span style="position:relative;display:inline-flex">
-              ${isBotsTalking ? `<span class="halo" style="border-color:${esc(a.color)}"></span>` : ""}
-              <span class="avatar" style="background:${esc(a.color)};color:#fff;width:38px;height:38px;font-size:15px">${esc(a.name.slice(0, 1))}</span>
-            </span>
-            <span style="min-width:0;flex:1">
-              <span style="display:block;font-weight:700;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(a.name)}</span>
-              <span class="muted small" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(a.model)}</span>
-            </span>
-            <span class="live-dot ${a.status === "ready" || a.status === "active" ? "ok" : ""}" style="${isBotsTalking ? "" : "animation:none"}"></span>
-          </div>
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap">
-            ${deskName ? `<span class="desk-pill ${idx % 2 === 0 ? "blue" : "green"}">🖥 ${esc(deskName)}</span>` : `<span class="chip t-mute" style="font-size:11px">brez namizja</span>`}
-            <span class="small muted num">${a.tps ? `${a.tps} tok/s` : esc(fmtProfileStatus(a.status).label)}</span>
-          </div>
-        </button>
-      `;
-    };
+    const busy = new Set(state.tasks.filter((t) => t.state === "running").map((t) => t.agentId));
+    const line = (x1, y1, x2, y2, cls, live, id) => `<path id="${id}" class="${cls}" d="M ${x1} ${y1} C ${x1} ${(y1 + y2) / 2}, ${x2} ${(y1 + y2) / 2}, ${x2} ${y2}"/>${live && !state.noAnim ? `<circle r="4.5" class="comm-pkt"><animateMotion dur="2.2s" repeatCount="indefinite"><mpath href="#${id}"/></animateMotion></circle>` : ""}`;
+    const roomLines = layout.chips.flatMap((chip, i) => chip.members.map((b, j) => line(chip.x, chip.y + 14, b.x + W.cardW / 2, b.y, sel === `room:${chip.room.id}` || sel === `agent:${b.agent.id}` ? "w-line sel" : "w-line", busy.has(b.agent.id), `w-room-${i}-${j}`))).join("");
+    const bridgeLines = layout.bridges.map((b, i) => line(layout.org.x + layout.org.w, b.y + 36, b.x, b.y + 36, "w-line bridge", false, `w-bridge-${i}`)).join("");
+    const entryLines = layout.entries.flatMap((e, i) => e.automation.list().filter((x) => x.enabled && x.agent_id).map((x, j) => {
+      const bot = layout.bots.find((b) => b.agent.id === x.agent_id);
+      return bot ? line(e.x + W.cardW / 2, e.y, bot.x + W.cardW / 2, bot.y + W.cardH, "w-line trigger", false, `w-entry-${i}-${j}`) : "";
+    })).join("");
+    const orgRoom = state.rooms.find((r) => r.kind === "organization");
+    const policy = state.proactivePolicy;
+    const at = (x, y, w, h) => `left:${x}px;top:${y}px;${w ? `width:${w}px;` : ""}${h ? `height:${h}px;` : ""}`;
+    const chipButton = (node, style, icon, label, extra = "") => `<button class="w-chip ${sel === node ? "sel" : ""}" data-world-node="${esc(node)}" type="button" style="${style}">${svgIcon(icon, 14)}<span>${esc(label)}</span>${extra}</button>`;
+    const count = (id) => { const n = ((state.worldFeed || {})[id] || []).length; return n ? `<span class="chip t-info" style="padding:0 7px">${n}</span>` : ""; };
+    const latest = Object.entries(state.worldFeed || {}).flatMap(([roomId, ms]) => ms.map((m) => ({ roomId, m }))).sort((a, b) => (b.m.created_at || 0) - (a.m.created_at || 0))[0];
+    const running = state.tasks.find((t) => t.state === "running");
 
     return `
       <div class="world-layout">
         <div class="world-main">
           <div class="world-toolbar">
-            <div style="margin-right:auto">
-              <h1 style="font-size:20px">${esc(tr("worldTitle"))}</h1>
-              <p class="muted small">Oddelki, samostojni agenti z dodeljenimi sandbox namizji in živa komunikacija</p>
-            </div>
-            <button id="btn-new-dept" class="btn primary sm" type="button">${svgIcon("plus", 15)} Oddelek</button>
+            <div style="margin-right:auto"><h1 style="font-size:20px">${esc(tr("worldTitle"))}</h1><p class="muted small">Organizacije, njihovi agenti in pogovori med njimi. Klikni karkoli za podrobnosti.</p></div>
             <button id="btn-new-agent" class="btn sm" type="button">${svgIcon("plus", 15)} Agent</button>
-            <button class="btn sm" data-nav="machines" type="button">Namizja & Dostop</button>
+            <button id="btn-new-dept" class="btn sm" type="button">${svgIcon("plus", 15)} Oddelek</button>
+            <button id="btn-new-room" class="btn sm" type="button">${svgIcon("plus", 15)} Skupinska soba</button>
+            <button class="btn sm" data-nav="integrations" type="button">${svgIcon("link", 15)} Poveži organizaciji</button>
+            <label class="w-toggle"><input type="checkbox" id="chk-world-desks" data-world-desks ${state.worldDesks ? "checked" : ""}> Namizja</label>
           </div>
-
           <div id="world-viewport" class="world-viewport">
-            ${isBotsTalking ? `
-              <div class="world-live-banner rise" aria-live="polite">
-                <span class="live-dot ok"></span>
-                <div style="min-width:0;flex:1">
-                  <div style="font-size:12px;font-weight:700">${esc(liveTalkTitle)}</div>
-                  <div class="muted small" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(liveTalkText)}</div>
-                </div>
-                <span class="chip t-ok">V živo</span>
+            ${running || latest ? `<div class="world-live-banner" aria-live="polite">
+              <span class="live-dot ${running ? "ok" : ""}"></span>
+              <div style="min-width:0;flex:1">
+                <div style="font-size:12px;font-weight:700">${esc(running ? running.agent : `${authorName(latest.m)} · ${roomName(latest.roomId)}`)}</div>
+                <div class="muted small" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(running ? "Obdeluje nalogo" : String(latest.m.content || "").slice(0, 120))}</div>
               </div>
-            ` : ""}
-
-            <div id="world-pan-layer" class="world-pan-layer" style="transform:translate(${state.worldPanX}px,${state.worldPanY}px) scale(${state.worldZoom})">
-            <div class="world-tier rise">
-              <div class="org-box ${sel === "org:main" ? "sel" : ""}">
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
-                  <button class="btn ghost sm" data-world-node="org:main" type="button" style="padding:4px 8px;gap:8px">
-                    <span class="org-dot"></span>
-                    <span style="font-size:16px;font-weight:700">${esc(state.orgName)}</span>
-                    <span class="chip t-info">${state.departments.length} oddelkov</span>
-                    <span class="chip t-mute">${state.agents.length} agentov</span>
-                  </button>
-                  <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
-                    <span class="chip t-mute">Sobe urejajo agenti samodejno (${state.rooms.length})</span>
-                    ${state.rooms.slice(0, 4).map((r) => `<button class="chip t-info" data-nav="rooms" type="button" style="border:0">💬 ${esc(r.name)} ⇄</button>`).join("")}
-                  </div>
-                </div>
-
-                ${state.departments.length ? `
-                  <div class="world-row" style="align-items:start">
-                    ${state.departments.map((d, dIdx) => {
-                      const members = Array.isArray(d.agents) ? d.agents : [];
-                      const deptAgents = state.agents.filter((a) => members.includes(a.id));
-                      const deptDeskId = state.deskAssignments[`dept:${d.id}`];
-                      const deptDesk = deptDeskId ? state.remoteNodes.find((n) => n.id === deptDeskId) : null;
-                      return `
-                        <div class="dept-folder ${sel === `dept:${d.id}` ? "sel" : ""}">
-                          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
-                            <button class="btn ghost sm" data-world-node="dept:${esc(d.id)}" type="button" style="justify-content:flex-start;padding:2px 6px;min-height:30px">
-                              <span style="color:#2745B8;font-weight:700">📁 ${esc(d.name)}</span>
-                              <span class="muted small">${members.length}</span>
-                            </button>
-                            ${deptDesk ? `<span class="desk-pill amber">🖥 ${esc(deptDesk.label)}</span>` : ""}
-                          </div>
-                          <div style="display:flex;flex-direction:column;gap:10px">
-                            ${deptAgents.length ? deptAgents.map((a, idx) => renderAgentNode(a, d.id, dIdx + idx)).join("") : `<span class="muted small" style="padding:4px">Klikni oddelek za dodelitev agentov</span>`}
-                          </div>
-                        </div>
-                      `;
-                    }).join("")}
-                  </div>
-                ` : ""}
-
-                ${state.agents.length > 1 ? `
-                  <svg class="comm-svg" viewBox="0 0 600 36" aria-hidden="true">
-                    <path id="comm-p1" d="M 80 28 Q 300 2 520 28" fill="none" stroke="${isBotsTalking ? "#3D63DD" : "#B5BCCB"}" stroke-width="2" ${isBotsTalking ? 'class="flow-line"' : ""}/>
-                    ${isBotsTalking ? `<circle r="4.5" class="comm-pkt"><animateMotion dur="2.2s" repeatCount="indefinite"><mpath href="#comm-p1"/></animateMotion></circle>` : ""}
-                  </svg>
-                ` : ""}
-
-                ${standaloneAgents.length ? `
-                  <div>
-                    <div class="eyebrow" style="margin-bottom:8px">${state.departments.length ? "Ostali agenti" : "Agenti"}</div>
-                    <div class="world-row">
-                      ${standaloneAgents.map((a, idx) => renderAgentNode(a, null, idx)).join("")}
-                    </div>
-                  </div>
-                ` : ""}
+              <span class="chip ${running ? "t-ok" : "t-mute"}">${running ? "V živo" : "Zadnje"}</span>
+            </div>` : ""}
+            <div id="world-pan-layer" class="world-pan-layer" data-width="${layout.width}" data-height="${layout.height}" style="width:${layout.width}px;height:${layout.height}px;transform:translate(${state.worldPanX}px,${state.worldPanY}px) scale(${state.worldZoom})">
+              <div class="w-org ${sel === "org:main" ? "sel" : ""}" style="${at(layout.org.x, layout.org.y, layout.org.w, layout.org.h)}"></div>
+              ${layout.folders.map((f) => `<div class="w-folder" style="${at(f.x, f.y, f.w, f.h)}"></div>
+                <button class="w-folder-name" ${f.id ? `data-world-node="dept:${esc(f.id)}"` : "disabled"} type="button" style="${at(f.x + 10, f.y + 4)}">${esc(f.name)} <span class="muted">${f.bots.length}</span></button>`).join("")}
+              <svg class="w-lines" width="${layout.width}" height="${layout.height}" aria-hidden="true">${roomLines}${bridgeLines}${entryLines}</svg>
+              <button class="w-org-name" data-world-node="org:main" type="button" style="${at(layout.org.x + 10, layout.org.y + 8)}"><span class="org-dot"></span><span><b>${esc(state.orgName)}</b><span class="muted small" style="display:block">${state.agents.length} agentov · ${state.departments.length} oddelkov</span></span></button>
+              <div class="w-org-chips" style="left:${layout.org.x + 250}px;top:${layout.org.y + 16}px;width:${layout.org.w - 262}px">
+                ${orgRoom ? chipButton(`room:${orgRoom.id}`, "", "chat", "Soba organizacije", count(orgRoom.id)) : ""}
+                ${chipButton("policy", "", "net", `Zanka: ${policy ? (policy.enabled ? "vključena" : "izključena") : "—"}`)}
+                ${chipButton("mach:vram", "", "cpu", "Lokalni modeli")}
               </div>
+              ${layout.chips.map((c) => chipButton(`room:${c.room.id}`, `${at(c.x, c.y)}position:absolute;transform:translateX(-50%)`, "chat", c.room.name, count(c.room.id))).join("")}
+              ${layout.bots.map(({ agent, deptId, x, y }) => {
+                const health = agentHealth(agent);
+                const desk = state.worldDesks ? deskForAgent(agent.id, deptId) : "";
+                return `<button class="w-bot ${sel === `agent:${agent.id}` ? "sel" : ""} ${busy.has(agent.id) ? "busy" : ""}" data-world-node="agent:${esc(agent.id)}" type="button" style="${at(x, y, W.cardW, W.cardH)}" aria-label="${esc(`Agent ${agent.name}, ${health.label}`)}" title="${esc(health.label)}">
+                  <span class="avatar" style="background:${esc(agent.color)};color:#fff;width:34px;height:34px;font-size:14px">${esc(agent.name.slice(0, 1).toUpperCase())}</span>
+                  <span style="min-width:0;flex:1"><span class="w-clip" style="font-weight:600">${esc(agent.name)}</span><span class="w-clip muted" style="font-size:12px">${esc(agent.description || agent.model)}</span></span>
+                  <span class="w-health ${health.tone}">${svgIcon(health.icon, 14)}</span>
+                  ${desk ? `<span class="w-desk">${esc(desk)}</span>` : ""}
+                </button>`;
+              }).join("")}
+              <h3 style="position:absolute;${at(layout.org.x, layout.entries[0].y - 28)}">Vstopne točke</h3>
+              ${layout.entries.map(({ automation, x, y }) => {
+                const list = automation.list();
+                const active = list.filter((i) => i.enabled).length;
+                return `<button class="w-node ${active ? "active" : "idle"} ${sel === automation.key ? "sel" : ""}" data-world-node="${automation.key}" type="button" style="${at(x, y, W.cardW, W.cardH)}">
+                  <span class="avatar" style="background:#fff;border:1px solid var(--border);color:#3B4350;width:32px;height:32px">${svgIcon(automation.icon, 16)}</span>
+                  <span style="min-width:0;flex:1"><span class="w-clip" style="font-weight:600">${esc(automation.title)}</span><span class="w-clip muted" style="font-size:12px">${list.length ? `${active} od ${list.length} vklopljenih` : "ni nastavljen"}</span></span>
+                </button>`;
+              }).join("")}
+              ${layout.bridges.map(({ bridge, x, y }) => `<button class="w-node ${bridge.enabled ? "active" : "idle"}" data-nav="integrations" type="button" style="${at(x, y, W.cardW, 72)}">
+                  <span style="min-width:0;flex:1"><span class="w-clip" style="font-weight:600">Organizacija ${esc(String(bridge.destination_organization_id).slice(0, 8))}</span><span class="w-clip muted" style="font-size:12px">Most ${bridge.enabled ? "aktiven" : "izklopljen"}</span></span>
+                </button>`).join("")}
             </div>
-
-            <!-- VSTOPNE TOČKE (AUTOMATIONS & TRIGGERS) -->
-            <div class="world-tier rise" style="animation-delay:.06s">
-              <div class="world-tier-head">
-                <span class="eyebrow">Vstopne točke & Avtomatizacije</span>
-                <span class="muted small">${activeScheds} aktivnih rutin</span>
-              </div>
-              <div class="world-row">
-                ${automations.map((au) => `
-                  <button class="wcard vstop-card ${au.active ? "active" : ""} ${sel === au.key ? "sel" : ""}" data-world-node="${esc(au.key)}" type="button">
-                    <span class="avatar" style="background:#fff;border:1px solid var(--border);color:#3B4350">${svgIcon(au.icon, 16)}</span>
-                    <span style="min-width:0;flex:1">
-                      <span style="display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(au.title)}</span>
-                      <span class="muted small" style="display:block">${esc(au.sub)}</span>
-                    </span>
-                  </button>
-                `).join("")}
-              </div>
-            </div>
-            </div>
-
             <div class="world-zoom-bar">
               <button class="btn ghost sm" data-world-zoom="-0.15" type="button" aria-label="Pomanjšaj">−</button>
               <span class="num small" style="min-width:44px;text-align:center;font-weight:700">${Math.round(state.worldZoom * 100)}%</span>
               <button class="btn ghost sm" data-world-zoom="0.15" type="button" aria-label="Povečaj">+</button>
               <button class="btn ghost sm" data-world-zoom="reset" type="button">Prilagodi</button>
             </div>
-
             <div class="world-legend">
-              <div style="display:flex;align-items:center;gap:8px"><span style="width:22px;border-top:2px solid #9AA5BC"></span>Soba (pogovor agentov)</div>
-              <div style="display:flex;align-items:center;gap:8px"><span style="width:22px;border-top:2px dashed #6B7487"></span>Most med organizacijama</div>
-              <div style="display:flex;align-items:center;gap:8px"><span style="width:8px;height:8px;border-radius:50%;background:var(--primary)"></span>Paketi potujejo samo med aktivnim pogovorom</div>
+              <div class="w-key"><span style="border-top:2px solid #B5BCCB"></span>Soba (pogovor agentov)</div>
+              <div class="w-key"><span style="border-top:3px dashed #6B7487"></span>Most med organizacijama</div>
+              <div class="w-key"><span style="border-top:2px dotted #3D63DD"></span>Vklopljen sprožilec</div>
+              <div class="muted">Premik pogleda ne spremeni strežnika.</div>
             </div>
           </div>
         </div>
-
-        <aside class="world-inspector" aria-label="Inspektor izbire">
-          ${inspectorHtml || `<p class="muted">Klikni na katerikoli oddelek, agenta ali avtomatizacijo za podrobnosti.</p>`}
-        </aside>
+        <aside class="world-inspector" aria-label="Podrobnosti izbire">${inspectorHtml || renderOverviewInspector()}</aside>
       </div>
     `;
+  }
+
+  function fitWorld() {
+    const viewport = document.getElementById("world-viewport");
+    const layer = document.getElementById("world-pan-layer");
+    if (!viewport || !layer || !viewport.clientWidth) return false;
+    const fit = Math.min(viewport.clientWidth / Number(layer.dataset.width), viewport.clientHeight / Number(layer.dataset.height), 1);
+    state.worldZoom = Math.max(0.55, Number(fit.toFixed(2)));
+    state.worldPanX = 0;
+    state.worldPanY = 0;
+    return true;
   }
 
   // 4. TASKS
@@ -2555,47 +2801,23 @@ try {
 
         <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px">
           <div>
-            <h2>5h in Tedenska poraba ponudnikov (Claude Code · Codex · Google)</h2>
-            <p class="muted small">Realni zabeleženi žetoni v 5-urnem in 7-dnevnem drsečem oknu. Odstotki se prikažejo samo, ko je nastavljen proračun ali poročana kvota ponudnika.</p>
+            <h2>Limiti naročnin</h2>
+            <p class="muted small">Odstotke sporoči odjemalec posameznega profila (Claude Code, Codex). Botbook jih ne ocenjuje iz žetonov.</p>
           </div>
-          <div class="model-grid">
-            ${Object.values(m.providers).map((p) => `
-              <div class="card" style="padding:14px;display:flex;flex-direction:column;gap:8px">
-                <div style="display:flex;justify-content:space-between;align-items:center">
-                  <h3>${esc(p.label)}</h3>
-                  <span class="chip t-info">${p.pct5h != null ? `5h: ${p.pct5h}%` : `5h: ${fmtNum(p.h5)} tok`} · ${p.pct7d != null ? `7d: ${p.pct7d}%` : `7d: ${fmtNum(p.d7)} tok`}</span>
-                </div>
-                <div class="small muted">5h okno: <b class="num">${fmtNum(p.h5)}</b> žetonov</div>
-                <div class="bar-track"><div class="bar-fill ok" style="width:${p.pct5h != null ? Math.max(2, p.pct5h) : (p.h5 > 0 ? 15 : 0)}%"></div></div>
-                <div class="small muted">7-dnevno okno: <b class="num">${fmtNum(p.d7)}</b> žetonov</div>
-                <div class="bar-track"><div class="bar-fill" style="width:${p.pct7d != null ? Math.max(2, p.pct7d) : (p.d7 > 0 ? 15 : 0)}%"></div></div>
-              </div>
-            `).join("")}
-          </div>
+          <div class="model-grid">${renderLimitCards()}</div>
         </section>
 
-        <div class="two-col">
-          <section class="card rise" style="padding:18px;display:flex;flex-direction:column;gap:10px">
-            <div style="display:flex;justify-content:space-between;align-items:center">
-              <div><span class="eyebrow">5-urna poraba organizacije</span><h2>${fmtNum(m.tokens5h)} žetonov</h2></div>
-              <span class="chip t-info">5h okno</span>
-            </div>
-            <p class="muted small">Vsota realnih zabeleženih vhodnih in izhodnih žetonov v zadnjih 5 urah.</p>
-          </section>
-
-          <section class="card rise" style="padding:18px;display:flex;flex-direction:column;gap:10px">
-            <div style="display:flex;justify-content:space-between;align-items:center">
-              <div><span class="eyebrow">Tedenski proračun organizacije</span><h2>${fmtNum(m.tokens7d)}${m.orgWeeklyLimit ? ` / ${fmtNum(m.orgWeeklyLimit)}` : ""} žetonov</h2></div>
-              <span class="chip ${pct7d != null && pct7d >= 85 ? "t-bad" : "t-ok"}">${pct7d != null ? `${pct7d}%` : "brez limita"}</span>
-            </div>
-            ${pct7d != null ? `<div class="bar-track"><div class="bar-fill ${pct7d >= 85 ? "warn" : ""}" style="width:${Math.max(2, pct7d)}%"></div></div>` : ""}
-            <form id="limits-form" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:4px">
-              <label class="small muted" for="inp-lim-7d">7-dnevni limit:</label>
+        <details class="card" style="padding:14px 18px">
+          <summary>Lastni tedenski proračun v žetonih (neobvezno)</summary>
+          <div style="display:flex;flex-direction:column;gap:8px;margin-top:10px">
+            <span class="muted small">Zabeleženo v 7 dneh: <b class="num">${fmtNum(m.tokens7d)}</b>${m.orgWeeklyLimit ? ` od ${fmtNum(m.orgWeeklyLimit)} (${pct7d} %)` : ""} žetonov.</span>
+            <form id="limits-form" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+              <label class="small muted" for="inp-lim-7d">7-dnevni proračun:</label>
               <input id="inp-lim-7d" type="number" min="0" step="100000" class="input num" style="width:160px;min-height:36px;padding:4px 8px" value="${esc(m.orgWeeklyLimit ?? "")}" placeholder="neomejeno">
               <button class="btn sm primary" type="submit">Shrani na strežnik</button>
             </form>
-          </section>
-        </div>
+          </div>
+        </details>
 
         <div class="kpi-grid">
           <div class="card kpi-card"><span class="eyebrow">${esc(tr("kpiTpm"))}</span><span class="kpi-value" style="color:var(--primary)">${fmtNum(m.tpm)}</span><span class="kpi-sub">tokens / min</span></div>
@@ -2775,7 +2997,7 @@ try {
                 ${state.rooms.map((r) => `<button class="btn sm ${r.id === state.activeRoomId ? "primary" : ""}" data-select-room="${esc(r.id)}" type="button">${esc(r.name)}</button>`).join("")}
               </div>
               <div style="max-height:220px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:8px 0">
-                ${state.roomMessages.length ? state.roomMessages.map((rm) => `<div style="padding:8px 10px;background:var(--surface-soft);border-radius:10px"><div class="small muted">${esc(rm.sender_kind || "user")}</div><div>${esc(rm.content || "")}</div></div>`).join("") : `<p class="muted small">Ni sporočil v tej sobi.</p>`}
+                ${state.roomMessages.length ? state.roomMessages.map((rm) => `<div style="padding:8px 10px;background:var(--surface-soft);border-radius:10px"><div class="small muted">${esc(authorName(rm))}</div><div>${esc(rm.content || "")}</div></div>`).join("") : `<p class="muted small">Ni sporočil v tej sobi.</p>`}
               </div>
               ${renderRoomQuestions()}
               <form id="room-msg-form" style="display:flex;gap:8px">
@@ -3435,9 +3657,11 @@ try {
         if (!box) { stopCliLoginPoll(); return; }
         if (conn.state === "completed") {
           stopCliLoginPoll();
+          delete state.limits[profileId];
+          delete state.limitsAsked[profileId];
           box.innerHTML = `
             <div class="chip t-ok" style="padding:10px 14px;font-size:14px">✓ Uspešno prijavljeno v ${esc(prof.name)}!</div>
-            <p class="muted small">Prijavni žeton je varno shranjen v izolirani mapi profila pod <code>/data</code>.</p>
+            <p class="muted small">Prijava je shranjena v izolirani mapi profila pod <code>/data</code>.</p>
             <div class="modal-foot" style="padding:10px 0 0;border-top:0">
               <button class="btn primary" data-close-modal type="button">Končaj</button>
             </div>
@@ -3508,8 +3732,9 @@ try {
               ` : ""}
             </div>
             <form id="cli-code-form" data-profile-id="${esc(profileId)}" data-conn-id="${esc(conn.id)}" style="display:flex;flex-direction:column;gap:8px">
-              <label class="eyebrow" for="cli-auth-code">${prof.kind === "codex_cli" ? "Ali pa prilepi OpenAI API ključ (sk-...) za takojšnjo povezavo" : "2. korak (če ponudnik prikaže kodo po prijavi)"}</label>
+              <label class="eyebrow" for="cli-auth-code">${prof.kind === "codex_cli" ? "Ali pa prilepi OpenAI API ključ (sk-...) za takojšnjo povezavo" : "2. korak: prilepi kodo, ki jo pokaže prijavna stran"}</label>
               <input id="cli-auth-code" class="input mono" type="password" placeholder="${prof.kind === "codex_cli" ? "sk-proj-..." : "Prilepi potrditveno kodo sem..."}" autocomplete="off">
+              ${prof.kind === "claude_cli" ? `<p class="muted small" style="margin:0">Ta prijava se sama obnavlja in sporoča limite. V isto polje lahko prilepiš tudi žeton <code>sk-ant-oat…</code> iz <code>claude setup-token</code>, vendar z njim limitov ni.</p>` : ""}
               <div style="display:flex;gap:8px;justify-content:flex-end">
                 <button class="btn sm" data-cli-cancel="${esc(profileId)}:${esc(conn.id)}" type="button">Prekliči</button>
                 <button class="btn primary sm" type="submit">Shrani / Pošlji</button>
@@ -3771,6 +3996,10 @@ try {
     else if (state.view === "agent_dashboard") main.innerHTML = viewAgentDashboard();
     else if (state.view === "security") main.innerHTML = viewSecurity();
     else main.innerHTML = viewOverview();
+    if (state.view === "world" && !state.worldFitted && fitWorld()) {
+      state.worldFitted = true;
+      main.innerHTML = viewWorld();
+    }
     restoreViewState(main, savedView);
     if (state.view === "chat" || state.view === "main_chat") {
       const input = document.getElementById("chat-input");
@@ -3891,12 +4120,21 @@ try {
       render();
       return;
     }
+    const limitsBtn = e.target.closest("[data-limits-refresh]");
+    if (limitsBtn) { await refreshLimits(limitsBtn.getAttribute("data-limits-refresh")); return; }
+    const desksToggle = e.target.closest("[data-world-desks]");
+    if (desksToggle) { state.worldDesks = Boolean(desksToggle.checked); render(); return; }
     const worldNode = e.target.closest("[data-world-node]");
-    if (worldNode) { state.selectedWorldNode = worldNode.getAttribute("data-world-node"); render(); return; }
+    if (worldNode) {
+      state.selectedWorldNode = worldNode.getAttribute("data-world-node");
+      if (state.selectedWorldNode.startsWith("room:")) state.activeRoomId = state.selectedWorldNode.slice(5);
+      render();
+      return;
+    }
     const zoomBtn = e.target.closest("[data-world-zoom]");
     if (zoomBtn) {
       const v = zoomBtn.getAttribute("data-world-zoom");
-      if (v === "reset") { state.worldZoom = 1; state.worldPanX = 0; state.worldPanY = 0; }
+      if (v === "reset") { fitWorld(); }
       else { state.worldZoom = Math.min(1.6, Math.max(0.55, Number((state.worldZoom + Number(v)).toFixed(2)))); }
       render();
       return;
@@ -4741,6 +4979,7 @@ try {
       try {
         const res = await apiFetch(`/v1/orgs/${state.orgId}/departments`, {
           method: "POST",
+          headers: { "Idempotency-Key": `ui-dept-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` },
           body: { name, description }
         });
         if (res.data && res.data.id) {
@@ -5073,6 +5312,7 @@ try {
           headers: { "Idempotency-Key": `ui-rm-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` },
           body: { content }
         });
+        state.worldLoadedAt = 0;
         showToast("Sporočilo objavljeno"); await refreshFromApi();
       } catch (err) { showToast(err.message); }
       return;

@@ -327,3 +327,8 @@ Final startup/gate verification: `sh scripts/gate-f1.sh` exited0 after168 Rust t
 - [x] Host GPU reported as gfx803: pre-gfx900 AMD cards now start the default Ollama image with Vulkan (per Ollama docs/docker.mdx). GPU offload on the host: COULD NOT TEST until updated.
 - [x] Crash loop found on the host: Claude cache tokens exceeded `input_tokens`, `record_task_tokens` rejected them and the error stopped the daemon, which then re-ran the task after every restart. Fixed the mapping; a task error or panic now fails only that task; a task found running after a second restart fails instead of running again (`interrupted_repeatedly`). Verified by unit tests; on-host verification pending.
 - [x] GPU card: model larger than VRAM is no longer reported as 100% in VRAM; the GPU box is ticked when a GPU is detected.
+
+## 2026-11-30 — limits, sign-in, automation context, world view
+- [x] Subscription limits in percent read from the CLIs; full Claude sign-in; expired sign-in reported as such. Parsers and routes tested; Codex protocol checked signed out. Reading real limits and completing a real sign-in: COULD NOT TEST (needs the owner's account).
+- [x] World view rebuilt after the owner's mockup with real data; every trigger explains itself and lists its rules. Checked locally at desktop and phone width.
+- [x] Found and fixed: department creation sent no Idempotency-Key and always failed; department members were read from a field the API does not send; room messages showed no author.

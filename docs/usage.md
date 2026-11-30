@@ -33,3 +33,18 @@ Responses contain `attempts` in descending sequence order and `next_before`. Sup
 ## Verification scope
 
 Store/API tests cover interruption/reexecution, profile deferral, preserved observations after failed publication, revisioned pricing, snapshot immutability across rate changes/restart, cost arithmetic, audit rollback, bounded pagination and current authorization. The Codex subprocess fixture verifies that reported counts reach the driver result; the real-process mock smoke verifies per-profile/per-agent API records and durable restart. Prices and token observations are operator-configured/synthetic; no provider billing truth or quota is claimed.
+
+## Provider subscription limits
+
+`GET /v1/orgs/{org}/profiles/{profile}/limits` returns the last reading and `POST` takes a new one. Both are profile-owner only; the POST is audited (`profile.limits_requested`) and shares the CLI concurrency limit. Readings are kept in memory only.
+
+The numbers come from the profile's own CLI inside its pod, without a model request:
+
+- Claude: `claude --print ... /usage`. Percentages are printed only for a full `claude auth login` sign-in. A pasted `setup-token` reports `login_without_limits`.
+- Codex: `account/rateLimits/read` on `codex app-server`.
+
+`state` is `ok`, `login_required`, `login_without_limits` or `unavailable`. A missing figure is never shown as zero. The `/usage` text format is not a documented interface, so a CLI upgrade can turn `ok` into `unavailable`.
+
+## Provider sign-in
+
+Claude profiles on the k3s runtime sign in with `claude auth login`: Botbook shows the sign-in URL and passes the returned code to the waiting pod. The resulting `.credentials.json` is refreshed by the CLI and replaces any earlier pasted token. When a run reports that the sign-in expired or was revoked, the task fails with `provider_login_required`.

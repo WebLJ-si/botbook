@@ -27,7 +27,7 @@ function fixture() {
   };
   vm.createContext(context);
   vm.runInContext(source.slice(0, source.indexOf('  // Restore persisted session')) + `
-    globalThis.test = { state, reconcileChatSession, loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview,
+    globalThis.test = { state, reconcileChatSession, loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, renderProviderQuotaPills,
       replaceRefresh(fn) { refreshFromApi = fn; },
       replaceRender(fn) { render = fn; }, viewSecurity };
   })();`, context);
@@ -48,6 +48,31 @@ function fixture() {
   overview.context.fetch = async () => ({ ok: true, headers: {}, text: async () => JSON.stringify([{ id: 1, task_id: 't', role: 'user', content: 'recent hello' }]) });
   await overview.context.test.loadActiveSessionMessages(false);
   assert.match(overview.context.test.viewOverview(), /recent hello/, 'overview renders loaded messages');
+
+  const limits = fixture();
+  limits.state.profiles = [{ id: 'c', name: 'Moj Claude', kind: 'claude_cli', status: 'ready' }, { id: 'x', name: 'Moj Codex', kind: 'codex_cli', status: 'ready' }];
+  limits.state.limits = { c: { observed_at: 1, report: { state: 'ok', windows: [{ key: 'five_hour', used_percent: 12, resets_text: '5pm' }, { key: 'seven_day', used_percent: 91 }] } },
+    x: { observed_at: 1, report: { state: 'login_required', windows: [] } } };
+  const pills = limits.context.test.renderProviderQuotaPills();
+  assert.match(pills, /Moj Claude: 5 ur 12 % · Teden 91 %/);
+  assert.match(pills, /Moj Codex: Prijava je potrebna/);
+  assert.doesNotMatch(pills, /tok/, 'limits are never shown as token counts');
+  const usage = limits.context.test.viewUsage();
+  assert.match(usage, /91 % porabljeno/);
+  assert.match(usage, /data-cli-login="x"/, 'an expired sign-in offers signing in again');
+
+  const world = fixture();
+  Object.assign(world.state, { token: null, departments: [{ id: 'd', name: 'Razvoj', agents: ['a'] }],
+    rooms: [{ id: 'r', name: 'Kampanje', kind: 'group', members: ['a', 'b'] }],
+    scheduledTasks: [{ id: 's', agent_id: 'a', room_id: 'r', prompt: 'Pripravi <poročilo>', interval_seconds: 3600, max_runs_per_hour: 1, next_run_at: 0, enabled: true }] });
+  for (const agent of world.state.agents) Object.assign(agent, { model: 'm', status: 'ready', color: '#000' });
+  world.state.selectedWorldNode = null;
+  assert.match(world.context.test.viewWorld(), /Kaj se dogaja/);
+  world.state.selectedWorldNode = 'auto:schedules';
+  const automation = world.context.test.viewWorld();
+  assert.match(automation, /Pripravi &lt;poročilo&gt;/, 'automation context shows the escaped prompt');
+  assert.match(automation, /vsakih 1 h/);
+  assert.match(automation, /data-world-node="room:r"/);
 
   const f = fixture();
   f.state.mainChatAgentId = 'b';

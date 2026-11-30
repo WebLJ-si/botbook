@@ -674,15 +674,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   touch-action: none;
 }
 .world-viewport.dragging { cursor: grabbing; }
-.world-pan-layer {
-  transform-origin: 0 0;
-  padding: 24px;
-  min-width: 920px;
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  position: relative;
-}
+.world-pan-layer { transform-origin: 0 0; position: relative; }
 .world-zoom-bar {
   position: absolute;
   left: 14px;
@@ -723,7 +715,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
     overflow-y: hidden;
   }
   .sess-item { width: auto; white-space: nowrap; flex: none; }
-  .world-pan-layer { min-width: 680px; padding: 14px; }
 }
 
 /* WORLD MAP (SVET) — UNIFIED ARCHITECTURE CANVAS */
@@ -849,8 +840,44 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   .world-layout { flex-direction: column; overflow-y: auto; }
   .world-main { flex: none; }
   .world-canvas { overflow: visible; padding: 14px 12px; }
+  .world-viewport { min-height: 440px; }
   .world-inspector { width: auto; border-left: 0; border-top: 1px solid var(--border); overflow: visible; }
 }
+
+/* WORLD MAP NODES (positions are set per node) */
+.w-org, .w-folder { position: absolute; border-radius: 20px; }
+.w-org { background: #F0F3FE; border: 1px solid #C9D6FC; }
+.w-org.sel { border: 2px solid var(--primary); }
+.w-folder { background: rgba(255, 255, 255, .7); border: 1px dashed #C3CCE6; }
+.w-lines { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
+.w-line { fill: none; stroke: #B5BCCB; stroke-width: 1.6; }
+.w-line.sel { stroke: var(--primary); stroke-width: 2.6; }
+.w-line.bridge { stroke: #6B7487; stroke-width: 2.5; stroke-dasharray: 7 6; }
+.w-line.trigger { stroke: var(--primary); stroke-dasharray: 2 5; }
+.w-org-name, .w-folder-name { position: absolute; border: 0; background: transparent; text-align: left; border-radius: 10px; }
+.w-org-name { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 8px; width: 232px; }
+.w-org-name:hover, .w-folder-name:hover:not(:disabled) { background: rgba(255, 255, 255, .8); }
+.w-folder-name { min-height: 26px; padding: 0 6px; font-size: 12.5px; font-weight: 700; color: var(--primary-ink); }
+.w-org-chips { position: absolute; display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.w-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 11px; border-radius: 999px; background: #fff; border: 1px solid var(--border); font-size: 12px; font-weight: 600; white-space: nowrap; z-index: 2; }
+.w-chip:hover, .w-chip.sel { border-color: var(--primary); }
+.w-bot, .w-node { position: absolute; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-radius: 18px; background: var(--surface); border: 1.5px solid var(--border); text-align: left; z-index: 3; }
+.w-bot:hover, .w-node:hover { border-color: #9DB4FF; }
+.w-bot.sel, .w-node.sel { border-color: var(--primary); background: #F5F8FF; box-shadow: 0 0 0 3px rgba(61, 99, 221, .15); }
+.w-bot.busy { border-color: var(--primary); }
+.w-node.idle { border-style: dashed; border-color: #8A93A6; background: #FCFCFA; }
+.w-clip { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.w-health { display: inline-flex; padding: 3px; border-radius: 50%; flex: none; }
+.w-desk { position: absolute; left: 14px; bottom: -9px; padding: 1px 8px; border-radius: 999px; background: #0F766E; color: #fff; font-size: 10.5px; font-weight: 700; }
+.w-toggle { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; font-size: 13px; }
+.w-key { display: flex; align-items: center; gap: 8px; }
+.w-key span { width: 24px; }
+.w-alert, .w-msg { display: flex; gap: 10px; align-items: flex-start; text-align: left; }
+.w-alert { padding: 11px 12px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+.w-alert:hover { border-color: #9DB4FF; }
+.w-msg { border: 0; background: transparent; padding: 0; }
+.w-bubble { flex: 1; min-width: 0; display: block; background: var(--surface-alt); border-radius: 4px 14px 14px 14px; padding: 8px 10px; }
+.world-viewport .world-live-banner + .world-pan-layer { margin-top: 64px; }
 
 /* USAGE TABLE / CARDS */
 .usage-table { width: 100%; border-collapse: collapse; }
