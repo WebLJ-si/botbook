@@ -225,11 +225,30 @@ fn k8s_list() -> DesktopContainersStatus {
             else {
                 continue;
             };
-            let mut detail = pod
+            let pod_name = pod
+                .pointer("/metadata/name")
+                .and_then(Value::as_str)
+                .unwrap_or("?");
+            let phase = pod
                 .pointer("/status/phase")
                 .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_owned();
+                .unwrap_or("");
+            let pod_ip = pod
+                .pointer("/status/podIP")
+                .and_then(Value::as_str)
+                .unwrap_or("—");
+            let c_ready = pod
+                .pointer("/status/containerStatuses/0/ready")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let restarts = pod
+                .pointer("/status/containerStatuses/0/restartCount")
+                .and_then(Value::as_i64)
+                .unwrap_or(0);
+            let mut diag = vec![format!(
+                "Pod {pod_name}: phase={phase} podIP={pod_ip} ready={c_ready} restarts={restarts}"
+            )];
+            let mut detail = phase.to_owned();
             if let Some(reason) = pod
                 .pointer("/status/containerStatuses/0/state/waiting/reason")
                 .and_then(Value::as_str)
@@ -243,6 +262,7 @@ fn k8s_list() -> DesktopContainersStatus {
                 } else {
                     format!("{reason}: {msg}")
                 };
+                diag.push(format!("Waiting: {detail}"));
             } else if let Some(conds) = pod.pointer("/status/conditions").and_then(Value::as_array)
             {
                 for c in conds {
@@ -250,26 +270,40 @@ fn k8s_list() -> DesktopContainersStatus {
                         && let Some(msg) = c.get("message").and_then(Value::as_str)
                     {
                         detail = msg.to_owned();
+                        diag.push(format!("Condition False: {msg}"));
                         break;
                     }
                 }
             }
             let mut logs = String::new();
-            if let Some(pod_name) = pod.pointer("/metadata/name").and_then(Value::as_str)
-                && let Ok(log_resp) = k8s
-                    .http
-                    .get(format!(
-                        "{}/api/v1/namespaces/{}/pods/{pod_name}/log?tailLines=25",
-                        k8s.base_url, k8s.namespace
-                    ))
-                    .bearer_auth(&k8s.token)
-                    .send()
-                && log_resp.status().is_success()
-                && let Ok(text) = log_resp.text()
+            if let Ok(log_resp) = k8s
+                .http
+                .get(format!(
+                    "{}/api/v1/namespaces/{}/pods/{pod_name}/log?tailLines=25",
+                    k8s.base_url, k8s.namespace
+                ))
+                .bearer_auth(&k8s.token)
+                .send()
             {
-                logs = text;
+                if log_resp.status().is_success() {
+                    if let Ok(text) = log_resp.text()
+                        && !text.trim().is_empty()
+                    {
+                        logs = text;
+                    }
+                } else {
+                    diag.push(format!(
+                        "Container logi: HTTP {} (za polne stdout loge dodaj pods/log v k3s Role)",
+                        log_resp.status()
+                    ));
+                }
             }
-            pod_details.insert(name.to_owned(), (detail, logs));
+            let full_logs = if logs.is_empty() {
+                diag.join("\n")
+            } else {
+                format!("{}\n---\n{}", diag.join("\n"), logs)
+            };
+            pod_details.insert(name.to_owned(), (detail, full_logs));
         }
     }
 

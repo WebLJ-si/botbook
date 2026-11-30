@@ -91,18 +91,72 @@ struct OllamaModelRef {
     model: String,
 }
 
-fn configured_origin() -> Option<String> {
-    if crate::desktop_containers::is_enabled() && is_k8s_environment() {
-        // Inside k3s, prefer the in-cluster managed `botbook-ollama` Service (even if a stale
-        // loopback `BOTBOOK_LOCAL_MODEL_ORIGIN=http://127.0.0.1:11434` env var is still set).
-        let ns = std::fs::read_to_string(K8S_NS_PATH)
-            .ok()
-            .map(|s| s.trim().to_owned())
-            .filter(|s| !s.is_empty());
-        return match ns {
-            Some(ns) => Some(format!("http://{OLLAMA_NAME}.{ns}.svc.cluster.local:11434")),
-            None => Some(format!("http://{OLLAMA_NAME}:11434")),
+fn k8s_resolve_ollama_origin_blocking() -> Option<String> {
+    let (http, base, ns, token) = k8s_client()?;
+    // 1. Prefer the live Running Pod IP directly (works even if botbook has hostNetwork:true where
+    //    CoreDNS *.svc.cluster.local fails to resolve!).
+    if let Ok(resp) = http
+        .get(format!(
+            "{base}/api/v1/namespaces/{ns}/pods?labelSelector=app.botbook.io/ollama=true"
+        ))
+        .bearer_auth(&token)
+        .send()
+        && resp.status().is_success()
+        && let Ok(pods) = resp.json::<Value>()
+        && let Some(items) = pods.pointer("/items").and_then(Value::as_array)
+    {
+        for pod in items {
+            let phase = pod.pointer("/status/phase").and_then(Value::as_str);
+            let pod_ip = pod
+                .pointer("/status/podIP")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|ip| !ip.is_empty());
+            if phase == Some("Running")
+                && let Some(ip) = pod_ip
+            {
+                let formatted = if ip.contains(':') {
+                    format!("http://[{ip}]:11434")
+                } else {
+                    format!("http://{ip}:11434")
+                };
+                return Some(formatted);
+            }
+        }
+    }
+    // 2. Fallback to the ClusterIP of the botbook-ollama Service
+    if let Ok(resp) = http
+        .get(format!(
+            "{base}/api/v1/namespaces/{ns}/services/{OLLAMA_NAME}"
+        ))
+        .bearer_auth(&token)
+        .send()
+        && resp.status().is_success()
+        && let Ok(svc) = resp.json::<Value>()
+        && let Some(cip) = svc
+            .pointer("/spec/clusterIP")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|ip| !ip.is_empty() && *ip != "None")
+    {
+        let formatted = if cip.contains(':') {
+            format!("http://[{cip}]:11434")
+        } else {
+            format!("http://{cip}:11434")
         };
+        return Some(formatted);
+    }
+    // 3. Final fallback to cluster DNS FQDN
+    Some(format!("http://{OLLAMA_NAME}.{ns}.svc.cluster.local:11434"))
+}
+
+async fn resolve_origin() -> Option<String> {
+    if crate::desktop_containers::is_enabled() && is_k8s_environment() {
+        return tokio::task::spawn_blocking(k8s_resolve_ollama_origin_blocking)
+            .await
+            .ok()
+            .flatten()
+            .or_else(|| Some(format!("http://{OLLAMA_NAME}:11434")));
     }
     if let Ok(raw) = std::env::var(ENV_ORIGIN) {
         let trimmed = raw.trim();
@@ -376,6 +430,28 @@ pub fn runtime_status() -> OllamaRuntimeStatus {
         let mut phase = String::new();
         let mut detail = String::new();
         let mut logs = String::new();
+        let mut diag_lines = Vec::new();
+        let mut pod_ip = String::new();
+        if let Ok(svc_resp) = http
+            .get(format!(
+                "{base}/api/v1/namespaces/{ns}/services/{OLLAMA_NAME}"
+            ))
+            .bearer_auth(&token)
+            .send()
+        {
+            let svc_status = svc_resp.status();
+            if svc_status.is_success()
+                && let Ok(svc) = svc_resp.json::<Value>()
+            {
+                let cip = svc
+                    .pointer("/spec/clusterIP")
+                    .and_then(Value::as_str)
+                    .unwrap_or("—");
+                diag_lines.push(format!("k3s Service {OLLAMA_NAME}: clusterIP={cip}:11434"));
+            } else {
+                diag_lines.push(format!("k3s Service {OLLAMA_NAME}: HTTP {svc_status}"));
+            }
+        }
         if let Ok(pods_resp) = http
             .get(format!(
                 "{base}/api/v1/namespaces/{ns}/pods?labelSelector=app.botbook.io/ollama=true"
@@ -386,11 +462,31 @@ pub fn runtime_status() -> OllamaRuntimeStatus {
             && let Ok(pods) = pods_resp.json::<Value>()
             && let Some(pod) = pods.pointer("/items/0")
         {
+            let pod_name = pod
+                .pointer("/metadata/name")
+                .and_then(Value::as_str)
+                .unwrap_or("?");
             phase = pod
                 .pointer("/status/phase")
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_owned();
+            pod_ip = pod
+                .pointer("/status/podIP")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned();
+            let restarts = pod
+                .pointer("/status/containerStatuses/0/restartCount")
+                .and_then(Value::as_i64)
+                .unwrap_or(0);
+            let c_ready = pod
+                .pointer("/status/containerStatuses/0/ready")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            diag_lines.push(format!(
+                "k3s Pod {pod_name}: phase={phase} podIP={pod_ip} ready={c_ready} restarts={restarts}"
+            ));
             if let Some(reason) = pod
                 .pointer("/status/containerStatuses/0/state/waiting/reason")
                 .and_then(Value::as_str)
@@ -404,30 +500,73 @@ pub fn runtime_status() -> OllamaRuntimeStatus {
                 } else {
                     format!("{reason}: {msg}")
                 };
-            } else if let Some(conds) = pod.pointer("/status/conditions").and_then(Value::as_array)
+                diag_lines.push(format!("Waiting: {detail}"));
+            } else if let Some(term) =
+                pod.pointer("/status/containerStatuses/0/lastState/terminated")
             {
+                let reason = term
+                    .get("reason")
+                    .and_then(Value::as_str)
+                    .unwrap_or("Terminated");
+                let exit = term.get("exitCode").and_then(Value::as_i64).unwrap_or(-1);
+                diag_lines.push(format!("Last terminated: {reason} (exit {exit})"));
+            }
+            if let Some(conds) = pod.pointer("/status/conditions").and_then(Value::as_array) {
                 for c in conds {
                     if c.get("status").and_then(Value::as_str) == Some("False")
                         && let Some(msg) = c.get("message").and_then(Value::as_str)
                     {
-                        detail = msg.to_owned();
-                        break;
+                        if detail.is_empty() {
+                            detail = msg.to_owned();
+                        }
+                        diag_lines.push(format!("Condition False: {msg}"));
                     }
                 }
             }
-            if let Some(pod_name) = pod.pointer("/metadata/name").and_then(Value::as_str)
-                && let Ok(log_resp) = http
-                    .get(format!(
-                        "{base}/api/v1/namespaces/{ns}/pods/{pod_name}/log?tailLines=25"
-                    ))
-                    .bearer_auth(&token)
-                    .send()
-                && log_resp.status().is_success()
-                && let Ok(text) = log_resp.text()
+            if let Ok(log_resp) = http
+                .get(format!(
+                    "{base}/api/v1/namespaces/{ns}/pods/{pod_name}/log?tailLines=25"
+                ))
+                .bearer_auth(&token)
+                .send()
             {
-                logs = text;
+                if log_resp.status().is_success() {
+                    if let Ok(text) = log_resp.text()
+                        && !text.trim().is_empty()
+                    {
+                        logs = text;
+                    }
+                } else {
+                    diag_lines.push(format!(
+                        "Container stdout logi: HTTP {} (za polne stdout loge dodaj pods/log v k3s Role)",
+                        log_resp.status()
+                    ));
+                }
             }
         }
+
+        // Probe live HTTP connectivity from botbook to resolved Ollama IP
+        if let Some(origin) = k8s_resolve_ollama_origin_blocking()
+            && let Ok(probe_client) = reqwest::blocking::Client::builder()
+                .no_proxy()
+                .timeout(Duration::from_secs(3))
+                .build()
+        {
+            match probe_client.get(format!("{origin}/api/tags")).send() {
+                Ok(r) => diag_lines.push(format!(
+                    "HTTP probe {origin}/api/tags -> HTTP {}",
+                    r.status()
+                )),
+                Err(e) => diag_lines.push(format!("HTTP probe {origin}/api/tags -> NAPAKA: {e}")),
+            }
+        }
+        let combined_logs = if logs.is_empty() {
+            diag_lines.join("\n")
+        } else {
+            format!("{}\n---\n{}", diag_lines.join("\n"), logs)
+        };
+        let logs = combined_logs;
+        let _ = pod_ip;
 
         if ready > 0 {
             return OllamaRuntimeStatus {
@@ -593,7 +732,7 @@ fn item_status(p: &LocalModelPreset, installed: bool, running: bool) -> LocalMod
 }
 
 pub async fn status() -> LocalModelsStatus {
-    let Some(origin) = configured_origin() else {
+    let Some(origin) = resolve_origin().await else {
         return LocalModelsStatus {
             enabled: false,
             reachable: false,
@@ -758,23 +897,27 @@ async fn execute_streaming_pull(origin: String, key: String, model_tag: String) 
 /// Starts a background streaming download for a preset model. Returns immediately once Ollama
 /// is confirmed reachable so long multi-GB downloads never time out the HTTP request.
 pub async fn install(preset: &LocalModelPreset) -> Result<()> {
-    let origin = configured_origin().ok_or(Error::DriverUnavailable)?;
+    let origin = resolve_origin().await.ok_or(Error::DriverUnavailable)?;
     let probe = client(Duration::from_secs(4))?;
-    let ok = probe
-        .get(format!("{origin}/api/tags"))
-        .send()
-        .await
-        .map(|r| r.status().is_success())
-        .unwrap_or(false);
-    if !ok {
-        update_pull(preset.id, |p| {
-            p.model_tag = preset.ollama_tag.to_owned();
-            p.pulling = false;
-            p.error = Some(format!(
-                "Ollama strežnik na {origin} še ni dosegljiv. Najprej klikni 'Zaženi lokalni AI strežnik'."
-            ));
-        });
-        return Err(Error::DriverUnavailable);
+    match probe.get(format!("{origin}/api/tags")).send().await {
+        Ok(r) if r.status().is_success() => {}
+        Ok(r) => {
+            let st = r.status();
+            update_pull(preset.id, |p| {
+                p.model_tag = preset.ollama_tag.to_owned();
+                p.pulling = false;
+                p.error = Some(format!("Ollama na {origin}/api/tags je vrnil HTTP {st}"));
+            });
+            return Err(Error::DriverUnavailable);
+        }
+        Err(err) => {
+            update_pull(preset.id, |p| {
+                p.model_tag = preset.ollama_tag.to_owned();
+                p.pulling = false;
+                p.error = Some(format!("Ollama na {origin} ni dosegljiv: {err}"));
+            });
+            return Err(Error::DriverUnavailable);
+        }
     }
     let key = preset.id.to_owned();
     let tag = preset.ollama_tag.to_owned();
@@ -802,15 +945,19 @@ pub async fn pull_custom(model_tag: &str) -> Result<()> {
     {
         return Err(Error::InvalidInput);
     }
-    let origin = configured_origin().ok_or(Error::DriverUnavailable)?;
+    let origin = resolve_origin().await.ok_or(Error::DriverUnavailable)?;
     let probe = client(Duration::from_secs(4))?;
-    let ok = probe
+    if let Err(err) = probe
         .get(format!("{origin}/api/tags"))
         .send()
         .await
-        .map(|r| r.status().is_success())
-        .unwrap_or(false);
-    if !ok {
+        .and_then(|r| r.error_for_status())
+    {
+        update_pull(trimmed, |p| {
+            p.model_tag = trimmed.to_owned();
+            p.pulling = false;
+            p.error = Some(format!("Ollama na {origin} ni dosegljiv: {err}"));
+        });
         return Err(Error::DriverUnavailable);
     }
     let key = trimmed.to_owned();
@@ -829,7 +976,7 @@ pub async fn pull_custom(model_tag: &str) -> Result<()> {
 }
 
 pub async fn start(preset: &LocalModelPreset) -> Result<()> {
-    let origin = configured_origin().ok_or(Error::DriverUnavailable)?;
+    let origin = resolve_origin().await.ok_or(Error::DriverUnavailable)?;
     let http = client(Duration::from_secs(120))?;
     let resp = http
         .post(format!("{origin}/api/generate"))
@@ -849,7 +996,7 @@ pub async fn start(preset: &LocalModelPreset) -> Result<()> {
 }
 
 pub async fn stop(preset: &LocalModelPreset) -> Result<()> {
-    let origin = configured_origin().ok_or(Error::DriverUnavailable)?;
+    let origin = resolve_origin().await.ok_or(Error::DriverUnavailable)?;
     let http = client(Duration::from_secs(15))?;
     let resp = http
         .post(format!("{origin}/api/generate"))
