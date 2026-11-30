@@ -60,6 +60,9 @@ pub struct OllamaRuntimeStatus {
     pub progress_percent: u8,
     pub message: String,
     pub logs: String,
+    pub gpu_detected: bool,
+    pub gpu_vendor: String,
+    pub gpu_summary: String,
 }
 
 const ENV_ORIGIN: &str = "BOTBOOK_LOCAL_MODEL_ORIGIN";
@@ -68,10 +71,139 @@ const ENV_HOST_DATA_DIR: &str = "BOTBOOK_HOST_DATA_DIR";
 const DEFAULT_DATA_DIR: &str = "/data";
 const DEFAULT_KEEP_ALIVE: &str = "5m";
 const OLLAMA_IMAGE: &str = "ollama/ollama:latest";
+const OLLAMA_ROCM_IMAGE: &str = "ollama/ollama:rocm";
 const OLLAMA_NAME: &str = "botbook-ollama";
 const K8S_TOKEN_PATH: &str = "/var/run/secrets/kubernetes.io/serviceaccount/token";
 const K8S_CA_PATH: &str = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt";
 const K8S_NS_PATH: &str = "/var/run/secrets/kubernetes.io/serviceaccount/namespace";
+
+fn utc_stamp() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let days = (secs / 86_400) as i64;
+    let rem = secs % 86_400;
+    let h = rem / 3600;
+    let m = (rem % 3600) / 60;
+    let s = rem % 60;
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let mo = if mp < 10 { mp + 3 } else { mp - 9 };
+    let yr = if mo <= 2 { y + 1 } else { y };
+    format!("[{yr:04}-{mo:02}-{d:02} {h:02}:{m:02}:{s:02} UTC]")
+}
+
+fn has_k8s_node_gpu(resource_key: &str) -> bool {
+    let Some((http, base, _, token)) = k8s_client() else {
+        return false;
+    };
+    let Ok(resp) = http
+        .get(format!("{base}/api/v1/nodes"))
+        .bearer_auth(&token)
+        .send()
+    else {
+        return false;
+    };
+    if !resp.status().is_success() {
+        return false;
+    }
+    let Ok(val) = resp.json::<Value>() else {
+        return false;
+    };
+    val.pointer("/items")
+        .and_then(Value::as_array)
+        .is_some_and(|nodes| {
+            nodes.iter().any(|n| {
+                n.pointer(&format!(
+                    "/status/allocatable/{}",
+                    resource_key.replace('/', "~1")
+                ))
+                .and_then(Value::as_str)
+                .and_then(|v| v.parse::<u64>().ok())
+                .is_some_and(|cnt| cnt > 0)
+            })
+        })
+}
+
+fn detect_gpu() -> (bool, String, String) {
+    let has_kfd = std::path::Path::new("/dev/kfd").exists();
+    let has_dri = std::path::Path::new("/dev/dri").exists();
+    let has_nvidia = std::path::Path::new("/dev/nvidia0").exists()
+        || std::path::Path::new("/dev/nvidiactl").exists();
+
+    let mut sysfs_amd = false;
+    let mut sysfs_nvidia = false;
+    if let Ok(entries) = std::fs::read_dir("/sys/class/drm") {
+        for entry in entries.flatten() {
+            let vendor_path = entry.path().join("device/vendor");
+            if let Ok(v) = std::fs::read_to_string(vendor_path) {
+                let vt = v.trim().to_ascii_lowercase();
+                if vt == "0x1002" {
+                    sysfs_amd = true;
+                } else if vt == "0x10de" {
+                    sysfs_nvidia = true;
+                }
+            }
+        }
+    }
+
+    if has_kfd || sysfs_amd {
+        let dev_desc = if has_kfd && has_dri {
+            "/dev/kfd + /dev/dri"
+        } else if has_dri {
+            "/dev/dri"
+        } else {
+            "DRM"
+        };
+        return (
+            true,
+            "amd".to_owned(),
+            format!("AMD GPU zaznan ({dev_desc} · ROCm)"),
+        );
+    }
+    if has_nvidia || sysfs_nvidia {
+        return (
+            true,
+            "nvidia".to_owned(),
+            "NVIDIA GPU zaznan (/dev/nvidia · CUDA)".to_owned(),
+        );
+    }
+    if is_k8s_environment() {
+        if has_k8s_node_gpu("amd.com/gpu") {
+            return (
+                true,
+                "amd".to_owned(),
+                "AMD GPU zaznan (k3s amd.com/gpu)".to_owned(),
+            );
+        }
+        if has_k8s_node_gpu("nvidia.com/gpu") {
+            return (
+                true,
+                "nvidia".to_owned(),
+                "NVIDIA GPU zaznan (k3s nvidia.com/gpu)".to_owned(),
+            );
+        }
+    }
+    if has_dri {
+        return (
+            true,
+            "amd".to_owned(),
+            "GPU naprava zaznana (/dev/dri — omogoči AMD ROCm ali preveri /dev/kfd)".to_owned(),
+        );
+    }
+    (
+        false,
+        "none".to_owned(),
+        "GPU ni zaznan v kontejnerju (CPU način; za AMD deli /dev/dri in /dev/kfd)".to_owned(),
+    )
+}
 
 fn is_k8s_environment() -> bool {
     Path::new(K8S_TOKEN_PATH).is_file() && Path::new(K8S_NS_PATH).is_file()
@@ -148,6 +280,16 @@ fn k8s_resolve_ollama_origin_blocking() -> Option<String> {
     }
     // 3. Final fallback to cluster DNS FQDN
     Some(format!("http://{OLLAMA_NAME}.{ns}.svc.cluster.local:11434"))
+}
+
+/// Returns the live origin of the Botbook-managed Ollama pod/container when running in k3s
+/// (using direct Pod IP or Service ClusterIP so `OpenAiEndpoint` can reach Ollama from inside the
+/// `botbook` pod even when the saved endpoint config is `http://127.0.0.1:11434`).
+pub fn resolve_managed_ollama_origin_blocking() -> Option<String> {
+    if crate::desktop_containers::is_enabled() && is_k8s_environment() {
+        return k8s_resolve_ollama_origin_blocking();
+    }
+    None
 }
 
 async fn resolve_origin() -> Option<String> {
@@ -229,18 +371,45 @@ pub fn start_runtime(use_gpu: bool, gpu_vendor: &str) -> Result<()> {
     let host_mount = ollama_host_storage()?;
     if is_k8s_environment() {
         let (http, base, ns, token) = k8s_client().ok_or(Error::DriverUnavailable)?;
-        let gpu_key = if gpu_vendor.eq_ignore_ascii_case("amd") {
-            "amd.com/gpu"
+        let is_amd = use_gpu && gpu_vendor.eq_ignore_ascii_case("amd");
+        let is_nvidia = use_gpu && !is_amd;
+        let image = if is_amd {
+            OLLAMA_ROCM_IMAGE
         } else {
-            "nvidia.com/gpu"
+            OLLAMA_IMAGE
         };
         let mut limits = serde_json::Map::new();
-        if use_gpu {
-            limits.insert(gpu_key.to_owned(), json!("1"));
+        let mut volume_mounts =
+            vec![json!({ "name": "models-data", "mountPath": "/root/.ollama" })];
+        let mut volumes = vec![json!({
+            "name": "models-data",
+            "hostPath": { "path": host_mount, "type": "DirectoryOrCreate" }
+        })];
+        let mut sec_ctx = json!({ "allowPrivilegeEscalation": false });
+
+        if is_nvidia {
+            limits.insert("nvidia.com/gpu".to_owned(), json!("1"));
+        } else if is_amd {
+            if has_k8s_node_gpu("amd.com/gpu") {
+                limits.insert("amd.com/gpu".to_owned(), json!("1"));
+            } else {
+                // TrueNAS SCALE shares AMD GPUs via /dev/kfd + /dev/dri without ROCm k8s plugin.
+                volume_mounts.push(json!({ "name": "dev-kfd", "mountPath": "/dev/kfd" }));
+                volume_mounts.push(json!({ "name": "dev-dri", "mountPath": "/dev/dri" }));
+                volumes.push(json!({
+                    "name": "dev-kfd",
+                    "hostPath": { "path": "/dev/kfd", "type": "CharDevice" }
+                }));
+                volumes.push(json!({
+                    "name": "dev-dri",
+                    "hostPath": { "path": "/dev/dri", "type": "Directory" }
+                }));
+                sec_ctx = json!({ "privileged": true });
+            }
         }
         let container = json!({
             "name": "ollama",
-            "image": OLLAMA_IMAGE,
+            "image": image,
             "ports": [{ "containerPort": 11434 }],
             "env": [
                 { "name": "OLLAMA_HOST", "value": "0.0.0.0:11434" },
@@ -249,8 +418,8 @@ pub fn start_runtime(use_gpu: bool, gpu_vendor: &str) -> Result<()> {
                 { "name": "OLLAMA_FLASH_ATTENTION", "value": "1" }
             ],
             "resources": { "limits": limits },
-            "securityContext": { "allowPrivilegeEscalation": false },
-            "volumeMounts": [{ "name": "models-data", "mountPath": "/root/.ollama" }]
+            "securityContext": sec_ctx,
+            "volumeMounts": volume_mounts
         });
         let deployment = json!({
             "apiVersion": "apps/v1",
@@ -266,10 +435,7 @@ pub fn start_runtime(use_gpu: bool, gpu_vendor: &str) -> Result<()> {
                     "metadata": { "labels": { "app.botbook.io/ollama": "true" } },
                     "spec": {
                         "containers": [container],
-                        "volumes": [{
-                            "name": "models-data",
-                            "hostPath": { "path": host_mount, "type": "DirectoryOrCreate" }
-                        }]
+                        "volumes": volumes
                     }
                 }
             }
@@ -289,7 +455,8 @@ pub fn start_runtime(use_gpu: bool, gpu_vendor: &str) -> Result<()> {
                         "replicas": 1,
                         "template": {
                             "spec": {
-                                "containers": [container]
+                                "containers": [container],
+                                "volumes": volumes
                             }
                         }
                     }
@@ -335,6 +502,7 @@ pub fn start_runtime(use_gpu: bool, gpu_vendor: &str) -> Result<()> {
         .args(["rm", "-f", OLLAMA_NAME])
         .output();
     let vol = format!("{host_mount}:/root/.ollama");
+    let is_amd = use_gpu && gpu_vendor.eq_ignore_ascii_case("amd");
     let mut args = vec![
         "run",
         "-d",
@@ -353,11 +521,23 @@ pub fn start_runtime(use_gpu: bool, gpu_vendor: &str) -> Result<()> {
         "-e",
         "OLLAMA_FLASH_ATTENTION=1",
     ];
-    if use_gpu {
-        args.push("--gpus");
-        args.push("all");
+    if is_amd {
+        args.extend([
+            "--device",
+            "/dev/kfd",
+            "--device",
+            "/dev/dri",
+            "--group-add",
+            "video",
+        ]);
+        args.push(OLLAMA_ROCM_IMAGE);
+    } else {
+        if use_gpu {
+            args.push("--gpus");
+            args.push("all");
+        }
+        args.push(OLLAMA_IMAGE);
     }
-    args.push(OLLAMA_IMAGE);
     let out = Command::new("docker")
         .args(&args)
         .output()
@@ -368,24 +548,36 @@ pub fn start_runtime(use_gpu: bool, gpu_vendor: &str) -> Result<()> {
     Ok(())
 }
 
-/// Inspects live state, progress percentage, and recent logs/reasons of the self-managed Ollama runtime.
+/// Inspects live state, progress percentage, GPU detection, and timestamped logs of Ollama runtime.
 pub fn runtime_status() -> OllamaRuntimeStatus {
-    if !crate::desktop_containers::is_enabled() {
-        return OllamaRuntimeStatus {
-            state: "disabled".to_owned(),
-            progress_percent: 0,
-            message: "Lokalni runtime ni vklopljen.".to_owned(),
-            logs: String::new(),
+    let (gpu_detected, gpu_vendor, gpu_summary) = detect_gpu();
+    let make_status =
+        |state: &str, progress_percent: u8, message: String, logs: String| OllamaRuntimeStatus {
+            state: state.to_owned(),
+            progress_percent,
+            message,
+            logs,
+            gpu_detected,
+            gpu_vendor: gpu_vendor.clone(),
+            gpu_summary: gpu_summary.clone(),
         };
+    if !crate::desktop_containers::is_enabled() {
+        return make_status(
+            "disabled",
+            0,
+            "Lokalni runtime ni vklopljen.".to_owned(),
+            String::new(),
+        );
     }
+    let ts = utc_stamp();
     if is_k8s_environment() {
         let Some((http, base, ns, token)) = k8s_client() else {
-            return OllamaRuntimeStatus {
-                state: "error".to_owned(),
-                progress_percent: 0,
-                message: "k3s API ni dosegljiv.".to_owned(),
-                logs: String::new(),
-            };
+            return make_status(
+                "error",
+                0,
+                "k3s API ni dosegljiv.".to_owned(),
+                String::new(),
+            );
         };
         let dep_resp = http
             .get(format!(
@@ -394,20 +586,20 @@ pub fn runtime_status() -> OllamaRuntimeStatus {
             .bearer_auth(&token)
             .send();
         let Ok(dep_resp) = dep_resp else {
-            return OllamaRuntimeStatus {
-                state: "stopped".to_owned(),
-                progress_percent: 0,
-                message: "Ollama strežnik še ni ustvarjen.".to_owned(),
-                logs: String::new(),
-            };
+            return make_status(
+                "stopped",
+                0,
+                "Ollama strežnik še ni ustvarjen.".to_owned(),
+                String::new(),
+            );
         };
         if !dep_resp.status().is_success() {
-            return OllamaRuntimeStatus {
-                state: "stopped".to_owned(),
-                progress_percent: 0,
-                message: "Ollama strežnik je ustavljen (klikni Zaženi).".to_owned(),
-                logs: String::new(),
-            };
+            return make_status(
+                "stopped",
+                0,
+                "Ollama strežnik je ustavljen (klikni Zaženi).".to_owned(),
+                String::new(),
+            );
         }
         let dep: Value = dep_resp.json().unwrap_or(Value::Null);
         let desired = dep
@@ -419,18 +611,18 @@ pub fn runtime_status() -> OllamaRuntimeStatus {
             .and_then(Value::as_i64)
             .unwrap_or(0);
         if desired == 0 {
-            return OllamaRuntimeStatus {
-                state: "stopped".to_owned(),
-                progress_percent: 0,
-                message: "Ollama strežnik je ustavljen (0 RAM/VRAM).".to_owned(),
-                logs: String::new(),
-            };
+            return make_status(
+                "stopped",
+                0,
+                "Ollama strežnik je ustavljen (0 RAM/VRAM).".to_owned(),
+                String::new(),
+            );
         }
 
         let mut phase = String::new();
         let mut detail = String::new();
         let mut logs = String::new();
-        let mut diag_lines = Vec::new();
+        let mut diag_lines = vec![format!("{ts} GPU: {gpu_summary}")];
         let mut pod_ip = String::new();
         if let Ok(svc_resp) = http
             .get(format!(
@@ -447,9 +639,11 @@ pub fn runtime_status() -> OllamaRuntimeStatus {
                     .pointer("/spec/clusterIP")
                     .and_then(Value::as_str)
                     .unwrap_or("—");
-                diag_lines.push(format!("k3s Service {OLLAMA_NAME}: clusterIP={cip}:11434"));
+                diag_lines.push(format!(
+                    "{ts} k3s Service {OLLAMA_NAME}: clusterIP={cip}:11434"
+                ));
             } else {
-                diag_lines.push(format!("k3s Service {OLLAMA_NAME}: HTTP {svc_status}"));
+                diag_lines.push(format!("{ts} k3s Service {OLLAMA_NAME}: HTTP {svc_status}"));
             }
         }
         if let Ok(pods_resp) = http
@@ -485,7 +679,7 @@ pub fn runtime_status() -> OllamaRuntimeStatus {
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
             diag_lines.push(format!(
-                "k3s Pod {pod_name}: phase={phase} podIP={pod_ip} ready={c_ready} restarts={restarts}"
+                "{ts} k3s Pod {pod_name}: phase={phase} podIP={pod_ip} ready={c_ready} restarts={restarts}"
             ));
             if let Some(reason) = pod
                 .pointer("/status/containerStatuses/0/state/waiting/reason")
@@ -500,7 +694,7 @@ pub fn runtime_status() -> OllamaRuntimeStatus {
                 } else {
                     format!("{reason}: {msg}")
                 };
-                diag_lines.push(format!("Waiting: {detail}"));
+                diag_lines.push(format!("{ts} Waiting: {detail}"));
             } else if let Some(term) =
                 pod.pointer("/status/containerStatuses/0/lastState/terminated")
             {
@@ -509,7 +703,7 @@ pub fn runtime_status() -> OllamaRuntimeStatus {
                     .and_then(Value::as_str)
                     .unwrap_or("Terminated");
                 let exit = term.get("exitCode").and_then(Value::as_i64).unwrap_or(-1);
-                diag_lines.push(format!("Last terminated: {reason} (exit {exit})"));
+                diag_lines.push(format!("{ts} Last terminated: {reason} (exit {exit})"));
             }
             if let Some(conds) = pod.pointer("/status/conditions").and_then(Value::as_array) {
                 for c in conds {
@@ -519,13 +713,13 @@ pub fn runtime_status() -> OllamaRuntimeStatus {
                         if detail.is_empty() {
                             detail = msg.to_owned();
                         }
-                        diag_lines.push(format!("Condition False: {msg}"));
+                        diag_lines.push(format!("{ts} Condition False: {msg}"));
                     }
                 }
             }
             if let Ok(log_resp) = http
                 .get(format!(
-                    "{base}/api/v1/namespaces/{ns}/pods/{pod_name}/log?tailLines=25"
+                    "{base}/api/v1/namespaces/{ns}/pods/{pod_name}/log?tailLines=35&timestamps=true"
                 ))
                 .bearer_auth(&token)
                 .send()
@@ -538,7 +732,7 @@ pub fn runtime_status() -> OllamaRuntimeStatus {
                     }
                 } else {
                     diag_lines.push(format!(
-                        "Container stdout logi: HTTP {} (za polne stdout loge dodaj pods/log v k3s Role)",
+                        "{ts} Container stdout logi: HTTP {} (za polne stdout loge dodaj pods/log v k3s Role)",
                         log_resp.status()
                     ));
                 }
@@ -554,10 +748,12 @@ pub fn runtime_status() -> OllamaRuntimeStatus {
         {
             match probe_client.get(format!("{origin}/api/tags")).send() {
                 Ok(r) => diag_lines.push(format!(
-                    "HTTP probe {origin}/api/tags -> HTTP {}",
+                    "{ts} HTTP probe {origin}/api/tags -> HTTP {}",
                     r.status()
                 )),
-                Err(e) => diag_lines.push(format!("HTTP probe {origin}/api/tags -> NAPAKA: {e}")),
+                Err(e) => {
+                    diag_lines.push(format!("{ts} HTTP probe {origin}/api/tags -> NAPAKA: {e}"))
+                }
             }
         }
         let combined_logs = if logs.is_empty() {
@@ -569,12 +765,12 @@ pub fn runtime_status() -> OllamaRuntimeStatus {
         let _ = pod_ip;
 
         if ready > 0 {
-            return OllamaRuntimeStatus {
-                state: "running".to_owned(),
-                progress_percent: 100,
-                message: format!("Aktiven (k3s {ready}/{desired} ready)"),
+            return make_status(
+                "running",
+                100,
+                format!("Aktiven (k3s {ready}/{desired} ready)"),
                 logs,
-            };
+            );
         }
         let lower = detail.to_ascii_lowercase();
         if lower.contains("insufficient")
@@ -582,12 +778,12 @@ pub fn runtime_status() -> OllamaRuntimeStatus {
             || lower.contains("errimagepull")
             || lower.contains("failed")
         {
-            return OllamaRuntimeStatus {
-                state: "error".to_owned(),
-                progress_percent: 35,
-                message: format!("Napaka pri zagonu: {detail}"),
-                logs: if logs.is_empty() { detail } else { logs },
-            };
+            return make_status(
+                "error",
+                35,
+                format!("Napaka pri zagonu: {detail}"),
+                if logs.is_empty() { detail } else { logs },
+            );
         }
         let (pct, msg) = if lower.contains("containercreating") || phase == "Pending" {
             (
@@ -606,12 +802,7 @@ pub fn runtime_status() -> OllamaRuntimeStatus {
         } else {
             (25, "Ustvarjam Ollama pod v k3s...".to_owned())
         };
-        return OllamaRuntimeStatus {
-            state: "starting".to_owned(),
-            progress_percent: pct,
-            message: msg,
-            logs,
-        };
+        return make_status("starting", pct, msg, logs);
     }
 
     // Docker fallback
@@ -619,7 +810,7 @@ pub fn runtime_status() -> OllamaRuntimeStatus {
         .args(["inspect", "--format", "{{.State.Status}}", OLLAMA_NAME])
         .output();
     let logs = Command::new("docker")
-        .args(["logs", "--tail", "25", OLLAMA_NAME])
+        .args(["logs", "--timestamps", "--tail", "35", OLLAMA_NAME])
         .output()
         .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
         .unwrap_or_default();
@@ -627,27 +818,17 @@ pub fn runtime_status() -> OllamaRuntimeStatus {
         Ok(o) if o.status.success() => {
             let st = String::from_utf8_lossy(&o.stdout).trim().to_owned();
             if st == "running" {
-                OllamaRuntimeStatus {
-                    state: "running".to_owned(),
-                    progress_percent: 100,
-                    message: "Ollama kontejner teče".to_owned(),
-                    logs,
-                }
+                make_status("running", 100, "Ollama kontejner teče".to_owned(), logs)
             } else {
-                OllamaRuntimeStatus {
-                    state: "stopped".to_owned(),
-                    progress_percent: 0,
-                    message: format!("Ollama kontejner: {st}"),
-                    logs,
-                }
+                make_status("stopped", 0, format!("Ollama kontejner: {st}"), logs)
             }
         }
-        _ => OllamaRuntimeStatus {
-            state: "stopped".to_owned(),
-            progress_percent: 0,
-            message: "Ollama kontejner še ni zagnan.".to_owned(),
-            logs: String::new(),
-        },
+        _ => make_status(
+            "stopped",
+            0,
+            "Ollama kontejner še ni zagnan.".to_owned(),
+            String::new(),
+        ),
     }
 }
 

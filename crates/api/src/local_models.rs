@@ -31,6 +31,9 @@ pub struct OllamaRuntimeStatusView {
     pub progress_percent: u8,
     pub message: String,
     pub logs: String,
+    pub gpu_detected: bool,
+    pub gpu_vendor: String,
+    pub gpu_summary: String,
     pub pulls: Vec<PullProgressView>,
 }
 
@@ -137,6 +140,9 @@ pub(super) async fn runtime_status(
         progress_percent: st.progress_percent,
         message: st.message,
         logs: st.logs,
+        gpu_detected: st.gpu_detected,
+        gpu_vendor: st.gpu_vendor,
+        gpu_summary: st.gpu_summary,
         pulls,
     }))
 }

@@ -381,17 +381,17 @@
     return html;
   }
 
-  function renderChatMessage(m, fallbackBotName) {
+  function renderChatMessage(m, fallbackBotName, hasReplyAfter = false) {
     const timeStr = m.time || new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
     if (m.role === "user") {
-      const read = m.read !== false;
+      const answered = Boolean(hasReplyAfter);
       return `
         <div class="msg-user rise">
           <div class="bubble">
             <div>${renderMarkdown(m.text)}</div>
             <div class="msg-meta">
               <span>${esc(timeStr)}</span>
-              <span class="read-mark ${read ? "read" : ""}" title="${read ? "Prebrano in obdelano" : "Poslano"}">${read ? "✓✓ Prebrano" : "✓ Poslano"}</span>
+              <span class="read-mark ${answered ? "read" : ""}" title="${answered ? "Agent je odgovoril" : "Poslano agentu"}">${answered ? "✓✓ Odgovorjeno" : "✓ Poslano"}</span>
             </div>
           </div>
         </div>
@@ -548,10 +548,10 @@ try {
     const choices = [];
     if (kind === "claude_cli") {
       choices.push(
-        { value: "", label: "Privzeti model profila (Claude CLI)" },
-        { value: "claude-sonnet-4-6", label: "Claude Sonnet 4.6 (priporočeno · hitro in pametno)" },
-        { value: "claude-opus-4-6", label: "Claude Opus 4.6 (najmočnejši · kompleksne naloge)" },
-        { value: "claude-haiku-4-5", label: "Claude Haiku 4.5 (najhitrejši · nizka poraba)" }
+        { value: "", label: "Privzeti model (Claude CLI — samodejno najnovejši)" },
+        { value: "sonnet", label: "Claude Sonnet (vedno najnovejši · samodejno posodabljanje)" },
+        { value: "opus", label: "Claude Opus (vedno najnovejši · samodejno posodabljanje)" },
+        { value: "haiku", label: "Claude Haiku (vedno najnovejši · samodejno posodabljanje)" }
       );
     } else if (kind === "codex_cli") {
       choices.push(
@@ -682,6 +682,60 @@ try {
       time: `#${m.id}`, text: m.content
     })) : [];
     render();
+  }
+
+  function renderChatFeedMessages(fallbackName, agent) {
+    const msgs = state.chatMessages || [];
+    let html = "";
+    for (let i = 0; i < msgs.length; i++) {
+      const hasReplyAfter = msgs[i].role === "user" && msgs.slice(i + 1).some((x) => x.role !== "user");
+      html += renderChatMessage(msgs[i], fallbackName, hasReplyAfter);
+    }
+    const lastMsg = msgs.length ? msgs[msgs.length - 1] : null;
+    const waitingForReply = Boolean(lastMsg && lastMsg.role === "user");
+    const agentTasks = agent ? (state.tasks || []).filter((t) => t.agentId === agent.id) : [];
+    const latestTask = agentTasks.length ? agentTasks[0] : null;
+
+    if (state.chatThinking) {
+      html += renderThinkingBubble(fallbackName);
+    } else if (waitingForReply && latestTask && (latestTask.state === "running" || latestTask.state === "queued")) {
+      html += `
+        <div class="msg-bot rise">
+          <span class="avatar" style="background:#E8EEFF;color:#243EA8">${esc((fallbackName || "A").slice(0, 1))}</span>
+          <div class="thinking-bubble">
+            <span class="dots"><i></i><i></i><i></i></span>
+            <span>${esc(fallbackName || "Agent")} obdeluje sporočilo (${latestTask.state === "queued" ? "v vrsti" : "v teku"})...</span>
+          </div>
+        </div>
+      `;
+    } else if (waitingForReply && latestTask && latestTask.state === "awaiting_approval") {
+      html += `
+        <div class="card rise" style="padding:14px 16px;background:var(--warn-bg);border-color:rgba(217,119,6,.3);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+          <div style="font-size:13px;color:var(--warn-ink)"><b>⏳ Opravilo čaka na tvojo odobritev</b> pred izvedbo.</div>
+          <button class="btn primary sm" data-approve-task="${esc(latestTask.id)}" type="button">Odobri zdaj</button>
+        </div>
+      `;
+    } else if (waitingForReply && latestTask && latestTask.state === "failed") {
+      const errCode = String(latestTask.error || "driver_unavailable");
+      const hint = errCode.includes("driver_unavailable")
+        ? "AI ponudnik ali lokalni Ollama strežnik ni bil dosegljiv ali pa model ni pripravljen. Preveri profil pod Modeli & Profili."
+        : errCode.includes("quota")
+          ? "Dosežena je omejitev/kvota ponudnika."
+          : errCode.includes("sandbox")
+            ? "Izolirani sandbox za tega ponudnika ni na voljo."
+            : `Razlog: ${errCode}`;
+      html += `
+        <div class="card rise" style="padding:14px 16px;background:var(--bad-bg);border-color:rgba(220,38,38,.28);display:flex;flex-direction:column;gap:8px">
+          <div style="font-size:13.5px;font-weight:700;color:var(--bad-ink)">⚠️ Agent ni mogel odgovoriti (${esc(errCode)})</div>
+          <div class="small" style="color:var(--bad-ink)">${esc(hint)}</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn sm" data-nav="profiles" type="button">Odpri Modele & Profile</button>
+            <button class="btn sm" data-nav="tasks" type="button">Poglej Opravila</button>
+          </div>
+        </div>
+      `;
+    }
+    return html;
   }
 
   function renderThinkingBubble(fallbackName) {
@@ -922,7 +976,10 @@ try {
       state.remoteNodes = Array.isArray(rdNodes) ? rdNodes : [];
       state.desktopContainers = desktopStatus || { enabled: false, docker_reachable: false, containers: [] };
       state.passkeys = Array.isArray(passkeysList) ? passkeysList : [];
-      state.ollamaRuntime = ollamaRt || { state: "stopped", progress_percent: 0, message: "", logs: "" };
+      state.ollamaRuntime = ollamaRt || { state: "stopped", progress_percent: 0, message: "", logs: "", gpu_detected: false, gpu_vendor: "none", gpu_summary: "" };
+      if (!state._gpuVendorTouched && state.ollamaRuntime.gpu_vendor && state.ollamaRuntime.gpu_vendor !== "none") {
+        state.gpuVendor = state.ollamaRuntime.gpu_vendor;
+      }
       state.localModelsStatus = localModStatus;
       state.vaultsState = vaultsData && Array.isArray(vaultsData.vaults) ? vaultsData : { vaults: [], universal_skill: null };
       state.catalogItems = Array.isArray(catalogData) ? catalogData : [];
@@ -1037,6 +1094,7 @@ try {
         const prof = state.profiles.find((p) => p.id === t.profile_id);
         return {
           id: t.id,
+          agentId: t.agent_id || null,
           title: `${t.execution_kind || "agent"} · ${String(t.id).slice(0, 8)}`,
           agent: ag ? ag.name : String(t.agent_id || "").slice(0, 8),
           model: (ag && ag.model) || (prof ? prof.model : String(t.profile_id || "").slice(0, 8)),
@@ -1440,14 +1498,13 @@ try {
                   <button class="btn sm" data-nav="profiles" type="button">${svgIcon("cpu", 15)} Odpri Modele</button>
                 </div>
               </div>
-            ` : (state.chatMessages.length ? state.chatMessages.map((m) => renderChatMessage(m, mainAgent ? mainAgent.name : "Agent")).join("") : `
+            ` : (state.chatMessages.length ? renderChatFeedMessages(mainAgent ? mainAgent.name : "Agent", mainAgent) : `
               <div class="empty-state" style="margin-top:24px">
                 <span class="avatar" style="background:${esc(mainAgent.color)};color:#fff;width:48px;height:48px;font-size:20px">${esc(mainAgent.name.slice(0, 1))}</span>
                 <h3>Pogovor z agentom ${esc(mainAgent.name)}</h3>
                 <p class="muted small" style="max-width:460px">${esc(mainAgent.description || `Aktiven model: ${mainAgent.model}. Napiši prvo sporočilo spodaj.`)}</p>
               </div>
             `)}
-            ${renderThinkingBubble(mainAgent ? mainAgent.name : "Agent")}
           </div>
         </div>
 
@@ -1521,8 +1578,7 @@ try {
           </div>
           <div id="chat-scroll" class="chat-scroll">
             <div class="chat-feed">
-              ${state.chatMessages.length ? state.chatMessages.map((m) => renderChatMessage(m, selAgent ? selAgent.name : "Agent")).join("") : `<div class="empty-state" style="margin-top:24px"><p class="muted">Seja je prazna. Napiši sporočilo spodaj.</p></div>`}
-              ${renderThinkingBubble(selAgent ? selAgent.name : "Agent")}
+              ${state.chatMessages.length ? renderChatFeedMessages(selAgent ? selAgent.name : "Agent", selAgent) : `<div class="empty-state" style="margin-top:24px"><p class="muted">Seja je prazna. Napiši sporočilo spodaj.</p></div>`}
             </div>
           </div>
           <div class="chat-composer">
@@ -1988,13 +2044,16 @@ try {
           </div>
           ${state.token && state.localModelsStatus && state.localModelsStatus.enabled ? `
             <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 12px;background:#fff;border:1px solid var(--border-soft);border-radius:10px">
+              <span class="chip ${state.ollamaRuntime && state.ollamaRuntime.gpu_detected ? "t-ok" : "t-mute"}" title="Zaznana grafična kartica v okolju">
+                🎮 ${esc((state.ollamaRuntime && state.ollamaRuntime.gpu_summary) || "Preverjam GPU...")}
+              </span>
               <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer">
                 <input id="chk-ollama-gpu" type="checkbox" ${state.useGpu ? "checked" : ""}>
                 <span>Uporabi GPU (tudi delna razbremenitev VRAM + RAM)</span>
               </label>
               <select id="sel-ollama-gpu-vendor" class="input" style="width:auto;min-height:32px;padding:4px 8px;font-size:12px">
-                <option value="nvidia" ${state.gpuVendor === "nvidia" ? "selected" : ""}>NVIDIA GPU</option>
-                <option value="amd" ${state.gpuVendor === "amd" ? "selected" : ""}>AMD GPU</option>
+                <option value="nvidia" ${state.gpuVendor === "nvidia" ? "selected" : ""}>NVIDIA GPU (CUDA)</option>
+                <option value="amd" ${state.gpuVendor === "amd" ? "selected" : ""}>AMD GPU (ROCm)</option>
               </select>
               <button id="btn-lm-runtime-start" class="btn primary sm" ${state.localModelBusy === "runtime" ? "disabled" : ""} type="button">${state.localModelBusy === "runtime" ? "Zaganjam Ollama..." : (state.localModelsStatus.reachable ? "Ponovno zaženi z nastavitvami" : "Zaženi lokalni AI strežnik (Ollama)")}</button>
               ${state.localModelsStatus.reachable ? `<button id="btn-lm-runtime-stop" class="btn sm" ${state.localModelBusy === "runtime" ? "disabled" : ""} type="button">Ustavi strežnik (0 RAM/VRAM)</button>` : ""}
@@ -2381,13 +2440,13 @@ try {
                         ${isStarting ? `<span class="spinner sm-spin"></span> Zaganjam...` : (isRunning ? "Aktiven" : esc(c.state))}
                       </span>
                     </div>
-                    ${isRunning && liveUrl
-                      ? `<a class="btn primary sm" href="${esc(liveUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">🖥 Odpri namizje (Remote)</a>`
-                      : (isStarting
-                        ? `<button class="btn sm loading" disabled type="button"><span class="spinner sm-spin"></span> Pripravljam zaslon...</button>`
-                        : `<button class="btn primary sm" data-vm-act="start" data-vm-name="${esc(c.name)}" type="button">▶ Zaženi namizje</button>`)}
+                    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+                      ${liveUrl && (isRunning || isStarting)
+                        ? `<a class="btn primary sm" href="${esc(liveUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">🖥 Upravljaj</a>`
+                        : `<button class="btn primary sm" data-vm-act="start" data-vm-name="${esc(c.name)}" type="button">▶ Zaženi</button>`}
+                    </div>
                   </div>
-                  <div class="small muted">${esc(c.status)}</div>
+                  <div class="small muted">${esc(c.status)}${liveUrl ? ` · <a href="${esc(liveUrl)}" target="_blank" rel="noopener noreferrer" class="mono" style="color:var(--primary)">${esc(liveUrl)}</a>` : ""}</div>
                   <div class="desktop-metrics">
                     <div class="desktop-metric"><span>CPU</span><b class="num">${esc(c.cpu_percent || "—")}</b></div>
                     <div class="desktop-metric"><span>RAM</span><b class="num">${esc(c.mem_usage || "—")}</b></div>
@@ -4015,7 +4074,10 @@ try {
       const restore = setButtonBusy(e.target.querySelector('button[type="submit"]'), "Shranjujem profil...");
       try {
         const isCli = kind === "claude_cli" || kind === "codex_cli" || kind === "antigravity_cli";
-        const created = await apiFetch(`/v1/orgs/${state.orgId}/profiles`, { method: "POST", body: { name, kind, subscription_opt_in: isCli } });
+        const created = await apiFetch(`/v1/orgs/${state.orgId}/profiles`, {
+          method: "POST",
+          body: { name, kind, subscription_opt_in: kind === "claude_cli" }
+        });
         const profileId = created.data && created.data.profile ? created.data.profile.id : created.data.id;
         if (kind === "openai_endpoint" && profileId) {
           await apiFetch(`/v1/orgs/${state.orgId}/profiles/${profileId}/endpoint`, {

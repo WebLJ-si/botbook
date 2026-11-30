@@ -168,6 +168,29 @@ impl K8sClient {
     }
 }
 
+fn utc_stamp() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let days = (secs / 86_400) as i64;
+    let rem = secs % 86_400;
+    let h = rem / 3600;
+    let m = (rem % 3600) / 60;
+    let s = rem % 60;
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let mo = if mp < 10 { mp + 3 } else { mp - 9 };
+    let yr = if mo <= 2 { y + 1 } else { y };
+    format!("[{yr:04}-{mo:02}-{d:02} {h:02}:{m:02}:{s:02} UTC]")
+}
+
 fn k8s_list() -> DesktopContainersStatus {
     let Some(k8s) = K8sClient::from_in_cluster() else {
         return DesktopContainersStatus {
@@ -188,13 +211,12 @@ fn k8s_list() -> DesktopContainersStatus {
     };
 
     let mut ports_by_name = HashMap::<String, (u64, u64)>::new();
-    if let Some(services) = k8s.get_json(&format!(
-        "/api/v1/namespaces/{}/services?labelSelector={K8S_LABEL_SELECTOR}",
-        k8s.namespace
-    )) && let Some(items) = services.get("items").and_then(Value::as_array)
+    if let Some(services) = k8s.get_json(&format!("/api/v1/namespaces/{}/services", k8s.namespace))
+        && let Some(items) = services.get("items").and_then(Value::as_array)
     {
         for svc in items {
             if let Some(name) = svc.pointer("/metadata/name").and_then(Value::as_str)
+                && valid_container_name(name)
                 && let Some(ports) = svc.pointer("/spec/ports").and_then(Value::as_array)
             {
                 // Prefer port 3001 (HTTPS) if present, otherwise take the first exposed port
@@ -245,8 +267,9 @@ fn k8s_list() -> DesktopContainersStatus {
                 .pointer("/status/containerStatuses/0/restartCount")
                 .and_then(Value::as_i64)
                 .unwrap_or(0);
+            let ts = utc_stamp();
             let mut diag = vec![format!(
-                "Pod {pod_name}: phase={phase} podIP={pod_ip} ready={c_ready} restarts={restarts}"
+                "{ts} Pod {pod_name}: phase={phase} podIP={pod_ip} ready={c_ready} restarts={restarts}"
             )];
             let mut detail = phase.to_owned();
             if let Some(reason) = pod
@@ -262,7 +285,7 @@ fn k8s_list() -> DesktopContainersStatus {
                 } else {
                     format!("{reason}: {msg}")
                 };
-                diag.push(format!("Waiting: {detail}"));
+                diag.push(format!("{ts} Waiting: {detail}"));
             } else if let Some(conds) = pod.pointer("/status/conditions").and_then(Value::as_array)
             {
                 for c in conds {
@@ -270,7 +293,7 @@ fn k8s_list() -> DesktopContainersStatus {
                         && let Some(msg) = c.get("message").and_then(Value::as_str)
                     {
                         detail = msg.to_owned();
-                        diag.push(format!("Condition False: {msg}"));
+                        diag.push(format!("{ts} Condition False: {msg}"));
                         break;
                     }
                 }
@@ -279,7 +302,7 @@ fn k8s_list() -> DesktopContainersStatus {
             if let Ok(log_resp) = k8s
                 .http
                 .get(format!(
-                    "{}/api/v1/namespaces/{}/pods/{pod_name}/log?tailLines=25",
+                    "{}/api/v1/namespaces/{}/pods/{pod_name}/log?tailLines=30&timestamps=true",
                     k8s.base_url, k8s.namespace
                 ))
                 .bearer_auth(&k8s.token)
@@ -293,7 +316,7 @@ fn k8s_list() -> DesktopContainersStatus {
                     }
                 } else {
                     diag.push(format!(
-                        "Container logi: HTTP {} (za polne stdout loge dodaj pods/log v k3s Role)",
+                        "{ts} Container logi: HTTP {} (za polne stdout loge dodaj pods/log v k3s Role)",
                         log_resp.status()
                     ));
                 }

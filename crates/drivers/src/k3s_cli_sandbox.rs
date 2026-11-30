@@ -6,7 +6,7 @@
 //! mount/PID/container namespace isolation with zero access to `vault.key`, `store.sqlite`,
 //! or other profiles. Secrets are never placed in Pod specs or environment literals.
 use crate::DriverResponse;
-use botbook_core::{DriverKind, Error, Result, Secret, Uuid};
+use botbook_core::{DriverKind, Error, Result, Secret, Uuid, usage::TokenUsage};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -88,14 +88,22 @@ fn spawn_profile_pod(
 ) -> Result<()> {
     let (http, base, ns, token) = k8s_client().ok_or(Error::DriverUnavailable)?;
     let host_dir = host_profile_dir(org_id, profile_id)?;
-    let puid: i64 = std::env::var("PUID")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(568);
-    let pgid: i64 = std::env::var("PGID")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(568);
+    #[cfg(unix)]
+    let (puid, pgid) = (
+        i64::from(nix::unistd::geteuid().as_raw()),
+        i64::from(nix::unistd::getegid().as_raw()),
+    );
+    #[cfg(not(unix))]
+    let (puid, pgid) = (
+        std::env::var("PUID")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(568i64),
+        std::env::var("PGID")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(568i64),
+    );
 
     let mut env = vec![
         json!({ "name": "HOME", "value": "/profile/home" }),
@@ -317,6 +325,62 @@ fn extract_device_code(text: &str) -> Option<String> {
     None
 }
 
+fn parse_claude_json_output(raw: &str) -> Option<DriverResponse> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let val: Value = serde_json::from_str(trimmed).ok()?;
+    let answer = val
+        .get("result")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())?
+        .to_owned();
+    let usage = val.get("usage").map(|u| {
+        let input = u.get("input_tokens").and_then(Value::as_u64).unwrap_or(0);
+        let cached_input = u
+            .get("cache_read_input_tokens")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+            .saturating_add(
+                u.get("cache_creation_input_tokens")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0),
+            );
+        let output = u.get("output_tokens").and_then(Value::as_u64).unwrap_or(0);
+        TokenUsage {
+            input,
+            cached_input,
+            output,
+        }
+    });
+    Some(DriverResponse { answer, usage })
+}
+
+fn utc_stamp() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let days = (secs / 86_400) as i64;
+    let rem = secs % 86_400;
+    let h = rem / 3600;
+    let m = (rem % 3600) / 60;
+    let s = rem % 60;
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let mo = if mp < 10 { mp + 3 } else { mp - 9 };
+    let yr = if mo <= 2 { y + 1 } else { y };
+    format!("[{yr:04}-{mo:02}-{d:02} {h:02}:{m:02}:{s:02} UTC]")
+}
+
 fn safe_model_arg(model: Option<&str>) -> Option<&str> {
     let m = model?.trim();
     if !m.is_empty()
@@ -379,7 +443,7 @@ pub fn run_task(
                    TOK=\"$(cat /profile/config/.claude_token)\"; \
                    case \"$TOK\" in sk-ant-oat*) export CLAUDE_CODE_OAUTH_TOKEN=\"$TOK\";; *) export ANTHROPIC_API_KEY=\"$TOK\";; esac; \
                  fi; \
-                 claude -p {model_flag_claude}--output-format text < /profile/workspace/{prompt_file} > /profile/workspace/{out_file} 2>/profile/workspace/{err_file}"
+                 claude -p {model_flag_claude}--output-format json < /profile/workspace/{prompt_file} > /profile/workspace/{out_file} 2>/profile/workspace/{err_file}"
             ),
             vec![json!({ "name": "CLAUDE_CODE_EFFORT_LEVEL", "value": eff })],
         ),
@@ -417,6 +481,7 @@ pub fn run_task(
             _ => std::thread::sleep(Duration::from_millis(600)),
         }
     }
+    let last_phase = pod_phase(&pod_name).unwrap_or_else(|| "Unknown".to_owned());
     delete_pod(&pod_name);
 
     let answer = fs::read(&local_out)
@@ -426,12 +491,40 @@ pub fn run_task(
             String::from_utf8_lossy(&b).trim().to_owned()
         })
         .unwrap_or_default();
+    let err_preview = fs::read(&local_err)
+        .ok()
+        .map(|mut b| {
+            b.truncate(512);
+            let s = String::from_utf8_lossy(&b);
+            // Redact any token-like substring before logging to stderr
+            s.split_whitespace()
+                .map(|w| {
+                    if w.starts_with("sk-") || w.len() > 48 {
+                        "[REDACTED]"
+                    } else {
+                        w
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .unwrap_or_default();
     let _ = fs::remove_file(&local_prompt);
     let _ = fs::remove_file(&local_out);
     let _ = fs::remove_file(&local_err);
 
     if !succeeded || answer.is_empty() {
+        eprintln!(
+            "{} botbook k3s_cli_sandbox task failed: kind={kind:?} phase={last_phase} succeeded={succeeded} out_len={} err={err_preview}",
+            utc_stamp(),
+            answer.len()
+        );
         return Err(Error::DriverUnavailable);
+    }
+    if kind == DriverKind::ClaudeCli
+        && let Some(parsed) = parse_claude_json_output(&answer)
+    {
+        return Ok(parsed);
     }
     Ok(DriverResponse::unmeasured(answer))
 }
@@ -439,6 +532,17 @@ pub fn run_task(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_claude_json_output_with_real_token_usage() {
+        let sample = r#"{"type":"result","result":"Pozdrav iz Claude!","usage":{"input_tokens":120,"cache_read_input_tokens":450,"cache_creation_input_tokens":30,"output_tokens":64}}"#;
+        let parsed = parse_claude_json_output(sample).unwrap();
+        assert_eq!(parsed.answer, "Pozdrav iz Claude!");
+        let u = parsed.usage.unwrap();
+        assert_eq!(u.input, 120);
+        assert_eq!(u.cached_input, 480);
+        assert_eq!(u.output, 64);
+    }
 
     #[test]
     fn extracts_codex_device_url_and_code_from_ansi_output() {

@@ -296,7 +296,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                         organization_id,
                                         task.agent_id,
                                     );
-                                    let driver =
+                                    let mut driver =
                                         botbook_drivers::openai_endpoint::OpenAiEndpoint::new(
                                             botbook_drivers::openai_endpoint::Config {
                                                 origin: configuration.origin,
@@ -307,6 +307,15 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                             },
                                         )?
                                         .with_reasoning_effort(effort);
+                                    if matches!(
+                                        configuration.source,
+                                        botbook_core::endpoint::EndpointSource::Local
+                                    ) && let Some(managed_origin) =
+                                        botbook_drivers::local_models::resolve_managed_ollama_origin_blocking()
+                                    {
+                                        driver =
+                                            driver.with_managed_local_origin(&managed_origin)?;
+                                    }
                                     botbook_daemon::run_task_tool_loop_with_attempt(
                                         &mut org,
                                         task.id,

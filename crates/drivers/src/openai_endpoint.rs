@@ -21,6 +21,7 @@ const MAX_TOOL_ARGUMENTS: usize = 256 * 1024;
 /// Smaller than the store-wide artifact cap so tool arguments fit this endpoint's request budget.
 const MAX_ENDPOINT_ARTIFACT_BYTES: usize = 32 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
+const LOCAL_REQUEST_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// Deliberately no Debug: the configuration owns a provider credential.
 pub struct Config {
@@ -59,6 +60,10 @@ impl OpenAiEndpoint {
     pub fn new(config: Config) -> Result<Self> {
         let mut endpoint = config.origin_url()?;
         endpoint.set_path("/v1/chat/completions");
+        let timeout = match config.source {
+            EndpointSource::Local => LOCAL_REQUEST_TIMEOUT,
+            EndpointSource::ApiKey => REQUEST_TIMEOUT,
+        };
         let client = Client::builder()
             .https_only(matches!(config.source, EndpointSource::ApiKey))
             .no_proxy()
@@ -66,7 +71,7 @@ impl OpenAiEndpoint {
             .retry(reqwest::retry::never())
             .referer(false)
             .connect_timeout(Duration::from_secs(5))
-            .timeout(REQUEST_TIMEOUT)
+            .timeout(timeout)
             .no_gzip()
             .no_brotli()
             .no_zstd()
@@ -79,6 +84,20 @@ impl OpenAiEndpoint {
             client,
             reasoning_effort: None,
         })
+    }
+    /// Redirects a validated `EndpointSource::Local` driver to the Botbook-managed Ollama pod/service
+    /// origin in k3s/containerized deployments (where `127.0.0.1:11434` lives in a sibling pod).
+    pub fn with_managed_local_origin(mut self, origin: &str) -> Result<Self> {
+        if !matches!(self.config.source, EndpointSource::Local) {
+            return Err(Error::InvalidInput);
+        }
+        let mut parsed = Url::parse(origin).map_err(|_| Error::InvalidInput)?;
+        if parsed.scheme() != "http" || parsed.host_str().is_none() {
+            return Err(Error::InvalidInput);
+        }
+        parsed.set_path("/v1/chat/completions");
+        self.endpoint = parsed;
+        Ok(self)
     }
     pub fn with_reasoning_effort(mut self, effort: Option<String>) -> Self {
         self.reasoning_effort = effort.and_then(|e| match e.trim().to_ascii_lowercase().as_str() {
