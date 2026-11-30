@@ -21,7 +21,7 @@ const MAX_TOOL_ARGUMENTS: usize = 256 * 1024;
 /// Smaller than the store-wide artifact cap so tool arguments fit this endpoint's request budget.
 const MAX_ENDPOINT_ARTIFACT_BYTES: usize = 32 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
-const LOCAL_REQUEST_TIMEOUT: Duration = Duration::from_secs(300);
+const LOCAL_REQUEST_TIMEOUT: Duration = Duration::from_secs(600);
 
 /// Deliberately no Debug: the configuration owns a provider credential.
 pub struct Config {
@@ -138,6 +138,10 @@ impl OpenAiEndpoint {
         decode(&self.send(body)?)
     }
     fn send(&self, body: Vec<u8>) -> Result<Vec<u8>> {
+        let timeout = match self.config.source {
+            EndpointSource::Local => LOCAL_REQUEST_TIMEOUT,
+            EndpointSource::ApiKey => REQUEST_TIMEOUT,
+        };
         let mut request = self
             .client
             .post(self.endpoint.clone())
@@ -145,12 +149,20 @@ impl OpenAiEndpoint {
             .header(header::ACCEPT, "application/json")
             // Set the inner request deadline too: blocking ClientBuilder::timeout alone is a
             // per-wait bound, while this deadline also covers consumption of a trickling body.
-            .timeout(REQUEST_TIMEOUT)
+            .timeout(timeout)
             .body(body);
         if let Some(key) = &self.config.api_key {
             request = request.bearer_auth(key.expose());
         }
-        let response = request.send().map_err(|_| Error::DriverUnavailable)?;
+        let response = request.send().map_err(|err| {
+            eprintln!(
+                "botbook openai_endpoint request failed: url={} model={} timeout={} err={err}",
+                self.endpoint,
+                self.config.model,
+                err.is_timeout()
+            );
+            Error::DriverUnavailable
+        })?;
         match response.status().as_u16() {
             429 => {
                 if response
@@ -182,6 +194,12 @@ impl OpenAiEndpoint {
                 .content_length()
                 .is_some_and(|n| n > MAX_RESPONSE as u64)
         {
+            eprintln!(
+                "botbook openai_endpoint HTTP error: url={} model={} status={}",
+                self.endpoint,
+                self.config.model,
+                response.status()
+            );
             return Err(Error::DriverUnavailable);
         }
         let mut bytes = Vec::new();
