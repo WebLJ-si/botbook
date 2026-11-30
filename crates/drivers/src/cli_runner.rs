@@ -403,38 +403,49 @@ impl AgentDriver for CliRunner {
         context: Option<&SessionContext>,
         organization: Option<&OrganizationContext>,
     ) -> Result<DriverResponse> {
-        let mut bytes = input.len();
-        if let Some(context) = context {
-            if context.messages.len() > 256 {
-                return Err(Error::DriverUnavailable);
-            }
-            bytes = bytes.saturating_add(context.summary.len());
-            for message in &context.messages {
-                bytes = bytes.saturating_add(message.content.len());
-            }
-        }
-        if input.trim().is_empty() || bytes > MAX_INPUT {
-            return Err(Error::DriverUnavailable);
-        }
-        // All history is serialized as data within this user turn, never CLI options/system roles.
-        let mut payload = PromptBytes(Vec::new());
-        serde_json::to_writer(
-            &mut payload,
-            &PromptEnvelope {
-                untrusted_session_context: context,
-                untrusted_organization_context: organization,
-                untrusted_user_input: input,
-            },
-        )
-        .map_err(unavailable)?;
-        self.execute(payload.0).map(|result| DriverResponse {
+        let payload = encode_prompt(input, context, organization)?;
+        self.execute(payload).map(|result| DriverResponse {
             answer: result.answer,
             usage: result.usage,
         })
     }
 }
 
-fn arguments(kind: DriverKind) -> Result<Vec<&'static str>> {
+/// Encode the same bounded, untrusted conversation envelope for every CLI transport.
+/// Alternate sandbox transports must not drop session memory or promote directory data to rules.
+pub fn encode_prompt(
+    input: &str,
+    context: Option<&SessionContext>,
+    organization: Option<&OrganizationContext>,
+) -> Result<Vec<u8>> {
+    let mut bytes = input.len();
+    if let Some(context) = context {
+        if context.messages.len() > 256 {
+            return Err(Error::DriverUnavailable);
+        }
+        bytes = bytes.saturating_add(context.summary.len());
+        for message in &context.messages {
+            bytes = bytes.saturating_add(message.content.len());
+        }
+    }
+    if input.trim().is_empty() || bytes > MAX_INPUT {
+        return Err(Error::DriverUnavailable);
+    }
+    // All history is serialized as data within this user turn, never CLI options/system roles.
+    let mut payload = PromptBytes(Vec::new());
+    serde_json::to_writer(
+        &mut payload,
+        &PromptEnvelope {
+            untrusted_session_context: context,
+            untrusted_organization_context: organization,
+            untrusted_user_input: input,
+        },
+    )
+    .map_err(unavailable)?;
+    Ok(payload.0)
+}
+
+pub(crate) fn arguments(kind: DriverKind) -> Result<Vec<&'static str>> {
     Ok(match kind {
         DriverKind::ClaudeCli => vec![
             "--print",
@@ -954,6 +965,44 @@ cat > "$workspace/input"
             }
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn shared_prompt_encoder_preserves_history_and_rejects_expanded_payloads() {
+        let context = SessionContext {
+            frozen: true,
+            session_id: botbook_core::Uuid::from_u128(2),
+            revision: 4,
+            trust: botbook_core::ContextTrust::UntrustedData,
+            summary: "Earlier requirements".into(),
+            messages: vec![botbook_core::SessionMessage {
+                id: 1,
+                task_id: botbook_core::Uuid::from_u128(3),
+                role: botbook_core::MessageRole::Assistant,
+                content: "Earlier answer".into(),
+            }],
+            truncated: false,
+        };
+        let organization = organization_context();
+        let payload = encode_prompt("Continue", Some(&context), Some(&organization)).unwrap();
+        let parsed: serde_json::Value = serde_json::from_slice(&payload).unwrap();
+        assert_eq!(parsed["untrusted_user_input"], "Continue");
+        assert_eq!(
+            parsed["untrusted_session_context"]["summary"],
+            "Earlier requirements"
+        );
+        assert_eq!(
+            parsed["untrusted_session_context"]["messages"][0]["content"],
+            "Earlier answer"
+        );
+        assert_eq!(
+            parsed["untrusted_organization_context"],
+            serde_json::to_value(organization).unwrap()
+        );
+        assert!(encode_prompt(&"\0".repeat(MAX_INPUT / 3), None, None).is_err());
+        let mut excessive_history = context;
+        excessive_history.messages = vec![excessive_history.messages[0].clone(); 257];
+        assert!(encode_prompt("Continue", Some(&excessive_history), None).is_err());
     }
 
     #[test]

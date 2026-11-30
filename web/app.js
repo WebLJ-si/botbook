@@ -63,6 +63,21 @@
       worldTitle: "Agenti & Svet",
       worldSub: "Organiziraj agente, oddelke, vloge, modele in dodeljena namizja na enem mestu.",
       newAgent: "Nov agent",
+      waitingQuestion: "Čaka odgovor človeka",
+      waitingBus: "Čaka drugega agenta",
+      roomQuestionsTitle: "Vprašanja v sobi",
+      questionYes: "Da",
+      questionNo: "Ne",
+      questionOpen: "Čaka odgovor",
+      questionAnswered: "Odgovorjeno",
+      questionExpired: "Poteklo",
+      questionReadOnly: "Za odgovor potrebuješ pravico pisanja v sobo.",
+      questionAnswerSaved: "Odgovor shranjen",
+      questionLoadFailed: "Vprašanj ni bilo mogoče naložiti.",
+      questionRetry: "Poskusi znova",
+      questionOlder: "Starejša vprašanja",
+      questionLatest: "Najnovejša vprašanja",
+      agentSettingsIncomplete: "Agent je ustvarjen, vendar vseh nastavitev ni bilo mogoče shraniti. Dokončaj jih v urejanju agenta.",
       profilesTitle: "Modeli & AI profili",
       profilesSub: "Lokalni Ollama modeli (GPU/RAM) ter povezani računi Claude Code, Codex in Antigravity.",
       newProfile: "Nov AI profil",
@@ -145,6 +160,21 @@
       worldTitle: "World & agents",
       worldSub: "Active agents, profile bindings, routes, and schedules. Tap any agent to manage.",
       newAgent: "New agent",
+      waitingQuestion: "Awaiting human answer",
+      waitingBus: "Waiting for another agent",
+      roomQuestionsTitle: "Room questions",
+      questionYes: "Yes",
+      questionNo: "No",
+      questionOpen: "Awaiting answer",
+      questionAnswered: "Answered",
+      questionExpired: "Expired",
+      questionReadOnly: "Write access to this room is required to answer.",
+      questionAnswerSaved: "Answer saved",
+      questionLoadFailed: "Questions could not be loaded.",
+      questionRetry: "Retry",
+      questionOlder: "Older questions",
+      questionLatest: "Latest questions",
+      agentSettingsIncomplete: "The agent was created, but some settings could not be saved. Complete them in the agent editor.",
       profilesTitle: "Profiles & local models",
       profilesSub: "Supports local models (Qwen3-Coder-30B-A3B-Instruct Q5_K_M, Qwen3.6-35B-A3B) and CLI drivers (Antigravity, Codex, Claude).",
       newProfile: "New profile",
@@ -163,7 +193,7 @@
       integrationsTitle: "Integrations, bridges & desktops",
       integrationsSub: "All optional modules are off by default and administrator-controlled.",
       securityTitle: "Security, tokens & preferences",
-      securitySub: "Bearer token is kept in memory only and cleared automatically on page reload.",
+      securitySub: "The session is saved in this browser until sign-out or token expiry.",
       username: "Username",
       password: "Password",
       mfaCode: "MFA code (optional)",
@@ -223,6 +253,7 @@
     userName: "",
     orgName: "Botbook",
     roleLabel: "",
+    actor: null,
     presets: [],
     selectedWorldNode: null,
     mainChatAgentId: null,
@@ -248,6 +279,13 @@
     sessions: [],
     rooms: [],
     roomMessages: [],
+    roomQuestions: [],
+    questionsLoadedRoom: null,
+    roomQuestionsBefore: null,
+    questionsNextBefore: null,
+    questionSubmissions: {},
+    questionExpiryTimer: null,
+    questionLoadError: false,
     charter: { purpose: "", instructions: "", revision: 0 },
     node: { node_id: null, label: "" },
     departments: [],
@@ -286,13 +324,24 @@
     totpEnrollment: null,
     taskFilter: "all",
     sseController: null,
+    sseRetryTimer: null,
+    sseRetryDelay: 2000,
     tpmSeries: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     chatMessages: [],
+    messagesSessionId: null,
+    chatDrafts: {},
+    chatSending: false,
+    chatSendRetries: {},
     profiles: [],
     agents: [],
     tasks: [],
     attempts: []
   };
+
+  const initialState = JSON.stringify(state);
+  let refreshGeneration = 0;
+  let messageGeneration = 0;
+  let questionGeneration = 0;
 
   const SESSION_KEY = "botbook_session_v1";
 
@@ -312,9 +361,17 @@
   }
 
   function clearSession() {
-    state.token = null;
-    state.orgId = null;
-    state.previewMode = false;
+    stopSse();
+    stopChatThinking();
+    stopCliLoginPoll();
+    if (state.ollamaPollTimer) clearTimeout(state.ollamaPollTimer);
+    if (state.questionExpiryTimer) clearTimeout(state.questionExpiryTimer);
+    const { lang, setupInitialized } = state;
+    Object.assign(state, JSON.parse(initialState), { lang, setupInitialized, previewMode: false });
+    refreshGeneration += 1;
+    messageGeneration += 1;
+    questionGeneration += 1;
+    closeModal();
     try { localStorage.removeItem(SESSION_KEY); } catch (_) {}
   }
 
@@ -661,6 +718,8 @@ try {
   }
 
   function fmtTaskState(st) {
+    if (st === "waiting_question") return { label: tr("waitingQuestion"), tone: "t-warn" };
+    if (st === "waiting_bus") return { label: tr("waitingBus"), tone: "t-info" };
     if (st === "completed") return { label: "Končano", tone: "t-ok" };
     if (st === "running") return { label: "V teku", tone: "t-info" };
     if (st === "queued") return { label: "V vrsti", tone: "t-info" };
@@ -669,20 +728,43 @@ try {
     return { label: st || "—", tone: "t-mute" };
   }
 
-  async function loadActiveSessionMessages() {
-    if (!state.token || !state.orgId) return;
-    if (!state.activeSessionId) {
-      state.chatMessages = [];
-      render();
-      return;
-    }
-    const msgs = await safeGet(`/v1/orgs/${state.orgId}/sessions/${state.activeSessionId}/messages`, []);
+  function currentChatAgentId() {
+    const selected = state.view === "chat" ? state.selectedSessionAgentId : state.mainChatAgentId;
+    return (state.agents.find((a) => a.id === selected) || state.agents[0] || {}).id || null;
+  }
+
+  function reconcileChatSession() {
+    if (state.view !== "chat" && state.view !== "main_chat") return false;
+    const agentId = currentChatAgentId();
+    const current = state.sessions.find((s) => s.id === state.activeSessionId);
+    if (current && current.agent_id === agentId) return false;
+    const next = state.sessions.find((s) => s.agent_id === agentId);
+    const nextId = next ? next.id : null;
+    if (state.activeSessionId === nextId && state.messagesSessionId === nextId) return false;
+    state.activeSessionId = nextId;
+    state.chatMessages = [];
+    state.messagesSessionId = null;
+    stopChatThinking();
+    return true;
+  }
+
+  function chatDraftKey() {
+    return `${currentChatAgentId() || ""}:${state.activeSessionId || "new"}`;
+  }
+
+  async function loadActiveSessionMessages(shouldRender = true) {
+    const token = state.token, org = state.orgId, sessionId = state.activeSessionId;
+    const generation = ++messageGeneration;
+    if (!token || !org) return;
+    const msgs = sessionId ? await safeGet(`/v1/orgs/${org}/sessions/${sessionId}/messages`, []) : [];
+    if (token !== state.token || org !== state.orgId || sessionId !== state.activeSessionId || generation !== messageGeneration) return;
     state.chatMessages = Array.isArray(msgs) ? msgs.map((m) => ({
       role: m.role === "user" ? "user" : "assistant",
       who: m.role === "user" ? state.userName : "Agent",
       time: `#${m.id}`, text: m.content
     })) : [];
-    render();
+    state.messagesSessionId = sessionId;
+    if (shouldRender) render();
   }
 
   function fmtDurationMs(ms) {
@@ -856,7 +938,7 @@ try {
     if (state.orgBudgetUsage && state.orgBudgetUsage.total_tokens) {
       tokens7d = Math.max(tokens7d, Number(state.orgBudgetUsage.total_tokens));
     }
-    const orgWeeklyLimit = (state.orgBudget && state.orgBudget.weekly_token_limit) ? Number(state.orgBudget.weekly_token_limit) : null;
+    const orgWeeklyLimit = state.orgBudget && state.orgBudget.limit_tokens != null ? Number(state.orgBudget.limit_tokens) : null;
     const providers = {};
     for (const [k, cfg] of Object.entries(state.providerLimits)) {
       let p5h = 0, p7d = 0, reportedQuota = null;
@@ -972,7 +1054,11 @@ try {
     const text = await res.text();
     let json = null;
     try { json = text ? JSON.parse(text) : null; } catch (_) {}
-    if (!res.ok) throw new Error((json && json.error) || `HTTP ${res.status}`);
+    if (!res.ok) {
+      const error = new Error((json && json.error) || `HTTP ${res.status}`);
+      error.status = res.status;
+      throw error;
+    }
     return { data: json, headers: res.headers };
   }
 
@@ -982,7 +1068,9 @@ try {
 
   async function refreshFromApi() {
     if (!state.token || !state.orgId) return;
-    const o = state.orgId;
+    const o = state.orgId, token = state.token;
+    const generation = ++refreshGeneration;
+    const current = () => token === state.token && o === state.orgId && generation === refreshGeneration;
     try {
       const [
         me, profs, agents, taskPage, sessions, presets,
@@ -1027,12 +1115,14 @@ try {
         safeGet(`/v1/orgs/${o}/agent-directory`, { agents: [] })
       ]);
 
+      if (!current()) return;
       if (me && me.organization) {
         state.orgName = me.organization.name || state.orgName;
         const orgEl = document.getElementById("org-name");
         if (orgEl) orgEl.textContent = state.orgName;
       }
       if (me && me.actor) {
+        state.actor = me.actor;
         state.roleLabel = `${me.actor.role} · ${me.actor.scope}`;
         const roleEl = document.getElementById("org-role");
         if (roleEl) roleEl.textContent = state.roleLabel;
@@ -1090,12 +1180,17 @@ try {
           headers: { Authorization: `Bearer ${state.token}`, "X-Organization-ID": o },
           credentials: "omit"
         });
-        if (mr.ok) state.serverMetricsText = await mr.text();
+        if (mr.ok) {
+          const metrics = await mr.text();
+          if (!current()) return;
+          state.serverMetricsText = metrics;
+        }
       } catch (_) {}
 
+      if (!current()) return;
       if (Array.isArray(profs)) {
         const realProfs = profs.filter((pv) => ((pv.profile || pv).kind || "") !== "mock");
-        state.profiles = await Promise.all(realProfs.map(async (pv) => {
+        const loadedProfiles = await Promise.all(realProfs.map(async (pv) => {
           const p = pv.profile || pv;
           const cached = state.profileRuntimeCache[p.id] || null;
           let model = p.kind;
@@ -1133,12 +1228,15 @@ try {
             subscriptionOptIn: Boolean(p.subscription_opt_in)
           };
         }));
+        if (!current()) return;
+        state.profiles = loadedProfiles;
       }
 
+      if (!current()) return;
       if (Array.isArray(agents)) {
         const coords = [[50, 24], [24, 66], [76, 66], [24, 28], [76, 28], [50, 74]];
         const colors = ["#3D63DD", "#14633B", "#7C3AED", "#B45309", "#0E7490", "#BE185D"];
-        state.agents = await Promise.all(agents.map(async (a, idx) => {
+        const loadedAgents = await Promise.all(agents.map(async (a, idx) => {
           const prof = state.profiles.find((p) => p.id === a.profile_id);
           const dash = await safeGet(`/v1/orgs/${o}/agents/${a.id}/dashboard`, null);
           const hasDashboard = Boolean(dash && dash.enabled && dash.code && dash.code.trim());
@@ -1160,6 +1258,8 @@ try {
             color: colors[idx % colors.length], tps: 0
           };
         }));
+        if (!current()) return;
+        state.agents = loadedAgents;
         if (state.agents.length && !state.selectedWorldNode) {
           state.selectedWorldNode = `agent:${state.agents[0].id}`;
         }
@@ -1181,19 +1281,11 @@ try {
       });
 
       state.sessions = Array.isArray(sessions) ? sessions : [];
-      if (!state.activeSessionId && state.sessions.length) state.activeSessionId = state.sessions[0].id;
-      if (state.activeSessionId) {
-        const msgs = await safeGet(`/v1/orgs/${o}/sessions/${state.activeSessionId}/messages`, []);
-        state.chatMessages = Array.isArray(msgs) ? msgs.map((m) => ({
-          role: m.role === "user" ? "user" : "assistant",
-          who: m.role === "user" ? state.userName : "Agent",
-          time: `#${m.id}`, text: m.content
-        })) : [];
-      } else {
-        state.chatMessages = [];
-      }
+      reconcileChatSession();
+      await loadActiveSessionMessages(false);
+      if (!current()) return;
 
-      if (state.chatThinking) {
+      if (state.chatThinking && state.chatThinking.sessionId === state.activeSessionId) {
         const botCount = state.chatMessages.filter((m) => m.role !== "user").length;
         const elapsedMs = Date.now() - state.chatThinking.startedAt;
         const anyRunning = state.tasks.some((t) => t.state === "running" || t.state === "queued");
@@ -1221,14 +1313,20 @@ try {
         state.ollamaPollTimer = null;
       }
 
-      if (!state.activeRoomId && state.rooms.length) state.activeRoomId = state.rooms[0].id;
+      if (!state.rooms.some((room) => room.id === state.activeRoomId)) state.activeRoomId = state.rooms.length ? state.rooms[0].id : null;
       if (state.activeRoomId) {
-        const rPage = await safeGet(`/v1/orgs/${o}/collaboration/rooms/${state.activeRoomId}/messages`, { messages: [] });
+        const roomId = state.activeRoomId;
+        const rPage = await safeGet(`/v1/orgs/${o}/collaboration/rooms/${roomId}/messages`, { messages: [] });
+        if (!current() || roomId !== state.activeRoomId) return;
         state.roomMessages = (rPage && Array.isArray(rPage.messages)) ? rPage.messages : [];
+        await loadRoomQuestions(false);
       } else {
         state.roomMessages = [];
+        state.roomQuestions = [];
+        state.questionsLoadedRoom = null;
       }
 
+      if (!current()) return;
       // Per-profile usage -> real TPM & tok/s (fetched in parallel for speed)
       const attempts = [];
       const nowSec = Math.floor(Date.now() / 1000);
@@ -1251,6 +1349,7 @@ try {
           p.tps = tpsCnt > 0 ? Math.round(tpsSum / tpsCnt) : 0;
         }
       }));
+      if (!current()) return;
       attempts.sort((a, b) => (b.started_at || 0) - (a.started_at || 0));
       state.attempts = attempts;
       for (const a of state.agents) {
@@ -1261,6 +1360,7 @@ try {
       state.tpmSeries = state.tpmSeries.slice(1).concat([m.tpm]);
       render();
     } catch (err) {
+      if (!current()) return;
       if (String(err.message || "").includes("401") || String(err.message || "").toLowerCase().includes("unauthorized")) {
         stopSse();
         clearSession();
@@ -1271,30 +1371,91 @@ try {
     }
   }
 
+  // SSE fields are interpreted only after a complete frame, never by searching payload text.
+  function createSseParser(onEvent) {
+    let line = "", event = "", data = [], dataLength = 0, skipLf = false;
+    const consumeLine = () => {
+      if (!line) {
+        if (data.length) onEvent({ event: event || "message", data: data.join("\n") });
+        event = ""; data = []; dataLength = 0;
+      } else if (line[0] !== ":") {
+        const colon = line.indexOf(":");
+        const field = colon < 0 ? line : line.slice(0, colon);
+        let value = colon < 0 ? "" : line.slice(colon + 1);
+        if (value.startsWith(" ")) value = value.slice(1);
+        if (field === "event") event = value;
+        if (field === "data") {
+          dataLength += value.length + 1;
+          if (dataLength > 65536) throw new Error("SSE frame exceeds limit");
+          data.push(value);
+        }
+      }
+      line = "";
+    };
+    return (text) => {
+      for (const ch of text) {
+        if (skipLf && ch === "\n") { skipLf = false; continue; }
+        skipLf = false;
+        if (ch === "\r" || ch === "\n") {
+          consumeLine();
+          skipLf = ch === "\r";
+        } else {
+          line += ch;
+          if (line.length > 16384) throw new Error("SSE line exceeds limit");
+        }
+      }
+    };
+  }
+
   function startSse() {
     stopSse();
     if (!state.token || !state.orgId) return;
+    const token = state.token, org = state.orgId;
     const controller = new AbortController();
     state.sseController = controller;
-    fetch(`/v1/orgs/${state.orgId}/dashboard/events`, {
-      headers: { Authorization: `Bearer ${state.token}`, Accept: "text/event-stream" },
+    const current = () => state.sseController === controller && state.token === token
+      && state.orgId === org && !controller.signal.aborted;
+    let reconnect = true;
+    fetch(`/v1/orgs/${org}/dashboard/events`, {
+      headers: { Authorization: `Bearer ${token}`, "X-Organization-ID": org, Accept: "text/event-stream" },
       credentials: "omit",
       signal: controller.signal
     }).then(async (res) => {
-      if (!res.ok || !res.body) return;
+      if (!current()) return;
+      if (res.status === 401) { reconnect = false; clearSession(); render(); return; }
+      if (res.status === 403 || res.status === 204) { reconnect = false; return; }
+      if (!res.ok || !res.body || !(res.headers.get("content-type") || "").startsWith("text/event-stream")) return;
+      state.sseRetryDelay = 2000;
       const reader = res.body.getReader();
-      const dec = new TextDecoder();
-      let buf = "";
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buf += dec.decode(value, { stream: true });
-        if (buf.includes("dashboard.refresh")) { buf = ""; refreshFromApi(); }
+      const decoder = new TextDecoder();
+      const parse = createSseParser((event) => {
+        if (current() && event.event === "dashboard.refresh") refreshFromApi();
+      });
+      try {
+        while (current()) {
+          const { done, value } = await reader.read();
+          if (!current()) return;
+          if (done) { parse(decoder.decode()); break; }
+          parse(decoder.decode(value, { stream: true }));
+        }
+      } finally {
+        await reader.cancel().catch(() => {});
+        reader.releaseLock();
       }
-    }).catch(() => {});
+    }).catch(() => {}).finally(() => {
+      if (!current()) return;
+      if (!reconnect) { state.sseController = null; return; }
+      const delay = state.sseRetryDelay;
+      state.sseRetryDelay = Math.min(delay * 2, 30000);
+      state.sseRetryTimer = setTimeout(() => {
+        state.sseRetryTimer = null;
+        if (current()) startSse();
+      }, delay);
+    });
   }
 
   function stopSse() {
+    if (state.sseRetryTimer) { clearTimeout(state.sseRetryTimer); state.sseRetryTimer = null; }
     if (state.sseController) { state.sseController.abort(); state.sseController = null; }
   }
 
@@ -1600,7 +1761,7 @@ try {
   function viewChat() {
     const selAgentId = state.selectedSessionAgentId || (state.agents[0] ? state.agents[0].id : null);
     const selAgent = state.agents.find((a) => a.id === selAgentId) || state.agents[0];
-    const agentSessions = state.sessions.filter((s) => !s.agent_id || !selAgent || s.agent_id === selAgent.id);
+    const agentSessions = state.sessions.filter((s) => selAgent && s.agent_id === selAgent.id);
     return `
       <div class="sessions-layout">
         <!-- LEFT: AGENTS -->
@@ -2403,7 +2564,7 @@ try {
             ${pct7d != null ? `<div class="bar-track"><div class="bar-fill ${pct7d >= 85 ? "warn" : ""}" style="width:${Math.max(2, pct7d)}%"></div></div>` : ""}
             <form id="limits-form" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:4px">
               <label class="small muted" for="inp-lim-7d">7-dnevni limit:</label>
-              <input id="inp-lim-7d" type="number" min="0" step="100000" class="input num" style="width:160px;min-height:36px;padding:4px 8px" value="${esc(m.orgWeeklyLimit || "")}" placeholder="neomejeno">
+              <input id="inp-lim-7d" type="number" min="0" step="100000" class="input num" style="width:160px;min-height:36px;padding:4px 8px" value="${esc(m.orgWeeklyLimit ?? "")}" placeholder="neomejeno">
               <button class="btn sm primary" type="submit">Shrani na strežnik</button>
             </form>
           </section>
@@ -2458,6 +2619,109 @@ try {
   }
 
   // 7. ROOMS & ORGANIZATION
+  function canWriteRoom() {
+    return Boolean(state.token && state.actor && ["owner", "admin", "member"].includes(state.actor.role)
+      && ["write", "admin"].includes(state.actor.scope));
+  }
+
+  function questionIsOpen(question) {
+    return question.status === "open" && question.expires_at * 1000 > Date.now();
+  }
+
+  async function loadRoomQuestions(shouldRender = true, before = state.roomQuestionsBefore) {
+    const token = state.token, org = state.orgId, room = state.activeRoomId;
+    if (!token || !org || !room) return;
+    if (state.questionsLoadedRoom !== room) before = null;
+    const generation = ++questionGeneration;
+    const current = () => token === state.token && org === state.orgId && room === state.activeRoomId && generation === questionGeneration;
+    try {
+      const suffix = before === null ? "" : `&before=${encodeURIComponent(before)}`;
+      const result = await apiFetch(`/v1/orgs/${org}/collaboration/rooms/${room}/questions?limit=50${suffix}`);
+      if (!current()) return;
+      state.roomQuestions = result.data && Array.isArray(result.data.questions) ? result.data.questions.slice(0, 50) : [];
+      state.questionsNextBefore = result.data ? result.data.next_before : null;
+      state.questionLoadError = false;
+      if (state.questionExpiryTimer) clearTimeout(state.questionExpiryTimer);
+      const expiries = state.roomQuestions.filter(questionIsOpen).map((q) => q.expires_at * 1000);
+      state.questionExpiryTimer = expiries.length ? setTimeout(() => {
+        state.questionExpiryTimer = null;
+        if (current()) loadRoomQuestions();
+      }, Math.min(Math.max(1, Math.min(...expiries) - Date.now() + 1), 2147483647)) : null;
+    } catch (_) {
+      if (!current()) return;
+      state.roomQuestions = [];
+      state.questionsNextBefore = null;
+      state.questionLoadError = true;
+    }
+    state.questionsLoadedRoom = room;
+    state.roomQuestionsBefore = before;
+    if (shouldRender) render();
+  }
+
+  function renderRoomQuestions() {
+    if (state.questionsLoadedRoom !== state.activeRoomId) return "";
+    return `<section aria-label="${esc(tr("roomQuestionsTitle"))}" style="display:flex;flex-direction:column;gap:10px">
+      <h3>${esc(tr("roomQuestionsTitle"))}</h3>
+      ${state.questionLoadError ? `<p role="status">${esc(tr("questionLoadFailed"))} <button class="btn sm" data-question-page="latest" type="button">${esc(tr("questionRetry"))}</button></p>` : ""}
+      ${state.roomQuestions.map((q) => {
+        const open = questionIsOpen(q);
+        const status = q.status === "open" && !open ? "expired" : q.status;
+        const pending = state.questionSubmissions[q.id];
+        const answers = q.kind === "boolean" ? [
+          { label: tr("questionYes"), answer: { kind: "boolean", value: true } },
+          { label: tr("questionNo"), answer: { kind: "boolean", value: false } }
+        ] : (q.choices || []).slice(0, 8).map((label, index) => ({ label, answer: { kind: "choice", index } }));
+        return `<div class="card" style="padding:12px;display:flex;flex-direction:column;gap:8px">
+          <p style="margin:0;white-space:pre-wrap">${esc(q.prompt)}</p>
+          <span class="small muted">${esc(tr(status === "answered" ? "questionAnswered" : status === "expired" ? "questionExpired" : "questionOpen"))}</span>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">${answers.map(({ label, answer }, index) => {
+            const chosen = q.answer && JSON.stringify(q.answer) === JSON.stringify(answer);
+            const disabled = !open || !canWriteRoom() || (pending && (pending.pending || JSON.stringify(pending.answer) !== JSON.stringify(answer)));
+            return `<button class="btn sm ${chosen ? "primary" : ""}" data-question-answer="${esc(q.id)}" data-answer-index="${index}" type="button" ${disabled ? "disabled" : ""}>${esc(label)}${chosen ? " ✓" : ""}</button>`;
+          }).join("")}</div>
+          ${open && !canWriteRoom() ? `<span class="small muted">${esc(tr("questionReadOnly"))}</span>` : ""}
+        </div>`;
+      }).join("")}
+      <div style="display:flex;gap:8px">
+        ${state.questionsNextBefore != null ? `<button class="btn sm" data-question-page="older" type="button">${esc(tr("questionOlder"))}</button>` : ""}
+        ${state.roomQuestionsBefore != null ? `<button class="btn sm" data-question-page="latest" type="button">${esc(tr("questionLatest"))}</button>` : ""}
+      </div>
+    </section>`;
+  }
+
+  async function answerRoomQuestion(id, index) {
+    const question = state.roomQuestions.find((q) => q.id === id && q.room_id === state.activeRoomId);
+    if (!question || !questionIsOpen(question) || !canWriteRoom() || !Number.isInteger(index)) return;
+    let answer;
+    if (question.kind === "boolean" && (index === 0 || index === 1)) answer = { kind: "boolean", value: index === 0 };
+    else if (question.kind === "choice" && index >= 0 && index < question.choices.length && index < 8) answer = { kind: "choice", index };
+    else return;
+    const prior = state.questionSubmissions[id];
+    if (prior && (prior.pending || JSON.stringify(prior.answer) !== JSON.stringify(answer))) return;
+    const submission = prior || { key: `ui-q-${Date.now()}-${Math.random().toString(36).slice(2)}`, answer };
+    submission.pending = true;
+    state.questionSubmissions[id] = submission;
+    const token = state.token, org = state.orgId, room = state.activeRoomId;
+    render();
+    try {
+      const result = await apiFetch(`/v1/orgs/${org}/collaboration/questions/${id}/answer`, {
+        method: "POST", headers: { "Idempotency-Key": submission.key }, body: { answer: submission.answer }
+      });
+      if (token !== state.token || org !== state.orgId) return;
+      if (room === state.activeRoomId) state.roomQuestions = state.roomQuestions.map((q) => q.id === id ? result.data : q);
+      showToast(tr("questionAnswerSaved"), "ok");
+    } catch (err) {
+      if (token !== state.token || org !== state.orgId) return;
+      showToast(err.message, "bad");
+      if (err.status && room === state.activeRoomId) await loadRoomQuestions(false);
+    } finally {
+      if (token === state.token && org === state.orgId) {
+        submission.pending = false;
+        render();
+      }
+    }
+  }
+
   function viewRooms() {
     return `
       <div class="page"><div class="page-inner">
@@ -2486,6 +2750,7 @@ try {
               <div style="max-height:220px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:8px 0">
                 ${state.roomMessages.length ? state.roomMessages.map((rm) => `<div style="padding:8px 10px;background:var(--surface-soft);border-radius:10px"><div class="small muted">${esc(rm.sender_kind || "user")}</div><div>${esc(rm.content || "")}</div></div>`).join("") : `<p class="muted small">Ni sporočil v tej sobi.</p>`}
               </div>
+              ${renderRoomQuestions()}
               <form id="room-msg-form" style="display:flex;gap:8px">
                 <input id="room-msg-input" class="input" placeholder="Sporočilo v sobo...">
                 <button class="btn primary sm" type="submit">${esc(tr("send"))}</button>
@@ -2889,6 +3154,7 @@ try {
               <div>
                 <label class="eyebrow" for="pref-lang">Jezik odgovorov</label>
                 <select id="pref-lang" class="input">
+                  <option value="auto" ${state.preferences.preferred_language === "auto" ? "selected" : ""}>Auto</option>
                   <option value="sl" ${state.preferences.preferred_language === "sl" ? "selected" : ""}>Slovenščina (sl)</option>
                   <option value="en" ${state.preferences.preferred_language === "en" ? "selected" : ""}>English (en)</option>
                 </select>
@@ -2896,7 +3162,8 @@ try {
               <div>
                 <label class="eyebrow" for="pref-detail">Podrobnost odgovorov</label>
                 <select id="pref-detail" class="input">
-                  <option value="concise" ${state.preferences.response_detail === "concise" ? "selected" : ""}>Kratko (concise)</option>
+                  <option value="auto" ${state.preferences.response_detail === "auto" ? "selected" : ""}>Auto</option>
+                  <option value="brief" ${state.preferences.response_detail === "brief" ? "selected" : ""}>Kratko (brief)</option>
                   <option value="balanced" ${state.preferences.response_detail === "balanced" ? "selected" : ""}>Uravnoteženo (balanced)</option>
                   <option value="detailed" ${state.preferences.response_detail === "detailed" ? "selected" : ""}>Podrobno (detailed)</option>
                 </select>
@@ -3395,12 +3662,22 @@ try {
     setTxt("lbl-lg-pass", tr("password"));
     setTxt("lbl-lg-mfa-toggle", sl ? "Imam dvostopenjsko kodo (MFA / TOTP)" : "I have a 2FA code (MFA / TOTP)");
     setTxt("btn-lg-submit", sl ? "Prijava v Botbook" : "Sign in to Botbook");
-    setTxt("login-sec-note", sl ? "Žeton se hrani samo v pomnilniku brskalnika." : "Token is stored in memory only.");
+    setTxt("login-sec-note", sl ? "Seja je shranjena v tem brskalniku do odjave ali poteka žetona." : "The session is saved in this browser until sign-out or token expiry.");
   }
 
   function render() {
+    const previousInput = document.getElementById("chat-input");
+    const focusedDraft = previousInput && document.activeElement === previousInput
+      ? { key: previousInput.dataset.draftKey, start: previousInput.selectionStart, end: previousInput.selectionEnd } : null;
+    const previousScroll = document.getElementById("chat-scroll");
+    const scrollPosition = previousScroll ? {
+      key: previousInput && previousInput.dataset.draftKey,
+      top: previousScroll.scrollTop,
+      bottom: previousScroll.scrollHeight - previousScroll.scrollTop - previousScroll.clientHeight < 48
+    } : null;
     syncLoginScreen();
     if (!state.token) return;
+    if (reconcileChatSession()) loadActiveSessionMessages();
     document.getElementById("app").classList.toggle("noanim", state.noAnim);
     updateHeaderMetrics();
     renderNav();
@@ -3419,13 +3696,40 @@ try {
     else if (state.view === "security") main.innerHTML = viewSecurity();
     else main.innerHTML = viewOverview();
     if (state.view === "chat" || state.view === "main_chat") {
+      const input = document.getElementById("chat-input");
+      if (input) {
+        input.dataset.draftKey = chatDraftKey();
+        input.value = state.chatDrafts[input.dataset.draftKey] || "";
+        const submit = input.closest("form").querySelector('button[type="submit"]');
+        if (submit) submit.disabled = state.chatSending || !currentChatAgentId();
+        if (focusedDraft && focusedDraft.key === input.dataset.draftKey) {
+          input.focus({ preventScroll: true });
+          input.setSelectionRange(focusedDraft.start, focusedDraft.end);
+        }
+        input.style.height = "auto";
+        input.style.height = `${Math.min(input.scrollHeight, 220)}px`;
+      }
       const sc = document.getElementById("chat-scroll");
-      if (sc) sc.scrollTop = sc.scrollHeight;
+      if (sc) {
+        const sameConversation = scrollPosition && input && scrollPosition.key === input.dataset.draftKey;
+        sc.scrollTop = sameConversation && !scrollPosition.bottom ? scrollPosition.top : sc.scrollHeight;
+      }
     }
   }
 
   // CLICK HANDLERS
   document.addEventListener("click", async (e) => {
+    const questionButton = e.target.closest("[data-question-answer]");
+    if (questionButton) {
+      await answerRoomQuestion(questionButton.getAttribute("data-question-answer"), Number(questionButton.getAttribute("data-answer-index")));
+      return;
+    }
+    const questionPage = e.target.closest("[data-question-page]");
+    if (questionPage) {
+      const before = questionPage.getAttribute("data-question-page") === "older" ? state.questionsNextBefore : null;
+      await loadRoomQuestions(true, before);
+      return;
+    }
     const navBtn = e.target.closest("[data-nav]");
     if (navBtn) {
       const target = navBtn.getAttribute("data-nav");
@@ -3523,7 +3827,7 @@ try {
     const sessAgentBtn = e.target.closest("[data-sess-agent]");
     if (sessAgentBtn) {
       state.selectedSessionAgentId = sessAgentBtn.getAttribute("data-sess-agent");
-      const first = state.sessions.find((s) => !s.agent_id || s.agent_id === state.selectedSessionAgentId);
+      const first = state.sessions.find((s) => s.agent_id === state.selectedSessionAgentId);
       state.activeSessionId = first ? first.id : null;
       await loadActiveSessionMessages();
       return;
@@ -3547,7 +3851,7 @@ try {
       const aid = openAgChatBtn.getAttribute("data-open-agent-chat");
       state.selectedSessionAgentId = aid;
       state.mainChatAgentId = aid;
-      const first = state.sessions.find((s) => s.agent_id === aid) || state.sessions.find((s) => !s.agent_id);
+      const first = state.sessions.find((s) => s.agent_id === aid);
       state.activeSessionId = first ? first.id : null;
       state.view = "chat";
       await loadActiveSessionMessages();
@@ -3653,7 +3957,7 @@ try {
             user: { id: b64uToBytes(d.user_id), name: d.user_name, displayName: d.user_name },
             pubKeyCredParams: [{ type: "public-key", alg: -7 }],
             excludeCredentials: (d.existing_credential_ids || []).map((id) => ({ type: "public-key", id: b64uToBytes(id) })),
-            authenticatorSelection: { userVerification: "preferred" },
+            authenticatorSelection: { userVerification: "required" },
             timeout: 60000
           }
         });
@@ -3709,7 +4013,7 @@ try {
             challenge: b64uToBytes(d.challenge),
             rpId: window.location.hostname,
             allowCredentials: (d.allow_credential_ids || []).map((id) => ({ type: "public-key", id: b64uToBytes(id) })),
-            userVerification: "preferred",
+            userVerification: "required",
             timeout: 60000
           }
         });
@@ -3988,7 +4292,7 @@ try {
       try {
         const res = await apiFetch(`/v1/orgs/${state.orgId}/collaboration/rooms`, {
           method: "POST",
-          body: { name: `Soba ${state.rooms.length + 1}`, agent_ids: state.agents.map((a) => a.id) }
+          body: { name: `Soba ${state.rooms.length + 1}`, members: state.agents.map((a) => a.id) }
         });
         state.activeRoomId = res.data.id;
         showToast("Soba ustvarjena");
@@ -4008,8 +4312,10 @@ try {
     if (schedBtn && state.token && state.orgId) {
       const sid = schedBtn.getAttribute("data-toggle-sched");
       const enabled = schedBtn.getAttribute("data-sched-next") === "1";
+      const schedule = state.scheduledTasks.find((item) => item.id === sid);
+      if (!schedule) return;
       try {
-        await apiFetch(`/v1/orgs/${state.orgId}/scheduled-agent-tasks/${sid}/enabled`, { method: "PUT", body: { enabled } });
+        await apiFetch(`/v1/orgs/${state.orgId}/scheduled-agent-tasks/${sid}/enabled`, { method: "PUT", body: { enabled, expected_revision: schedule.revision } });
         showToast(enabled ? "Urnik vklopljen" : "Urnik izklopljen");
         await refreshFromApi();
       } catch (err) { showToast(err.message); }
@@ -4081,7 +4387,6 @@ try {
     }
     if (e.target.closest("#btn-refresh-usage")) { if (state.token) await refreshFromApi(); else render(); return; }
     if (e.target.closest("#btn-logout")) {
-      if (state.token && state.orgId) apiFetch(`/v1/orgs/${state.orgId}/auth/logout`, { method: "POST" }).catch(() => {});
       const tok = state.token;
       const oid = state.orgId;
       stopSse(); clearSession();
@@ -4126,42 +4431,66 @@ try {
   document.addEventListener("submit", async (e) => {
     if (e.target.id === "chat-form") {
       e.preventDefault();
+      if (state.chatSending || !state.token || !state.orgId) return;
       const input = document.getElementById("chat-input");
       const text = (input.value || "").trim();
       if (!text) return;
-      const targetAgentId = e.target.getAttribute("data-target-agent") || (state.agents[0] ? state.agents[0].id : null);
-      const targetAgent = state.agents.find((a) => a.id === targetAgentId) || state.agents[0];
+      const targetAgentId = e.target.getAttribute("data-target-agent");
+      const targetAgent = state.agents.find((a) => a.id === targetAgentId);
+      if (!targetAgent) return;
+      const token = state.token, org = state.orgId;
+      const draftKey = input.dataset.draftKey || chatDraftKey();
+      const boundSession = state.sessions.find((s) => s.id === state.activeSessionId && s.agent_id === targetAgentId);
+      let sessionId = boundSession ? boundSession.id : null;
+      state.chatSending = true;
       input.value = "";
-      input.style.height = "auto";
-      if (state.token && state.orgId) {
-        // Optimistic user message + live thinking indicator immediately
-        state.chatMessages.push({ role: "user", who: state.userName || "Jaz", time: "zdaj", text });
-        startChatThinking(targetAgent ? targetAgent.name : "Agent", state.activeSessionId);
-        render();
-        try {
-          if (!state.activeSessionId) {
-            const s = await apiFetch(`/v1/orgs/${state.orgId}/sessions`, {
-              method: "POST",
-              body: { title: targetAgent ? `Pogovor · ${targetAgent.name}` : "Glavni chat", agent_id: targetAgentId, shared: false }
-            });
-            state.activeSessionId = s.data.id;
-            if (state.chatThinking) state.chatThinking.sessionId = state.activeSessionId;
-          }
-          await apiFetch(`/v1/orgs/${state.orgId}/sessions/${state.activeSessionId}/messages`, {
+      state.chatDrafts[draftKey] = "";
+      render();
+      try {
+        if (!sessionId) {
+          const s = await apiFetch(`/v1/orgs/${org}/sessions`, {
             method: "POST",
-            headers: { "Idempotency-Key": `ui-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` },
-            body: { content: text, approval: false, deferrable: false }
+            body: { title: `Pogovor · ${targetAgent.name}`, agent_id: targetAgentId, shared: false }
           });
-          refreshFromApi();
-        } catch (err) {
-          stopChatThinking();
-          render();
-          showToast(err.message, "bad");
+          if (token !== state.token || org !== state.orgId) return;
+          sessionId = s.data.id;
+          state.sessions.unshift(s.data);
+          const sessionDraftKey = `${targetAgentId}:${sessionId}`;
+          state.chatDrafts[sessionDraftKey] = state.chatDrafts[draftKey] || "";
+          state.chatDrafts[draftKey] = "";
+          const liveInput = document.getElementById("chat-input");
+          if (liveInput && liveInput.dataset.draftKey === draftKey) liveInput.dataset.draftKey = sessionDraftKey;
+          if (currentChatAgentId() === targetAgentId) state.activeSessionId = sessionId;
         }
-      } else {
-        state.chatMessages.push({ role: "user", who: state.userName, time: "zdaj", text });
-        render();
-        showToast("Prijavi se pod Varnost za živo izvajanje", "info");
+        const previousSend = state.chatSendRetries[sessionId];
+        const submission = previousSend && previousSend.text === text ? previousSend
+          : { text, key: `ui-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` };
+        state.chatSendRetries[sessionId] = submission;
+        await apiFetch(`/v1/orgs/${org}/sessions/${sessionId}/messages`, {
+          method: "POST",
+          headers: { "Idempotency-Key": submission.key },
+          body: { content: text, approval: false, deferrable: false }
+        });
+        if (token !== state.token || org !== state.orgId) return;
+        delete state.chatSendRetries[sessionId];
+        if (state.activeSessionId === sessionId && currentChatAgentId() === targetAgentId) {
+          startChatThinking(targetAgent.name, sessionId);
+        }
+        refreshFromApi();
+      } catch (err) {
+        if (token !== state.token || org !== state.orgId) return;
+        // Keep failed content with its original conversation, including a newly created session.
+        const key = `${targetAgentId}:${sessionId || "new"}`;
+        const nextDraft = state.chatDrafts[key] || state.chatDrafts[draftKey] || "";
+        const restored = nextDraft && nextDraft !== text ? `${text}\n\n${nextDraft}` : text;
+        state.chatDrafts[key] = restored;
+        state.chatDrafts[draftKey] = restored;
+        showToast(err.message, "bad");
+      } finally {
+        if (token === state.token && org === state.orgId) {
+          state.chatSending = false;
+          render();
+        }
       }
       return;
     }
@@ -4519,9 +4848,13 @@ try {
       const selVaults = Array.from(e.target.querySelectorAll('input[name="ag-vaults"]:checked')).map((el) => el.value);
       const selCat = Array.from(e.target.querySelectorAll('input[name="ag-catalog"]:checked')).map((el) => el.value);
       const restore = setButtonBusy(e.target.querySelector('button[type="submit"]'), "Ustvarjam agenta...");
+      if (e.target.dataset.submitting) return;
+      e.target.dataset.submitting = "true";
+      let createdAgentId = null;
       try {
         const res = await apiFetch(`/v1/orgs/${state.orgId}/agents`, { method: "POST", body: { name, profile_id } });
         const aid = res.data && res.data.id;
+        createdAgentId = aid;
         if (aid) {
           const followUps = [
             apiFetch(`/v1/orgs/${state.orgId}/agents/${aid}/effort`, { method: "PUT", body: { effort, model } })
@@ -4560,7 +4893,8 @@ try {
               }));
             }
           }
-          await Promise.all(followUps);
+          const results = await Promise.allSettled(followUps);
+          if (results.some((result) => result.status === "rejected")) throw new Error(tr("agentSettingsIncomplete"));
           state.selectedWorldNode = `agent:${aid}`;
           state.agentEfforts[aid] = effort;
           if (model) state.agentModels[aid] = model;
@@ -4569,7 +4903,15 @@ try {
         showToast(`Agent "${name}" uspešno ustvarjen!`, "ok");
         refreshFromApi();
       } catch (err) {
-        restore();
+        if (createdAgentId) {
+          state.selectedWorldNode = `agent:${createdAgentId}`;
+          state.view = "world";
+          closeModal();
+          await refreshFromApi();
+        } else {
+          delete e.target.dataset.submitting;
+          restore();
+        }
         showToast(err.message, "bad");
       }
       return;
@@ -4660,12 +5002,14 @@ try {
 
     if (e.target.id === "limits-form" && state.token && state.orgId) {
       e.preventDefault();
-      const weekly = Number(document.getElementById("inp-lim-7d").value || 0) || null;
+      const rawLimit = document.getElementById("inp-lim-7d").value.trim();
+      const weekly = rawLimit === "" ? null : Number(rawLimit);
+      if (weekly !== null && (!Number.isSafeInteger(weekly) || weekly < 0)) return;
       const rev = (state.orgBudget && state.orgBudget.revision) || 0;
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/budgets/organization`, {
           method: "PUT",
-          body: { weekly_token_limit: weekly, expected_revision: rev }
+          body: { limit_tokens: weekly, expected_revision: rev }
         });
         showToast("Tedenski proračun shranjen na strežniku");
         await refreshFromApi();
@@ -4708,7 +5052,7 @@ try {
     if (e.target && e.target.id === "main-chat-agent-switch") {
       state.mainChatAgentId = e.target.value;
       try { localStorage.setItem("botbook_main_agent_id", state.mainChatAgentId); } catch (_) {}
-      const first = state.sessions.find((s) => s.agent_id === state.mainChatAgentId) || state.sessions.find((s) => !s.agent_id);
+      const first = state.sessions.find((s) => s.agent_id === state.mainChatAgentId);
       state.activeSessionId = first ? first.id : null;
       await loadActiveSessionMessages();
       return;
@@ -4758,6 +5102,7 @@ try {
   // Auto-grow chat textarea (no scrollbar until 220px) + Enter to send / Shift+Enter for newline
   document.addEventListener("input", (e) => {
     if (e.target && e.target.id === "chat-input") {
+      if (e.target.dataset.draftKey) state.chatDrafts[e.target.dataset.draftKey] = e.target.value;
       e.target.style.height = "auto";
       const h = Math.min(e.target.scrollHeight, 220);
       e.target.style.height = `${h}px`;
@@ -4765,7 +5110,7 @@ try {
     }
   });
   document.addEventListener("keydown", (e) => {
-    if (e.target && e.target.id === "chat-input" && e.key === "Enter" && !e.shiftKey) {
+    if (e.target && e.target.id === "chat-input" && e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       const form = e.target.closest("form");
       if (form) form.requestSubmit();

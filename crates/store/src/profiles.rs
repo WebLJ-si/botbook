@@ -679,6 +679,7 @@ impl OrgStore {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage)?;
+        validate_actor(&tx, actor)?;
         if tx
             .execute(
                 "UPDATE agents SET profile_id=?1 WHERE id=?2",
@@ -881,6 +882,68 @@ mod tests {
             .unwrap();
         assert_eq!(default.owner_user_id, owner.user_id);
         db.verify_audit().unwrap();
+    }
+    #[test]
+    fn agent_rebind_rechecks_revoked_and_downgraded_authority() {
+        for revoke in [true, false] {
+            let (_dir, store, id, token) = fixture();
+            let mut db = store.open(id).unwrap();
+            let actor = db.authenticate(&token).unwrap();
+            let agent = db.agents(&actor).unwrap()[0].clone();
+            let replacement = db
+                .create_profile(&actor, "replacement", DriverKind::Mock, false)
+                .unwrap();
+            db.set_agent_route(
+                &actor,
+                agent.id,
+                vec![botbook_core::routing::ChainLink::new(
+                    agent.profile_id,
+                    botbook_core::routing::LinkMode::Auto,
+                )],
+                botbook_core::routing::BotPolicy::default(),
+                0,
+            )
+            .unwrap();
+            let audit_before = db.verify_audit().unwrap();
+            if revoke {
+                db.conn
+                    .execute(
+                        "UPDATE tokens SET revoked=1 WHERE id=?1",
+                        [actor.token_id.to_string()],
+                    )
+                    .unwrap();
+            } else {
+                db.conn
+                    .execute(
+                        "UPDATE users SET role='reader' WHERE id=?1",
+                        [actor.user_id.to_string()],
+                    )
+                    .unwrap();
+            }
+            assert!(matches!(
+                db.rebind_agent(&actor, agent.id, replacement.id),
+                Err(Error::Unauthorized)
+            ));
+            let binding: String = db
+                .conn
+                .query_row(
+                    "SELECT profile_id FROM agents WHERE id=?1",
+                    [agent.id.to_string()],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(binding, agent.profile_id.to_string());
+            let routes: i64 = db
+                .conn
+                .query_row(
+                    "SELECT COUNT(*) FROM agent_routes WHERE agent_id=?1",
+                    [agent.id.to_string()],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(routes, 1);
+            assert_eq!(db.verify_audit().unwrap(), audit_before);
+        }
     }
     #[test]
     fn profiles_are_separate_and_queued_tasks_keep_their_binding() {

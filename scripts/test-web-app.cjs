@@ -1,0 +1,344 @@
+// Deterministic browser-controller regressions. No provider, network or DOM package required.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const path = require('node:path');
+const source = fs.readFileSync(path.join(__dirname, '../web/app.js'), 'utf8');
+
+function fixture() {
+  const listeners = {};
+  const elements = new Map();
+  const requests = [];
+  const timers = new Map();
+  let timerId = 0;
+  const context = {
+    console, window: { isSecureContext: true }, TextDecoder, AbortController, setTimeout(fn, delay) { timers.set(++timerId, { fn, delay }); return timerId; }, clearTimeout(id) { timers.delete(id); },
+    setInterval: () => 1, clearInterval() {},
+    document: {
+      addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },
+      getElementById(id) { return elements.get(id) || null; },
+      documentElement: {},
+    },
+    localStorage: { getItem() { return null; }, setItem() {}, removeItem() {} },
+    fetch: async (url, opts) => {
+      requests.push({ url, ...opts, body: opts.body && JSON.parse(opts.body) });
+      return { ok: true, headers: { get() { return null; } }, text: async () => '{}' };
+    },
+  };
+  vm.createContext(context);
+  vm.runInContext(source.slice(0, source.indexOf('  // Restore persisted session')) + `
+    globalThis.test = { state, reconcileChatSession, loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics,
+      replaceRefresh(fn) { refreshFromApi = fn; },
+      replaceRender(fn) { render = fn; }, viewSecurity };
+  })();`, context);
+  context.test.replaceRender(() => {});
+  const state = context.test.state;
+  Object.assign(state, { token: 'token', orgId: 'org', agents: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }],
+    sessions: [{ id: 'sa', agent_id: 'a' }, { id: 'sb', agent_id: 'b' }, { id: 'unbound', agent_id: null }],
+    activeSessionId: 'sa', mainChatAgentId: 'a' });
+  elements.set('modal-root', {});
+  elements.set('toast', { classList: { add() {}, remove() {} } });
+  return { context, state, elements, requests, listeners, timers,
+    async emit(type, target) { for (const fn of listeners[type] || []) await fn({ target, preventDefault() {} }); }
+  };
+}
+
+(async () => {
+  const f = fixture();
+  f.state.mainChatAgentId = 'b';
+  assert.equal(f.context.test.reconcileChatSession(), true);
+  assert.equal(f.state.activeSessionId, 'sb');
+  f.state.sessions = [{ id: 'sa', agent_id: 'a' }, { id: 'unbound', agent_id: null }];
+  f.context.test.reconcileChatSession();
+  assert.equal(f.state.activeSessionId, null, 'never reuse an unbound session for an explicitly selected agent');
+
+  const race = fixture();
+  const pending = {};
+  race.context.fetch = url => new Promise(resolve => { pending[url] = resolve; });
+  const first = race.context.test.loadActiveSessionMessages(false);
+  race.state.activeSessionId = 'sb';
+  const second = race.context.test.loadActiveSessionMessages(false);
+  const response = content => ({ ok: true, headers: {}, text: async () => JSON.stringify([{ id: 1, role: 'assistant', content }]) });
+  pending['/v1/orgs/org/sessions/sb/messages'](response('B reply'));
+  await second;
+  pending['/v1/orgs/org/sessions/sa/messages'](response('A stale reply'));
+  await first;
+  assert.equal(race.state.chatMessages[0].text, 'B reply');
+
+  const send = fixture();
+  send.state.activeSessionId = null;
+  const input = { value: 'hello A', dataset: { draftKey: 'a:new' } };
+  send.elements.set('chat-input', input);
+  let finishCreate;
+  send.context.fetch = async (url, opts) => {
+    send.requests.push({ url, body: opts.body && JSON.parse(opts.body) });
+    if (url.endsWith('/sessions')) return new Promise(resolve => { finishCreate = () => resolve(responseSession()); });
+    if (url.endsWith('/messages')) return { ok: true, text: async () => '{}', headers: {} };
+    throw new Error('fixture end');
+  };
+  const responseSession = () => ({ ok: true, text: async () => JSON.stringify({ id: 'new-a', agent_id: 'a' }), headers: {} });
+  const form = { id: 'chat-form', getAttribute() { return 'a'; } };
+  const sending = send.emit('submit', form);
+  await send.emit('submit', form);
+  assert.equal(send.requests.length, 1, 'double-submit must not create duplicate sessions');
+  send.state.mainChatAgentId = 'b';
+  send.state.activeSessionId = 'sb';
+  finishCreate();
+  await sending;
+  assert.equal(send.requests[1].url, '/v1/orgs/org/sessions/new-a/messages');
+  assert.equal(send.state.activeSessionId, 'sb', 'completion must not switch the user back');
+
+  const failed = fixture();
+  failed.elements.set('chat-input', { value: 'keep my text', dataset: { draftKey: 'a:sa' } });
+  failed.context.fetch = async () => { throw new Error('offline'); };
+  await failed.emit('submit', form);
+  assert.equal(failed.state.chatDrafts['a:sa'], 'keep my text');
+  assert.equal(failed.state.chatSending, false);
+
+  const retrySend = fixture();
+  const retryInput = { value: 'uncertain send', dataset: { draftKey: 'a:sa' }, style: {}, scrollHeight: 20 };
+  retrySend.elements.set('chat-input', retryInput);
+  retrySend.context.fetch = async (url, opts) => {
+    retrySend.requests.push({ url, headers: opts.headers });
+    throw new Error('response lost');
+  };
+  await retrySend.emit('submit', form);
+  retryInput.value = 'uncertain send';
+  await retrySend.emit('submit', form);
+  assert.equal(retrySend.requests[0].headers['Idempotency-Key'], retrySend.requests[1].headers['Idempotency-Key'], 'unchanged message retry must reuse its idempotency key');
+
+  const typing = fixture();
+  typing.state.activeSessionId = null;
+  const typingInput = { id: 'chat-input', value: 'first', dataset: { draftKey: 'a:new' }, style: {}, scrollHeight: 20 };
+  typing.elements.set('chat-input', typingInput);
+  let resolveCreation, failMessage;
+  typing.context.fetch = async url => {
+    if (url.endsWith('/sessions')) return new Promise(resolve => { resolveCreation = () => resolve({ ok: true, text: async () => '{"id":"created-session","agent_id":"a"}', headers: {} }); });
+    return new Promise((_, reject) => { failMessage = () => reject(new Error('offline')); });
+  };
+  const initialSend = typing.emit('submit', form);
+  typingInput.value = 'typed during create';
+  await typing.emit('input', typingInput);
+  resolveCreation();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(typing.state.chatDrafts['a:created-session'], 'typed during create');
+  assert.equal(typingInput.dataset.draftKey, 'a:created-session');
+  typingInput.value = 'typed during post';
+  await typing.emit('input', typingInput);
+  typing.state.mainChatAgentId = 'b';
+  typing.state.activeSessionId = 'sb';
+  failMessage();
+  await initialSend;
+  assert.equal(typing.state.chatDrafts['a:created-session'], 'first\n\ntyped during post', 'failure preserves both failed content and newly typed draft');
+  assert.equal(typing.state.activeSessionId, 'sb');
+
+  const drafts = fixture();
+  await drafts.emit('input', { id: 'chat-input', dataset: { draftKey: 'a:sa' }, value: 'draft', style: {}, scrollHeight: 20 });
+  assert.equal(drafts.state.chatDrafts['a:sa'], 'draft');
+  drafts.state.chatMessages = [{ text: 'private' }];
+  drafts.state.profileRuntimeCache = { private: true };
+  drafts.context.test.clearSession();
+  assert.equal(drafts.state.chatMessages.length, 0);
+  assert.equal(Object.keys(drafts.state.profileRuntimeCache).length, 0);
+  assert.equal(Object.keys(drafts.state.chatDrafts).length, 0);
+
+  const creation = fixture();
+  for (const [id, value] of Object.entries({ 'ag-name': 'Created once', 'ag-desc': 'role', 'ag-prof': 'p' })) {
+    creation.elements.set(id, { value });
+  }
+  const agentForm = { id: 'agent-form', dataset: {}, querySelectorAll() { return []; }, querySelector() { return null; } };
+  let finishAgent;
+  creation.context.fetch = async (url, opts) => {
+    creation.requests.push({ url, method: opts.method });
+    if (url.endsWith('/agents') && opts.method === 'POST') {
+      return new Promise(resolve => { finishAgent = () => resolve({ ok: true, text: async () => '{"id":"created"}', headers: {} }); });
+    }
+    throw new Error('settings unavailable');
+  };
+  const creating = creation.emit('submit', agentForm);
+  await creation.emit('submit', agentForm);
+  assert.equal(creation.requests.length, 1, 'duplicate agent form submission must not create a second agent');
+  finishAgent();
+  await creating;
+  assert.equal(creation.state.selectedWorldNode, 'agent:created');
+  assert.equal(creation.elements.get('modal-root').hidden, true, 'close create dialog after partial success');
+  assert.equal(creation.state.view, 'world', 'allow completing settings on the existing agent');
+  assert.match(creation.elements.get('toast').innerHTML, /Agent je ustvarjen/);
+
+  const stream = fixture();
+  const events = [];
+  const parse = stream.context.test.createSseParser(event => events.push(event));
+  parse(': dashboard.refresh\r');
+  parse('\nevent: other\r\ndata: dashboard.refresh\r\n\r\nevent: dashboard.');
+  assert.equal(events.length, 1);
+  assert.equal(events[0].event, 'other');
+  parse('refresh\r\ndata: first\r\ndata: second\r\n');
+  assert.equal(events.length, 1, 'partial frames cannot trigger refresh');
+  parse('\r\n');
+  assert.equal(events[1].event, 'dashboard.refresh');
+  assert.equal(events[1].data, 'first\nsecond');
+  for (let i = 0; i < 10000; i++) parse(': keepalive\n\n');
+  assert.equal(events.length, 2, 'idle comments must be discarded');
+  assert.throws(() => parse('x'.repeat(16385)), /SSE line exceeds limit/);
+  const tooLargeFrame = stream.context.test.createSseParser(() => {});
+  assert.throws(() => tooLargeFrame(('data: ' + 'x'.repeat(10000) + '\n').repeat(7)), /SSE frame exceeds limit/);
+
+  const unicodeEvents = [];
+  const unicodeParser = stream.context.test.createSseParser(event => unicodeEvents.push(event));
+  const unicodeBytes = new TextEncoder().encode('event: dashboard.refresh\ndata: č\n\n');
+  const decoder = new TextDecoder();
+  for (const byte of unicodeBytes) unicodeParser(decoder.decode(Uint8Array.of(byte), { stream: true }));
+  unicodeParser(decoder.decode());
+  assert.equal(unicodeEvents[0].data, 'č', 'incremental UTF-8 survives byte-split characters');
+
+  const reconnect = fixture();
+  let refreshes = 0, cancellations = 0;
+  reconnect.context.test.replaceRefresh(() => { refreshes += 1; });
+  const bytes = new TextEncoder().encode('event: dashboard.refresh\ndata: č\n\n');
+  const chunks = [bytes.slice(0, bytes.length - 4), bytes.slice(bytes.length - 4, bytes.length - 3), bytes.slice(bytes.length - 3)];
+  let requests = 0;
+  reconnect.context.fetch = async () => {
+    requests += 1;
+    return { ok: true, status: 200, headers: { get() { return 'text/event-stream'; } }, body: { getReader() { return {
+      async read() { return chunks.length ? { value: chunks.shift(), done: false } : { done: true }; },
+      async cancel() { cancellations += 1; }, releaseLock() {}
+    }; } } };
+  };
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  reconnect.context.test.startSse();
+  await flush();
+  assert.equal(refreshes, 1);
+  assert.equal(cancellations, 1);
+  assert.equal(reconnect.timers.size, 1, 'EOF must schedule reconnection');
+  const retry = reconnect.timers.values().next().value;
+  assert.equal(retry.delay, 2000);
+  reconnect.timers.clear();
+  retry.fn();
+  await flush();
+  assert.equal(requests, 2);
+  const staleRetry = reconnect.timers.values().next().value;
+  reconnect.context.test.clearSession();
+  assert.equal(reconnect.timers.size, 0, 'logout clears reconnection timer');
+  staleRetry.fn();
+  await flush();
+  assert.equal(requests, 2, 'stale timer must not reconnect after logout');
+
+  const oldStream = fixture();
+  let finishOldStream;
+  oldStream.context.fetch = async () => new Promise(resolve => { finishOldStream = resolve; });
+  oldStream.context.test.startSse();
+  oldStream.state.token = 'new-user-token';
+  oldStream.state.orgId = 'new-org';
+  finishOldStream({ status: 401 });
+  await flush();
+  assert.equal(oldStream.state.token, 'new-user-token', 'old stream 401 must not log out a newer identity');
+  assert.equal(oldStream.timers.size, 0, 'old identity stream must not reconnect');
+
+  const questions = fixture();
+  questions.state.actor = { role: 'member', scope: 'write' };
+  questions.state.activeRoomId = 'room-a';
+  const question = { id: 'q1', room_id: 'room-a', prompt: '<img src=x onerror=alert(1)>', kind: 'boolean', status: 'open', expires_at: Date.now() / 1000 + 600 };
+  questions.context.fetch = async (url, opts) => {
+    questions.requests.push({ url, headers: opts.headers, body: opts.body && JSON.parse(opts.body) });
+    return { ok: true, headers: {}, text: async () => JSON.stringify({ questions: [question], next_before: 8 }) };
+  };
+  await questions.context.test.loadRoomQuestions(false);
+  assert.equal(questions.requests[0].url, '/v1/orgs/org/collaboration/rooms/room-a/questions?limit=50');
+  assert.match(questions.context.test.renderRoomQuestions(), /&lt;img/);
+  assert.doesNotMatch(questions.context.test.renderRoomQuestions(), /<img/);
+  assert.match(questions.context.test.renderRoomQuestions(), />Da<\/button>/);
+  questions.state.lang = 'en';
+  assert.match(questions.context.test.renderRoomQuestions(), />Yes<\/button>/);
+  let finishAnswer;
+  questions.context.fetch = async (url, opts) => {
+    questions.requests.push({ url, headers: opts.headers, body: JSON.parse(opts.body) });
+    return new Promise(resolve => { finishAnswer = () => resolve({ ok: true, headers: {}, text: async () => JSON.stringify({ ...question, status: 'answered', answer: { kind: 'boolean', value: true } }) }); });
+  };
+  const answering = questions.context.test.answerRoomQuestion('q1', 0);
+  await questions.context.test.answerRoomQuestion('q1', 0);
+  assert.equal(questions.requests.length, 2, 'prevent duplicate question answers while pending');
+  assert.deepEqual(questions.requests[1].body, { answer: { kind: 'boolean', value: true } });
+  finishAnswer();
+  await answering;
+  assert.equal(questions.state.roomQuestions[0].status, 'answered');
+  assert.match(questions.context.test.renderRoomQuestions(), /disabled/);
+  await questions.context.test.answerRoomQuestion('q1', 1);
+  assert.equal(questions.requests.length, 2, 'answered question is immutable');
+  questions.state.roomQuestions = [{ ...question, status: 'open' }];
+  questions.state.actor.scope = 'read';
+  await questions.context.test.answerRoomQuestion('q1', 0);
+  assert.equal(questions.requests.length, 2, 'read-only scope cannot answer');
+  questions.state.actor.scope = 'write';
+  questions.state.actor.role = 'guest';
+  await questions.context.test.answerRoomQuestion('q1', 0);
+  assert.equal(questions.requests.length, 2, 'guest cannot answer');
+  questions.state.actor.role = 'member';
+  questions.state.roomQuestions[0].expires_at = 1;
+  assert.match(questions.context.test.renderRoomQuestions(), /Expired/);
+  await questions.context.test.answerRoomQuestion('q1', 0);
+  assert.equal(questions.requests.length, 2, 'expired question cannot answer');
+
+  const questionPages = fixture();
+  questionPages.state.activeRoomId = questionPages.state.questionsLoadedRoom = 'room-a';
+  questionPages.context.fetch = async (url, opts) => {
+    questionPages.requests.push({ url });
+    return { ok: true, headers: {}, text: async () => '{"questions":[],"next_before":null}' };
+  };
+  await questionPages.context.test.loadRoomQuestions(false, 42);
+  assert.equal(questionPages.requests[0].url, '/v1/orgs/org/collaboration/rooms/room-a/questions?limit=50&before=42');
+  assert.equal(questionPages.state.roomQuestionsBefore, 42);
+  await questionPages.context.test.loadRoomQuestions(false, null);
+  assert.equal(questionPages.requests[1].url, '/v1/orgs/org/collaboration/rooms/room-a/questions?limit=50');
+  assert.equal(questionPages.state.roomQuestionsBefore, null);
+
+  const questionRace = fixture();
+  questionRace.state.activeRoomId = 'room-a';
+  let finishQuestions;
+  questionRace.context.fetch = async () => new Promise(resolve => { finishQuestions = () => resolve({ ok: true, headers: {}, text: async () => JSON.stringify({ questions: [question], next_before: 12 }) }); });
+  const loadingQuestions = questionRace.context.test.loadRoomQuestions(false);
+  questionRace.state.activeRoomId = 'room-b';
+  finishQuestions();
+  await loadingQuestions;
+  assert.equal(questionRace.state.roomQuestions.length, 0, 'stale room questions cannot appear after room switch');
+
+  const retryQuestion = fixture();
+  retryQuestion.state.actor = { role: 'owner', scope: 'admin' };
+  retryQuestion.state.activeRoomId = retryQuestion.state.questionsLoadedRoom = 'room-a';
+  retryQuestion.state.roomQuestions = [{ ...question, kind: 'choice', choices: ['First', 'Second'] }];
+  retryQuestion.context.fetch = async (url, opts) => {
+    retryQuestion.requests.push({ url, headers: opts.headers, body: JSON.parse(opts.body) });
+    throw new Error('uncertain transport');
+  };
+  await retryQuestion.context.test.answerRoomQuestion('q1', 1);
+  await retryQuestion.context.test.answerRoomQuestion('q1', 0);
+  assert.equal(retryQuestion.requests.length, 1, 'uncertain submission only offers the original answer');
+  await retryQuestion.context.test.answerRoomQuestion('q1', 1);
+  assert.equal(retryQuestion.requests.length, 2);
+  assert.equal(retryQuestion.requests[0].headers['Idempotency-Key'], retryQuestion.requests[1].headers['Idempotency-Key']);
+  assert.deepEqual(retryQuestion.requests[1].body, { answer: { kind: 'choice', index: 1 } });
+
+  const budget = fixture();
+  budget.state.orgBudget = { scope: { kind: 'organization' }, mode: 'observe_only', limit_tokens: 750, revision: 3 };
+  assert.equal(budget.context.test.computeMetrics().orgWeeklyLimit, 750);
+  budget.elements.set('inp-lim-7d', { value: '500' });
+  await budget.emit('submit', { id: 'limits-form' });
+  assert.deepEqual(budget.requests[0].body, { limit_tokens: 500, expected_revision: 3 });
+  assert.equal((source.match(/userVerification: "required"/g) || []).length, 2, 'registration and authentication request user verification');
+  assert.doesNotMatch(source, /userVerification: "preferred"/);
+
+  const schedule = fixture();
+  schedule.state.scheduledTasks = [{ id: 'sched', revision: 7 }];
+  await schedule.emit('click', {
+    closest(selector) { return selector === '[data-toggle-sched]' ? this : null; },
+    getAttribute(name) { return name === 'data-toggle-sched' ? 'sched' : '1'; }
+  });
+  assert.deepEqual(schedule.requests[0].body, { enabled: true, expected_revision: 7 });
+
+  const room = fixture();
+  await room.emit('click', { closest(selector) { return selector === '#btn-new-room' ? this : null; } });
+  assert.deepEqual(room.requests[0].body.members, ['a', 'b']);
+  assert.equal(room.requests[0].body.agent_ids, undefined);
+  assert.match(room.context.test.viewSecurity(), /option value="brief"/);
+  assert.doesNotMatch(room.context.test.viewSecurity(), /option value="concise"/);
+  console.log('PASS: chat/agent submission, drafts/logout, bounded SSE/reconnect, room question permissions/expiry/retry, budget/schedule/preferences and passkey contracts');
+})().catch(error => { console.error(error); process.exitCode = 1; });

@@ -8,6 +8,7 @@ use axum::{
     routing::{get, put},
 };
 use botbook_core::{Error, Uuid};
+use botbook_store::ui_documents::{AgentSettings, UiDocument};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
@@ -53,32 +54,6 @@ fn setting_path(root: &FsPath, org: Uuid, filename: &str) -> PathBuf {
         .join(filename)
 }
 
-fn load_map(root: &FsPath, org: Uuid, filename: &str) -> Result<HashMap<Uuid, String>, Error> {
-    let path = setting_path(root, org, filename);
-    match std::fs::read(&path) {
-        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| Error::Storage),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(HashMap::new()),
-        Err(_) => Err(Error::Storage),
-    }
-}
-
-fn save_map(
-    root: &FsPath,
-    org: Uuid,
-    filename: &str,
-    map: &HashMap<Uuid, String>,
-) -> Result<(), Error> {
-    let path = setting_path(root, org, filename);
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|_| Error::Storage)?;
-    }
-    let bytes = serde_json::to_vec_pretty(map).map_err(|_| Error::Storage)?;
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, bytes).map_err(|_| Error::Storage)?;
-    std::fs::rename(&tmp, &path).map_err(|_| Error::Storage)?;
-    Ok(())
-}
-
 fn normalize_effort(raw: &str) -> Result<String, Error> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "low" => Ok("low".to_owned()),
@@ -119,18 +94,12 @@ pub(super) async fn list(
     headers: HeaderMap,
 ) -> Result<Json<AgentEffortsView>, ApiError> {
     let root = state.store.root().to_path_buf();
-    db(state.store, org, bearer(&headers)?, |_, actor| {
-        actor.read(false)
+    let (settings, activity) = db(state.store, org, bearer(&headers)?, move |db, actor| {
+        let settings = db.ui_document::<AgentSettings>(&actor, UiDocument::AgentSettings)?;
+        Ok((settings, load_activity_map(&root, org)))
     })
     .await?;
-    let (efforts, models, activity) = tokio::task::spawn_blocking(move || -> Result<_, Error> {
-        let efforts = load_map(&root, org, "agent_effort.json")?;
-        let models = load_map(&root, org, "agent_models.json")?;
-        let activity = load_activity_map(&root, org);
-        Ok((efforts, models, activity))
-    })
-    .await
-    .map_err(|_| Error::Storage)??;
+    let AgentSettings { efforts, models } = settings;
     Ok(Json(AgentEffortsView {
         efforts,
         models,
@@ -157,33 +126,32 @@ pub(super) async fn set(
         Some(raw) => Some(normalize_model(raw)?),
         None => None,
     };
-    let root = state.store.root().to_path_buf();
-    db(state.store, org, bearer(&headers)?, |_, actor| {
-        actor.write()
+    db(state.store, org, bearer(&headers)?, move |db, actor| {
+        if !db.agents(&actor)?.iter().any(|a| a.id == agent) {
+            return Err(Error::NotFound);
+        }
+        db.update_ui_document(
+            &actor,
+            UiDocument::AgentSettings,
+            |settings: &mut AgentSettings| {
+                if let Some(effort) = effort_update {
+                    settings.efforts.insert(agent, effort);
+                }
+                if let Some(model) = model_update {
+                    match model {
+                        Some(model) => {
+                            settings.models.insert(agent, model);
+                        }
+                        None => {
+                            settings.models.remove(&agent);
+                        }
+                    }
+                }
+                Ok(())
+            },
+        )
     })
     .await?;
-    tokio::task::spawn_blocking(move || -> Result<(), Error> {
-        if let Some(normalized) = effort_update {
-            let mut efforts = load_map(&root, org, "agent_effort.json")?;
-            efforts.insert(agent, normalized);
-            save_map(&root, org, "agent_effort.json", &efforts)?;
-        }
-        if let Some(model_opt) = model_update {
-            let mut models = load_map(&root, org, "agent_models.json")?;
-            match model_opt {
-                Some(m) => {
-                    models.insert(agent, m);
-                }
-                None => {
-                    models.remove(&agent);
-                }
-            }
-            save_map(&root, org, "agent_models.json", &models)?;
-        }
-        Ok(())
-    })
-    .await
-    .map_err(|_| Error::Storage)??;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -213,20 +181,5 @@ mod tests {
         assert!(normalize_model("claude; rm -rf /").is_err());
         assert!(normalize_model("$(whoami)").is_err());
         assert!(normalize_model("model with spaces").is_err());
-    }
-
-    #[test]
-    fn effort_and_model_maps_round_trip() {
-        let dir = tempfile::tempdir().unwrap();
-        let org = Uuid::new_v4();
-        let agent = Uuid::new_v4();
-        let mut models = HashMap::new();
-        models.insert(agent, "claude-sonnet-4-6".to_owned());
-        save_map(dir.path(), org, "agent_models.json", &models).unwrap();
-        let loaded = load_map(dir.path(), org, "agent_models.json").unwrap();
-        assert_eq!(
-            loaded.get(&agent).map(String::as_str),
-            Some("claude-sonnet-4-6")
-        );
     }
 }

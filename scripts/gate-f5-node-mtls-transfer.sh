@@ -36,11 +36,11 @@ check_only() {
         echo 'missing current node-pin lookup test selector' >&2
         return 1
     }
-    grep -Fq 'SCHEMA_VERSION: i64 = 43' crates/store/src/lib.rs
-    grep -Eq 'SCHEMA_VERSION` set to `43`|043-remote-artifact-handoff\.sql' \
+    grep -Fq 'SCHEMA_VERSION: i64 = 57' crates/store/src/lib.rs
+    grep -Fq 'Current unified schema: `SCHEMA_VERSION=57`' \
         docs/spikes/f5-node-mtls-transfer.md
     grep -Fq 'loopback' docs/spikes/f5-node-mtls-transfer.md
-    echo 'PASS: twelve focused selectors and branch-local migration/loopback disclaimers are present.'
+    echo 'PASS: twelve focused selectors and unified migration/loopback disclaimers are present.'
 }
 
 case "${1:-}" in

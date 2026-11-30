@@ -7,9 +7,10 @@ use axum::{
     routing::{get, put},
 };
 use botbook_core::{Error, Uuid};
+use botbook_store::ui_documents::UiDocument;
 use serde::{Deserialize, Serialize};
 use std::{
-    path::{Path as FsPath, PathBuf},
+    path::Path as FsPath,
     time::{SystemTime, UNIX_EPOCH},
 };
 use utoipa::ToSchema;
@@ -88,33 +89,6 @@ fn now_unix() -> i64 {
         .unwrap_or(0)
 }
 
-fn store_path(root: &FsPath, org: Uuid) -> PathBuf {
-    root.join("organizations")
-        .join(org.to_string())
-        .join("obsidian_vaults.json")
-}
-
-fn load_state(root: &FsPath, org: Uuid) -> Result<VaultsStateView, Error> {
-    let path = store_path(root, org);
-    match std::fs::read(&path) {
-        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| Error::Storage),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(VaultsStateView::default()),
-        Err(_) => Err(Error::Storage),
-    }
-}
-
-fn save_state(root: &FsPath, org: Uuid, state: &VaultsStateView) -> Result<(), Error> {
-    let path = store_path(root, org);
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|_| Error::Storage)?;
-    }
-    let bytes = serde_json::to_vec_pretty(state).map_err(|_| Error::Storage)?;
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, bytes).map_err(|_| Error::Storage)?;
-    std::fs::rename(&tmp, &path).map_err(|_| Error::Storage)?;
-    Ok(())
-}
-
 fn slugify(name: &str) -> String {
     let s: String = name
         .trim()
@@ -130,29 +104,66 @@ fn slugify(name: &str) -> String {
     }
 }
 
-fn resolve_vault_path(root: &FsPath, name: &str, raw_path: Option<&str>) -> Result<String, Error> {
-    let candidate = raw_path.map(str::trim).filter(|s| !s.is_empty());
-    match candidate {
-        Some(p) => {
-            if p.contains("..") || p.len() > 256 {
+fn resolve_vault_path(
+    root: &FsPath,
+    org: Uuid,
+    name: &str,
+    raw_path: Option<&str>,
+) -> Result<String, Error> {
+    use std::path::Component;
+    let base = root
+        .join("organizations")
+        .join(org.to_string())
+        .join("vaults");
+    let candidate = raw_path
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| slugify(name));
+    if candidate.len() > 256 {
+        return Err(Error::InvalidInput);
+    }
+    let supplied = FsPath::new(&candidate);
+    let relative = if supplied.is_absolute() {
+        supplied
+            .strip_prefix(&base)
+            .map_err(|_| Error::InvalidInput)?
+    } else {
+        supplied
+    };
+    if relative.as_os_str().is_empty()
+        || relative
+            .components()
+            .any(|c| !matches!(c, Component::Normal(_)))
+    {
+        return Err(Error::InvalidInput);
+    }
+    // Reject an existing symlink at every component before creating organization-local directories.
+    let mut path = root.to_path_buf();
+    for component in [
+        "organizations".to_owned(),
+        org.to_string(),
+        "vaults".to_owned(),
+    ]
+    .into_iter()
+    .chain(
+        relative
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned()),
+    ) {
+        path.push(component);
+        match std::fs::symlink_metadata(&path) {
+            Ok(meta) if !meta.is_dir() || meta.file_type().is_symlink() => {
                 return Err(Error::InvalidInput);
             }
-            if p.starts_with("/data/") || p.starts_with("/hdd/") {
-                Ok(p.to_owned())
-            } else {
-                let rel = p.trim_start_matches('/');
-                let dir = root.join("vaults").join(rel);
-                std::fs::create_dir_all(&dir).map_err(|_| Error::Storage)?;
-                Ok(format!("/data/vaults/{rel}"))
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                std::fs::create_dir(&path).map_err(|_| Error::Storage)?;
             }
-        }
-        None => {
-            let slug = slugify(name);
-            let dir = root.join("vaults").join(&slug);
-            std::fs::create_dir_all(&dir).map_err(|_| Error::Storage)?;
-            Ok(format!("/data/vaults/{slug}"))
+            Err(_) => return Err(Error::Storage),
         }
     }
+    path.to_str().map(str::to_owned).ok_or(Error::InvalidInput)
 }
 
 fn normalize_access_mode(mode: Option<&str>) -> Result<String, Error> {
@@ -169,14 +180,10 @@ pub(super) async fn list(
     Path(org): Path<Uuid>,
     headers: HeaderMap,
 ) -> Result<Json<VaultsStateView>, ApiError> {
-    let root = state.store.root().to_path_buf();
-    db(state.store, org, bearer(&headers)?, |_, actor| {
-        actor.read(false)
+    let view = db(state.store, org, bearer(&headers)?, |db, actor| {
+        db.ui_document::<VaultsStateView>(&actor, UiDocument::Vaults)
     })
     .await?;
-    let view = tokio::task::spawn_blocking(move || load_state(&root, org))
-        .await
-        .map_err(|_| Error::Storage)??;
     Ok(Json(view))
 }
 
@@ -194,29 +201,24 @@ pub(super) async fn create(
     }
     let access_mode = normalize_access_mode(body.access_mode.as_deref())?;
     let root = state.store.root().to_path_buf();
-    db(state.store, org, bearer(&headers)?, |_, actor| {
-        actor.write()
+    let vault = db(state.store, org, bearer(&headers)?, move |db, actor| {
+        db.update_ui_document(&actor, UiDocument::Vaults, |st: &mut VaultsStateView| {
+            let resolved_path = resolve_vault_path(&root, org, &name, body.path.as_deref())?;
+            let vault = ObsidianVault {
+                id: Uuid::new_v4(),
+                name,
+                path: resolved_path,
+                description: body.description.trim().to_owned(),
+                access_mode,
+                assigned_agent_ids: body.assigned_agent_ids,
+                assigned_department_ids: body.assigned_department_ids,
+                created_at: now_unix(),
+            };
+            st.vaults.push(vault.clone());
+            Ok(vault)
+        })
     })
     .await?;
-    let vault = tokio::task::spawn_blocking(move || -> Result<ObsidianVault, Error> {
-        let mut st = load_state(&root, org)?;
-        let resolved_path = resolve_vault_path(&root, &name, body.path.as_deref())?;
-        let vault = ObsidianVault {
-            id: Uuid::new_v4(),
-            name,
-            path: resolved_path,
-            description: body.description.trim().to_owned(),
-            access_mode,
-            assigned_agent_ids: body.assigned_agent_ids,
-            assigned_department_ids: body.assigned_department_ids,
-            created_at: now_unix(),
-        };
-        st.vaults.push(vault.clone());
-        save_state(&root, org, &st)?;
-        Ok(vault)
-    })
-    .await
-    .map_err(|_| Error::Storage)??;
     Ok((StatusCode::CREATED, Json(vault)))
 }
 
@@ -228,46 +230,40 @@ pub(super) async fn update(
     body: Result<Json<UpdateVaultRequest>, JsonRejection>,
 ) -> Result<Json<ObsidianVault>, ApiError> {
     let Json(body) = body.map_err(|_| Error::InvalidInput)?;
-    let root = state.store.root().to_path_buf();
-    db(state.store, org, bearer(&headers)?, |_, actor| {
-        actor.write()
+    let updated = db(state.store, org, bearer(&headers)?, move |db, actor| {
+        db.update_ui_document(&actor, UiDocument::Vaults, |st: &mut VaultsStateView| {
+            let item = st
+                .vaults
+                .iter_mut()
+                .find(|v| v.id == id)
+                .ok_or(Error::NotFound)?;
+            if let Some(name) = body.name {
+                let t = name.trim();
+                if t.is_empty() || t.len() > 100 {
+                    return Err(Error::InvalidInput);
+                }
+                item.name = t.to_owned();
+            }
+            if let Some(desc) = body.description {
+                if desc.len() > 500 {
+                    return Err(Error::InvalidInput);
+                }
+                item.description = desc.trim().to_owned();
+            }
+            if let Some(mode) = body.access_mode {
+                item.access_mode = normalize_access_mode(Some(&mode))?;
+            }
+            if let Some(agents) = body.assigned_agent_ids {
+                item.assigned_agent_ids = agents;
+            }
+            if let Some(depts) = body.assigned_department_ids {
+                item.assigned_department_ids = depts;
+            }
+            let cloned = item.clone();
+            Ok(cloned)
+        })
     })
     .await?;
-    let updated = tokio::task::spawn_blocking(move || -> Result<ObsidianVault, Error> {
-        let mut st = load_state(&root, org)?;
-        let item = st
-            .vaults
-            .iter_mut()
-            .find(|v| v.id == id)
-            .ok_or(Error::NotFound)?;
-        if let Some(name) = body.name {
-            let t = name.trim();
-            if t.is_empty() || t.len() > 100 {
-                return Err(Error::InvalidInput);
-            }
-            item.name = t.to_owned();
-        }
-        if let Some(desc) = body.description {
-            if desc.len() > 500 {
-                return Err(Error::InvalidInput);
-            }
-            item.description = desc.trim().to_owned();
-        }
-        if let Some(mode) = body.access_mode {
-            item.access_mode = normalize_access_mode(Some(&mode))?;
-        }
-        if let Some(agents) = body.assigned_agent_ids {
-            item.assigned_agent_ids = agents;
-        }
-        if let Some(depts) = body.assigned_department_ids {
-            item.assigned_department_ids = depts;
-        }
-        let cloned = item.clone();
-        save_state(&root, org, &st)?;
-        Ok(cloned)
-    })
-    .await
-    .map_err(|_| Error::Storage)??;
     Ok(Json(updated))
 }
 
@@ -277,22 +273,17 @@ pub(super) async fn remove(
     Path((org, id)): Path<(Uuid, Uuid)>,
     headers: HeaderMap,
 ) -> Result<StatusCode, ApiError> {
-    let root = state.store.root().to_path_buf();
-    db(state.store, org, bearer(&headers)?, |_, actor| {
-        actor.admin()
+    db(state.store, org, bearer(&headers)?, move |db, actor| {
+        db.update_ui_document(&actor, UiDocument::Vaults, |st: &mut VaultsStateView| {
+            let before = st.vaults.len();
+            st.vaults.retain(|v| v.id != id);
+            if st.vaults.len() == before {
+                return Err(Error::NotFound);
+            }
+            Ok(())
+        })
     })
     .await?;
-    tokio::task::spawn_blocking(move || -> Result<(), Error> {
-        let mut st = load_state(&root, org)?;
-        let before = st.vaults.len();
-        st.vaults.retain(|v| v.id != id);
-        if st.vaults.len() == before {
-            return Err(Error::NotFound);
-        }
-        save_state(&root, org, &st)
-    })
-    .await
-    .map_err(|_| Error::Storage)??;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -315,25 +306,19 @@ pub(super) async fn set_universal_skill(
     {
         return Err(Error::InvalidInput.into());
     }
-    let root = state.store.root().to_path_buf();
-    db(state.store, org, bearer(&headers)?, |_, actor| {
-        actor.write()
+    let skill = db(state.store, org, bearer(&headers)?, move |db, actor| {
+        db.update_ui_document(&actor, UiDocument::Vaults, |st: &mut VaultsStateView| {
+            let skill = UniversalObsidianSkill {
+                name,
+                filename,
+                content: body.content,
+                updated_at: now_unix(),
+            };
+            st.universal_skill = Some(skill.clone());
+            Ok(skill)
+        })
     })
     .await?;
-    let skill = tokio::task::spawn_blocking(move || -> Result<UniversalObsidianSkill, Error> {
-        let mut st = load_state(&root, org)?;
-        let skill = UniversalObsidianSkill {
-            name,
-            filename,
-            content: body.content,
-            updated_at: now_unix(),
-        };
-        st.universal_skill = Some(skill.clone());
-        save_state(&root, org, &st)?;
-        Ok(skill)
-    })
-    .await
-    .map_err(|_| Error::Storage)??;
     Ok(Json(skill))
 }
 
@@ -345,4 +330,38 @@ pub(super) fn router() -> Router<ApiState> {
             put(set_universal_skill),
         )
         .route("/v1/orgs/{org}/vaults/{id}", put(update).delete(remove))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn vault_paths_follow_data_dir_and_are_organization_scoped() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = Uuid::new_v4();
+        let second = Uuid::new_v4();
+        let a = resolve_vault_path(dir.path(), first, "Notes", None).unwrap();
+        let b = resolve_vault_path(dir.path(), second, "Notes", None).unwrap();
+        assert_ne!(a, b);
+        assert!(FsPath::new(&a).starts_with(dir.path()));
+        for path in [
+            "../other",
+            "/hdd/notes",
+            "/data/vaults/notes",
+            "safe/../../escape",
+        ] {
+            assert!(resolve_vault_path(dir.path(), first, "Notes", Some(path)).is_err());
+        }
+        #[cfg(unix)]
+        {
+            let link = dir
+                .path()
+                .join("organizations")
+                .join(first.to_string())
+                .join("vaults/link");
+            std::os::unix::fs::symlink(dir.path(), &link).unwrap();
+            assert!(resolve_vault_path(dir.path(), first, "Notes", Some("link/escape")).is_err());
+            assert!(!dir.path().join("escape").exists());
+        }
+    }
 }

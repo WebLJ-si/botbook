@@ -1,5 +1,5 @@
 //! Durable server-side conversation data and bounded context; no content grants authority.
-use super::{OrgStore, audit, profiles::resolve_agent, storage, uuid};
+use super::{OrgStore, audit, profiles::resolve_agent, storage, uuid, validate_actor};
 use botbook_core::{
     ContextTrust, Error, MessageRole, Principal, Result, Session, SessionContext, SessionMessage,
     Uuid,
@@ -25,6 +25,7 @@ impl OrgStore {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage)?;
+        validate_actor(&tx, actor)?;
         let (agent, _) = resolve_agent(&tx, agent)?;
         let id = Uuid::new_v4();
         tx.execute(
@@ -44,41 +45,21 @@ impl OrgStore {
             "session.created",
             &id.to_string(),
         )?;
+        let session = read_session(&tx, actor, id)?;
         tx.commit().map_err(storage)?;
-        self.session(actor, id)
+        Ok(session)
     }
     pub fn session(&self, actor: &Principal, id: Uuid) -> Result<Session> {
-        let (agent, title, shared, summary, revision) = self
-            .conn
-            .query_row(
-                "SELECT agent_id,title,shared,summary,revision FROM sessions WHERE id=?1",
-                [id.to_string()],
-                |r| {
-                    Ok((
-                        r.get::<_, String>(0)?,
-                        r.get::<_, String>(1)?,
-                        r.get::<_, bool>(2)?,
-                        r.get::<_, String>(3)?,
-                        r.get::<_, i64>(4)?,
-                    ))
-                },
-            )
-            .optional()
-            .map_err(storage)?
-            .ok_or(Error::NotFound)?;
-        actor.read(shared)?;
-        Ok(Session {
-            id,
-            agent_id: uuid(agent)?,
-            title,
-            shared,
-            summary,
-            revision,
-        })
+        let tx = self.conn.unchecked_transaction().map_err(storage)?;
+        validate_actor(&tx, actor)?;
+        let session = read_session(&tx, actor, id)?;
+        tx.commit().map_err(storage)?;
+        Ok(session)
     }
     pub fn sessions(&self, actor: &Principal) -> Result<Vec<Session>> {
-        let mut stmt = self
-            .conn
+        let tx = self.conn.unchecked_transaction().map_err(storage)?;
+        validate_actor(&tx, actor)?;
+        let mut stmt = tx
             .prepare("SELECT id FROM sessions WHERE shared=1 OR ?1=1 ORDER BY id LIMIT 100")
             .map_err(storage)?;
         let ids = stmt
@@ -86,8 +67,12 @@ impl OrgStore {
                 r.get::<_, String>(0)
             })
             .map_err(storage)?;
-        ids.map(|id| self.session(actor, uuid(id.map_err(storage)?)?))
-            .collect()
+        let sessions = ids
+            .map(|id| read_session(&tx, actor, uuid(id.map_err(storage)?)?))
+            .collect::<Result<Vec<_>>>()?;
+        drop(stmt);
+        tx.commit().map_err(storage)?;
+        Ok(sessions)
     }
     pub fn update_summary(
         &mut self,
@@ -97,7 +82,6 @@ impl OrgStore {
         revision: i64,
     ) -> Result<Session> {
         actor.write()?;
-        self.session(actor, id)?;
         if summary.len() > 8192 || revision < 0 {
             return Err(Error::InvalidInput);
         }
@@ -105,6 +89,8 @@ impl OrgStore {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage)?;
+        validate_actor(&tx, actor)?;
+        read_session(&tx, actor, id)?;
         if tx
             .execute(
                 "UPDATE sessions SET summary=?1,revision=revision+1 WHERE id=?2 AND revision=?3",
@@ -121,8 +107,9 @@ impl OrgStore {
             "session.summary_updated",
             &id.to_string(),
         )?;
+        let session = read_session(&tx, actor, id)?;
         tx.commit().map_err(storage)?;
-        self.session(actor, id)
+        Ok(session)
     }
     pub fn messages(
         &self,
@@ -130,8 +117,15 @@ impl OrgStore {
         id: Uuid,
         before: Option<i64>,
     ) -> Result<Vec<SessionMessage>> {
-        self.session(actor, id)?;
-        self.read_messages(id, before.unwrap_or(i64::MAX), 100)
+        if before.is_some_and(|value| value <= 0) {
+            return Err(Error::InvalidInput);
+        }
+        let tx = self.conn.unchecked_transaction().map_err(storage)?;
+        validate_actor(&tx, actor)?;
+        read_session(&tx, actor, id)?;
+        let messages = self.read_messages(id, before.unwrap_or(i64::MAX), 100)?;
+        tx.commit().map_err(storage)?;
+        Ok(messages)
     }
     fn read_messages(&self, session: Uuid, before: i64, limit: i64) -> Result<Vec<SessionMessage>> {
         let mut stmt=self.conn.prepare("SELECT id,task_id,role,content FROM session_messages WHERE session_id=?1 AND id<?2 ORDER BY id DESC LIMIT ?3").map_err(storage)?;
@@ -166,7 +160,8 @@ impl OrgStore {
     }
     pub fn session_context(&self, actor: &Principal, id: Uuid) -> Result<SessionContext> {
         let tx = self.conn.unchecked_transaction().map_err(storage)?;
-        let session = self.session(actor, id)?;
+        validate_actor(&tx, actor)?;
+        let session = read_session(&tx, actor, id)?;
         let messages = self.read_messages(id, i64::MAX, 21)?;
         let context = bound_context(id, session.revision, session.summary, messages);
         tx.commit().map_err(storage)?;
@@ -180,6 +175,34 @@ impl OrgStore {
     pub fn context_for_worker(&self, task: Uuid) -> Result<Option<SessionContext>> {
         context_from_db(&self.conn, task)
     }
+}
+fn read_session(conn: &rusqlite::Connection, actor: &Principal, id: Uuid) -> Result<Session> {
+    let (agent, title, shared, summary, revision) = conn
+        .query_row(
+            "SELECT agent_id,title,shared,summary,revision FROM sessions WHERE id=?1",
+            [id.to_string()],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, bool>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, i64>(4)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(storage)?
+        .ok_or(Error::NotFound)?;
+    actor.read(shared)?;
+    Ok(Session {
+        id,
+        agent_id: uuid(agent)?,
+        title,
+        shared,
+        summary,
+        revision,
+    })
 }
 fn bound_context(
     id: Uuid,
@@ -304,6 +327,69 @@ mod tests {
     use super::*;
     use crate::tests::fixture;
     use botbook_core::{EnqueueRequest, Execution, Role, Scope};
+    #[test]
+    fn session_operations_revalidate_revoked_foreign_and_changed_principals() {
+        let (_dir, store, id, token) = fixture();
+        let mut db = store.open(id).unwrap();
+        let actor = db.authenticate(&token).unwrap();
+        let session = db
+            .create_session(&actor, None, "Conversation", true)
+            .unwrap();
+        let audit_before = db.verify_audit().unwrap();
+        let session_count: i64 = db
+            .conn
+            .query_row("SELECT COUNT(*) FROM sessions", [], |row| row.get(0))
+            .unwrap();
+        let mut foreign = actor.clone();
+        foreign.user_id = Uuid::new_v4();
+        let mut changed = actor.clone();
+        changed.role = Role::Member;
+        for (index, invalid) in [&foreign, &changed, &actor].into_iter().enumerate() {
+            if index == 2 {
+                db.revoke_token(&actor, actor.token_id).unwrap();
+            }
+            assert!(matches!(
+                db.session(invalid, session.id),
+                Err(Error::Unauthorized)
+            ));
+            assert!(matches!(db.sessions(invalid), Err(Error::Unauthorized)));
+            assert!(matches!(
+                db.messages(invalid, session.id, None),
+                Err(Error::Unauthorized)
+            ));
+            assert!(matches!(
+                db.session_context(invalid, session.id),
+                Err(Error::Unauthorized)
+            ));
+            assert!(matches!(
+                db.update_summary(invalid, session.id, "changed", 0),
+                Err(Error::Unauthorized)
+            ));
+            assert!(matches!(
+                db.create_session(invalid, None, "unauthorized", false),
+                Err(Error::Unauthorized)
+            ));
+        }
+        let (summary, revision): (String, i64) = db
+            .conn
+            .query_row(
+                "SELECT summary,revision FROM sessions WHERE id=?1",
+                [session.id.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert!(summary.is_empty());
+        assert_eq!(revision, 0);
+        assert_eq!(
+            db.conn
+                .query_row("SELECT COUNT(*) FROM sessions", [], |row| row
+                    .get::<_, i64>(0))
+                .unwrap(),
+            session_count
+        );
+        assert_eq!(db.verify_audit().unwrap(), audit_before + 1);
+    }
+
     #[test]
     fn session_history_is_atomic_idempotent_ordered_and_frozen() {
         let (_dir, store, id, token) = fixture();

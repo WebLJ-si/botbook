@@ -51,6 +51,8 @@ mod routes;
 mod sessions;
 mod skills;
 mod ui;
+#[cfg(test)]
+mod ui_documents_tests;
 mod vaults;
 mod webhooks;
 pub use discord_interactions::DiscordApplicationKey;

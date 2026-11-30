@@ -217,6 +217,35 @@ fn session(tx: &Transaction<'_>, id: Uuid, at: i64) -> Result<RemoteDesktopSessi
 }
 
 impl OrgStore {
+    /// Audit a requested infrastructure action before issuing its external side effect.
+    pub fn record_desktop_container_action(
+        &mut self,
+        actor: &Principal,
+        target: &str,
+        action: &str,
+    ) -> Result<()> {
+        actor.admin()?;
+        if target.trim().is_empty()
+            || target.len() > 200
+            || target.chars().any(char::is_control)
+            || !matches!(action, "create" | "start" | "stop" | "remove")
+        {
+            return Err(Error::InvalidInput);
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        validate_actor(&tx, actor)?;
+        audit(
+            &tx,
+            &actor.user_id.to_string(),
+            &format!("desktop_container.{action}_requested"),
+            target,
+        )?;
+        tx.commit().map_err(storage)
+    }
+
     /// An administrator explicitly enrolls a metadata-only opaque node ID.
     /// This does not authenticate a node connection or provision a transport.
     pub fn approve_remote_desktop_node(

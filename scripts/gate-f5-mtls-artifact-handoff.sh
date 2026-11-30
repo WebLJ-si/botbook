@@ -6,7 +6,7 @@ usage() {
     cat <<'EOF'
 Usage: scripts/gate-f5-mtls-artifact-handoff.sh [--help|--check-only|--run]
 
---check-only checks source selectors, bounded envelope and provisional migration docs without Cargo.
+--check-only checks source selectors, bounded envelope and unified migration docs without Cargo.
 --run executes the focused store, daemon-envelope and schema reset tests; this is not a full F5 gate.
 EOF
 }
@@ -25,13 +25,13 @@ check_only() {
             return 1
         }
     done
-    grep -Fq 'SCHEMA_VERSION: i64 = 43' crates/store/src/lib.rs
-    grep -Fq 'PRAGMA user_version=43' crates/store/migrations/043-remote-artifact-handoff.sql
+    grep -Fq 'SCHEMA_VERSION: i64 = 57' crates/store/src/lib.rs
+    grep -Fq 'PRAGMA user_version=54' crates/store/migrations/054-remote-artifact-handoff.sql
     grep -Fq 'read_artifact_for_task(actor, source_task_id, sha256)' crates/daemon/src/node_transport.rs
     grep -Fq 'receive_remote_artifact_for_task' crates/daemon/src/node_transport.rs
-    grep -Eq 'separate from.*F4/F2|schema43' docs/spikes/f5-mtls-artifact-handoff.md
+    grep -Fq 'Current unified schema: `SCHEMA_VERSION=57`' docs/spikes/f5-mtls-artifact-handoff.md
     grep -Fq 'Q14 still owns' docs/spikes/f5-mtls-artifact-handoff.md
-    echo 'PASS: six focused selectors, source read authorization, destination receipt path and F4/F2 separation/Q14 disclaimers are present.'
+    echo 'PASS: six focused selectors, source read authorization, destination receipt path and unified schema/Q14 limitations are present.'
 }
 
 case "${1:-}" in

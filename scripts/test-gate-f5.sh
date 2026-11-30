@@ -40,8 +40,8 @@ make_fixture() {
     cp "$ROOT/crates/store/src/remote_desktop.rs" "$fixture_root/crates/store/src/"
     cp "$ROOT/crates/store/src/node_certificates.rs" "$fixture_root/crates/store/src/"
     cp "$ROOT/crates/store/src/artifacts.rs" "$fixture_root/crates/store/src/"
-    cp "$ROOT/crates/store/migrations/042-approved-node-certificates.sql" \
-       "$ROOT/crates/store/migrations/043-remote-artifact-handoff.sql" \
+    cp "$ROOT/crates/store/migrations/053-approved-node-certificates.sql" \
+       "$ROOT/crates/store/migrations/054-remote-artifact-handoff.sql" \
        "$fixture_root/crates/store/migrations/"
     cp "$ROOT/crates/api/src/collaboration.rs" "$fixture_root/crates/api/src/"
     cp "$ROOT/crates/api/src/discord_interactions.rs" "$fixture_root/crates/api/src/"

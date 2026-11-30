@@ -43,6 +43,7 @@ mod task_list;
 mod telegram;
 mod telegram_delivery;
 mod tools;
+pub mod ui_documents;
 mod usage;
 mod webhooks;
 
@@ -56,7 +57,7 @@ pub use skills::AgentSkillInput;
 pub use tools::TaskToolCheckpoint;
 pub use webhooks::{InboundWebhook, InboundWebhookSetup, WebhookAccepted};
 
-const SCHEMA_VERSION: i64 = 56;
+const SCHEMA_VERSION: i64 = 57;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -76,7 +77,7 @@ fn uuid(value: String) -> Result<Uuid> {
 fn validate_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
     if !(36..=38).contains(&version)
         && !(40..=43).contains(&version)
-        && !(47..=56).contains(&version)
+        && !(47..=57).contains(&version)
     {
         return Ok(());
     }
@@ -757,7 +758,7 @@ fn validate_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
                 && node_cert_tables
                 && !remote_artifact_tables
         }
-        54 | 55 => {
+        54..=57 => {
             result
                 && chat
                 && delegation
@@ -774,6 +775,13 @@ fn validate_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
                 && remote_desktop_tables
                 && node_cert_tables
                 && remote_artifact_tables
+                && (version < 56
+                    || table(
+                        conn,
+                        "sandbox_node_bindings",
+                        &["target_kind", "target_id", "node_id"],
+                    )?)
+                && (version < 57 || table(conn, "ui_documents", &["key", "document"])?)
         }
         _ => true,
     };
@@ -1243,6 +1251,11 @@ impl OrgStore {
             if current < 56 {
                 tx.execute_batch(include_str!("../migrations/056-sandbox-node-bindings.sql"))
                     .map_err(storage)?;
+            }
+            if current < 57 {
+                tx.execute_batch(include_str!("../migrations/057-ui-documents.sql"))
+                    .map_err(storage)?;
+                ui_documents::import_legacy(&tx, path.parent().ok_or(Error::Storage)?)?;
             }
             tx.commit().map_err(storage)?;
             if version < 55 {

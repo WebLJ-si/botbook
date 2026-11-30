@@ -1060,7 +1060,9 @@ mod tests {
         let db = store.open(org_id).unwrap();
         db.conn
             .execute_batch(
-                "DROP TRIGGER remote_artifact_receipt_immutable_delete;
+                "DROP TABLE ui_documents;
+             DROP TABLE sandbox_node_bindings;
+             DROP TRIGGER remote_artifact_receipt_immutable_delete;
              DROP TRIGGER remote_artifact_receipt_immutable_update;
              DROP TRIGGER remote_artifact_grant_immutable_delete;
              DROP TRIGGER remote_artifact_grant_immutable_update;
@@ -1096,7 +1098,7 @@ mod tests {
             .conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 56);
+        assert_eq!(version, crate::SCHEMA_VERSION);
         let table_exists: bool = reopened
             .conn
             .query_row(

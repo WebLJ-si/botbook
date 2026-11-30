@@ -9,25 +9,18 @@ use axum::{
     routing::get,
 };
 use botbook_core::{Error, Uuid};
+use botbook_store::ui_documents::UiDocument;
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
 use utoipa::ToSchema;
 
 const MAX_DASHBOARD_BYTES: usize = 64 * 1024;
 
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AgentDashboardDoc {
     pub title: String,
     pub enabled: bool,
     pub code: String,
-}
-
-fn dashboard_path(root: &std::path::Path, org: Uuid, agent: Uuid) -> PathBuf {
-    root.join("organizations")
-        .join(org.to_string())
-        .join("agent_dashboards")
-        .join(format!("{agent}.json"))
 }
 
 #[utoipa::path(get,path="/v1/orgs/{org}/agents/{agent}/dashboard",params(("org"=Uuid,Path),("agent"=Uuid,Path)),responses((status=200,body=AgentDashboardDoc),(status=401),(status=403),(status=404)),security(("bearer"=[])))]
@@ -36,25 +29,10 @@ pub(super) async fn read(
     Path((org, agent)): Path<(Uuid, Uuid)>,
     headers: HeaderMap,
 ) -> Result<Json<AgentDashboardDoc>, ApiError> {
-    let store = state.store.clone();
-    db(state.store, org, bearer(&headers)?, |_, actor| {
-        actor.read(false)
+    let doc = db(state.store, org, bearer(&headers)?, move |db, actor| {
+        db.ui_document::<AgentDashboardDoc>(&actor, UiDocument::AgentDashboard(agent))
     })
     .await?;
-    let path = dashboard_path(store.root(), org, agent);
-    let doc = tokio::task::spawn_blocking(move || -> botbook_core::Result<AgentDashboardDoc> {
-        match std::fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| Error::Storage),
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(AgentDashboardDoc {
-                title: String::new(),
-                enabled: false,
-                code: String::new(),
-            }),
-            Err(_) => Err(Error::Storage),
-        }
-    })
-    .await
-    .map_err(|_| Error::Storage)??;
     Ok(Json(doc))
 }
 
@@ -69,22 +47,18 @@ pub(super) async fn write(
     if doc.title.len() > 120 || doc.code.len() > MAX_DASHBOARD_BYTES {
         return Err(Error::InvalidInput.into());
     }
-    let store = state.store.clone();
+    let saved = doc.clone();
     db(state.store, org, bearer(&headers)?, move |db, actor| {
-        db.record_agent_dashboard_update(&actor, agent)
+        db.update_ui_document(
+            &actor,
+            UiDocument::AgentDashboard(agent),
+            |value: &mut AgentDashboardDoc| {
+                *value = saved;
+                Ok(())
+            },
+        )
     })
     .await?;
-    let bytes = serde_json::to_vec(&doc).map_err(|_| Error::Storage)?;
-    let path = dashboard_path(store.root(), org, agent);
-    tokio::task::spawn_blocking(move || -> botbook_core::Result<()> {
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|_| Error::Storage)?;
-        }
-        std::fs::write(&path, bytes).map_err(|_| Error::Storage)?;
-        Ok(())
-    })
-    .await
-    .map_err(|_| Error::Storage)??;
     Ok((StatusCode::OK, Json(doc)))
 }
 

@@ -283,7 +283,7 @@ pub(super) async fn desktop_containers(
         actor.read(false)
     })
     .await?;
-    let res = tokio::task::spawn_blocking(botbook_drivers::desktop_containers::list)
+    let res = tokio::task::spawn_blocking(move || botbook_drivers::desktop_containers::list(org))
         .await
         .map_err(|_| Error::DriverUnavailable)?;
     Ok(Json(DesktopContainersView {
@@ -321,12 +321,13 @@ pub(super) async fn create_desktop_container(
     let mem = body.memory_mb;
     let port = body.port;
     let token = bearer(&headers)?;
-    db(state.store.clone(), org, token.clone(), |_, actor| {
-        actor.admin()
+    let audit_label = label.clone();
+    db(state.store.clone(), org, token.clone(), move |db, actor| {
+        db.record_desktop_container_action(&actor, &audit_label, "create")
     })
     .await?;
     tokio::task::spawn_blocking(move || {
-        botbook_drivers::desktop_containers::create(&label_for_docker, cpus, mem, port)
+        botbook_drivers::desktop_containers::create(org, &label_for_docker, cpus, mem, port)
     })
     .await
     .map_err(|_| Error::DriverUnavailable)??;
@@ -343,12 +344,18 @@ pub(super) async fn control_desktop_container(
     Path((org, name, action)): Path<(Uuid, String, String)>,
     headers: HeaderMap,
 ) -> Result<StatusCode, ApiError> {
-    db(state.store, org, bearer(&headers)?, |_, actor| {
-        actor.admin()
+    let audit_name = name.clone();
+    let audit_action = action.clone();
+    db(state.store, org, bearer(&headers)?, move |db, actor| {
+        actor.admin()?;
+        if !botbook_drivers::desktop_containers::owns_container_name(org, &audit_name) {
+            return Err(Error::Forbidden);
+        }
+        db.record_desktop_container_action(&actor, &audit_name, &audit_action)
     })
     .await?;
     tokio::task::spawn_blocking(move || {
-        botbook_drivers::desktop_containers::control(&name, &action)
+        botbook_drivers::desktop_containers::control(org, &name, &action)
     })
     .await
     .map_err(|_| Error::DriverUnavailable)??;
@@ -443,6 +450,47 @@ mod tests {
 
     async fn body(response: axum::response::Response) -> Value {
         serde_json::from_slice(&to_bytes(response.into_body(), 65536).await.unwrap()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn desktop_control_rejects_foreign_and_unowned_workloads_before_external_operation() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path()).unwrap();
+        let (org, token) = store
+            .bootstrap("First", "owner", &Secret::new("owner password 123".into()))
+            .unwrap();
+        let (other, _) = store
+            .bootstrap("Other", "owner", &Secret::new("other password 123".into()))
+            .unwrap();
+        let mut db = store.open(org).unwrap();
+        let before = db.verify_audit().unwrap();
+        let app = crate::router(store.clone());
+        for name in [
+            format!("botbook-desktop-{}-0123456789ab", other.simple()),
+            "botbook-desktop-legacy".to_owned(),
+        ] {
+            let response = app
+                .clone()
+                .oneshot(request(
+                    "POST",
+                    &format!("/v1/orgs/{org}/desktop-containers/{name}/remove"),
+                    Some(&token),
+                    None,
+                ))
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        }
+        assert_eq!(db.verify_audit().unwrap(), before);
+        let actor = db.authenticate(&token).unwrap();
+        db.record_desktop_container_action(&actor, "fixture-desktop", "stop")
+            .unwrap();
+        assert_eq!(db.verify_audit().unwrap(), before + 1);
+        db.revoke_token(&actor, actor.token_id).unwrap();
+        assert!(matches!(
+            db.record_desktop_container_action(&actor, "fixture-desktop", "stop"),
+            Err(Error::Unauthorized)
+        ));
     }
 
     #[tokio::test]

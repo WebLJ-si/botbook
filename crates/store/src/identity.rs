@@ -130,6 +130,9 @@ impl OrgStore {
         &mut self,
         username: &str,
         password: &Secret,
+        credential_id: &str,
+        origin: &str,
+        public_key_b64: &str,
     ) -> Result<TokenGrant> {
         let time = now()?;
         if username.is_empty() || username.len() > 200 || password.expose().len() > 1024 {
@@ -172,6 +175,16 @@ impl OrgStore {
         let (user, _, role) = account.ok_or(Error::Unauthorized)?;
         let role: Role = role.parse()?;
         let user = uuid(user)?;
+        // Recheck after password verification, under the same write lock as token issuance.
+        // Removing the factor while Argon2 runs must revoke this login attempt as well.
+        let current: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM ui_documents d,json_each(d.document) k WHERE d.key=?1 AND json_extract(k.value,'$.user_id')=?2 AND json_extract(k.value,'$.id')=?3 AND json_extract(k.value,'$.origin')=?4 AND json_extract(k.value,'$.public_key_b64')=?5)",
+            params![format!("user_passkeys:{user}"), user.to_string(), credential_id, origin, public_key_b64],
+            |row| row.get(0),
+        ).map_err(storage)?;
+        if !current {
+            return Err(Error::Unauthorized);
+        }
         let grant = issue_until(&tx, user, role.max_scope(), time + 86400)?;
         audit(
             &tx,
@@ -332,6 +345,55 @@ impl OrgStore {
 }
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn passkey_login_rechecks_current_factor_before_issuing_a_token() {
+        let (_dir, store, org, owner_token) = crate::tests::fixture();
+        let mut db = store.open(org).unwrap();
+        let owner = db.authenticate(&owner_token).unwrap();
+        let key = crate::ui_documents::UiDocument::UserPasskeys(owner.user_id);
+        db.update_ui_document(&owner, key, |keys: &mut Vec<serde_json::Value>| {
+            keys.push(serde_json::json!({ "id": "factor", "user_id": owner.user_id, "origin": "https://botbook.local", "public_key_b64": "verified-key" }));
+            Ok(())
+        }).unwrap();
+        let password = botbook_core::Secret::new("password for tests".into());
+        assert!(
+            db.login_with_verified_passkey(
+                "owner",
+                &password,
+                "factor",
+                "https://botbook.local",
+                "verified-key"
+            )
+            .is_ok()
+        );
+        // The signature verifier's snapshot can outlive a concurrent factor removal.
+        db.update_ui_document(&owner, key, |keys: &mut Vec<serde_json::Value>| {
+            keys.clear();
+            Ok(())
+        })
+        .unwrap();
+        let before: i64 = db
+            .conn
+            .query_row("SELECT COUNT(*) FROM tokens", [], |row| row.get(0))
+            .unwrap();
+        assert!(matches!(
+            db.login_with_verified_passkey(
+                "owner",
+                &password,
+                "factor",
+                "https://botbook.local",
+                "verified-key"
+            ),
+            Err(botbook_core::Error::Unauthorized)
+        ));
+        assert_eq!(
+            db.conn
+                .query_row("SELECT COUNT(*) FROM tokens", [], |row| row
+                    .get::<_, i64>(0))
+                .unwrap(),
+            before
+        );
+    }
     use super::*;
     use crate::tests::fixture;
     #[test]

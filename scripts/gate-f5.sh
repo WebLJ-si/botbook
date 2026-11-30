@@ -50,18 +50,18 @@ preflight() {
 
 report_remaining_scope() {
     cat <<'EOF'
-F5 acceptance status for codex/f5-ready (schema43, unified F5 040-043):
-  PARTIAL: rich-block schema (040), persistence and pure Slack/Discord/Telegram
-           payload formatters; client sandbox renderer and persisted-message
-           outbound channel delivery remain absent.
+F5 acceptance status for the unified checkout (schema57, F5 migrations051-054):
+  PARTIAL: rich-block schema (051), persistence and pure Slack/Discord/Telegram
+           payload formatters; persisted-message outbound channel delivery
+           and end-to-end client rich-block rendering remain unverified.
   PARTIAL: Discord Ed25519 PING ingress and bounded guild chat-input command
            candidate decoding (returns 501); Q12 guild allowlist/binding,
            replay ledger, task dispatch and outbound delivery remain NOT DONE.
   PARTIAL: task-bound view-first remote desktop lease and separate input grant
-           metadata (041); live RDP/VNC stream transport, visible active-session
+           metadata (052); live RDP/VNC stream transport, visible active-session
            indicator and active closure on expiry/revocation remain NOT DONE.
-  PARTIAL: approved node certificate SHA-256 leaf pins (042), loopback mTLS
-           transfer proof and task-scoped remote artifact handoff (043); Q14
+  PARTIAL: approved node certificate SHA-256 leaf pins (053), loopback mTLS
+           transfer proof and task-scoped remote artifact handoff (054); Q14
            daemon mTLS listener wiring, key provisioning and supported-host
            deployment remain NOT DONE / COULD NOT TEST.
   PARTIAL: non-executable fail-closed Composio action policy contract; disabled

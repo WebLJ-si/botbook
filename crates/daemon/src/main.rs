@@ -10,14 +10,13 @@ fn read_agent_setting(
     agent_id: botbook_core::Uuid,
     filename: &str,
 ) -> Option<String> {
-    let path = root
-        .join("organizations")
-        .join(org_id.to_string())
-        .join(filename);
-    let bytes = std::fs::read(path).ok()?;
-    let map: std::collections::HashMap<botbook_core::Uuid, String> =
-        serde_json::from_slice(&bytes).ok()?;
-    map.get(&agent_id).cloned()
+    let store = botbook_store::Store::new(root).ok()?;
+    let settings = store.open(org_id).ok()?.worker_agent_settings().ok()?;
+    match filename {
+        "agent_effort.json" => settings.efforts.get(&agent_id).cloned(),
+        "agent_models.json" => settings.models.get(&agent_id).cloned(),
+        _ => None,
+    }
 }
 
 fn read_agent_effort(
@@ -515,19 +514,13 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                                 | DriverKind::AntigravityCli
                                         )
                                     {
-                                        let prompt_with_role = organization
-                                            .agent_directory
-                                            .iter()
-                                            .find(|a| a.agent_id == task.agent_id)
-                                            .filter(|a| !a.description.trim().is_empty())
-                                            .map(|a| {
-                                                format!(
-                                                    "Agent name: {}\nRole & instructions: {}\n\nUser request:\n{}",
-                                                    a.name,
-                                                    a.description.trim(),
-                                                    task.input
-                                                )
-                                            });
+                                        let prompt = botbook_drivers::cli_runner::encode_prompt(
+                                            &task.input,
+                                            context.as_ref(),
+                                            Some(&organization),
+                                        )?;
+                                        let prompt = String::from_utf8(prompt)
+                                            .map_err(|_| Error::DriverUnavailable)?;
                                         let act_root = store.root().to_path_buf();
                                         let act_agent = task.agent_id;
                                         let act_task = task.id;
@@ -536,9 +529,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                             profile.id,
                                             profile.kind,
                                             &paths.workspace,
-                                            prompt_with_role
-                                                .as_deref()
-                                                .unwrap_or(&task.input),
+                                            &prompt,
                                             effort.as_deref(),
                                             custom_model.as_deref(),
                                             |prog| {

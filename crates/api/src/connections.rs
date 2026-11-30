@@ -230,6 +230,25 @@ pub(super) async fn view(
             .and_then(|m| m.get(&connection).cloned())
             .filter(|s| s.org == org && s.user == actor.user_id && s.profile == profile);
         if let Some(sess) = k3s_entry {
+            if sess.expires_at <= now_secs() {
+                if let Some(pod) = &sess.pod_name {
+                    k3s_cli_sandbox::delete_pod(pod);
+                }
+                if let Some(log) = &sess.log_path {
+                    let _ = std::fs::remove_file(log);
+                }
+                return Ok(ConnectionView {
+                    id: connection,
+                    profile_id: profile,
+                    provider: sess.provider,
+                    state: ConnectionState::Expired,
+                    expires_at: sess.expires_at,
+                    auth_url: None,
+                    user_code: None,
+                    error: None,
+                });
+            }
+
             if sess.provider == DriverKind::ClaudeCli || sess.provider == DriverKind::AntigravityCli
             {
                 let done = k3s_cli_sandbox::has_saved_credentials(
@@ -327,15 +346,15 @@ pub(super) async fn code(
             .and_then(|m| m.get(&connection).cloned())
             .filter(|s| s.org == org && s.user == actor.user_id && s.profile == profile);
         if let Some(sess) = k3s_entry {
+            if sess.expires_at <= now_secs() {
+                return Err(Error::Conflict);
+            }
+            db.record_profile_connection(&actor, profile, "profile.connection_code_submitted")?;
+
             match sess.provider {
                 DriverKind::ClaudeCli => {
                     k3s_cli_sandbox::save_claude_token(&sess.config_dir, &body.code)?;
-                    let _ = db.set_profile_consent(&actor, profile, true);
-                    db.record_profile_connection(
-                        &actor,
-                        profile,
-                        "profile.connection_code_submitted",
-                    )?;
+                    db.set_profile_consent(&actor, profile, true)?;
                     return Ok(ConnectionView {
                         id: connection,
                         profile_id: profile,
@@ -352,11 +371,6 @@ pub(super) async fn code(
                     if let Some(pod) = &sess.pod_name {
                         k3s_cli_sandbox::delete_pod(pod);
                     }
-                    db.record_profile_connection(
-                        &actor,
-                        profile,
-                        "profile.connection_code_submitted",
-                    )?;
                     return Ok(ConnectionView {
                         id: connection,
                         profile_id: profile,
@@ -370,11 +384,6 @@ pub(super) async fn code(
                 }
                 DriverKind::AntigravityCli => {
                     k3s_cli_sandbox::save_google_api_key(&sess.config_dir, &body.code)?;
-                    db.record_profile_connection(
-                        &actor,
-                        profile,
-                        "profile.connection_code_submitted",
-                    )?;
                     return Ok(ConnectionView {
                         id: connection,
                         profile_id: profile,
@@ -461,6 +470,68 @@ mod tests {
     use botbook_core::{Role, Scope};
     use botbook_store::Store;
     use tower::ServiceExt;
+    #[tokio::test]
+    async fn expired_k3s_login_cannot_write_credentials_or_enable_subscription() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path()).unwrap();
+        let (org, token) = store
+            .bootstrap(
+                "Expired",
+                "owner",
+                &Secret::new("owner password 123".into()),
+            )
+            .unwrap();
+        let mut db = store.open(org).unwrap();
+        let actor = db.authenticate(&token).unwrap();
+        let profile = db
+            .create_profile(&actor, "expired-cli", DriverKind::ClaudeCli, false)
+            .unwrap();
+        let paths = db.owned_profile_paths(&actor, profile.id).unwrap();
+        let connection = Uuid::new_v4();
+        super::k3s_sessions().lock().unwrap().insert(
+            connection,
+            super::K3sLoginSession {
+                org,
+                user: actor.user_id,
+                profile: profile.id,
+                provider: DriverKind::ClaudeCli,
+                pod_name: None,
+                log_path: None,
+                config_dir: paths.config.clone(),
+                home_dir: paths.home,
+                expires_at: 0,
+            },
+        );
+        let before = db.verify_audit().unwrap();
+        let app = crate::router(store);
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!(
+                        "/v1/orgs/{org}/profiles/{}/connections/{connection}/code",
+                        profile.id
+                    ))
+                    .header("authorization", format!("Bearer {}", token.expose()))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        r#"{"code":"sk-ant-oat01-fixture-expired-token-value"}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        assert!(!paths.config.join(".claude_token").exists());
+        assert!(
+            !db.owned_profile(&actor, profile.id)
+                .unwrap()
+                .subscription_opt_in
+        );
+        assert_eq!(db.verify_audit().unwrap(), before);
+        super::k3s_sessions().lock().unwrap().remove(&connection);
+    }
+
     #[tokio::test]
     async fn connection_routes_enforce_owner_and_report_actual_unavailable_platform() {
         let dir = tempfile::tempdir().unwrap();

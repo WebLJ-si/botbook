@@ -1,7 +1,7 @@
 //! Opt-in virtual desktop container manager (off by default unless `BOTBOOK_DESKTOP_RUNNER_ENABLED=1`).
 //! Supports both Docker CLI (Docker/Compose hosts) and in-cluster Kubernetes/k3s API (TrueNAS SCALE Dragonfish).
 //! Strictly scoped to `botbook-desktop-*` workloads with resource caps and `/data/desktops/<name>` storage.
-use botbook_core::{Error, Result};
+use botbook_core::{Error, Result, Uuid};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -57,18 +57,20 @@ pub fn valid_container_name(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-fn slugify(label: &str) -> Result<String> {
-    let slug: String = label
-        .trim()
-        .to_ascii_lowercase()
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-        .collect();
-    let trimmed = slug.trim_matches('-');
-    if trimmed.is_empty() || trimmed.len() > 40 {
+fn organization_prefix(org: Uuid) -> String {
+    format!("{PREFIX}{}-", org.simple())
+}
+
+pub fn owns_container_name(org: Uuid, name: &str) -> bool {
+    valid_container_name(name) && name.starts_with(&organization_prefix(org))
+}
+
+fn scoped_name(org: Uuid, label: &str) -> Result<String> {
+    if label.trim().is_empty() || label.len() > 200 || label.chars().any(char::is_control) {
         return Err(Error::InvalidInput);
     }
-    Ok(format!("{PREFIX}{trimmed}"))
+    let suffix = Uuid::new_v4().simple().to_string();
+    Ok(format!("{}{}", organization_prefix(org), &suffix[..12]))
 }
 
 fn bind_host() -> String {
@@ -191,7 +193,7 @@ fn utc_stamp() -> String {
     format!("[{yr:04}-{mo:02}-{d:02} {h:02}:{m:02}:{s:02} UTC]")
 }
 
-fn k8s_list() -> DesktopContainersStatus {
+fn k8s_list(org: Uuid) -> DesktopContainersStatus {
     let Some(k8s) = K8sClient::from_in_cluster() else {
         return DesktopContainersStatus {
             enabled: true,
@@ -200,7 +202,7 @@ fn k8s_list() -> DesktopContainersStatus {
         };
     };
     let Some(deployments) = k8s.get_json(&format!(
-        "/apis/apps/v1/namespaces/{}/deployments?labelSelector={K8S_LABEL_SELECTOR}",
+        "/apis/apps/v1/namespaces/{}/deployments?labelSelector={K8S_LABEL_SELECTOR},app.botbook.io/organization={org}",
         k8s.namespace
     )) else {
         return DesktopContainersStatus {
@@ -236,7 +238,7 @@ fn k8s_list() -> DesktopContainersStatus {
 
     let mut pod_details = HashMap::<String, (String, String)>::new();
     if let Some(pods) = k8s.get_json(&format!(
-        "/api/v1/namespaces/{}/pods?labelSelector={K8S_LABEL_SELECTOR}",
+        "/api/v1/namespaces/{}/pods?labelSelector={K8S_LABEL_SELECTOR},app.botbook.io/organization={org}",
         k8s.namespace
     )) && let Some(items) = pods.get("items").and_then(Value::as_array)
     {
@@ -332,7 +334,7 @@ fn k8s_list() -> DesktopContainersStatus {
 
     let mut metrics_by_name = HashMap::<String, (String, String)>::new();
     if let Some(metrics) = k8s.get_json(&format!(
-        "/apis/metrics.k8s.io/v1beta1/namespaces/{}/pods?labelSelector={K8S_LABEL_SELECTOR}",
+        "/apis/metrics.k8s.io/v1beta1/namespaces/{}/pods?labelSelector={K8S_LABEL_SELECTOR},app.botbook.io/organization={org}",
         k8s.namespace
     )) && let Some(items) = metrics.get("items").and_then(Value::as_array)
     {
@@ -420,7 +422,14 @@ fn k8s_list() -> DesktopContainersStatus {
     }
 }
 
-fn k8s_create(name: &str, cpus: u8, memory_mb: u32, port: u16, host_mount: &str) -> Result<()> {
+fn k8s_create(
+    org: Uuid,
+    name: &str,
+    cpus: u8,
+    memory_mb: u32,
+    port: u16,
+    host_mount: &str,
+) -> Result<()> {
     let k8s = K8sClient::from_in_cluster().ok_or(Error::DriverUnavailable)?;
     let puid = std::env::var("PUID").unwrap_or_else(|_| "568".to_owned());
     let pgid = std::env::var("PGID").unwrap_or_else(|_| "568".to_owned());
@@ -431,19 +440,22 @@ fn k8s_create(name: &str, cpus: u8, memory_mb: u32, port: u16, host_mount: &str)
             "name": name,
             "labels": {
                 "app.botbook.io/desktop": "true",
-                "app.botbook.io/desktop-name": name
+                "app.botbook.io/desktop-name": name,
+                "app.botbook.io/organization": org.to_string()
             }
         },
         "spec": {
             "replicas": 1,
             "selector": {
-                "matchLabels": { "app.botbook.io/desktop-name": name }
+                "matchLabels": { "app.botbook.io/desktop-name": name,
+                "app.botbook.io/organization": org.to_string() }
             },
             "template": {
                 "metadata": {
                     "labels": {
                         "app.botbook.io/desktop": "true",
-                        "app.botbook.io/desktop-name": name
+                        "app.botbook.io/desktop-name": name,
+                "app.botbook.io/organization": org.to_string()
                     }
                 },
                 "spec": {
@@ -534,12 +546,14 @@ fn k8s_create(name: &str, cpus: u8, memory_mb: u32, port: u16, host_mount: &str)
             "name": name,
             "labels": {
                 "app.botbook.io/desktop": "true",
-                "app.botbook.io/desktop-name": name
+                "app.botbook.io/desktop-name": name,
+                "app.botbook.io/organization": org.to_string()
             }
         },
         "spec": {
             "type": "NodePort",
-            "selector": { "app.botbook.io/desktop-name": name },
+            "selector": { "app.botbook.io/desktop-name": name,
+                "app.botbook.io/organization": org.to_string() },
             "ports": [port_spec]
         }
     });
@@ -559,12 +573,37 @@ fn k8s_create(name: &str, cpus: u8, memory_mb: u32, port: u16, host_mount: &str)
     Ok(())
 }
 
-fn k8s_control(name: &str, action: &str) -> Result<()> {
+fn k8s_control(org: Uuid, name: &str, action: &str) -> Result<()> {
     let k8s = K8sClient::from_in_cluster().ok_or(Error::DriverUnavailable)?;
     let dep_url = format!(
         "{}/apis/apps/v1/namespaces/{}/deployments/{name}",
         k8s.base_url, k8s.namespace
     );
+    let deployment = k8s
+        .get_json(&format!(
+            "/apis/apps/v1/namespaces/{}/deployments/{name}",
+            k8s.namespace
+        ))
+        .ok_or(Error::NotFound)?;
+    if deployment
+        .pointer("/metadata/labels/app.botbook.io~1organization")
+        .and_then(Value::as_str)
+        != Some(org.to_string().as_str())
+    {
+        return Err(Error::Forbidden);
+    }
+    if action == "remove"
+        && let Some(service) = k8s.get_json(&format!(
+            "/api/v1/namespaces/{}/services/{name}",
+            k8s.namespace
+        ))
+        && service
+            .pointer("/metadata/labels/app.botbook.io~1organization")
+            .and_then(Value::as_str)
+            != Some(org.to_string().as_str())
+    {
+        return Err(Error::Forbidden);
+    }
     match action {
         "start" | "stop" => {
             let replicas = if action == "start" { 1 } else { 0 };
@@ -605,7 +644,7 @@ fn k8s_control(name: &str, action: &str) -> Result<()> {
     }
 }
 
-pub fn list() -> DesktopContainersStatus {
+pub fn list(org: Uuid) -> DesktopContainersStatus {
     if !is_enabled() {
         return DesktopContainersStatus {
             enabled: false,
@@ -614,14 +653,17 @@ pub fn list() -> DesktopContainersStatus {
         };
     }
     if is_k8s_environment() {
-        return k8s_list();
+        return k8s_list(org);
     }
+    let organization_label = format!("label=app.botbook.io/organization={org}");
     let ps = Command::new("docker")
         .args([
             "ps",
             "-a",
             "--filter",
             "name=^/botbook-desktop-",
+            "--filter",
+            &organization_label,
             "--format",
             "{{.Names}}\t{{.State}}\t{{.Status}}\t{{.Ports}}",
         ])
@@ -673,7 +715,7 @@ pub fn list() -> DesktopContainersStatus {
     let mut containers = Vec::new();
     for line in String::from_utf8_lossy(&ps_out.stdout).lines() {
         let cols: Vec<&str> = line.split('\t').collect();
-        if cols.len() < 4 || !valid_container_name(cols[0]) {
+        if cols.len() < 4 || !owns_container_name(org, cols[0]) {
             continue;
         }
         let (cpu_percent, mem_usage, mem_percent, net_io) =
@@ -730,26 +772,29 @@ fn resolve_desktop_storage(name: &str) -> Result<(PathBuf, String)> {
     Ok((PathBuf::from(local_mount), host_mount))
 }
 
-pub fn create(label: &str, cpus: u8, memory_mb: u32, port: u16) -> Result<String> {
+pub fn create(org: Uuid, label: &str, cpus: u8, memory_mb: u32, port: u16) -> Result<String> {
     if !is_enabled() {
         return Err(Error::DriverUnavailable);
     }
     if !(1..=16).contains(&cpus) || !(512..=32768).contains(&memory_mb) || port < 1024 {
         return Err(Error::InvalidInput);
     }
-    let name = slugify(label)?;
+    let name = scoped_name(org, label)?;
     let (local_dir, host_mount) = resolve_desktop_storage(&name)?;
     std::fs::create_dir_all(&local_dir).map_err(|_| Error::DriverUnavailable)?;
     if is_k8s_environment() {
-        k8s_create(&name, cpus, memory_mb, port, &host_mount)?;
+        k8s_create(org, &name, cpus, memory_mb, port, &host_mount)?;
         return Ok(name);
     }
     let config_volume = format!("{host_mount}:/config");
     let data_volume = format!("{host_mount}:/data");
     let port_map = format!("{}:{port}:3001", bind_host());
+    let organization_label = format!("app.botbook.io/organization={org}");
     let out = Command::new("docker")
         .args([
             "run",
+            "--label",
+            &organization_label,
             "-d",
             "--name",
             &name,
@@ -783,7 +828,13 @@ pub fn create(label: &str, cpus: u8, memory_mb: u32, port: u16) -> Result<String
     Ok(name)
 }
 
-pub fn control(name: &str, action: &str) -> Result<()> {
+pub fn control(org: Uuid, name: &str, action: &str) -> Result<()> {
+    if !owns_container_name(org, name) {
+        return Err(Error::Forbidden);
+    }
+    if !matches!(action, "start" | "stop" | "remove") {
+        return Err(Error::InvalidInput);
+    }
     if !is_enabled() {
         return Err(Error::DriverUnavailable);
     }
@@ -791,7 +842,21 @@ pub fn control(name: &str, action: &str) -> Result<()> {
         return Err(Error::InvalidInput);
     }
     if is_k8s_environment() {
-        return k8s_control(name, action);
+        return k8s_control(org, name, action);
+    }
+    let inspection = Command::new("docker")
+        .args([
+            "inspect",
+            "--format",
+            r#"{{index .Config.Labels "app.botbook.io/organization"}}"#,
+            name,
+        ])
+        .output()
+        .map_err(|_| Error::DriverUnavailable)?;
+    if !inspection.status.success()
+        || String::from_utf8_lossy(&inspection.stdout).trim() != org.to_string()
+    {
+        return Err(Error::Forbidden);
     }
     let args: &[&str] = match action {
         "start" => &["start", name],
@@ -812,6 +877,24 @@ pub fn control(name: &str, action: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn workload_names_bind_the_complete_organization_and_reject_foreign_control() {
+        let org = Uuid::new_v4();
+        let other = Uuid::new_v4();
+        let name = scoped_name(org, "Development desktop").unwrap();
+        assert!(name.len() <= 63);
+        assert!(owns_container_name(org, &name));
+        assert!(!owns_container_name(other, &name));
+        assert!(matches!(
+            control(other, &name, "remove"),
+            Err(Error::Forbidden)
+        ));
+        assert!(matches!(
+            control(org, "botbook-desktop-legacy", "stop"),
+            Err(Error::Forbidden)
+        ));
+    }
 
     #[test]
     fn container_names_are_strictly_scoped_to_botbook_desktop_prefix() {

@@ -6,31 +6,32 @@ import sys
 from pathlib import Path
 
 
-EXPECTED_VERSION = 43
-CERTIFICATE_MIGRATION_VERSION = 42
-MIGRATION_NAME = "043-remote-artifact-handoff.sql"
-CERTIFICATE_MIGRATION_NAME = "042-approved-node-certificates.sql"
-RESET_SELECTOR = "migration_22_to_43_restores_route_indexes_and_all_f3_f5_tables"
+EXPECTED_VERSION = 57
+ARTIFACT_MIGRATION_VERSION = 54
+CERTIFICATE_MIGRATION_VERSION = 53
+MIGRATION_NAME = "054-remote-artifact-handoff.sql"
+CERTIFICATE_MIGRATION_NAME = "053-approved-node-certificates.sql"
+RESET_SELECTOR = "migration_22_to_54_restores_route_indexes_and_all_f3_f4_f5_tables"
 
 
 def mismatches(values: dict[str, object]) -> list[str]:
     expected: dict[str, object] = {
-        "migration_filename_version": EXPECTED_VERSION,
-        "migration_pragma_version": EXPECTED_VERSION,
+        "migration_filename_version": ARTIFACT_MIGRATION_VERSION,
+        "migration_pragma_version": ARTIFACT_MIGRATION_VERSION,
         "certificate_migration_filename_version": CERTIFICATE_MIGRATION_VERSION,
         "certificate_migration_pragma_version": CERTIFICATE_MIGRATION_VERSION,
         "store_schema_version": EXPECTED_VERSION,
-        "loader_threshold": EXPECTED_VERSION,
+        "loader_threshold": ARTIFACT_MIGRATION_VERSION,
         "loader_includes_named_migration": True,
         "current_schema_uses_lineage_guard": True,
-        "version42_guard_fingerprints_pin_table": True,
-        "version43_guard_fingerprints_remote_artifact_tables": True,
+        "version53_guard_fingerprints_pin_table": True,
+        "version54_guard_fingerprints_remote_artifact_tables": True,
         "reset_selector_in_test": True,
         "reset_selector_in_f3_gate": True,
         "reset_fixture_drops_pin_table_and_index": True,
         "reset_fixture_drops_remote_artifact_tables": True,
         "reset_fixture_asserts_pin_table": True,
-        "docs_record_unified_f5_schema43": True,
+        "docs_record_unified_schema57": True,
     }
     return [key for key, value in expected.items() if values.get(key) != value]
 
@@ -60,7 +61,7 @@ def inspect(root: Path) -> dict[str, object]:
     )
     schema_match = re.search(r"const\s+SCHEMA_VERSION:\s*i64\s*=\s*(\d+)\s*;", store)
     loader = re.search(
-        rf"if current < {EXPECTED_VERSION}\s*\{{.*?include_str!\(.*?"
+        rf"if current < {ARTIFACT_MIGRATION_VERSION}\s*\{{.*?include_str!\(.*?"
         + re.escape(MIGRATION_NAME),
         store,
         re.S,
@@ -75,7 +76,7 @@ def inspect(root: Path) -> dict[str, object]:
             int(certificate_pragma_match.group(1)) if certificate_pragma_match else None
         ),
         "store_schema_version": int(schema_match.group(1)) if schema_match else None,
-        "loader_threshold": EXPECTED_VERSION if loader else None,
+        "loader_threshold": ARTIFACT_MIGRATION_VERSION if loader else None,
         "loader_includes_named_migration": loader is not None,
         "current_schema_uses_lineage_guard": bool(
             re.search(
@@ -83,12 +84,14 @@ def inspect(root: Path) -> dict[str, object]:
                 store,
             )
         ),
-        "version42_guard_fingerprints_pin_table": bool(
-            re.search(r"42\s*=>\s*\{.*?approved_node_certificates", store, re.S)
+        "version53_guard_fingerprints_pin_table": bool(
+            re.search(r"53\s*=>\s*\{(?:(?!\n        \}).)*&& node_cert_tables", store, re.S)
+            and '"approved_node_certificates"' in store
             and "approved_node_certificates_state" in store
         ),
-        "version43_guard_fingerprints_remote_artifact_tables": bool(
-            re.search(r"43\s*=>\s*\{.*?remote_artifact_grants", store, re.S)
+        "version54_guard_fingerprints_remote_artifact_tables": bool(
+            re.search(r"54\.\.=57\s*=>\s*\{(?:(?!\n        \}).)*&& remote_artifact_tables", store, re.S)
+            and '"remote_artifact_grants"' in store
             and "remote_artifact_receipts" in store
         ),
         "reset_selector_in_test": RESET_SELECTOR in routes,
@@ -105,31 +108,31 @@ def inspect(root: Path) -> dict[str, object]:
             "name='approved_node_certificates'" in routes
             and "assert_eq!(node_certificate_tables, 1)" in routes
         ),
-        "docs_record_unified_f5_schema43": (
-            "SCHEMA_VERSION=43" in docs
-            and "Neither `042` nor `043` is globally integrated across F4/main" in docs
+        "docs_record_unified_schema57": (
+            "Current unified schema: `SCHEMA_VERSION=57`" in docs
+            and "Deployed database lineage is not inferred" in docs
         ),
     }
 
 
 def self_test() -> None:
     valid: dict[str, object] = {
-        "migration_filename_version": 43,
-        "migration_pragma_version": 43,
-        "certificate_migration_filename_version": 42,
-        "certificate_migration_pragma_version": 42,
-        "store_schema_version": 43,
-        "loader_threshold": 43,
+        "migration_filename_version": 54,
+        "migration_pragma_version": 54,
+        "certificate_migration_filename_version": 53,
+        "certificate_migration_pragma_version": 53,
+        "store_schema_version": 57,
+        "loader_threshold": 54,
         "loader_includes_named_migration": True,
         "current_schema_uses_lineage_guard": True,
-        "version42_guard_fingerprints_pin_table": True,
-        "version43_guard_fingerprints_remote_artifact_tables": True,
+        "version53_guard_fingerprints_pin_table": True,
+        "version54_guard_fingerprints_remote_artifact_tables": True,
         "reset_selector_in_test": True,
         "reset_selector_in_f3_gate": True,
         "reset_fixture_drops_pin_table_and_index": True,
         "reset_fixture_drops_remote_artifact_tables": True,
         "reset_fixture_asserts_pin_table": True,
-        "docs_record_unified_f5_schema43": True,
+        "docs_record_unified_schema57": True,
     }
     if mismatches(valid):
         raise SystemExit("internal migration-lineage self-test rejected its valid fixture")
@@ -159,8 +162,8 @@ def main() -> int:
             print(f"MIGRATION LINEAGE MISMATCH: {name}", file=sys.stderr)
         return 1
     print(
-        "PASS: unified F5 migration042–043/schema43 filenames, PRAGMAs, SCHEMA_VERSION, loader, "
-        "guard, reset selector/fixture and docs agree. F4/F2 cross-phase integration remains separate."
+        "PASS: unified migration053–054/schema57 filenames, PRAGMAs, SCHEMA_VERSION, loader, "
+        "guard, reset selector/fixture and docs agree. Deployed database lineage remains operator-owned."
     )
     return 0
 

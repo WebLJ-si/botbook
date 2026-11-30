@@ -114,11 +114,17 @@ pub fn observe_route_profiles(
                     )
                 {
                     let paths = org.route_profile_paths_for_task(task, profile_id)?;
-                    if botbook_drivers::k3s_cli_sandbox::has_saved_credentials(
+                    if botbook_drivers::k3s_cli_sandbox::ensure_subscription_credentials(
                         profile.kind,
-                        &paths.home,
                         &paths.config,
-                    ) {
+                    )
+                    .is_ok()
+                        && botbook_drivers::k3s_cli_sandbox::has_saved_credentials(
+                            profile.kind,
+                            &paths.home,
+                            &paths.config,
+                        )
+                    {
                         observed.logged_in = true;
                         observed.available = true;
                     }

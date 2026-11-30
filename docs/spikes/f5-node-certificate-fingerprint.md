@@ -1,5 +1,10 @@
 # F5 approved-node certificate fingerprint pin
 
+## Current checkout — 2026-11-30
+
+Current unified schema: `SCHEMA_VERSION=57`. Node pins use `053-approved-node-certificates.sql` (`PRAGMA user_version=53`), and remote artifact grants/receipts use `054-remote-artifact-handoff.sql` (`PRAGMA user_version=54`). The ordered loader and lineage guards are shared with the integrated F2/F4 migrations. The historical reset selector remains `migration_22_to_54_restores_route_indexes_and_all_f3_f4_f5_tables`; it reapplies the current loader, including subsequent migrations. Deployed database lineage is not inferred: an operator must retain an online backup and resolve any databases opened on colliding historical branches. Production mTLS listener and active-transfer revocation remain NOT DONE / COULD NOT TEST. Earlier branch-specific schema43 descriptions below are historical evidence, superseded for this checkout.
+
+
 ## Scope
 
 This slice stores an organization-local mapping from an opaque node UUID to one approved SHA-256 certificate fingerprint. The fingerprint is exactly 32 digest bytes encoded as 64 lowercase hexadecimal characters, computed over supplied certificate DER. Admin-only enrollment, optimistic-revision rotation and revocation are audited in the same SQLite transaction as the pin update. A revoked node ID remains reserved; it cannot be silently re-enrolled. A pure helper checks bounded canonical outer DER SEQUENCE framing and hashes the bytes against a previously loaded approved pin, with expected organization/node ID checks; callers must source the pin from the intended organization store. The helper does **not** parse/validate X.509 internals or establish peer identity. Tests include a fixed synthetic digest vector, mismatch, malformed/empty DER framing, malformed pin, revoked/wrong-scope pins, and rotation revision conflict. The lifecycle test exercises pin A match → rotation to B → old-pin mismatch/current-pin match → stale-revision conflict → B revoked and inactive. The hash comparison is ordinary equality; the digest is public metadata and no constant-time/timing-resistance claim is made.

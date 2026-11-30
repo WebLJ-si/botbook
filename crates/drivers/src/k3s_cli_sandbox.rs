@@ -305,6 +305,37 @@ pub fn save_google_api_key(config_dir: &Path, token: &Secret) -> Result<()> {
     write_secret_file(&config_dir.join(".google_api_key"), trimmed)
 }
 
+/// Saved API keys are retained for explicit reconfiguration, but never authorize CLI billing.
+/// Paid API execution belongs to an endpoint profile with profile and route consent.
+pub fn ensure_subscription_credentials(kind: DriverKind, config_dir: &Path) -> Result<()> {
+    let api_only = match kind {
+        DriverKind::CodexCli => config_dir.join(".openai_api_key").exists(),
+        DriverKind::AntigravityCli => config_dir.join(".google_api_key").exists(),
+        DriverKind::ClaudeCli => {
+            use std::io::Read;
+            match fs::File::open(config_dir.join(".claude_token")) {
+                Ok(file) => {
+                    let mut prefix = Vec::new();
+                    file.take(64)
+                        .read_to_end(&mut prefix)
+                        .map_err(|_| Error::Forbidden)?;
+                    String::from_utf8_lossy(&prefix)
+                        .trim_start()
+                        .starts_with("sk-ant-api")
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+                Err(_) => return Err(Error::Forbidden),
+            }
+        }
+        _ => false,
+    };
+    if api_only {
+        Err(Error::Forbidden)
+    } else {
+        Ok(())
+    }
+}
+
 pub fn has_saved_credentials(kind: DriverKind, home_dir: &Path, config_dir: &Path) -> bool {
     match kind {
         DriverKind::ClaudeCli => {
@@ -357,227 +388,6 @@ pub fn poll_codex_device_login(
         );
     }
     (url, code, phase)
-}
-
-fn resolve_claude_api_model(model: Option<&str>) -> String {
-    match safe_model_arg(model).unwrap_or("sonnet") {
-        "sonnet" => "claude-sonnet-4-6".to_owned(),
-        "opus" => "claude-opus-4-6".to_owned(),
-        "haiku" => "claude-haiku-4-5".to_owned(),
-        other => other.to_owned(),
-    }
-}
-
-fn run_anthropic_api(
-    api_key: &str,
-    prompt: &str,
-    model: Option<&str>,
-) -> std::result::Result<DriverResponse, (Error, Option<String>)> {
-    let model_id = resolve_claude_api_model(model);
-    let client = reqwest::blocking::Client::builder()
-        .timeout(Duration::from_secs(120))
-        .build()
-        .map_err(|_| {
-            (
-                Error::DriverUnavailable,
-                Some("HTTP odjemalec za Anthropic ni uspel.".to_owned()),
-            )
-        })?;
-    let body = json!({
-        "model": model_id,
-        "max_tokens": 4096,
-        "messages": [{ "role": "user", "content": prompt }]
-    });
-    let resp = client
-        .post("https://api.anthropic.com/v1/messages")
-        .header("x-api-key", api_key)
-        .header("anthropic-version", "2023-06-01")
-        .json(&body)
-        .send()
-        .map_err(|err| {
-            let msg = redact_error_preview(&format!("Anthropic omrežna napaka: {err}"));
-            eprintln!(
-                "{} botbook anthropic api transport error: {msg}",
-                utc_stamp()
-            );
-            (Error::DriverUnavailable, Some(msg))
-        })?;
-    let status = resp.status();
-    let val: Value = resp.json().unwrap_or(Value::Null);
-    if !status.is_success() {
-        let api_msg = val
-            .pointer("/error/message")
-            .and_then(Value::as_str)
-            .unwrap_or("Anthropic API napaka");
-        let hint = redact_error_preview(&format!("Claude API HTTP {status}: {api_msg}"));
-        eprintln!("{} botbook anthropic api error: {hint}", utc_stamp());
-        return Err((Error::DriverUnavailable, Some(hint)));
-    }
-    let answer = val
-        .get("content")
-        .and_then(Value::as_array)
-        .map(|arr| {
-            arr.iter()
-                .filter(|item| item.get("type").and_then(Value::as_str) == Some("text"))
-                .filter_map(|item| item.get("text").and_then(Value::as_str))
-                .collect::<Vec<_>>()
-                .join("\n")
-        })
-        .unwrap_or_default()
-        .trim()
-        .to_owned();
-    if answer.is_empty() {
-        return Err((
-            Error::DriverUnavailable,
-            Some("Claude API je vrnil prazen odgovor.".to_owned()),
-        ));
-    }
-    let usage = val.get("usage").map(parse_usage_obj);
-    Ok(DriverResponse { answer, usage })
-}
-
-fn run_openai_api(
-    api_key: &str,
-    prompt: &str,
-    model: Option<&str>,
-) -> std::result::Result<DriverResponse, (Error, Option<String>)> {
-    let model_id = safe_model_arg(model).unwrap_or("gpt-4.1");
-    let client = reqwest::blocking::Client::builder()
-        .timeout(Duration::from_secs(120))
-        .build()
-        .map_err(|_| {
-            (
-                Error::DriverUnavailable,
-                Some("HTTP odjemalec za OpenAI ni uspel.".to_owned()),
-            )
-        })?;
-    let body = json!({
-        "model": model_id,
-        "messages": [{ "role": "user", "content": prompt }]
-    });
-    let resp = client
-        .post("https://api.openai.com/v1/chat/completions")
-        .bearer_auth(api_key)
-        .json(&body)
-        .send()
-        .map_err(|err| {
-            let msg = redact_error_preview(&format!("OpenAI omrežna napaka: {err}"));
-            eprintln!("{} botbook openai api transport error: {msg}", utc_stamp());
-            (Error::DriverUnavailable, Some(msg))
-        })?;
-    let status = resp.status();
-    let val: Value = resp.json().unwrap_or(Value::Null);
-    if !status.is_success() {
-        let api_msg = val
-            .pointer("/error/message")
-            .and_then(Value::as_str)
-            .unwrap_or("OpenAI API napaka");
-        let hint = redact_error_preview(&format!("OpenAI API HTTP {status}: {api_msg}"));
-        eprintln!("{} botbook openai api error: {hint}", utc_stamp());
-        return Err((Error::DriverUnavailable, Some(hint)));
-    }
-    let answer = val
-        .pointer("/choices/0/message/content")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim()
-        .to_owned();
-    if answer.is_empty() {
-        return Err((
-            Error::DriverUnavailable,
-            Some("OpenAI API je vrnil prazen odgovor.".to_owned()),
-        ));
-    }
-    let usage = val.get("usage").map(|u| TokenUsage {
-        input: u.get("prompt_tokens").and_then(Value::as_u64).unwrap_or(0),
-        cached_input: u
-            .pointer("/prompt_tokens_details/cached_tokens")
-            .and_then(Value::as_u64)
-            .unwrap_or(0),
-        output: u
-            .get("completion_tokens")
-            .and_then(Value::as_u64)
-            .unwrap_or(0),
-    });
-    Ok(DriverResponse { answer, usage })
-}
-
-fn run_google_gemini_api(
-    api_key: &str,
-    prompt: &str,
-    model: Option<&str>,
-) -> std::result::Result<DriverResponse, (Error, Option<String>)> {
-    let model_id = safe_model_arg(model).unwrap_or("gemini-2.5-flash");
-    let client = reqwest::blocking::Client::builder()
-        .timeout(Duration::from_secs(120))
-        .build()
-        .map_err(|_| {
-            (
-                Error::DriverUnavailable,
-                Some("HTTP odjemalec za Google Gemini ni uspel.".to_owned()),
-            )
-        })?;
-    let url = format!(
-        "https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent"
-    );
-    let body = json!({
-        "contents": [{ "role": "user", "parts": [{ "text": prompt }] }]
-    });
-    let resp = client
-        .post(&url)
-        .header("x-goog-api-key", api_key)
-        .json(&body)
-        .send()
-        .map_err(|err| {
-            let msg = redact_error_preview(&format!("Google Gemini omrežna napaka: {err}"));
-            eprintln!("{} botbook gemini api transport error: {msg}", utc_stamp());
-            (Error::DriverUnavailable, Some(msg))
-        })?;
-    let status = resp.status();
-    let val: Value = resp.json().unwrap_or(Value::Null);
-    if !status.is_success() {
-        let api_msg = val
-            .pointer("/error/message")
-            .and_then(Value::as_str)
-            .unwrap_or("Google Gemini API napaka");
-        let hint = redact_error_preview(&format!("Google Gemini HTTP {status}: {api_msg}"));
-        eprintln!("{} botbook gemini api error: {hint}", utc_stamp());
-        return Err((Error::DriverUnavailable, Some(hint)));
-    }
-    let answer = val
-        .pointer("/candidates/0/content/parts")
-        .and_then(Value::as_array)
-        .map(|parts| {
-            parts
-                .iter()
-                .filter_map(|p| p.get("text").and_then(Value::as_str))
-                .collect::<Vec<_>>()
-                .join("\n")
-        })
-        .unwrap_or_default()
-        .trim()
-        .to_owned();
-    if answer.is_empty() {
-        return Err((
-            Error::DriverUnavailable,
-            Some("Google Gemini je vrnil prazen odgovor.".to_owned()),
-        ));
-    }
-    let usage = val.get("usageMetadata").map(|u| TokenUsage {
-        input: u
-            .get("promptTokenCount")
-            .and_then(Value::as_u64)
-            .unwrap_or(0),
-        cached_input: u
-            .get("cachedContentTokenCount")
-            .and_then(Value::as_u64)
-            .unwrap_or(0),
-        output: u
-            .get("candidatesTokenCount")
-            .and_then(Value::as_u64)
-            .unwrap_or(0),
-    });
-    Ok(DriverResponse { answer, usage })
 }
 
 fn strip_ansi(input: &str) -> String {
@@ -895,6 +705,43 @@ fn safe_model_arg(model: Option<&str>) -> Option<&str> {
     }
 }
 
+/// Reuse the pinned native CLI restrictions for the alternate pod transport.
+fn pod_cli_arguments(kind: DriverKind) -> Result<String> {
+    let mut arguments = crate::cli_runner::arguments(kind)?;
+    match kind {
+        DriverKind::ClaudeCli => {
+            if let Some(index) = arguments.iter().position(|arg| *arg == "--output-format") {
+                arguments[index + 1] = "stream-json";
+            }
+            arguments.push("--verbose");
+        }
+        DriverKind::CodexCli => {
+            // The pod adapter consumes the final plain-text answer, not the native JSON decoder.
+            arguments.retain(|arg| !matches!(*arg, "exec" | "--json" | "-"));
+        }
+        _ => return Err(Error::DriverUnavailable),
+    }
+    Ok(arguments
+        .iter()
+        .map(|arg| format!("'{}'", arg.replace('\'', "'\"'\"'")))
+        .collect::<Vec<_>>()
+        .join(" "))
+}
+
+/// Reject overflow while reading, rather than allocating an entire provider-created file.
+fn read_bounded_output(path: &Path, limit: usize) -> Result<Vec<u8>> {
+    use std::io::Read;
+    let file = fs::File::open(path).map_err(|_| Error::DriverUnavailable)?;
+    let mut bytes = Vec::new();
+    file.take((limit + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|_| Error::DriverUnavailable)?;
+    if bytes.len() > limit {
+        return Err(Error::DriverUnavailable);
+    }
+    Ok(bytes)
+}
+
 /// Executes a single-turn Claude Code or Codex CLI task inside an isolated per-profile k3s Pod,
 /// honoring the configured agent `effort` level (`low` | `medium` | `high` | `max`) and `model`.
 pub fn run_task(
@@ -947,54 +794,8 @@ where
         .map(|p| p.join("config"))
         .unwrap_or_else(|| workspace_dir.to_path_buf());
 
-    // Direct API fast-path for API keys (Google Gemini, OpenAI API key, Anthropic API key).
-    match kind {
-        DriverKind::AntigravityCli => {
-            let key = fs::read_to_string(config_dir.join(".google_api_key"))
-                .ok()
-                .map(|s| s.trim().to_owned())
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| {
-                    (
-                        Error::ProviderLoginRequired,
-                        Some(
-                            "Google profil nima shranjenega Gemini API ključa — odpri Modeli & Profili in poveži Google račun."
-                                .to_owned(),
-                        ),
-                    )
-                })?;
-            on_progress(&LiveCliProgress {
-                phase: "Povezujem z Google Gemini...".to_owned(),
-                ..Default::default()
-            });
-            return run_google_gemini_api(&key, prompt, model);
-        }
-        DriverKind::CodexCli => {
-            if let Ok(key) = fs::read_to_string(config_dir.join(".openai_api_key")) {
-                let key = key.trim();
-                if !key.is_empty() {
-                    on_progress(&LiveCliProgress {
-                        phase: "Povezujem z OpenAI...".to_owned(),
-                        ..Default::default()
-                    });
-                    return run_openai_api(key, prompt, model);
-                }
-            }
-        }
-        DriverKind::ClaudeCli => {
-            if let Ok(key) = fs::read_to_string(config_dir.join(".claude_token")) {
-                let key = key.trim();
-                if key.starts_with("sk-ant-api") {
-                    on_progress(&LiveCliProgress {
-                        phase: "Povezujem s Claude API...".to_owned(),
-                        ..Default::default()
-                    });
-                    return run_anthropic_api(key, prompt, model);
-                }
-            }
-        }
-        _ => {}
-    }
+    // Subscription CLI profiles must never silently execute billed API calls.
+    ensure_subscription_credentials(kind, &config_dir).map_err(|error| (error, None))?;
 
     fs::create_dir_all(workspace_dir).map_err(|_| (Error::Storage, None))?;
     let run_id = Uuid::new_v4().simple().to_string();
@@ -1023,6 +824,7 @@ where
         .map(|m| format!("-m \"{m}\" "))
         .unwrap_or_default();
 
+    let cli_arguments = pod_cli_arguments(kind).map_err(|error| (error, None))?;
     let (script, extra_env) = match kind {
         DriverKind::ClaudeCli => (
             format!(
@@ -1031,7 +833,7 @@ where
                    TOK=\"$(cat /profile/config/.claude_token)\"; \
                    case \"$TOK\" in sk-ant-oat*) export CLAUDE_CODE_OAUTH_TOKEN=\"$TOK\";; *) export ANTHROPIC_API_KEY=\"$TOK\";; esac; \
                  fi; \
-                 claude -p {model_flag_claude}--output-format stream-json --verbose < /profile/workspace/{prompt_file} > /profile/workspace/{out_file} 2>/profile/workspace/{err_file}"
+                 claude {model_flag_claude}{cli_arguments} < /profile/workspace/{prompt_file} > /profile/workspace/{out_file} 2>/profile/workspace/{err_file}"
             ),
             vec![json!({ "name": "CLAUDE_CODE_EFFORT_LEVEL", "value": eff })],
         ),
@@ -1040,7 +842,7 @@ where
             (
                 format!(
                     "mkdir -p /profile/home /profile/config /profile/workspace/.tmp /profile/workspace/.cache && cd /profile/workspace; \
-                     codex exec {model_flag_codex}--skip-git-repo-check -c model_reasoning_effort=\"{codex_eff}\" - < /profile/workspace/{prompt_file} > /profile/workspace/{out_file} 2>/profile/workspace/{err_file}"
+                     codex exec {model_flag_codex}{cli_arguments} -c model_reasoning_effort=\"{codex_eff}\" - < /profile/workspace/{prompt_file} > /profile/workspace/{out_file} 2>/profile/workspace/{err_file}"
                 ),
                 Vec::new(),
             )
@@ -1071,7 +873,7 @@ where
     while Instant::now() < deadline {
         let (phase_now, _) = pod_phase_and_reason(&pod_name);
         if kind == DriverKind::ClaudeCli
-            && let Ok(bytes) = fs::read(&local_out)
+            && let Ok(bytes) = read_bounded_output(&local_out, MAX_OUTPUT_BYTES)
             && !bytes.is_empty()
         {
             let partial = String::from_utf8_lossy(&bytes);
@@ -1103,23 +905,20 @@ where
     let last_phase = last_phase_opt.unwrap_or_else(|| "Unknown".to_owned());
     delete_pod(&pod_name);
 
-    let raw_out = fs::read(&local_out)
-        .ok()
-        .map(|mut b| {
-            b.truncate(MAX_OUTPUT_BYTES);
-            String::from_utf8_lossy(&b).trim().to_owned()
-        })
+    let output = read_bounded_output(&local_out, MAX_OUTPUT_BYTES);
+    let raw_out = output
+        .as_ref()
+        .map(|bytes| String::from_utf8_lossy(bytes).trim().to_owned())
         .unwrap_or_default();
-    let err_preview = fs::read(&local_err)
-        .ok()
-        .map(|mut b| {
-            b.truncate(512);
-            redact_error_preview(&String::from_utf8_lossy(&b))
-        })
+    let err_preview = read_bounded_output(&local_err, MAX_OUTPUT_BYTES)
+        .map(|bytes| redact_error_preview(&String::from_utf8_lossy(&bytes)))
         .unwrap_or_default();
     let _ = fs::remove_file(&local_prompt);
     let _ = fs::remove_file(&local_out);
     let _ = fs::remove_file(&local_err);
+
+    // A truncated JSON transcript or plain-text answer must never be reported as success.
+    output.map_err(|error| (error, None))?;
 
     if kind == DriverKind::ClaudeCli {
         let (final_prog, parsed_resp, stream_err) = parse_claude_stream_output(&raw_out);
@@ -1167,6 +966,83 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pod_transport_retains_native_cli_tool_and_config_restrictions() {
+        let claude = pod_cli_arguments(DriverKind::ClaudeCli).unwrap();
+        for required in [
+            "'--tools' ''",
+            "'--permission-mode' 'dontAsk'",
+            "'--strict-mcp-config'",
+            "'--mcp-config' '{}'",
+            "'--setting-sources' ''",
+            "'--output-format' 'stream-json'",
+        ] {
+            assert!(claude.contains(required), "missing {required}");
+        }
+        let codex = pod_cli_arguments(DriverKind::CodexCli).unwrap();
+        for required in [
+            "'--sandbox' 'read-only'",
+            "'--ignore-user-config'",
+            "'--ignore-rules'",
+            "'--strict-config'",
+            "'forced_login_method=\"chatgpt\"'",
+            "'features.shell_tool=false'",
+            "'features.unified_exec=false'",
+            "'mcp_servers={}'",
+        ] {
+            assert!(codex.contains(required), "missing {required}");
+        }
+        assert!(!codex.contains("'--json'"));
+        assert!(!claude.contains("dangerously-skip"));
+    }
+
+    #[test]
+    fn subscription_cli_keys_cannot_authorize_silent_api_billing() {
+        let dir = tempfile::tempdir().unwrap();
+        for (kind, filename, key) in [
+            (DriverKind::CodexCli, ".openai_api_key", "sk-fixture-openai"),
+            (
+                DriverKind::AntigravityCli,
+                ".google_api_key",
+                "AIza-fixture-google",
+            ),
+            (DriverKind::ClaudeCli, ".claude_token", "sk-ant-api-fixture"),
+        ] {
+            let path = dir.path().join(filename);
+            fs::write(&path, key).unwrap();
+            assert!(matches!(
+                ensure_subscription_credentials(kind, dir.path()),
+                Err(Error::Forbidden)
+            ));
+            assert_eq!(fs::read_to_string(&path).unwrap(), key);
+            fs::remove_file(path).unwrap();
+        }
+        fs::write(
+            dir.path().join(".claude_token"),
+            "sk-ant-oat01-fixture-oauth",
+        )
+        .unwrap();
+        assert!(ensure_subscription_credentials(DriverKind::ClaudeCli, dir.path()).is_ok());
+        assert!(ensure_subscription_credentials(DriverKind::CodexCli, dir.path()).is_ok());
+    }
+
+    #[test]
+    fn provider_output_file_reads_reject_overflow_without_truncating_answers() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("output");
+        fs::write(&path, vec![b'a'; MAX_OUTPUT_BYTES]).unwrap();
+        assert_eq!(
+            read_bounded_output(&path, MAX_OUTPUT_BYTES).unwrap().len(),
+            MAX_OUTPUT_BYTES
+        );
+        fs::write(&path, vec![b'a'; MAX_OUTPUT_BYTES + 1]).unwrap();
+        assert!(matches!(
+            read_bounded_output(&path, MAX_OUTPUT_BYTES),
+            Err(Error::DriverUnavailable)
+        ));
+        assert!(read_bounded_output(&dir.path().join("missing"), MAX_OUTPUT_BYTES).is_err());
+    }
 
     #[test]
     fn parses_claude_json_output_with_real_token_usage() {
@@ -1286,9 +1162,5 @@ mod tests {
             dir.path(),
             dir.path()
         ));
-
-        assert_eq!(resolve_claude_api_model(None), "claude-sonnet-4-6");
-        assert_eq!(resolve_claude_api_model(Some("opus")), "claude-opus-4-6");
-        assert_eq!(resolve_claude_api_model(Some("haiku")), "claude-haiku-4-5");
     }
 }
