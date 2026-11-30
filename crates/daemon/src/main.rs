@@ -255,11 +255,19 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                         org.defer_unavailable_route(task.id)?;
                                     }
                                 } else {
+                                    eprintln!(
+                                        "botbook task_worker route deferred->failed: task={} profile={} observations={:?}",
+                                        task.id, task.profile_id, observations
+                                    );
                                     org.fail(task.id, &Error::DriverUnavailable)?;
                                 }
                                 return Ok(());
                             }
-                            botbook_drivers::router::RoutingAction::Unavailable(_) => {
+                            botbook_drivers::router::RoutingAction::Unavailable(reason) => {
+                                eprintln!(
+                                    "botbook task_worker route unavailable: task={} profile={} reason={reason:?} observations={:?}",
+                                    task.id, task.profile_id, observations
+                                );
                                 org.fail(task.id, &Error::DriverUnavailable)?;
                                 return Ok(());
                             }
@@ -483,6 +491,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                         }
                         Err(Error::ProfileBusy) => org.defer_busy_profile(task.id)?,
                         Err(error) => {
+                            eprintln!(
+                                "botbook task_worker task failed: task={} profile={} error={error:?}",
+                                task.id, task.profile_id
+                            );
                             store.diagnostics().record(
                                 DiagnosticKind::TaskFailure,
                                 Severity::Error,

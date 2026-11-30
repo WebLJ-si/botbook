@@ -167,8 +167,21 @@ fn spawn_profile_pod(
         .bearer_auth(&token)
         .json(&pod)
         .send()
-        .map_err(|_| Error::DriverUnavailable)?;
+        .map_err(|err| {
+            eprintln!(
+                "{} botbook k3s_cli_sandbox pod create transport error: pod={pod_name} err={err}",
+                utc_stamp()
+            );
+            Error::DriverUnavailable
+        })?;
     if !resp.status().is_success() {
+        let status = resp.status();
+        let body = resp.text().unwrap_or_default();
+        let short_body: String = body.chars().take(200).collect();
+        eprintln!(
+            "{} botbook k3s_cli_sandbox pod create HTTP {status}: pod={pod_name} msg={short_body}",
+            utc_stamp()
+        );
         return Err(Error::DriverUnavailable);
     }
     Ok(())

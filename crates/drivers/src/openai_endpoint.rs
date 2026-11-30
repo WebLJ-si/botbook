@@ -822,33 +822,67 @@ struct Choice {
 struct AssistantMessage {
     role: String,
     content: Option<String>,
+    #[serde(default)]
+    reasoning: Option<String>,
+    #[serde(default)]
+    reasoning_content: Option<String>,
     tool_calls: Option<Value>,
     function_call: Option<Value>,
 }
 fn decode(bytes: &[u8]) -> Result<DriverResponse> {
-    let mut completion: Completion =
-        serde_json::from_slice(bytes).map_err(|_| Error::DriverUnavailable)?;
+    let mut completion: Completion = serde_json::from_slice(bytes).map_err(|err| {
+        eprintln!(
+            "botbook openai_endpoint decode json failed: bytes={} err={err}",
+            bytes.len()
+        );
+        Error::DriverUnavailable
+    })?;
     if completion.choices.len() != 1 {
+        eprintln!(
+            "botbook openai_endpoint decode rejected: choices_len={}",
+            completion.choices.len()
+        );
         return Err(Error::DriverUnavailable);
     }
     let choice = completion.choices.pop().ok_or(Error::DriverUnavailable)?;
+    let has_tool_calls = choice
+        .message
+        .tool_calls
+        .as_ref()
+        .is_some_and(|value| value.as_array().is_none_or(|calls| !calls.is_empty()));
     if choice.index != 0
         || choice.finish_reason != "stop"
         || choice.message.role != "assistant"
         || choice.message.function_call.is_some()
-        || choice
-            .message
-            .tool_calls
-            .as_ref()
-            .is_some_and(|value| value.as_array().is_none_or(|calls| !calls.is_empty()))
+        || has_tool_calls
     {
+        eprintln!(
+            "botbook openai_endpoint decode rejected: index={} finish_reason={} role={} has_fn={} has_tools={}",
+            choice.index,
+            choice.finish_reason,
+            choice.message.role,
+            choice.message.function_call.is_some(),
+            has_tool_calls
+        );
         return Err(Error::DriverUnavailable);
     }
-    let answer = choice
+    let raw_answer = choice
         .message
         .content
-        .filter(|text| !text.trim().is_empty() && text.len() <= MAX_ANSWER)
-        .ok_or(Error::DriverUnavailable)?;
+        .filter(|text| !text.trim().is_empty())
+        .or_else(|| choice.message.reasoning.filter(|t| !t.trim().is_empty()))
+        .or_else(|| {
+            choice
+                .message
+                .reasoning_content
+                .filter(|t| !t.trim().is_empty())
+        });
+    let answer = raw_answer
+        .filter(|text| text.len() <= MAX_ANSWER)
+        .ok_or_else(|| {
+            eprintln!("botbook openai_endpoint decode rejected: empty_or_oversized_content");
+            Error::DriverUnavailable
+        })?;
     Ok(DriverResponse {
         answer,
         usage: completion.usage.as_ref().and_then(observed_usage),
