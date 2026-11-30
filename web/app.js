@@ -427,7 +427,7 @@
       seg = seg.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
       seg = seg.replace(/^### (.+)$/gm, '<div style="font-weight:700;margin:6px 0 2px">$1</div>');
       seg = seg.replace(/^- (.+)$/gm, '<div style="padding-left:10px">• $1</div>');
-      seg = seg.replace(/\n/g, "<br>");
+      seg = seg.replace(/<\/div>\n/g, "</div>").replace(/\n/g, "<br>");
       html += seg;
       if (i + 2 < parts.length) {
         const lang = esc(parts[i + 1] || "code");
@@ -440,7 +440,7 @@
   }
 
   function renderChatMessage(m, fallbackBotName, hasReplyAfter = false) {
-    const timeStr = m.time || new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    const timeStr = m.time || "";
     if (m.role === "user") {
       const answered = Boolean(hasReplyAfter);
       return `
@@ -449,22 +449,27 @@
             <div>${renderMarkdown(m.text)}</div>
             <div class="msg-meta">
               <span>${esc(timeStr)}</span>
-              <span class="read-mark ${answered ? "read" : ""}" title="${answered ? "Agent je odgovoril" : "Poslano agentu"}">${answered ? "✓✓ Odgovorjeno" : "✓ Poslano"}</span>
+              <span class="read-mark ${answered ? "read" : ""}" title="${answered ? "Agent je odgovoril" : m.failed ? "Opravilo ni uspelo" : "Poslano agentu"}">${answered ? "✓✓ Odgovorjeno" : m.failed ? "✕ Ni uspelo" : "✓ Poslano"}</span>
             </div>
           </div>
         </div>
       `;
     }
     const who = m.who || fallbackBotName || "Agent";
+    // Reasoning models return their scratchpad inline; keep it out of the answer and the copy button.
+    const think = String(m.text || "").match(/^\s*<think>([\s\S]*?)<\/think>\s*/);
+    const answer = think ? m.text.slice(think[0].length) : m.text;
+    const thought = think && think[1].trim() ? `<details class="chat-trace-details"><summary>Razmišljanje modela</summary><pre class="chat-thinking-pre" style="margin-top:6px">${esc(think[1].trim())}</pre></details>` : "";
     return `
       <div class="msg-bot rise">
-        <span class="avatar" style="background:#E6ECFD;color:#2745B8">${esc(who.slice(0, 1))}</span>
+        <span class="avatar" style="background:#E6ECFD;color:#2745B8">${esc(who.slice(0, 1).toUpperCase())}</span>
         <div class="bubble">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;margin-bottom:4px">
             <b>${esc(who)}</b>
-            <button class="btn ghost sm" data-copy-text="${esc(m.text)}" type="button" style="min-height:24px;padding:0 6px;font-size:11px">Kopiraj</button>
+            <button class="btn ghost sm" data-copy-text="${esc(answer)}" type="button" style="min-height:24px;padding:0 6px;font-size:11px">Kopiraj</button>
           </div>
-          <div>${renderMarkdown(m.text)}</div>
+          ${thought}
+          <div>${renderMarkdown(answer)}</div>
           <div class="msg-meta">
             <span>${esc(timeStr)}</span>
             <span class="read-mark read">✓✓ Dostavljeno</span>
@@ -682,10 +687,10 @@ try {
     }
   }
 
-  function startChatThinking(agentName, sessionId) {
+  function startChatThinking(agentName, sessionId, taskId) {
     stopChatThinking();
     const prevBotCount = state.chatMessages.filter((m) => m.role !== "user").length;
-    state.chatThinking = { startedAt: Date.now(), agentName: agentName || "Agent", sessionId, prevBotCount };
+    state.chatThinking = { startedAt: Date.now(), agentName: agentName || "Agent", sessionId, prevBotCount, taskId };
     state.chatThinkingTimer = setInterval(() => {
       const el = document.getElementById("chat-thinking-elapsed");
       if (el && state.chatThinking) {
@@ -760,8 +765,7 @@ try {
     if (token !== state.token || org !== state.orgId || sessionId !== state.activeSessionId || generation !== messageGeneration) return;
     state.chatMessages = Array.isArray(msgs) ? msgs.map((m) => ({
       role: m.role === "user" ? "user" : "assistant",
-      who: m.role === "user" ? state.userName : "Agent",
-      time: `#${m.id}`, text: m.content
+      taskId: m.task_id, text: m.content
     })) : [];
     state.messagesSessionId = sessionId;
     if (shouldRender) render();
@@ -802,11 +806,18 @@ try {
       }
     }
     let html = "";
+    const taskById = new Map((state.tasks || []).map((t) => [t.id, t]));
     for (let i = 0; i < msgs.length; i++) {
-      const hasReplyAfter = msgs[i].role === "user" && msgs.slice(i + 1).some((x) => x.role !== "user");
-      html += renderChatMessage(msgs[i], fallbackName, hasReplyAfter);
-      if (i === lastAssistantIdx && act && act.state === "done") {
-        const hasThinking = Boolean(act.thinking && String(act.thinking).trim());
+      const task = taskById.get(msgs[i].taskId);
+      const hasReplyAfter = msgs[i].role === "user" && msgs.slice(i + 1).some((x) => x.role !== "user" && x.taskId === msgs[i].taskId);
+      html += renderChatMessage({
+        ...msgs[i],
+        time: msgs[i].role === "user" && task ? task.updated : "",
+        failed: Boolean(task && task.state === "failed")
+      }, fallbackName, hasReplyAfter);
+      if (i === lastAssistantIdx && act && act.state === "done" && act.task_id === msgs[i].taskId) {
+        // An inline <think> block is already shown inside the answer.
+        const hasThinking = Boolean(act.thinking && String(act.thinking).trim() && !msgs[i].text.includes("<think>"));
         const hasToolsOrFiles = (Array.isArray(act.tools) && act.tools.length > 0) || (Array.isArray(act.files) && act.files.length > 0);
         const durLabel = act.duration_ms ? fmtDurationMs(act.duration_ms) : null;
         if (durLabel || hasThinking || hasToolsOrFiles) {
@@ -830,10 +841,12 @@ try {
     const lastMsg = msgs.length ? msgs[msgs.length - 1] : null;
     const waitingForReply = Boolean(lastMsg && lastMsg.role === "user");
     const agentTasks = agent ? (state.tasks || []).filter((t) => t.agentId === agent.id) : [];
-    const latestTask = agentTasks.length ? agentTasks[0] : null;
+    const latestTask = lastMsg && lastMsg.taskId ? taskById.get(lastMsg.taskId) || null : agentTasks[0] || null;
     const liveWorking = Boolean(act && act.state === "working");
+    const settled = Boolean(waitingForReply && latestTask && ["failed", "rejected", "awaiting_approval"].includes(latestTask.state));
+    const pendingHere = Boolean(state.chatThinking && state.chatThinking.sessionId === state.activeSessionId && !settled);
 
-    if (state.chatThinking || (waitingForReply && latestTask && (latestTask.state === "running" || latestTask.state === "queued")) || (waitingForReply && liveWorking)) {
+    if (pendingHere || (waitingForReply && latestTask && (latestTask.state === "running" || latestTask.state === "queued")) || (waitingForReply && liveWorking)) {
       const startedAt = (liveWorking && act.started_at_ms)
         ? act.started_at_ms
         : (state.chatThinking && state.chatThinking.startedAt) || Date.now();
@@ -867,7 +880,7 @@ try {
       `;
     } else if (waitingForReply && latestTask && latestTask.state === "failed") {
       const errCode = String(latestTask.error || "driver_unavailable");
-      const actHint = act && act.state === "error" && act.error_hint ? String(act.error_hint) : "";
+      const actHint = act && act.state === "error" && act.task_id === latestTask.id && act.error_hint ? String(act.error_hint) : "";
       const hint = actHint
         ? actHint
         : errCode.includes("driver_unavailable")
@@ -1250,7 +1263,7 @@ try {
             role: desc || "Agent",
             profileId: a.profile_id,
             customModel,
-            model: customModel || (prof ? prof.model : "profil"),
+            model: customModel || (prof ? prof.model : "testni (mock)"),
             status: prof ? prof.status : "active",
             hasDashboard,
             dashboardTitle: (dash && dash.title) || "",
@@ -1259,7 +1272,9 @@ try {
           };
         }));
         if (!current()) return;
-        state.agents = loadedAgents;
+        // Defaults use the first agent: put the hidden mock-profile agent behind real ones.
+        const usable = (a) => (state.profiles.some((p) => p.id === a.profileId) ? 0 : 1);
+        state.agents = loadedAgents.sort((a, b) => usable(a) - usable(b));
         if (state.agents.length && !state.selectedWorldNode) {
           state.selectedWorldNode = `agent:${state.agents[0].id}`;
         }
@@ -1289,7 +1304,9 @@ try {
         const botCount = state.chatMessages.filter((m) => m.role !== "user").length;
         const elapsedMs = Date.now() - state.chatThinking.startedAt;
         const anyRunning = state.tasks.some((t) => t.state === "running" || t.state === "queued");
-        if (botCount > state.chatThinking.prevBotCount || (!anyRunning && elapsedMs > 5000)) {
+        const sent = state.tasks.find((t) => t.id === state.chatThinking.taskId);
+        const sentSettled = Boolean(sent && sent.state !== "running" && sent.state !== "queued");
+        if (sentSettled || botCount > state.chatThinking.prevBotCount || (!anyRunning && elapsedMs > 5000)) {
           stopChatThinking();
         }
       }
@@ -3665,6 +3682,54 @@ try {
     setTxt("login-sec-note", sl ? "Seja je shranjena v tem brskalniku do odjave ali poteka žetona." : "The session is saved in this browser until sign-out or token expiry.");
   }
 
+  // Background refreshes rebuild <main>; carry unsent edits, open sections and scroll across them.
+  const fieldDefault = (el) => {
+    if (el.type === "checkbox" || el.type === "radio") return String(el.defaultChecked);
+    if (el.options) return (Array.from(el.options).find((o) => o.defaultSelected) || el.options[0] || { value: "" }).value;
+    return el.defaultValue;
+  };
+  const fieldValue = (el) => (el.type === "checkbox" || el.type === "radio" ? String(el.checked) : el.value);
+  const viewKey = () => [state.view, state.selectedWorldNode, state.dashboardAgentId, state.activeRoomId, state.activeSessionId].join("|");
+
+  function captureViewState(main) {
+    if (!main || !main.querySelectorAll) return null;
+    const fields = Array.from(main.querySelectorAll("input[id], textarea[id], select[id]"))
+      .filter((el) => el.id !== "chat-input" && el.type !== "file")
+      .map((el) => ({
+        id: el.id, def: fieldDefault(el), value: fieldValue(el), focused: el === document.activeElement,
+        start: el.selectionStart, end: el.selectionEnd
+      }))
+      .filter((f) => f.focused || f.value !== f.def);
+    return {
+      key: main.dataset.viewKey, fields,
+      open: Array.from(main.querySelectorAll("details"), (d) => d.open),
+      scroll: [main.scrollTop, main.firstElementChild ? main.firstElementChild.scrollTop : 0]
+    };
+  }
+
+  function restoreViewState(main, saved) {
+    if (!main || !main.dataset) return;
+    main.dataset.viewKey = viewKey();
+    if (!saved || saved.key !== main.dataset.viewKey) return;
+    main.querySelectorAll("details").forEach((d, i) => { if (saved.open[i]) d.open = true; });
+    for (const f of saved.fields) {
+      const el = document.getElementById(f.id);
+      // A changed server value wins over a stale local one.
+      if (!el || fieldDefault(el) !== f.def) continue;
+      if (el.type === "checkbox" || el.type === "radio") el.checked = f.value === "true";
+      else if (f.value !== f.def) {
+        el.value = f.value;
+        if (el.id === "rebind-profile" || el.hasAttribute("data-model-select")) el.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      if (f.focused) {
+        el.focus({ preventScroll: true });
+        if (typeof f.start === "number") el.setSelectionRange(f.start, f.end);
+      }
+    }
+    main.scrollTop = saved.scroll[0];
+    if (main.firstElementChild) main.firstElementChild.scrollTop = saved.scroll[1];
+  }
+
   function render() {
     const previousInput = document.getElementById("chat-input");
     const focusedDraft = previousInput && document.activeElement === previousInput
@@ -3682,6 +3747,7 @@ try {
     updateHeaderMetrics();
     renderNav();
     const main = document.getElementById("main");
+    const savedView = captureViewState(main);
     if (state.view === "main_chat") main.innerHTML = viewMainChat();
     else if (state.view === "chat") main.innerHTML = viewChat();
     else if (state.view === "world") main.innerHTML = viewWorld();
@@ -3695,6 +3761,7 @@ try {
     else if (state.view === "agent_dashboard") main.innerHTML = viewAgentDashboard();
     else if (state.view === "security") main.innerHTML = viewSecurity();
     else main.innerHTML = viewOverview();
+    restoreViewState(main, savedView);
     if (state.view === "chat" || state.view === "main_chat") {
       const input = document.getElementById("chat-input");
       if (input) {
@@ -4466,7 +4533,7 @@ try {
         const submission = previousSend && previousSend.text === text ? previousSend
           : { text, key: `ui-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` };
         state.chatSendRetries[sessionId] = submission;
-        await apiFetch(`/v1/orgs/${org}/sessions/${sessionId}/messages`, {
+        const sentTask = await apiFetch(`/v1/orgs/${org}/sessions/${sessionId}/messages`, {
           method: "POST",
           headers: { "Idempotency-Key": submission.key },
           body: { content: text, approval: false, deferrable: false }
@@ -4474,7 +4541,7 @@ try {
         if (token !== state.token || org !== state.orgId) return;
         delete state.chatSendRetries[sessionId];
         if (state.activeSessionId === sessionId && currentChatAgentId() === targetAgentId) {
-          startChatThinking(targetAgent.name, sessionId);
+          startChatThinking(targetAgent.name, sessionId, sentTask.data && sentTask.data.id);
         }
         refreshFromApi();
       } catch (err) {

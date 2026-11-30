@@ -73,7 +73,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   position: relative;
   overflow: hidden;
 }
-.login-screen[hidden], .app[hidden] { display: none !important; }
+/* Author display rules must never override the hidden attribute. */
+[hidden] { display: none !important; }
 .login-bg-orb {
   position: absolute;
   border-radius: 50%;
@@ -617,7 +618,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 220px 250px minmax(0, 1fr);
+  grid-template-columns: clamp(160px, 18vw, 220px) clamp(170px, 19vw, 250px) minmax(0, 1fr);
   background: var(--surface);
   overflow: hidden;
 }
