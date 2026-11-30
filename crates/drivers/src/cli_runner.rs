@@ -459,7 +459,8 @@ pub(crate) fn arguments(kind: DriverKind) -> Result<Vec<&'static str>> {
             "--disable-slash-commands",
             "--strict-mcp-config",
             "--mcp-config",
-            "{}",
+            // Claude Code rejects a bare `{}`: the `mcpServers` record is required.
+            r#"{"mcpServers":{}}"#,
             "--setting-sources",
             "",
             "--no-chrome",
@@ -932,7 +933,7 @@ cat > "$workspace/input"
         let args = fixture.read("args");
         assert!(args.contains("--tools\n\n--permission-mode\ndontAsk\n"));
         assert!(args.contains("--safe-mode\n"));
-        assert!(args.contains("--strict-mcp-config\n--mcp-config\n{}\n"));
+        assert!(args.contains("--strict-mcp-config\n--mcp-config\n{\"mcpServers\":{}}\n"));
         assert!(!args.contains("bypassPermissions"));
         assert!(!args.contains("--bare"));
         let input: serde_json::Value = serde_json::from_str(&fixture.read("input")).unwrap();

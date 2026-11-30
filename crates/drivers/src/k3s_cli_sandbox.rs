@@ -974,7 +974,7 @@ mod tests {
             "'--tools' ''",
             "'--permission-mode' 'dontAsk'",
             "'--strict-mcp-config'",
-            "'--mcp-config' '{}'",
+            r#"'--mcp-config' '{"mcpServers":{}}'"#,
             "'--setting-sources' ''",
             "'--output-format' 'stream-json'",
         ] {
