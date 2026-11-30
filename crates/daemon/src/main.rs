@@ -1,4 +1,5 @@
 use botbook_core::diagnostics::{DiagnosticKind, Severity};
+use botbook_core::log::{Level, emit as log};
 use botbook_core::{DriverKind, Error, Execution};
 use botbook_daemon::{lock, primary_org, store};
 use botbook_drivers::MockDriver;
@@ -137,6 +138,11 @@ fn read_agent_model(
 #[tokio::main]
 async fn main() {
     if let Err(error) = run().await {
+        log(
+            Level::Error,
+            "daemon_failed",
+            serde_json::json!({"error": error.to_string()}),
+        );
         botbook_daemon::lifecycle_log::emit(
             botbook_daemon::lifecycle_log::Component::Daemon,
             botbook_daemon::lifecycle_log::Event::Failure,
@@ -302,6 +308,18 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                     let (task, attempt_id) = claim.into_parts();
                     let attempt = botbook_daemon::WorkerAttemptContext::new(task.id, attempt_id);
                     org.validate_worker_attempt(attempt.task_id(), attempt.attempt_id())?;
+                    log(
+                        Level::Info,
+                        "task_claimed",
+                        serde_json::json!({
+                            "task_id": task.id,
+                            "attempt_id": attempt.attempt_id(),
+                            "agent_id": task.agent_id,
+                            "profile_id": task.profile_id,
+                            "mechanical": matches!(task.execution, Execution::Mechanical { .. }),
+                            "input_bytes": task.input.len(),
+                        }),
+                    );
                     let task_started_ms = now_unix_ms();
                     let task_started_instant = std::time::Instant::now();
                     if matches!(task.execution, Execution::Mock | Execution::Agent) {
@@ -337,12 +355,31 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                             | botbook_drivers::router::RoutingAction::NeedsApproval(route) => {
                                 let selected_index = current_index + route.chain_index;
                                 if selected_index != current_index {
+                                    log(
+                                        Level::Warn,
+                                        "task_route_advanced",
+                                        serde_json::json!({
+                                            "task_id": task.id,
+                                            "from_index": current_index,
+                                            "to_index": selected_index,
+                                            "observations": format!("{observations:?}"),
+                                        }),
+                                    );
                                     org.advance_route_to(task.id, selected_index)?;
                                     return Ok(());
                                 }
                             }
                             botbook_drivers::router::RoutingAction::Defer(_) => {
                                 if botbook_daemon::routing::should_defer_route(&decision) {
+                                    log(
+                                        Level::Warn,
+                                        "task_deferred",
+                                        serde_json::json!({
+                                            "task_id": task.id,
+                                            "profile_id": task.profile_id,
+                                            "observations": format!("{observations:?}"),
+                                        }),
+                                    );
                                     if let Some(wake_at) =
                                         botbook_daemon::routing::next_window_wake_at(
                                             &policy_route,
@@ -355,9 +392,14 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                         org.defer_unavailable_route(task.id)?;
                                     }
                                 } else {
-                                    eprintln!(
-                                        "botbook task_worker route deferred->failed: task={} profile={} observations={:?}",
-                                        task.id, task.profile_id, observations
+                                    log(
+                                        Level::Error,
+                                        "task_route_unavailable",
+                                        serde_json::json!({
+                                            "task_id": task.id,
+                                            "profile_id": task.profile_id,
+                                            "observations": format!("{observations:?}"),
+                                        }),
                                     );
                                     let hint = routing_failure_hint(
                                         &observations,
@@ -385,9 +427,15 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                 return Ok(());
                             }
                             botbook_drivers::router::RoutingAction::Unavailable(reason) => {
-                                eprintln!(
-                                    "botbook task_worker route unavailable: task={} profile={} reason={reason:?} observations={:?}",
-                                    task.id, task.profile_id, observations
+                                log(
+                                    Level::Error,
+                                    "task_route_unavailable",
+                                    serde_json::json!({
+                                        "task_id": task.id,
+                                        "profile_id": task.profile_id,
+                                        "reason": format!("{reason:?}"),
+                                        "observations": format!("{observations:?}"),
+                                    }),
                                 );
                                 let hint = routing_failure_hint(
                                     &observations,
@@ -430,6 +478,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                     let mut live_cli_progress =
                         botbook_drivers::k3s_cli_sandbox::LiveCliProgress::default();
                     let mut cli_error_hint: Option<String> = None;
+                    let mut local_model: Option<String> = None;
                     let context = org.context_for_worker(task.id)?;
                     let result = match &task.execution {
                         Execution::Mock | Execution::Agent => (|| {
@@ -461,11 +510,18 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                         organization_id,
                                         task.agent_id,
                                     );
+                                    let model = custom_model.unwrap_or(configuration.model);
+                                    if matches!(
+                                        configuration.source,
+                                        botbook_core::endpoint::EndpointSource::Local
+                                    ) {
+                                        local_model = Some(model.clone());
+                                    }
                                     let mut driver =
                                         botbook_drivers::openai_endpoint::OpenAiEndpoint::new(
                                             botbook_drivers::openai_endpoint::Config {
                                                 origin: configuration.origin,
-                                                model: custom_model.unwrap_or(configuration.model),
+                                                model,
                                                 source: configuration.source,
                                                 api_key: configuration.api_key,
                                                 api_key_opt_in: configuration.api_key_opt_in,
@@ -619,6 +675,26 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                         Err(error) => return Err(error),
                     }
                     let elapsed_ms = task_started_instant.elapsed().as_millis() as u64;
+                    log(
+                        if result.is_err() { Level::Error } else { Level::Info },
+                        "task_run_finished",
+                        serde_json::json!({
+                            "task_id": task.id,
+                            "profile_id": task.profile_id,
+                            "duration_ms": elapsed_ms,
+                            "outcome": match &result {
+                                Ok(botbook_daemon::TaskRunOutcome::WaitingForBus) => "waiting_for_bus",
+                                Ok(botbook_daemon::TaskRunOutcome::WaitingForQuestion) => "waiting_for_question",
+                                Ok(botbook_daemon::TaskRunOutcome::Complete(_)) => "complete",
+                                Err(_) => "error",
+                            },
+                            "answer_bytes": match &result {
+                                Ok(botbook_daemon::TaskRunOutcome::Complete(r)) => Some(r.answer.len()),
+                                _ => None,
+                            },
+                            "error": result.as_ref().err().map(ToString::to_string),
+                        }),
+                    );
                     match result {
                         Ok(botbook_daemon::TaskRunOutcome::WaitingForBus) => {}
                         Ok(botbook_daemon::TaskRunOutcome::WaitingForQuestion) => {}
@@ -659,6 +735,11 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                         | Error::InvalidInput
                                         | Error::NotFound),
                                     ) => {
+                                        log(
+                                            Level::Error,
+                                            "task_result_rejected",
+                                            serde_json::json!({"task_id": task.id, "error": error.to_string()}),
+                                        );
                                         store.diagnostics().record(
                                             DiagnosticKind::TaskFailure,
                                             Severity::Error,
@@ -677,6 +758,11 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     | Error::InvalidInput
                                     | Error::NotFound),
                                 ) => {
+                                        log(
+                                            Level::Error,
+                                            "task_result_rejected",
+                                            serde_json::json!({"task_id": task.id, "error": error.to_string()}),
+                                        );
                                     store.diagnostics().record(
                                         DiagnosticKind::TaskFailure,
                                         Severity::Error,
@@ -701,10 +787,6 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                         }
                         Err(Error::ProfileBusy) => org.defer_busy_profile(task.id)?,
                         Err(error) => {
-                            eprintln!(
-                                "botbook task_worker task failed: task={} profile={} error={error:?}",
-                                task.id, task.profile_id
-                            );
                             let hint = cli_error_hint.unwrap_or_else(|| match error {
                                 Error::SubscriptionRequired => {
                                     "Profil zahteva potrditev naročnine — odpri Modeli & Profili in klikni ✓ Omogoči Claude naročnino."
@@ -716,6 +798,12 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                 }
                                 Error::SandboxUnavailable => {
                                     "Izoliran CLI sandbox ni na voljo.".to_owned()
+                                }
+                                Error::DriverUnavailable if local_model.is_some() => {
+                                    format!(
+                                        "Lokalni model {} ni vrnil uporabnega odgovora — preveri, ali je nameščen in ali Ollama teče (Modeli & Profili). Podrobnosti so v docker logs.",
+                                        local_model.as_deref().unwrap_or_default()
+                                    )
                                 }
                                 Error::DriverUnavailable => {
                                     "AI ponudnik ali lokalni Ollama strežnik ni bil dosegljiv ali pa model ni odgovoril."

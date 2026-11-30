@@ -73,6 +73,11 @@ pub(super) async fn observe(
     } else {
         RouteClass::Other
     };
+    let logged_route = if path.is_empty() {
+        "unmatched".to_owned()
+    } else {
+        path.to_owned()
+    };
     let start = std::time::Instant::now();
     let is_metrics = request.uri().path() == "/metrics";
     let mut response = next.run(request).await;
@@ -84,7 +89,38 @@ pub(super) async fn observe(
     if let Ok(value) = HeaderValue::from_str(&id.to_string()) {
         response.headers_mut().insert("x-request-id", value);
     }
-    if response.status().is_client_error() || response.status().is_server_error() {
+    // Route template only: raw URIs, queries and headers can carry credentials.
+    let failed = response.status().is_client_error() || response.status().is_server_error();
+    let slow = start.elapsed() >= std::time::Duration::from_secs(2);
+    let write = !matches!(
+        method,
+        HttpMethod::Get | HttpMethod::Head | HttpMethod::Options
+    );
+    // The container health check expects 401 from /health every 30 seconds.
+    let probe = logged_route == "/health" && response.status() == StatusCode::UNAUTHORIZED;
+    if (failed && !probe) || slow || write {
+        use botbook_core::log::{Level, emit};
+        let level = if response.status().is_server_error() {
+            Level::Error
+        } else if failed || slow {
+            Level::Warn
+        } else {
+            Level::Info
+        };
+        emit(
+            level,
+            "http_request",
+            serde_json::json!({
+                "request_id": id,
+                "method": method,
+                "route": logged_route,
+                "status": response.status().as_u16(),
+                "duration_ms": start.elapsed().as_millis() as u64,
+                "error": response.extensions().get::<DiagnosticError>(),
+            }),
+        );
+    }
+    if failed {
         let status = response.status().as_u16();
         let severity = if status >= 500 {
             Severity::Error

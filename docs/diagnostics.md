@@ -52,3 +52,14 @@ Supply public compiled UI assets under DATA_DIR/ui, following [UI integration](u
 ## Verification
 
 Store/API tests cover owner isolation, strict metadata, correlation, redaction, panic responses, retention/contention, symlink refusal, encryption, revision binding, grant purpose/revocation/current authority, receiver rate limit and idempotent ingestion. `scripts/smoke-diagnostics.py` runs three real daemons with a temporary verified HTTPS proxy, including lost receipts, retry, revocation/regrant, offline backlog and restart. `scripts/smoke-diagnostics-docker.py` runs three packaged nonprivileged instances with separate data volumes on one private internal Docker network, with no published ports or provider calls. These simulate multiple machines on one test host; they do not establish that every physical server/architecture works.
+
+## Container logs
+
+`docker logs` carries one JSON object per line on stderr. `kind":"lifecycle"` records cover process boundaries. `"kind":"log"` records add:
+
+- `http_request`: every write, every 4xx/5xx and every request slower than 2 s (route template, status, duration, request id). The expected 401 health probe is skipped.
+- `task_claimed`, `task_run_finished`, `task_deferred`, `task_route_advanced`, `task_route_unavailable`, `task_result_rejected`.
+- `model_request`, `model_response`, `model_request_failed`, `model_response_rejected`, `model_tool_turn_rejected` (response shape only).
+- `model_error_body`: the first 500 bytes of an error response, for local endpoints only.
+
+Credentials, headers, query strings, prompts and answers are never logged.

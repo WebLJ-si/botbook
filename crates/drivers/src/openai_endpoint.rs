@@ -2,6 +2,7 @@
 //! session, organization and input content are carried together as untrusted user-message data.
 use crate::{AgentDriver, AgentTurn, DriverResponse, ToolObservation};
 pub use botbook_core::endpoint::EndpointSource;
+use botbook_core::log::{Level, emit};
 use botbook_core::{
     Error, MAX_TASK_TOOL_CALLS, OrganizationContext, Result, Secret, SessionContext,
     TaskToolAccess, TaskToolCall, TaskToolResult, usage::TokenUsage,
@@ -137,6 +138,11 @@ impl OpenAiEndpoint {
         })?;
         decode(&self.send(body)?)
     }
+    fn log(&self, level: Level, event: &str, mut fields: Value) {
+        fields["url"] = json!(self.endpoint.as_str());
+        fields["model"] = json!(self.config.model);
+        emit(level, event, fields);
+    }
     fn send(&self, body: Vec<u8>) -> Result<Vec<u8>> {
         let timeout = match self.config.source {
             EndpointSource::Local => LOCAL_REQUEST_TIMEOUT,
@@ -154,15 +160,34 @@ impl OpenAiEndpoint {
         if let Some(key) = &self.config.api_key {
             request = request.bearer_auth(key.expose());
         }
+        let started = std::time::Instant::now();
+        self.log(Level::Info, "model_request", json!({}));
         let response = request.send().map_err(|err| {
-            eprintln!(
-                "botbook openai_endpoint request failed: url={} model={} timeout={} err={err}",
-                self.endpoint,
-                self.config.model,
-                err.is_timeout()
+            self.log(
+                Level::Error,
+                "model_request_failed",
+                json!({
+                    "duration_ms": started.elapsed().as_millis() as u64,
+                    "timeout": err.is_timeout(),
+                    "connect": err.is_connect(),
+                    "error": err.without_url().to_string(),
+                }),
             );
             Error::DriverUnavailable
         })?;
+        self.log(
+            if response.status().is_success() {
+                Level::Info
+            } else {
+                Level::Error
+            },
+            "model_response",
+            json!({
+                "status": response.status().as_u16(),
+                "duration_ms": started.elapsed().as_millis() as u64,
+                "content_length": response.content_length(),
+            }),
+        );
         match response.status().as_u16() {
             429 => {
                 if response
@@ -194,12 +219,17 @@ impl OpenAiEndpoint {
                 .content_length()
                 .is_some_and(|n| n > MAX_RESPONSE as u64)
         {
-            eprintln!(
-                "botbook openai_endpoint HTTP error: url={} model={} status={}",
-                self.endpoint,
-                self.config.model,
-                response.status()
-            );
+            // A local runtime explains failures (missing model, no tool support) in the body.
+            // Remote provider bodies may echo credentials, so they are never read.
+            if matches!(self.config.source, EndpointSource::Local) {
+                let mut body = Vec::new();
+                let _ = response.take(500).read_to_end(&mut body);
+                self.log(
+                    Level::Error,
+                    "model_error_body",
+                    json!({"body": String::from_utf8_lossy(&body)}),
+                );
+            }
             return Err(Error::DriverUnavailable);
         }
         let mut bytes = Vec::new();
@@ -232,7 +262,14 @@ impl OpenAiEndpoint {
             observations,
         )?;
         let body = bounded_json(&request)?;
-        decode_tool_turn(&self.send(body)?, tool_access)
+        let bytes = self.send(body)?;
+        decode_tool_turn(&bytes, tool_access).inspect_err(|_| {
+            self.log(
+                Level::Error,
+                "model_tool_turn_rejected",
+                response_shape(&bytes),
+            );
+        })
     }
 }
 impl AgentDriver for OpenAiEndpoint {
@@ -786,6 +823,29 @@ struct Completion {
     usage: Option<Value>,
 }
 
+/// Structure of a rejected response for diagnosis; never includes generated text.
+fn response_shape(bytes: &[u8]) -> Value {
+    let value: Value = serde_json::from_slice(bytes).unwrap_or_default();
+    let choice = &value["choices"][0];
+    let message = &choice["message"];
+    let calls = message["tool_calls"].as_array();
+    json!({
+        "bytes": bytes.len(),
+        "choices": value["choices"].as_array().map(Vec::len),
+        "finish_reason": choice["finish_reason"],
+        "role": message["role"],
+        "content_bytes": message["content"].as_str().map(str::len),
+        "tool_calls": calls.map(Vec::len),
+        "tool_names": calls.map(|calls| {
+            calls
+                .iter()
+                .filter_map(|c| c["function"]["name"].as_str())
+                .map(|name| name.chars().take(64).collect::<String>())
+                .collect::<Vec<_>>()
+        }),
+    })
+}
+
 fn quota_exhausted_error(body: &[u8]) -> bool {
     let Ok(value) = serde_json::from_slice::<Value>(body) else {
         return false;
@@ -830,19 +890,17 @@ struct AssistantMessage {
     function_call: Option<Value>,
 }
 fn decode(bytes: &[u8]) -> Result<DriverResponse> {
-    let mut completion: Completion = serde_json::from_slice(bytes).map_err(|err| {
-        eprintln!(
-            "botbook openai_endpoint decode json failed: bytes={} err={err}",
-            bytes.len()
+    let rejected = || {
+        emit(
+            Level::Error,
+            "model_response_rejected",
+            response_shape(bytes),
         );
         Error::DriverUnavailable
-    })?;
+    };
+    let mut completion: Completion = serde_json::from_slice(bytes).map_err(|_| rejected())?;
     if completion.choices.len() != 1 {
-        eprintln!(
-            "botbook openai_endpoint decode rejected: choices_len={}",
-            completion.choices.len()
-        );
-        return Err(Error::DriverUnavailable);
+        return Err(rejected());
     }
     let choice = completion.choices.pop().ok_or(Error::DriverUnavailable)?;
     let has_tool_calls = choice
@@ -856,15 +914,7 @@ fn decode(bytes: &[u8]) -> Result<DriverResponse> {
         || choice.message.function_call.is_some()
         || has_tool_calls
     {
-        eprintln!(
-            "botbook openai_endpoint decode rejected: index={} finish_reason={} role={} has_fn={} has_tools={}",
-            choice.index,
-            choice.finish_reason,
-            choice.message.role,
-            choice.message.function_call.is_some(),
-            has_tool_calls
-        );
-        return Err(Error::DriverUnavailable);
+        return Err(rejected());
     }
     let raw_answer = choice
         .message
@@ -879,10 +929,7 @@ fn decode(bytes: &[u8]) -> Result<DriverResponse> {
         });
     let answer = raw_answer
         .filter(|text| text.len() <= MAX_ANSWER)
-        .ok_or_else(|| {
-            eprintln!("botbook openai_endpoint decode rejected: empty_or_oversized_content");
-            Error::DriverUnavailable
-        })?;
+        .ok_or_else(rejected)?;
     Ok(DriverResponse {
         answer,
         usage: completion.usage.as_ref().and_then(observed_usage),
