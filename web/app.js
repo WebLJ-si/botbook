@@ -3504,7 +3504,7 @@ try {
                   <b class="icon-line">${svgIcon("book", 16)} ${esc(v.name)}</b>
                   <span class="chip ${v.access_mode === "read_only" ? "t-warn" : "t-ok"}">${v.access_mode === "read_only" ? "Samo branje" : "Branje & pisanje"}</span>
                 </div>
-                <div class="mono small muted">${esc(v.path)}</div>
+                <div class="mono small muted" style="overflow-wrap:anywhere">${esc(v.path)}</div>
                 ${v.description ? `<div class="small muted">${esc(v.description)}</div>` : ""}
                 <div style="display:flex;gap:4px;flex-wrap:wrap">
                   ${(v.assigned_agent_ids || []).map((id) => `<span class="chip t-info">${esc(agentName(id))}</span>`).join("")}

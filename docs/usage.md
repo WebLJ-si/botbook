@@ -71,4 +71,4 @@ The server makes an online backup of the organization database every week (check
 
 ## World view and the model page
 
-Cards on the world view can be dragged; connections follow and the arrangement is saved in the browser. Departments are drawn as folders; agents without a department stand on the canvas itself. The model page shows CPU use in percent since the previous reading and, per local model, tokens per second of finished runs. The top bar names the working agent and opens its chat.
+Cards on the world view can be dragged; connections follow and the arrangement is saved in the browser. Departments are drawn as folders; agents without a department stand on the canvas itself. The model page shows CPU use in percent since the previous reading and, per local model, tokens per second of finished runs. The top bar names the working agent and opens its chat. The wheel zooms at the cursor and two fingers zoom on a touch screen. Obsidian vaults appear as cards linked to the agents and departments which may read them.

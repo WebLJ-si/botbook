@@ -709,9 +709,10 @@ input[type="file"].input::file-selector-button:hover { border-color: var(--prima
 }
 @media (max-width: 900px) {
   .sessions-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto minmax(0, 1fr);
   }
+  .sessions-layout > * { min-width: 0; }
   .sess-col {
     border-right: 0;
     border-bottom: 1px solid var(--border);
@@ -1166,4 +1167,16 @@ input[type="file"].input::file-selector-button:hover { border-color: var(--prima
 @media (max-width: 420px) {
   .hide-xs { display: none !important; }
   .tpm-pill { padding: 0 9px; font-size: 12px; }
+}
+
+/* PHONES. A long path or label must wrap instead of widening its column past the screen. */
+.two-col > *, .model-grid > *, .page-inner > * { min-width: 0; }
+@media (max-width: 1024px) { .two-col { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 768px) {
+  .chip { white-space: normal; }
+  /* Below 16px iOS zooms the page when a field gets focus. */
+  .input, #chat-input { font-size: 16px; }
+  .btn.sm { min-height: 40px; }
+  .world-toolbar > div:first-child { flex-basis: 100%; }
+  .world-toolbar p { display: none; }
 }
