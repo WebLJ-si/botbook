@@ -2550,7 +2550,7 @@ try {
             </div>
             <div class="world-zoom-bar">
               <button class="btn ghost sm" data-world-zoom="-0.15" type="button" aria-label="Pomanjšaj">−</button>
-              <span class="num small" style="min-width:44px;text-align:center;font-weight:700">${Math.round(state.worldZoom * 100)}%</span>
+              <span id="world-zoom-label" class="num small" style="min-width:44px;text-align:center;font-weight:700">${Math.round(state.worldZoom * 100)}%</span>
               <button class="btn ghost sm" data-world-zoom="0.15" type="button" aria-label="Povečaj">+</button>
               <button class="btn ghost sm" data-world-zoom="reset" type="button">Prilagodi</button>
             </div>
@@ -2567,12 +2567,33 @@ try {
     `;
   }
 
+  const WORLD_ZOOM = { min: 0.35, max: 1.6 };
+  function applyWorldTransform() {
+    const layer = document.getElementById("world-pan-layer");
+    if (layer) layer.style.transform = `translate(${state.worldPanX}px,${state.worldPanY}px) scale(${state.worldZoom})`;
+    const label = document.getElementById("world-zoom-label");
+    if (label) label.textContent = `${Math.round(state.worldZoom * 100)}%`;
+  }
+  // The point under the cursor (or between two fingers) stays where it is.
+  function zoomWorld(next, clientX, clientY) {
+    const zoom = Math.min(WORLD_ZOOM.max, Math.max(WORLD_ZOOM.min, next));
+    const layer = document.getElementById("world-pan-layer");
+    if (layer && layer.getBoundingClientRect) {
+      const box = layer.getBoundingClientRect();
+      const grown = 1 - zoom / state.worldZoom;
+      state.worldPanX += (clientX - box.left) * grown;
+      state.worldPanY += (clientY - box.top) * grown;
+    }
+    state.worldZoom = zoom;
+    applyWorldTransform();
+  }
+
   function fitWorld() {
     const viewport = document.getElementById("world-viewport");
     const layer = document.getElementById("world-pan-layer");
     if (!viewport || !layer || !viewport.clientWidth) return false;
     const fit = Math.min(viewport.clientWidth / Number(layer.dataset.width), viewport.clientHeight / Number(layer.dataset.height), 1);
-    state.worldZoom = Math.max(0.55, Number(fit.toFixed(2)));
+    state.worldZoom = Math.max(WORLD_ZOOM.min, Number(fit.toFixed(2)));
     state.worldPanX = 0;
     state.worldPanY = 0;
     return true;
@@ -3639,13 +3660,13 @@ try {
             </section>
 
             <section class="card section-card">
-              <h2>Aktivni prijavni žetoni</h2>
-              ${state.tokens.length ? state.tokens.map((tk) => `
+              <h2>Aktivni prijavni žetoni <span class="muted num">${state.tokens.length}</span></h2>
+              ${state.tokens.length ? `<div class="scroll-list" tabindex="0" role="region" aria-label="Aktivni prijavni žetoni">${state.tokens.map((tk) => `
                 <div class="kv">
                   <div><span class="mono">${esc(String(tk.id).slice(0, 12))}…</span> <span class="chip t-mute">${esc(tk.scope || "")}</span></div>
                   <button class="btn sm" data-revoke-token="${esc(tk.id)}" type="button">Prekliči</button>
                 </div>
-              `).join("") : `<p class="muted small">Ni podatkov o žetonih.</p>`}
+              `).join("")}</div>` : `<p class="muted small">Ni podatkov o žetonih.</p>`}
             </section>
           </div>
         ` : ""}
@@ -4401,9 +4422,9 @@ try {
     const zoomBtn = e.target.closest("[data-world-zoom]");
     if (zoomBtn) {
       const v = zoomBtn.getAttribute("data-world-zoom");
-      if (v === "reset") { fitWorld(); }
-      else { state.worldZoom = Math.min(1.6, Math.max(0.55, Number((state.worldZoom + Number(v)).toFixed(2)))); }
-      render();
+      if (v === "reset") { fitWorld(); render(); return; }
+      const box = document.getElementById("world-viewport").getBoundingClientRect();
+      zoomWorld(state.worldZoom + Number(v), box.left + box.width / 2, box.top + box.height / 2);
       return;
     }
     const sessAgentBtn = e.target.closest("[data-sess-agent]");
@@ -5727,7 +5748,25 @@ try {
     layer.style.height = `${layout.height}px`;
     layer.innerHTML = worldLayerHtml(layout, state.selectedWorldNode || "");
   }
+  // Two fingers on the canvas zoom around the point between them.
+  const touches = new Map();
+  let pinch = null;
+  const spread = () => {
+    const [a, b] = [...touches.values()];
+    return { distance: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  };
   document.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "touch" && e.target.closest("#world-viewport")) {
+      if (e.isPrimary) touches.clear();
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touches.size === 2) {
+        cardDrag = null;
+        dragState = null;
+        cardDragged = true;
+        pinch = spread();
+        return;
+      }
+    }
     cardDragged = false;
     const card = e.target.closest("#world-viewport [data-drag]");
     if (card && e.button === 0) {
@@ -5741,6 +5780,15 @@ try {
     vp.classList.add("dragging");
   });
   document.addEventListener("pointermove", (e) => {
+    if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && touches.size === 2) {
+      const now = spread();
+      state.worldPanX += now.x - pinch.x;
+      state.worldPanY += now.y - pinch.y;
+      zoomWorld(state.worldZoom * now.distance / pinch.distance, now.x, now.y);
+      pinch = now;
+      return;
+    }
     if (cardDrag) {
       const dx = (e.clientX - cardDrag.x) / state.worldZoom;
       const dy = (e.clientY - cardDrag.y) / state.worldZoom;
@@ -5760,10 +5808,13 @@ try {
     if (!dragState) return;
     state.worldPanX = e.clientX - dragState.x;
     state.worldPanY = e.clientY - dragState.y;
-    const layer = document.getElementById("world-pan-layer");
-    if (layer) layer.style.transform = `translate(${state.worldPanX}px,${state.worldPanY}px) scale(${state.worldZoom})`;
+    applyWorldTransform();
   });
-  function endDrag() {
+  function endDrag(e) {
+    if (e && touches.delete(e.pointerId) && pinch) {
+      if (touches.size < 2) pinch = null;
+      return;
+    }
     if (cardDrag) {
       if (cardDrag.moved) { cardDragged = true; saveWorldPositions(); render(); }
       cardDrag = null;
@@ -5775,10 +5826,9 @@ try {
   document.addEventListener("wheel", (e) => {
     if (!e.target.closest("#world-viewport")) return;
     e.preventDefault();
-    const delta = e.deltaY < 0 ? 0.08 : -0.08;
-    state.worldZoom = Math.min(1.6, Math.max(0.55, Number((state.worldZoom + delta).toFixed(2))));
-    const layer = document.getElementById("world-pan-layer");
-    if (layer) layer.style.transform = `translate(${state.worldPanX}px,${state.worldPanY}px) scale(${state.worldZoom})`;
+    // Trackpads send many small steps and mouse wheels few large ones; both follow the distance.
+    const distance = Math.max(-120, Math.min(120, e.deltaY * (e.deltaMode === 1 ? 16 : 1)));
+    zoomWorld(state.worldZoom * Math.exp(-distance * 0.0016), e.clientX, e.clientY);
   }, { passive: false });
 
   // Restore persisted session before first render so page refresh never forces re-login

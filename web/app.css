@@ -661,6 +661,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .sess-item:hover { background: #ECEEF3; }
 .sess-item.active { background: var(--primary-soft); color: var(--primary-ink); font-weight: 600; }
 
+.scroll-list { max-height: 320px; overflow-y: auto; overscroll-behavior: contain; padding-right: 6px; }
+
 /* INTERACTIVE PAN/ZOOM WORLD CANVAS */
 .world-viewport {
   flex: 1;

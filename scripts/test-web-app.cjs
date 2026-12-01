@@ -27,7 +27,7 @@ function fixture() {
   };
   vm.createContext(context);
   vm.runInContext(source.slice(0, source.indexOf('  // Restore persisted session')) + `
-    globalThis.test = { state, worldLayout, worldLink, worldLayerHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, renderProviderQuotaPills,
+    globalThis.test = { state, worldLayout, worldLink, worldLayerHtml, zoomWorld, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, renderProviderQuotaPills,
       replaceRefresh(fn) { refreshFromApi = fn; },
       replaceRender(fn) { render = fn; }, viewSecurity };
   })();`, context);
@@ -98,6 +98,17 @@ function fixture() {
   assert.equal(layer().match(/class="w-folder"/g).length, 1, 'only a department draws a folder');
   assert.doesNotMatch(layer(), /Brez oddelka/);
   map.state.departments = [];
+
+  const canvas = { style: {} };
+  Object.assign(map.state, { worldZoom: 1, worldPanX: 0, worldPanY: 0 });
+  // The layer starts at (100, 50) on screen and moves with the pan.
+  canvas.getBoundingClientRect = () => ({ left: 100 + map.state.worldPanX, top: 50 + map.state.worldPanY });
+  map.elements.set('world-pan-layer', canvas);
+  map.context.test.zoomWorld(1.5, 400, 250);
+  assert.deepEqual([map.state.worldPanX, map.state.worldPanY], [-150, -100], 'the point under the cursor stays put');
+  map.context.test.zoomWorld(9, 400, 250);
+  assert.equal(map.state.worldZoom, 1.6);
+  assert.match(canvas.style.transform, /scale\(1\.6\)/);
 
   map.state.worldPos = {};
   map.state.rooms = ['Ideje', 'Stranke', 'Marketing in finance', 'Podpora'].map((name, i) => ({ id: `r${i}`, name, kind: 'group', members: ['a', 'b'] }));
