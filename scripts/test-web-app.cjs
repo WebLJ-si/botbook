@@ -99,6 +99,17 @@ function fixture() {
   assert.doesNotMatch(layer(), /Brez oddelka/);
   map.state.departments = [];
 
+  assert.match(layer(), /data-nav="vaults" data-drag="vault:none"/, 'without a vault the world offers adding one');
+  map.state.departments = [{ id: 'd', name: 'Prodaja', agents: ['b'] }];
+  map.state.vaultsState = { vaults: [{ id: 'v', name: 'Wiki', path: '/data/vaults/wiki', access_mode: 'read_only', assigned_agent_ids: ['a'], assigned_department_ids: ['d'] }] };
+  assert.match(layer(), /data-world-node="vault:v"/);
+  assert.equal(layer().match(/class="w-line vault/g).length, 2, 'a vault links to its agents and departments');
+  assert.match(layer(), /2 z dostopom · samo branje/);
+  const placed2 = map.context.test.worldLayout();
+  assert.ok(placed2.vaults[0].y > placed2.org.y + placed2.org.h && placed2.entries[0].y > placed2.vaults[0].y + 64, 'vaults sit between agents and entry points');
+  map.state.vaultsState = { vaults: [] };
+  map.state.departments = [];
+
   const canvas = { style: {} };
   Object.assign(map.state, { worldZoom: 1, worldPanX: 0, worldPanY: 0 });
   // The layer starts at (100, 50) on screen and moves with the pan.

@@ -661,6 +661,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .sess-item:hover { background: #ECEEF3; }
 .sess-item.active { background: var(--primary-soft); color: var(--primary-ink); font-weight: 600; }
 
+.icon-line { display: inline-flex; align-items: center; gap: 7px; }
+input[type="file"].input { padding: 6px; cursor: pointer; }
+input[type="file"].input::file-selector-button { min-height: 30px; margin-right: 10px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); font: inherit; font-weight: 600; cursor: pointer; }
+input[type="file"].input::file-selector-button:hover { border-color: var(--primary); color: var(--primary-ink); }
 .scroll-list { max-height: 320px; overflow-y: auto; overscroll-behavior: contain; padding-right: 6px; }
 
 /* INTERACTIVE PAN/ZOOM WORLD CANVAS */
@@ -855,6 +859,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .w-line.sel { stroke: var(--primary); stroke-width: 2.6; }
 .w-chip.sel { background: #F5F8FF; box-shadow: 0 0 0 3px rgba(61, 99, 221, .15); }
 .w-line.bridge { stroke: #6B7487; stroke-width: 2.5; stroke-dasharray: 7 6; }
+.w-line.vault { stroke: #0F766E; }
+.w-line.vault.sel { stroke-width: 2.8; }
+.w-vault-icon { background: #E6F4F1; color: #0F5F58; width: 32px; height: 32px; }
 .w-line.trigger { stroke: var(--primary); stroke-dasharray: 2 5; }
 .w-org-name, .w-folder-name { position: absolute; border: 0; background: transparent; text-align: left; border-radius: 10px; }
 .w-org-name { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 8px; width: 232px; }

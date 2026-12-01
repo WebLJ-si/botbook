@@ -63,7 +63,7 @@
       worldTitle: "Agenti & Svet",
       worldSub: "Organiziraj agente, oddelke, vloge, modele in dodeljena namizja na enem mestu.",
       newAgent: "Nov agent",
-      loginStarting: "Zaganjam prijavno okolje", loginReady: "Povezava je pripravljena, čakam na prijavo", loginChecking: "Preverjam prijavo pri ponudniku", loginSlow: "traja dlje kot običajno", copyLink: "Kopiraj povezavo", copied: "Kopirano v odložišče", copyFailed: "Kopiranje ni uspelo", worldResetLayout: "Ponastavi razpored", worldDragHint: "Kartice povleci, kamor želiš. Razpored se shrani v tem brskalniku.", backupTitle: "Rezervni modeli", backupHelp: "Rezerva prevzame nalogo samo, če profil pred njo ni dosegljiv: ni prijavljen, strežnik ne odgovarja ali je kvota porabljena. Rezerve uporabljajo privzeti model svojega profila.", backupPrimary: "Glavni", backupNone: "Brez rezerve: če glavni profil ne dela, naloga ne uspe.", backupUp: "Premakni gor", backupUpShort: "Gor", backupDownShort: "Dol", backupDown: "Premakni dol", backupRemove: "Odstrani", backupPaid: "Dovoli rezerve s plačljivim API ključem", backupSaved: "Rezervni modeli so shranjeni", backupNeedsProfile: "Za rezervo potrebuješ še en AI profil.", agentWorking: "dela…", localSpeed: "Hitrost lokalnih modelov", speedLast: "Zadnji odgovor", speedAvg: "Povprečje", lastDuration: "Trajanje zadnjega", tokensInOut: "Žetoni vhod / izhod", runsCount: "Izvedbe", noRuns: "Še ni izmerjenih izvedb.", speedNote: "Hitrost je izhodni žetoni na sekundo celotne izvedbe, skupaj z nalaganjem modela.", desktopRepair: "Obnovi povezavo", desktopRepairing: "Obnavljam...", desktopRepaired: "Povezava je obnovljena", desktopNoAddress: "Namizje teče, a nima omrežnega naslova.", desktopNoCapacity: "Strežnik nima dovolj prostega procesorja ali pomnilnika za to namizje. Ustavi ali izbriši drugo namizje, ali pa izberi manj jeder.",
+      loginStarting: "Zaganjam prijavno okolje", loginReady: "Povezava je pripravljena, čakam na prijavo", loginChecking: "Preverjam prijavo pri ponudniku", loginSlow: "traja dlje kot običajno", copyLink: "Kopiraj povezavo", copied: "Kopirano v odložišče", copyFailed: "Kopiranje ni uspelo", worldResetLayout: "Ponastavi razpored", worldDragHint: "Kartice povleci, kamor želiš. Razpored se shrani v tem brskalniku.", backupTitle: "Rezervni modeli", backupHelp: "Rezerva prevzame nalogo samo, če profil pred njo ni dosegljiv: ni prijavljen, strežnik ne odgovarja ali je kvota porabljena. Rezerve uporabljajo privzeti model svojega profila.", backupPrimary: "Glavni", backupNone: "Brez rezerve: če glavni profil ne dela, naloga ne uspe.", backupUp: "Premakni gor", backupUpShort: "Gor", backupDownShort: "Dol", backupDown: "Premakni dol", backupRemove: "Odstrani", backupPaid: "Dovoli rezerve s plačljivim API ključem", backupSaved: "Rezervni modeli so shranjeni", backupNeedsProfile: "Za rezervo potrebuješ še en AI profil.", agentWorking: "dela…", localSpeed: "Hitrost lokalnih modelov", speedLast: "Zadnji odgovor", speedAvg: "Povprečje", lastDuration: "Trajanje zadnjega", tokensInOut: "Žetoni vhod / izhod", runsCount: "Izvedbe", noRuns: "Še ni izmerjenih izvedb.", speedNote: "Hitrost je izhodni žetoni na sekundo celotne izvedbe, skupaj z nalaganjem modela.", vaultSection: "Obsidian vaulti", vaultAdd: "Dodaj Obsidian vault", vaultNone: "še ni dodanega", vaultRead: "samo branje", vaultWrite: "branje in pisanje", vaultWho: "Kdo ima dostop", vaultNobody: "Nihče še nima dostopa.", vaultEdit: "Uredi dostope", vaultOpen: "Odpri vaulte in skille", vaultLine: "Dostop do vaulta", vaultWithAccess: "z dostopom", desktopRepair: "Obnovi povezavo", desktopRepairing: "Obnavljam...", desktopRepaired: "Povezava je obnovljena", desktopNoAddress: "Namizje teče, a nima omrežnega naslova.", desktopNoCapacity: "Strežnik nima dovolj prostega procesorja ali pomnilnika za to namizje. Ustavi ali izbriši drugo namizje, ali pa izberi manj jeder.",
       waitingQuestion: "Čaka odgovor človeka",
       waitingBus: "Čaka drugega agenta",
       roomQuestionsTitle: "Vprašanja v sobi",
@@ -161,7 +161,7 @@
       worldTitle: "World & agents",
       worldSub: "Active agents, profile bindings, routes, and schedules. Tap any agent to manage.",
       newAgent: "New agent",
-      loginStarting: "Starting the sign-in environment", loginReady: "The link is ready, waiting for your sign-in", loginChecking: "Checking the sign-in with the provider", loginSlow: "taking longer than usual", copyLink: "Copy link", copied: "Copied to the clipboard", copyFailed: "Copying failed", worldResetLayout: "Reset arrangement", worldDragHint: "Drag cards anywhere. The arrangement is saved in this browser.", backupTitle: "Backup models", backupHelp: "A backup takes over only when the profile before it cannot be reached: signed out, server not answering, or quota used up. Backups use the default model of their own profile.", backupPrimary: "Primary", backupNone: "No backup: if the primary profile fails, the task fails.", backupUp: "Move up", backupUpShort: "Up", backupDownShort: "Down", backupDown: "Move down", backupRemove: "Remove", backupPaid: "Allow backups with a paid API key", backupSaved: "Backup models saved", backupNeedsProfile: "A backup needs another AI profile.", agentWorking: "is working…", localSpeed: "Local model speed", speedLast: "Last answer", speedAvg: "Average", lastDuration: "Last duration", tokensInOut: "Tokens in / out", runsCount: "Runs", noRuns: "No measured runs yet.", speedNote: "Speed is output tokens per second of the whole run, including model loading.", desktopRepair: "Restore connection", desktopRepairing: "Restoring...", desktopRepaired: "The connection is restored", desktopNoAddress: "The desktop is running but has no network address.", desktopNoCapacity: "The server has no free CPU or memory for this desktop. Stop or delete another desktop, or choose fewer cores.",
+      loginStarting: "Starting the sign-in environment", loginReady: "The link is ready, waiting for your sign-in", loginChecking: "Checking the sign-in with the provider", loginSlow: "taking longer than usual", copyLink: "Copy link", copied: "Copied to the clipboard", copyFailed: "Copying failed", worldResetLayout: "Reset arrangement", worldDragHint: "Drag cards anywhere. The arrangement is saved in this browser.", backupTitle: "Backup models", backupHelp: "A backup takes over only when the profile before it cannot be reached: signed out, server not answering, or quota used up. Backups use the default model of their own profile.", backupPrimary: "Primary", backupNone: "No backup: if the primary profile fails, the task fails.", backupUp: "Move up", backupUpShort: "Up", backupDownShort: "Down", backupDown: "Move down", backupRemove: "Remove", backupPaid: "Allow backups with a paid API key", backupSaved: "Backup models saved", backupNeedsProfile: "A backup needs another AI profile.", agentWorking: "is working…", localSpeed: "Local model speed", speedLast: "Last answer", speedAvg: "Average", lastDuration: "Last duration", tokensInOut: "Tokens in / out", runsCount: "Runs", noRuns: "No measured runs yet.", speedNote: "Speed is output tokens per second of the whole run, including model loading.", vaultSection: "Obsidian vaults", vaultAdd: "Add an Obsidian vault", vaultNone: "none added yet", vaultRead: "read only", vaultWrite: "read and write", vaultWho: "Who has access", vaultNobody: "Nobody has access yet.", vaultEdit: "Edit access", vaultOpen: "Open vaults and skills", vaultLine: "Vault access", vaultWithAccess: "with access", desktopRepair: "Restore connection", desktopRepairing: "Restoring...", desktopRepaired: "The connection is restored", desktopNoAddress: "The desktop is running but has no network address.", desktopNoCapacity: "The server has no free CPU or memory for this desktop. Stop or delete another desktop, or choose fewer cores.",
       waitingQuestion: "Awaiting human answer",
       waitingBus: "Waiting for another agent",
       roomQuestionsTitle: "Room questions",
@@ -2145,7 +2145,14 @@ try {
     const left = Math.max(8, Math.min(orgX, ...folders.map((f) => f.x - W.pad), ...chips.map((c) => c.x - 110)));
     const top = Math.max(8, Math.min(orgY, ...folders.map((f) => f.y - W.orgHead), ...chips.map((c) => c.y - W.orgHead + 16)));
     const org = { x: left, y: top, w: Math.max(...xs) - left, h: Math.max(...ys) - top };
-    const entryY = org.y + org.h + 56;
+    const vaultY = org.y + org.h + 56;
+    const vaultList = (state.vaultsState && state.vaultsState.vaults) || [];
+    // Without a vault one placeholder card shows where Obsidian connects.
+    const vaults = (vaultList.length ? vaultList : [null]).map((vault, i) => {
+      const place = moved(orgX + (i % 4) * (W.cardW + W.gapX), vaultY + Math.floor(i / 4) * (W.cardH + W.gapY), vault ? `vault:${vault.id}` : "vault:none");
+      return { vault, x: Math.max(8, place.x), y: Math.max(48, place.y) };
+    });
+    const entryY = vaultY + Math.ceil(vaults.length / 4) * (W.cardH + W.gapY) + 56;
     const entries = AUTOMATIONS.map((automation, i) => {
       const place = moved(orgX + i * (W.cardW + W.gapX), entryY, automation.key);
       return { automation, x: Math.max(8, place.x), y: Math.max(48, place.y) };
@@ -2154,9 +2161,9 @@ try {
       const place = moved(org.x + org.w + 130, org.y + 40 + i * 96, `bridge:${bridge.id}`);
       return { bridge, x: Math.max(8, place.x), y: Math.max(8, place.y) };
     });
-    const width = Math.max(org.x + org.w, ...entries.map((e) => e.x + W.cardW), ...bridges.map((b) => b.x + W.cardW)) + 24;
-    const height = Math.max(entryY + W.cardH, ...entries.map((e) => e.y + W.cardH), ...bridges.map((b) => b.y + 80)) + 96;
-    return { org, folders, bots, chips, entries, bridges, width, height };
+    const width = Math.max(org.x + org.w, ...vaults.map((v) => v.x + W.cardW), ...entries.map((e) => e.x + W.cardW), ...bridges.map((b) => b.x + W.cardW)) + 24;
+    const height = Math.max(entryY + W.cardH, ...vaults.map((v) => v.y + W.cardH), ...entries.map((e) => e.y + W.cardH), ...bridges.map((b) => b.y + 80)) + 96;
+    return { org, folders, bots, chips, vaults, entries, bridges, width, height };
   }
 
   // A curve between two boxes, leaving each from the side which faces the other.
@@ -2172,6 +2179,32 @@ try {
     const x1 = rightward ? from.x + from.w : from.x, y1 = from.y + from.h / 2;
     const x2 = rightward ? to.x : to.x + to.w, y2 = to.y + to.h / 2;
     return `M ${x1} ${y1} C ${(x1 + x2) / 2} ${y1}, ${(x1 + x2) / 2} ${y2}, ${x2} ${y2}`;
+  }
+
+  // Everyone who reads a vault: assigned agents and the members of assigned departments.
+  function vaultReaders(vault) {
+    const ids = new Set(vault.assigned_agent_ids || []);
+    for (const d of state.departments) if ((vault.assigned_department_ids || []).includes(d.id)) (d.agents || []).forEach((id) => ids.add(id));
+    return state.agents.filter((a) => ids.has(a.id));
+  }
+
+  function renderVaultInspector(vault) {
+    const readers = vaultReaders(vault);
+    const departments = state.departments.filter((d) => (vault.assigned_department_ids || []).includes(d.id));
+    return `
+      <div><span class="muted small">Obsidian vault</span><h2>${esc(vault.name)}</h2>
+        <span class="chip ${vault.access_mode === "read_only" ? "t-warn" : "t-ok"}">${esc(tr(vault.access_mode === "read_only" ? "vaultRead" : "vaultWrite"))}</span></div>
+      ${vault.description ? `<p>${esc(vault.description)}</p>` : ""}
+      <p class="mono muted" style="overflow-wrap:anywhere">${esc(vault.path)}</p>
+      <div style="display:flex;flex-direction:column;gap:8px">
+        <h3>${esc(tr("vaultWho"))}</h3>
+        ${departments.map((d) => `<button class="btn sm" data-world-node="dept:${esc(d.id)}" type="button">${svgIcon("net", 14)} ${esc(d.name)}</button>`).join("")}
+        ${readers.map((a) => `<button class="btn sm" data-world-node="agent:${esc(a.id)}" type="button">${esc(a.name)}</button>`).join("")}
+        ${readers.length || departments.length ? "" : `<p class="muted small">${esc(tr("vaultNobody"))}</p>`}
+      </div>
+      <button class="btn primary sm" data-edit-vault="${esc(vault.id)}" type="button">${esc(tr("vaultEdit"))}</button>
+      <button class="btn sm" data-nav="vaults" type="button">${esc(tr("vaultOpen"))}</button>
+      ${backToOverview}`;
   }
 
   function worldAttention() {
@@ -2301,6 +2334,14 @@ try {
       const bot = layout.bots.find((b) => b.agent.id === x.agent_id);
       return bot ? line(card(e), card(bot), "w-line trigger", false, `w-entry-${i}-${j}`) : "";
     })).join("");
+    const vaultLines = layout.vaults.filter((v) => v.vault).flatMap((v, i) => {
+      const picked = sel === `vault:${v.vault.id}`;
+      const targets = [
+        ...layout.bots.filter((b) => (v.vault.assigned_agent_ids || []).includes(b.agent.id)).map((b) => ({ box: card(b), node: `agent:${b.agent.id}` })),
+        ...layout.folders.filter((f) => f.id && (v.vault.assigned_department_ids || []).includes(f.id)).map((f) => ({ box: f, node: `dept:${f.id}` }))
+      ];
+      return targets.map((t, j) => line(card(v), t.box, picked || sel === t.node ? "w-line vault sel" : "w-line vault", false, `w-vault-${i}-${j}`));
+    }).join("");
     const orgRoom = state.rooms.find((r) => r.kind === "organization");
     const policy = state.proactivePolicy;
     const at = (x, y, w, h) => `left:${x}px;top:${y}px;${w ? `width:${w}px;` : ""}${h ? `height:${h}px;` : ""}`;
@@ -2309,7 +2350,7 @@ try {
     return `
               ${layout.folders.filter((f) => f.id).map((f) => `<div class="w-folder" style="${at(f.x, f.y, f.w, f.h)}"></div>
                 <button class="w-folder-name" data-world-node="dept:${esc(f.id)}" data-drag="${esc(f.key)}" type="button" style="${at(f.x + 10, f.y + 4)}">${esc(f.name)} <span class="muted">${f.bots.length}</span></button>`).join("")}
-              <svg class="w-lines" width="${layout.width}" height="${layout.height}" aria-hidden="true">${roomLines}${bridgeLines}${entryLines}</svg>
+              <svg class="w-lines" width="${layout.width}" height="${layout.height}" aria-hidden="true">${roomLines}${bridgeLines}${vaultLines}${entryLines}</svg>
               <button class="w-org-name ${sel === "org:main" ? "sel" : ""}" data-world-node="org:main" type="button" style="${at(layout.org.x + 10, layout.org.y + 8)}"><span class="org-dot"></span><span><b>${esc(state.orgName)}</b><span class="muted small" style="display:block">${state.agents.length} agentov · ${state.departments.length} oddelkov</span></span></button>
               <div class="w-org-chips" style="left:${layout.org.x + 250}px;top:${layout.org.y + 16}px;width:${layout.org.w - 262}px">
                 ${orgRoom ? chipButton(`room:${orgRoom.id}`, "", "chat", "Soba organizacije", count(orgRoom.id)) : ""}
@@ -2327,6 +2368,11 @@ try {
                   ${desk ? `<span class="w-desk">${esc(desk)}</span>` : ""}
                 </button>`;
               }).join("")}
+              <h3 style="position:absolute;${at(layout.org.x, layout.org.y + layout.org.h + 28)}">${esc(tr("vaultSection"))}</h3>
+              ${layout.vaults.map(({ vault, x, y }) => `<button class="w-node w-vault ${vault ? "active" : "idle"} ${vault && sel === `vault:${vault.id}` ? "sel" : ""}" ${vault ? `data-world-node="vault:${esc(vault.id)}"` : `data-nav="vaults"`} data-drag="${vault ? `vault:${esc(vault.id)}` : "vault:none"}" type="button" style="${at(x, y, W.cardW, W.cardH)}">
+                  <span class="avatar w-vault-icon">${svgIcon("book", 16)}</span>
+                  <span style="min-width:0;flex:1"><span class="w-clip" style="font-weight:600">${esc(vault ? vault.name : tr("vaultAdd"))}</span><span class="w-clip muted" style="font-size:12px">${esc(vault ? `${vaultReaders(vault).length} ${tr("vaultWithAccess")} · ${tr(vault.access_mode === "read_only" ? "vaultRead" : "vaultWrite")}` : tr("vaultNone"))}</span></span>
+                </button>`).join("")}
               <h3 style="position:absolute;${at(layout.org.x, layout.entries[0].y - 28)}">Vstopne točke</h3>
               ${layout.entries.map(({ automation, x, y }) => {
                 const list = automation.list();
@@ -2388,7 +2434,7 @@ try {
                 <div>
                   <span class="eyebrow">Obsidian Vaulti agenta</span>
                   <div style="display:flex;flex-direction:column;gap:4px;margin-top:4px">
-                    ${state.vaultsState.vaults.map((v) => `<label style="display:flex;align-items:center;gap:6px;font-size:12px"><input type="checkbox" name="ed-vaults" value="${esc(v.id)}" ${(v.assigned_agent_ids || []).includes(ag.id) ? "checked" : ""}> 📓 ${esc(v.name)}</label>`).join("")}
+                    ${state.vaultsState.vaults.map((v) => `<label style="display:flex;align-items:center;gap:6px;font-size:12px"><input type="checkbox" name="ed-vaults" value="${esc(v.id)}" ${(v.assigned_agent_ids || []).includes(ag.id) ? "checked" : ""}> ${esc(v.name)}</label>`).join("")}
                   </div>
                 </div>
               ` : ""}
@@ -2396,7 +2442,7 @@ try {
                 <div>
                   <span class="eyebrow">Univerzalni Skilli & Plugini</span>
                   <div style="display:flex;flex-direction:column;gap:4px;margin-top:4px;max-height:130px;overflow:auto">
-                    ${state.catalogItems.map((it) => `<label style="display:flex;align-items:center;gap:6px;font-size:12px"><input type="checkbox" name="ed-catalog" value="${esc(it.id)}" ${(it.assigned_agent_ids || []).includes(ag.id) ? "checked" : ""}> ${it.kind === "plugin" ? "🔌" : "⚡"} ${esc(it.name)}</label>`).join("")}
+                    ${state.catalogItems.map((it) => `<label style="display:flex;align-items:center;gap:6px;font-size:12px"><input type="checkbox" name="ed-catalog" value="${esc(it.id)}" ${(it.assigned_agent_ids || []).includes(ag.id) ? "checked" : ""}> ${esc(it.name)}</label>`).join("")}
                   </div>
                 </div>
               ` : ""}
@@ -2465,6 +2511,9 @@ try {
         ${rows([["Strežnik", state.node.label || "primarni"], ["Oddelki", state.departments.length], ["Sobe", state.rooms.length]])}
         <button class="btn primary sm" data-nav="rooms" type="button" style="align-self:flex-start">Uredi listino in sobe</button>
         ${backToOverview}`;
+    } else if (sel.startsWith("vault:")) {
+      const vault = ((state.vaultsState && state.vaultsState.vaults) || []).find((v) => v.id === sel.slice(6));
+      if (vault) inspectorHtml = renderVaultInspector(vault);
     } else if (sel.startsWith("auto:")) {
       const automation = AUTOMATIONS.find((a) => a.key === sel);
       if (automation) inspectorHtml = renderAutomationInspector(automation);
@@ -2558,6 +2607,7 @@ try {
               <div class="w-key"><span style="border-top:2px solid #B5BCCB"></span>Soba (pogovor agentov)</div>
               <div class="w-key"><span style="border-top:3px dashed #6B7487"></span>Most med organizacijama</div>
               <div class="w-key"><span style="border-top:2px dotted #3D63DD"></span>Vklopljen sprožilec</div>
+              <div class="w-key"><span style="border-top:2px solid #0F766E"></span>${esc(tr("vaultLine"))}</div>
               <div class="muted">${esc(tr("worldDragHint"))}</div>
             </div>
           </div>
@@ -3432,7 +3482,7 @@ try {
     return `
       <div class="page"><div class="page-inner">
         <div>
-          <h1>Obsidian Vaulti, Univerzalni Skilli & Plugini</h1>
+          <h1>Vaulti & Skilli</h1>
           <p class="muted">Univerzalni Obsidian vaulti, skupni Obsidian skill ter knjižnica skillov in pluginov, ki jih lahko dodajajo in dodeljujejo ljudje ali agenti.</p>
         </div>
 
@@ -3444,14 +3494,14 @@ try {
             ${vaults.length ? vaults.map((v) => `
               <div class="card" style="padding:12px;background:#F9FAFF;display:flex;flex-direction:column;gap:6px">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-                  <b>📓 ${esc(v.name)}</b>
+                  <b class="icon-line">${svgIcon("book", 16)} ${esc(v.name)}</b>
                   <span class="chip ${v.access_mode === "read_only" ? "t-warn" : "t-ok"}">${v.access_mode === "read_only" ? "Samo branje" : "Branje & pisanje"}</span>
                 </div>
                 <div class="mono small muted">${esc(v.path)}</div>
                 ${v.description ? `<div class="small muted">${esc(v.description)}</div>` : ""}
                 <div style="display:flex;gap:4px;flex-wrap:wrap">
-                  ${(v.assigned_agent_ids || []).map((id) => `<span class="chip t-info">🤖 ${esc(agentName(id))}</span>`).join("")}
-                  ${(v.assigned_department_ids || []).map((id) => `<span class="chip t-mute">📁 ${esc(deptName(id))}</span>`).join("")}
+                  ${(v.assigned_agent_ids || []).map((id) => `<span class="chip t-info">${esc(agentName(id))}</span>`).join("")}
+                  ${(v.assigned_department_ids || []).map((id) => `<span class="chip t-mute">${esc(deptName(id))}</span>`).join("")}
                   ${(!v.assigned_agent_ids?.length && !v.assigned_department_ids?.length) ? `<span class="small muted">Ni še dodeljen agentom</span>` : ""}
                 </div>
                 <div style="display:flex;gap:6px;margin-top:4px">
@@ -3463,10 +3513,10 @@ try {
 
             <form id="vault-create-form" style="display:flex;flex-direction:column;gap:8px;padding-top:10px;border-top:1px solid var(--border-soft)">
               <span class="eyebrow">+ Nov Obsidian Vault</span>
-              <input id="vf-name" class="input" required placeholder="Ime vaulta (npr. Podjetje Wiki)">
-              <input id="vf-path" class="input mono" placeholder="Pot (prazno = /data/vaults/<ime>, ali npr. /hdd/obsidian)">
-              <input id="vf-desc" class="input" placeholder="Kratek opis vsebine">
-              <select id="vf-mode" class="input">
+              <input id="vf-name" aria-label="Ime vaulta" class="input" required placeholder="Ime vaulta (npr. Podjetje Wiki)">
+              <input id="vf-path" aria-label="Pot vaulta" class="input mono" placeholder="Pot (prazno = /data/vaults/<ime>, ali npr. /hdd/obsidian)">
+              <input id="vf-desc" aria-label="Opis vaulta" class="input" placeholder="Kratek opis vsebine">
+              <select id="vf-mode" aria-label="Način dostopa" class="input">
                 <option value="read_write">Branje in pisanje (read_write)</option>
                 <option value="read_only">Samo branje (read_only)</option>
               </select>
@@ -3487,9 +3537,9 @@ try {
               </div>
             ` : `<div class="chip t-mute">Univerzalni Obsidian skill še ni naložen.</div>`}
             <form id="obsidian-skill-form" style="display:flex;flex-direction:column;gap:8px;padding-top:8px;border-top:1px solid var(--border-soft)">
-              <input id="os-name" class="input" required value="${esc(uSkill ? uSkill.name : "Univerzalni Obsidian Skill")}" placeholder="Ime skilla">
-              <input id="os-file" class="input" type="file" accept=".md,.txt,.markdown">
-              <textarea id="os-content" class="input mono" rows="4" placeholder="Ali pa prilepi vsebino Obsidian skilla neposredno sem...">${esc(uSkill ? uSkill.content : "")}</textarea>
+              <input id="os-name" aria-label="Ime skilla" class="input" required value="${esc(uSkill ? uSkill.name : "Univerzalni Obsidian Skill")}" placeholder="Ime skilla">
+              <input id="os-file" aria-label="Datoteka skilla" class="input" type="file" accept=".md,.txt,.markdown">
+              <textarea id="os-content" aria-label="Vsebina skilla" class="input mono" rows="4" placeholder="Ali pa prilepi vsebino Obsidian skilla neposredno sem...">${esc(uSkill ? uSkill.content : "")}</textarea>
               <button class="btn primary sm" type="submit">Shrani / Naloži univerzalni Obsidian skill</button>
             </form>
           </section>
@@ -3502,14 +3552,14 @@ try {
             ${items.length ? items.map((it) => `
               <div class="card" style="padding:14px;display:flex;flex-direction:column;gap:8px">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
-                  <b>${it.kind === "plugin" ? "🔌" : "⚡"} ${esc(it.name)}</b>
+                  <b>${esc(it.name)}</b>
                   <span class="chip ${it.kind === "plugin" ? "t-info" : "t-ok"}">${esc(it.kind)}</span>
                 </div>
                 ${it.description ? `<div class="small muted">${esc(it.description)}</div>` : ""}
                 <div class="small muted">Dodal: <b>${esc(it.created_by)}</b></div>
                 <div style="display:flex;gap:4px;flex-wrap:wrap">
-                  ${(it.assigned_agent_ids || []).map((id) => `<span class="chip t-info">🤖 ${esc(agentName(id))}</span>`).join("")}
-                  ${(it.assigned_department_ids || []).map((id) => `<span class="chip t-mute">📁 ${esc(deptName(id))}</span>`).join("")}
+                  ${(it.assigned_agent_ids || []).map((id) => `<span class="chip t-info">${esc(agentName(id))}</span>`).join("")}
+                  ${(it.assigned_department_ids || []).map((id) => `<span class="chip t-mute">${esc(deptName(id))}</span>`).join("")}
                 </div>
                 <div style="display:flex;gap:6px;margin-top:auto">
                   <button class="btn sm" data-edit-catalog="${esc(it.id)}" type="button">Dodeli agentom</button>
@@ -3522,15 +3572,15 @@ try {
           <form id="catalog-create-form" style="display:flex;flex-direction:column;gap:8px;padding-top:12px;border-top:1px solid var(--border-soft)">
             <span class="eyebrow">+ Dodaj univerzalni Skill ali Plugin</span>
             <div style="display:flex;gap:8px;flex-wrap:wrap">
-              <select id="cat-kind" class="input" style="width:160px">
+              <select id="cat-kind" aria-label="Vrsta" class="input" style="width:160px">
                 <option value="skill">Skill (navodila .md)</option>
                 <option value="plugin">Plugin (orodje / .json)</option>
               </select>
-              <input id="cat-name" class="input" required placeholder="Ime (npr. GitHub PR Reviewer, PDF Parser)" style="flex:1;min-width:200px">
+              <input id="cat-name" aria-label="Ime" class="input" required placeholder="Ime (npr. GitHub PR Reviewer, PDF Parser)" style="flex:1;min-width:200px">
             </div>
-            <input id="cat-desc" class="input" placeholder="Kratek opis, čemu služi">
-            <input id="cat-file" class="input" type="file" accept=".md,.txt,.json,.yaml,.yml">
-            <textarea id="cat-content" class="input mono" rows="4" placeholder="Vsebina skilla ali konfiguracija plugina (ali naloži datoteko zgoraj)..."></textarea>
+            <input id="cat-desc" aria-label="Opis" class="input" placeholder="Kratek opis, čemu služi">
+            <input id="cat-file" aria-label="Datoteka" class="input" type="file" accept=".md,.txt,.json,.yaml,.yml">
+            <textarea id="cat-content" aria-label="Vsebina" class="input mono" rows="4" placeholder="Vsebina skilla ali konfiguracija plugina (ali naloži datoteko zgoraj)..."></textarea>
             <div><button class="btn primary sm" type="submit">Dodaj v univerzalno knjižnico</button></div>
           </form>
         </section>
@@ -4120,7 +4170,7 @@ try {
           <div>
             <span class="eyebrow">Obsidian Vaulti</span>
             <div style="display:flex;flex-direction:column;gap:4px;margin-top:4px">
-              ${state.vaultsState.vaults.map((v) => `<label style="display:flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" name="ag-vaults" value="${esc(v.id)}"> 📓 ${esc(v.name)}</label>`).join("")}
+              ${state.vaultsState.vaults.map((v) => `<label style="display:flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" name="ag-vaults" value="${esc(v.id)}"> ${esc(v.name)}</label>`).join("")}
             </div>
           </div>
         ` : ""}
@@ -4128,7 +4178,7 @@ try {
           <div>
             <span class="eyebrow">Univerzalni Skilli & Plugini</span>
             <div style="display:flex;flex-direction:column;gap:4px;margin-top:4px;max-height:140px;overflow:auto">
-              ${state.catalogItems.map((it) => `<label style="display:flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" name="ag-catalog" value="${esc(it.id)}"> ${it.kind === "plugin" ? "🔌" : "⚡"} ${esc(it.name)}</label>`).join("")}
+              ${state.catalogItems.map((it) => `<label style="display:flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" name="ag-catalog" value="${esc(it.id)}"> ${esc(it.name)}</label>`).join("")}
             </div>
           </div>
         ` : ""}
