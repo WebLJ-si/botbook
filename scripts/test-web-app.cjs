@@ -66,7 +66,17 @@ function fixture() {
     { name: 'botbook-desktop-a', state: 'starting', status: 'k3s 0/1 · 1 Insufficient cpu.', url: 'https://0.0.0.0:1' } ] };
   const machines = desktops.context.test.viewMachines();
   assert.match(machines, /nima dovolj prostega procesorja/);
-  assert.doesNotMatch(machines, /Upravljaj/, 'a desktop which cannot start offers no remote link');
+  assert.doesNotMatch(machines, />🖥 Upravljaj</, 'a desktop which cannot start offers no remote link');
+
+  const vm = (url) => {
+    desktops.state.desktopContainers.containers = [
+      { name: 'botbook-desktop-a', state: 'running', status: 'k3s 1/1 ready (HTTPS)', url } ];
+    return desktops.context.test.viewMachines();
+  };
+  assert.match(vm('https://0.0.0.0:31000'), /href="https:\/\/[^"]*:31000"[^>]*>🖥 Upravljaj/);
+  assert.doesNotMatch(vm('https://0.0.0.0:31000'), /data-vm-act="start"/, 'a running desktop has no start button');
+  assert.match(vm(null), /data-vm-repair[^>]*>Obnovi povezavo/);
+  assert.doesNotMatch(vm(null), /▶ Zaženi/, 'a running desktop without an address is repaired, not started');
 
   const map = fixture();
   Object.assign(map.state, { token: null, departments: [], rooms: [{ id: 'r', name: 'Ideje', kind: 'group', members: ['a', 'b'] }] });

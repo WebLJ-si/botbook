@@ -59,6 +59,8 @@ Unlike a one-shot pod, the warm pod keeps its container between the tasks of one
 
 The size chosen for a desktop is its limit. Each desktop reserves only 250m CPU and 512Mi, so idle cores stay available to everything else. A desktop created by an earlier version takes the smaller reservation when it is stopped and started again; its data is kept.
 
+A running desktop shows **Upravljaj**, which opens its screen in a new tab. If it runs without a network address, it shows **Obnovi povezavo** instead: this creates the missing Kubernetes service and does not restart the desktop.
+
 ## Backup models
 
 An agent's world view panel has **Backup models**: an ordered queue of profiles behind the agent's own profile. A backup takes over only when the profile before it cannot be reached (signed out, server not answering, quota used up) and uses that profile's default model. Changing the agent's profile keeps the queue.

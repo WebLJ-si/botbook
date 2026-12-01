@@ -63,7 +63,7 @@
       worldTitle: "Agenti & Svet",
       worldSub: "Organiziraj agente, oddelke, vloge, modele in dodeljena namizja na enem mestu.",
       newAgent: "Nov agent",
-      loginStarting: "Zaganjam prijavno okolje", loginReady: "Povezava je pripravljena, čakam na prijavo", loginChecking: "Preverjam prijavo pri ponudniku", loginSlow: "traja dlje kot običajno", copyLink: "Kopiraj povezavo", copied: "Kopirano v odložišče", copyFailed: "Kopiranje ni uspelo", worldResetLayout: "Ponastavi razpored", worldDragHint: "Kartice povleci, kamor želiš. Razpored se shrani v tem brskalniku.", backupTitle: "Rezervni modeli", backupHelp: "Rezerva prevzame nalogo samo, če profil pred njo ni dosegljiv: ni prijavljen, strežnik ne odgovarja ali je kvota porabljena. Rezerve uporabljajo privzeti model svojega profila.", backupPrimary: "Glavni", backupNone: "Brez rezerve: če glavni profil ne dela, naloga ne uspe.", backupUp: "Premakni gor", backupUpShort: "Gor", backupDownShort: "Dol", backupDown: "Premakni dol", backupRemove: "Odstrani", backupPaid: "Dovoli rezerve s plačljivim API ključem", backupSaved: "Rezervni modeli so shranjeni", backupNeedsProfile: "Za rezervo potrebuješ še en AI profil.", agentWorking: "dela…", localSpeed: "Hitrost lokalnih modelov", speedLast: "Zadnji odgovor", speedAvg: "Povprečje", lastDuration: "Trajanje zadnjega", tokensInOut: "Žetoni vhod / izhod", runsCount: "Izvedbe", noRuns: "Še ni izmerjenih izvedb.", speedNote: "Hitrost je izhodni žetoni na sekundo celotne izvedbe, skupaj z nalaganjem modela.", desktopNoCapacity: "Strežnik nima dovolj prostega procesorja ali pomnilnika za to namizje. Ustavi ali izbriši drugo namizje, ali pa izberi manj jeder.",
+      loginStarting: "Zaganjam prijavno okolje", loginReady: "Povezava je pripravljena, čakam na prijavo", loginChecking: "Preverjam prijavo pri ponudniku", loginSlow: "traja dlje kot običajno", copyLink: "Kopiraj povezavo", copied: "Kopirano v odložišče", copyFailed: "Kopiranje ni uspelo", worldResetLayout: "Ponastavi razpored", worldDragHint: "Kartice povleci, kamor želiš. Razpored se shrani v tem brskalniku.", backupTitle: "Rezervni modeli", backupHelp: "Rezerva prevzame nalogo samo, če profil pred njo ni dosegljiv: ni prijavljen, strežnik ne odgovarja ali je kvota porabljena. Rezerve uporabljajo privzeti model svojega profila.", backupPrimary: "Glavni", backupNone: "Brez rezerve: če glavni profil ne dela, naloga ne uspe.", backupUp: "Premakni gor", backupUpShort: "Gor", backupDownShort: "Dol", backupDown: "Premakni dol", backupRemove: "Odstrani", backupPaid: "Dovoli rezerve s plačljivim API ključem", backupSaved: "Rezervni modeli so shranjeni", backupNeedsProfile: "Za rezervo potrebuješ še en AI profil.", agentWorking: "dela…", localSpeed: "Hitrost lokalnih modelov", speedLast: "Zadnji odgovor", speedAvg: "Povprečje", lastDuration: "Trajanje zadnjega", tokensInOut: "Žetoni vhod / izhod", runsCount: "Izvedbe", noRuns: "Še ni izmerjenih izvedb.", speedNote: "Hitrost je izhodni žetoni na sekundo celotne izvedbe, skupaj z nalaganjem modela.", desktopRepair: "Obnovi povezavo", desktopRepairing: "Obnavljam...", desktopRepaired: "Povezava je obnovljena", desktopNoAddress: "Namizje teče, a nima omrežnega naslova.", desktopNoCapacity: "Strežnik nima dovolj prostega procesorja ali pomnilnika za to namizje. Ustavi ali izbriši drugo namizje, ali pa izberi manj jeder.",
       waitingQuestion: "Čaka odgovor človeka",
       waitingBus: "Čaka drugega agenta",
       roomQuestionsTitle: "Vprašanja v sobi",
@@ -161,7 +161,7 @@
       worldTitle: "World & agents",
       worldSub: "Active agents, profile bindings, routes, and schedules. Tap any agent to manage.",
       newAgent: "New agent",
-      loginStarting: "Starting the sign-in environment", loginReady: "The link is ready, waiting for your sign-in", loginChecking: "Checking the sign-in with the provider", loginSlow: "taking longer than usual", copyLink: "Copy link", copied: "Copied to the clipboard", copyFailed: "Copying failed", worldResetLayout: "Reset arrangement", worldDragHint: "Drag cards anywhere. The arrangement is saved in this browser.", backupTitle: "Backup models", backupHelp: "A backup takes over only when the profile before it cannot be reached: signed out, server not answering, or quota used up. Backups use the default model of their own profile.", backupPrimary: "Primary", backupNone: "No backup: if the primary profile fails, the task fails.", backupUp: "Move up", backupUpShort: "Up", backupDownShort: "Down", backupDown: "Move down", backupRemove: "Remove", backupPaid: "Allow backups with a paid API key", backupSaved: "Backup models saved", backupNeedsProfile: "A backup needs another AI profile.", agentWorking: "is working…", localSpeed: "Local model speed", speedLast: "Last answer", speedAvg: "Average", lastDuration: "Last duration", tokensInOut: "Tokens in / out", runsCount: "Runs", noRuns: "No measured runs yet.", speedNote: "Speed is output tokens per second of the whole run, including model loading.", desktopNoCapacity: "The server has no free CPU or memory for this desktop. Stop or delete another desktop, or choose fewer cores.",
+      loginStarting: "Starting the sign-in environment", loginReady: "The link is ready, waiting for your sign-in", loginChecking: "Checking the sign-in with the provider", loginSlow: "taking longer than usual", copyLink: "Copy link", copied: "Copied to the clipboard", copyFailed: "Copying failed", worldResetLayout: "Reset arrangement", worldDragHint: "Drag cards anywhere. The arrangement is saved in this browser.", backupTitle: "Backup models", backupHelp: "A backup takes over only when the profile before it cannot be reached: signed out, server not answering, or quota used up. Backups use the default model of their own profile.", backupPrimary: "Primary", backupNone: "No backup: if the primary profile fails, the task fails.", backupUp: "Move up", backupUpShort: "Up", backupDownShort: "Down", backupDown: "Move down", backupRemove: "Remove", backupPaid: "Allow backups with a paid API key", backupSaved: "Backup models saved", backupNeedsProfile: "A backup needs another AI profile.", agentWorking: "is working…", localSpeed: "Local model speed", speedLast: "Last answer", speedAvg: "Average", lastDuration: "Last duration", tokensInOut: "Tokens in / out", runsCount: "Runs", noRuns: "No measured runs yet.", speedNote: "Speed is output tokens per second of the whole run, including model loading.", desktopRepair: "Restore connection", desktopRepairing: "Restoring...", desktopRepaired: "The connection is restored", desktopNoAddress: "The desktop is running but has no network address.", desktopNoCapacity: "The server has no free CPU or memory for this desktop. Stop or delete another desktop, or choose fewer cores.",
       waitingQuestion: "Awaiting human answer",
       waitingBus: "Waiting for another agent",
       roomQuestionsTitle: "Room questions",
@@ -3219,7 +3219,7 @@ try {
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
             <div>
               <h2>Virtualna namizja & Screen Sharing</h2>
-              <p class="muted small">Izolirana Ubuntu XFCE namizja — klikni <b>Odpri namizje (Remote)</b> zraven namizja za takojšen oddaljen nadzor zaslona v brskalniku.</p>
+              <p class="muted small">Izolirana Ubuntu XFCE namizja — klikni <b>Upravljaj</b> zraven namizja za takojšen oddaljen nadzor zaslona v brskalniku.</p>
             </div>
             <span class="chip ${state.desktopContainers.docker_reachable ? "t-ok" : (state.desktopContainers.enabled ? "t-warn" : "t-mute")}">
               ${state.desktopContainers.docker_reachable ? "● Namizja pripravljena" : state.desktopContainers.enabled ? "Runner ni dosegljiv" : "Izklopljeno (BOTBOOK_DESKTOP_RUNNER_ENABLED=1)"}
@@ -3241,13 +3241,16 @@ try {
                       </span>
                     </div>
                     <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-                      ${liveUrl && isRunning
-                        ? `<a class="btn primary sm" href="${esc(liveUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">🖥 Upravljaj</a>`
+                      ${isRunning
+                        ? (liveUrl
+                          ? `<a class="btn primary sm" href="${esc(liveUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">🖥 Upravljaj</a>`
+                          : `<button class="btn primary sm" data-vm-act="start" data-vm-repair data-vm-name="${esc(c.name)}" type="button">${esc(tr("desktopRepair"))}</button>`)
                         : isStarting ? ""
                         : `<button class="btn primary sm" data-vm-act="start" data-vm-name="${esc(c.name)}" type="button">▶ Zaženi</button>`}
                     </div>
                   </div>
                   ${isStarting && /Insufficient (cpu|memory)/.test(c.status) ? `<p class="small" role="alert" style="margin:0;color:var(--bad-ink)">${esc(tr("desktopNoCapacity"))}</p>` : ""}
+                  ${isRunning && !liveUrl ? `<p class="small" role="alert" style="margin:0;color:var(--bad-ink)">${esc(tr("desktopNoAddress"))}</p>` : ""}
                   <div class="small muted">${esc(c.status)}${liveUrl && isRunning ? ` · <a href="${esc(liveUrl)}" target="_blank" rel="noopener noreferrer" class="mono" style="color:var(--primary)">${esc(liveUrl)}</a>` : ""}</div>
                   <div class="desktop-metrics">
                     <div class="desktop-metric"><span>CPU</span><b class="num">${esc(c.cpu_percent || "—")}</b></div>
@@ -4823,12 +4826,13 @@ try {
     if (vmActBtn && state.token && state.orgId) {
       const action = vmActBtn.getAttribute("data-vm-act");
       const name = vmActBtn.getAttribute("data-vm-name");
-      const verb = action === "start" ? "Zaganjam..." : action === "stop" ? "Ustavljam..." : "Brišem...";
+      const repair = vmActBtn.hasAttribute("data-vm-repair");
+      const verb = repair ? tr("desktopRepairing") : action === "start" ? "Zaganjam..." : action === "stop" ? "Ustavljam..." : "Brišem...";
       const restore = setButtonBusy(vmActBtn, verb);
       try {
         showToast(`${verb} (${name.replace(/^botbook-desktop-/, "")})`, "info");
         await apiFetch(`/v1/orgs/${state.orgId}/desktop-containers/${name}/${action}`, { method: "POST" });
-        showToast(action === "start" ? "Namizje se zaganja v ozadju" : action === "stop" ? "Namizje ustavljeno" : "Namizje izbrisano", "ok");
+        showToast(repair ? tr("desktopRepaired") : action === "start" ? "Namizje se zaganja v ozadju" : action === "stop" ? "Namizje ustavljeno" : "Namizje izbrisano", "ok");
         refreshFromApi();
       } catch (err) {
         restore();
@@ -5291,7 +5295,7 @@ try {
           body: { label, cpus, memory_mb, port }
         });
         closeModal();
-        showToast(`Namizje "${label}" se zaganja v ozadju — gumb Odpri se pojavi samodejno!`, "ok");
+        showToast(`Namizje "${label}" se zaganja v ozadju — gumb Upravljaj se pojavi samodejno!`, "ok");
         refreshFromApi();
       } catch (err) { restore(); showToast(err.message, "bad"); }
       return;

@@ -565,18 +565,22 @@ fn k8s_create(
         .map_err(|_| Error::DriverUnavailable)?;
     accepted(dep_resp, "deployment")?;
 
+    k8s_create_service(&k8s, org, name, Some(port))
+}
+
+fn desktop_service(org: Uuid, name: &str, node_port: Option<u16>) -> Value {
     let mut port_spec = json!({
         "name": "vnc-https",
         "port": 3001,
         "targetPort": 3001,
         "protocol": "TCP"
     });
-    if (30000..=32767).contains(&port)
+    if let Some(port) = node_port.filter(|port| (30000..=32767).contains(port))
         && let Some(obj) = port_spec.as_object_mut()
     {
         obj.insert("nodePort".to_owned(), json!(port));
     }
-    let service = json!({
+    json!({
         "apiVersion": "v1",
         "kind": "Service",
         "metadata": {
@@ -593,18 +597,30 @@ fn k8s_create(
                 "app.botbook.io/organization": org.to_string() },
             "ports": [port_spec]
         }
-    });
-    let svc_resp = k8s
+    })
+}
+
+/// The service is what gives a desktop its address. An existing one is kept as it is.
+fn k8s_create_service(
+    k8s: &K8sClient,
+    org: Uuid,
+    name: &str,
+    node_port: Option<u16>,
+) -> Result<()> {
+    let response = k8s
         .http
         .post(format!(
             "{}/api/v1/namespaces/{}/services",
             k8s.base_url, k8s.namespace
         ))
         .bearer_auth(&k8s.token)
-        .json(&service)
+        .json(&desktop_service(org, name, node_port))
         .send()
         .map_err(|_| Error::DriverUnavailable)?;
-    accepted(svc_resp, "service")
+    if response.status() == reqwest::StatusCode::CONFLICT {
+        return Ok(());
+    }
+    accepted(response, "service")
 }
 
 fn k8s_control(org: Uuid, name: &str, action: &str) -> Result<()> {
@@ -637,6 +653,18 @@ fn k8s_control(org: Uuid, name: &str, action: &str) -> Result<()> {
             != Some(org.to_string().as_str())
     {
         return Err(Error::Forbidden);
+    }
+    if action == "start" {
+        // A desktop whose service was never created, or got lost, runs without an address.
+        k8s_create_service(&k8s, org, name, None)?;
+        // Patching a running desktop could restart it and lose the open session.
+        if deployment
+            .pointer("/status/readyReplicas")
+            .and_then(Value::as_i64)
+            .is_some_and(|ready| ready > 0)
+        {
+            return Ok(());
+        }
     }
     match action {
         "start" | "stop" => {
@@ -918,6 +946,18 @@ pub fn control(org: Uuid, name: &str, action: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_desktop_service_pins_only_a_valid_node_port() {
+        let org = Uuid::nil();
+        let port = |node_port| {
+            desktop_service(org, "botbook-desktop-a", node_port)["spec"]["ports"][0]["nodePort"]
+                .clone()
+        };
+        assert_eq!(port(Some(31000)), 31000);
+        assert!(port(Some(3001)).is_null());
+        assert!(port(None).is_null());
+    }
 
     #[test]
     fn a_desktop_reserves_less_than_its_limit() {
