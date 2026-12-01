@@ -1278,7 +1278,8 @@ try {
       method: opts.method || "GET",
       headers,
       body: opts.body ? JSON.stringify(opts.body) : undefined,
-      credentials: "omit"
+      // The API authenticates by header; only a call which must receive a cookie asks for it.
+      credentials: opts.credentials || "omit"
     });
     const text = await res.text();
     let json = null;
@@ -3385,7 +3386,8 @@ try {
     // The tab is opened at once, while the click still allows it, and filled after the ticket.
     const tab = window.open("about:blank", "_blank");
     try {
-      await apiFetch(`/v1/orgs/${state.orgId}/desktop-containers/${name}/ticket`, { method: "POST" });
+      // With credentials omitted the browser would drop the desktop cookie.
+      await apiFetch(`/v1/orgs/${state.orgId}/desktop-containers/${name}/ticket`, { method: "POST", credentials: "same-origin" });
       const path = `/desktop/${name}/`;
       if (tab) { tab.opener = null; tab.location = path; } else window.location.assign(path);
     } catch (_) {

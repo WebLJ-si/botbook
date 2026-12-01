@@ -27,7 +27,7 @@ function fixture() {
   };
   vm.createContext(context);
   vm.runInContext(source.slice(0, source.indexOf('  // Restore persisted session')) + `
-    globalThis.test = { state, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, reusableSession, chatModeHtml, sessionTitle, liveActivityHtml, typingStep, parsePlan, planCardHtml, codingScript, viewCoding, backupModalHtml, backupChoices, getModelChoicesForProfile, rememberProject, openProject, newProject, codingProjects, addTeamGroup, coding, setCodingField, buildMessage, withoutBrief, planModalHtml, applyPlan, accessRulesFrom, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, renderProviderQuotaPills,
+    globalThis.test = { state, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, reusableSession, chatModeHtml, sessionTitle, liveActivityHtml, typingStep, parsePlan, planCardHtml, codingScript, viewCoding, openDesktop, apiFetch, backupModalHtml, backupChoices, getModelChoicesForProfile, rememberProject, openProject, newProject, codingProjects, addTeamGroup, coding, setCodingField, buildMessage, withoutBrief, planModalHtml, applyPlan, accessRulesFrom, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, renderProviderQuotaPills,
       replaceRefresh(fn) { refreshFromApi = fn; },
       replaceRender(fn) { render = fn; }, viewSecurity };
   })();`, context);
@@ -88,6 +88,15 @@ function fixture() {
   assert.doesNotMatch(through('https:', '/desktop/botbook-desktop-a/'), /31000/, 'a domain visitor is never sent to a direct port');
   assert.match(through('https:', null), /data-vm-act="expose"/);
   desktops.context.window.location.protocol = 'http:';
+
+  const ticket = fixture();
+  const sent = [];
+  ticket.context.fetch = async (url, options) => { sent.push({ url, credentials: options.credentials }); return { ok: true, headers: { get() { return null; } }, text: async () => '' }; };
+  ticket.context.window.open = () => ({ location: '', close() {} });
+  await ticket.context.test.openDesktop('botbook-desktop-a');
+  await ticket.context.test.apiFetch('/v1/orgs/org/tasks');
+  assert.match(sent[0].url, /desktop-containers\/botbook-desktop-a\/ticket$/);
+  assert.deepEqual(sent.map((s) => s.credentials), ['same-origin', 'omit'], 'only the ticket may receive a cookie');
 
   const map = fixture();
   Object.assign(map.state, { token: null, departments: [], rooms: [{ id: 'r', name: 'Ideje', kind: 'group', members: ['a', 'b'] }] });
