@@ -10,6 +10,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+pub mod access_rules;
 mod approvals;
 pub mod artifacts;
 pub mod auto_backup;
@@ -58,7 +59,7 @@ pub use skills::AgentSkillInput;
 pub use tools::TaskToolCheckpoint;
 pub use webhooks::{InboundWebhook, InboundWebhookSetup, WebhookAccepted};
 
-const SCHEMA_VERSION: i64 = 57;
+const SCHEMA_VERSION: i64 = 58;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -78,7 +79,7 @@ fn uuid(value: String) -> Result<Uuid> {
 fn validate_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
     if !(36..=38).contains(&version)
         && !(40..=43).contains(&version)
-        && !(47..=57).contains(&version)
+        && !(47..=58).contains(&version)
     {
         return Ok(());
     }
@@ -759,7 +760,7 @@ fn validate_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
                 && node_cert_tables
                 && !remote_artifact_tables
         }
-        54..=57 => {
+        54..=58 => {
             result
                 && chat
                 && delegation
@@ -783,6 +784,18 @@ fn validate_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
                         &["target_kind", "target_id", "node_id"],
                     )?)
                 && (version < 57 || table(conn, "ui_documents", &["key", "document"])?)
+                && (version < 58
+                    || table(
+                        conn,
+                        "agent_account_rules",
+                        &[
+                            "agent_id",
+                            "profile_id",
+                            "allowed",
+                            "weekly_tokens",
+                            "max_account_percent",
+                        ],
+                    )?)
         }
         _ => true,
     };
@@ -1286,6 +1299,10 @@ impl OrgStore {
                     .map_err(storage)?;
                 ui_documents::import_legacy(&tx, path.parent().ok_or(Error::Storage)?)?;
             }
+            if current < 58 {
+                tx.execute_batch(include_str!("../migrations/058-access-rules.sql"))
+                    .map_err(storage)?;
+            }
             tx.commit().map_err(storage)?;
             if version < 55 {
                 let fk_violations: i64 = conn
@@ -1491,6 +1508,7 @@ impl OrgStore {
         }
         if !matches!(request.execution, Execution::Mechanical { .. }) {
             profiles::authorize_profile_use(&tx, actor.user_id, profile_id)?;
+            access_rules::require_agent(&tx, actor.user_id, agent_id)?;
         }
         let route_snapshot = if matches!(request.execution, Execution::Mechanical { .. }) {
             botbook_core::routing::AgentRouteConfig::default()
@@ -1802,13 +1820,79 @@ impl OrgStore {
             )
             .map_err(storage)?;
         }
+        let execution: Execution = serde_json::from_str(&execution).map_err(storage)?;
+        if !matches!(execution, Execution::Mechanical { .. }) {
+            match access_rules::gate(&tx, id, uuid(agent.clone())?, primary_profile, &route)? {
+                access_rules::Gate::Run => {}
+                access_rules::Gate::Switch(index, needs_approval) => {
+                    tx.execute(
+                        "UPDATE tasks SET route_index=?1,state=?2 WHERE id=?3 AND state='queued'",
+                        params![
+                            i64::try_from(index).map_err(storage)?,
+                            if needs_approval {
+                                "awaiting_approval"
+                            } else {
+                                "queued"
+                            },
+                            id.to_string()
+                        ],
+                    )
+                    .map_err(storage)?;
+                    audit(&tx, "daemon", "task.access_fallback", &id.to_string())?;
+                    event(
+                        &tx,
+                        id,
+                        if needs_approval {
+                            "awaiting_approval"
+                        } else {
+                            "waiting"
+                        },
+                        "usage_rule_switched_account",
+                    )?;
+                    tx.commit().map_err(storage)?;
+                    return Ok(None);
+                }
+                access_rules::Gate::Wait => {
+                    tx.execute(
+                        "UPDATE tasks SET not_before=?1 WHERE id=?2 AND state='queued'",
+                        params![clock.saturating_add(300), id.to_string()],
+                    )
+                    .map_err(storage)?;
+                    let repeated: bool = tx
+                        .query_row(
+                            "SELECT COALESCE((SELECT data='usage_limit_reached' FROM events WHERE task_id=?1 ORDER BY rowid DESC LIMIT 1),0)",
+                            [id.to_string()],
+                            |r| r.get(0),
+                        )
+                        .map_err(storage)?;
+                    if !repeated {
+                        audit(&tx, "daemon", "task.usage_limited", &id.to_string())?;
+                        event(&tx, id, "waiting", "usage_limit_reached")?;
+                    }
+                    tx.commit().map_err(storage)?;
+                    return Ok(None);
+                }
+                access_rules::Gate::Forbidden => {
+                    bus::fail_request(&tx, id)?;
+                    tx.execute(
+                        "UPDATE tasks SET state='failed',error_key='access_not_allowed' WHERE id=?1 AND state='queued'",
+                        [id.to_string()],
+                    )
+                    .map_err(storage)?;
+                    audit(&tx, "daemon", "task.access_not_allowed", &id.to_string())?;
+                    event(&tx, id, "failed", "access_not_allowed")?;
+                    tx.commit().map_err(storage)?;
+                    return Ok(None);
+                }
+            }
+        }
         let task = Task {
             id,
             input,
             shared,
             state: "running".into(),
             output: None,
-            execution: serde_json::from_str(&execution).map_err(storage)?,
+            execution,
             error: None,
             agent_id: uuid(agent)?,
             profile_id: uuid(profile)?,

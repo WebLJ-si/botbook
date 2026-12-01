@@ -348,7 +348,7 @@ mod tests {
         let version: i64 = saved
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 57);
+        assert_eq!(version, crate::SCHEMA_VERSION);
     }
 
     #[test]

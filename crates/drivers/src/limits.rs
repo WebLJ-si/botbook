@@ -44,6 +44,13 @@ impl LimitsReport {
             windows: Vec::new(),
         }
     }
+    /// The fullest window of a successful reading; the account is only as free as that one.
+    pub fn used_percent(&self) -> Option<u8> {
+        if self.state != LimitsState::Ok {
+            return None;
+        }
+        self.windows.iter().map(|window| window.used_percent).max()
+    }
     fn from_windows(windows: Vec<LimitWindow>) -> Self {
         if windows.is_empty() {
             Self::empty(LimitsState::Unavailable)

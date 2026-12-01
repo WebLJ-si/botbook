@@ -61,6 +61,7 @@ pub(super) async fn refresh(
     headers: HeaderMap,
 ) -> Result<Json<ProfileLimits>, ApiError> {
     let sandboxed = state.runtime.sandbox_available();
+    let recorded = state.store.clone();
     let permit = state
         .cli_slots
         .clone()
@@ -93,6 +94,15 @@ pub(super) async fn refresh(
             .map(|elapsed| elapsed.as_secs()),
         report: Some(report),
     };
+    // Usage rules read the stored percent, so a refresh by hand counts for them too.
+    if let Some(percent) = value.report.as_ref().and_then(LimitsReport::used_percent) {
+        let store = recorded;
+        tokio::task::spawn_blocking(move || {
+            store.open(org)?.record_account_percent(profile, percent)
+        })
+        .await
+        .map_err(|_| Error::Storage)??;
+    }
     if let Ok(mut map) = cache().lock() {
         map.insert((org, profile), value.clone());
     }

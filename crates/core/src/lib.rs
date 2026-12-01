@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 use thiserror::Error;
 pub use uuid::Uuid;
+pub mod access;
 pub mod budgets;
 pub mod chat_questions;
 pub mod collaboration;

@@ -72,3 +72,13 @@ The server makes an online backup of the organization database every week (check
 ## World view and the model page
 
 Cards on the world view can be dragged; connections follow and the arrangement is saved in the browser. Departments are drawn as folders; agents without a department stand on the canvas itself. The model page shows CPU use in percent since the previous reading and, per local model, tokens per second of finished runs. The top bar names the working agent and opens its chat. The wheel zooms at the cursor and two fingers zoom on a touch screen. Obsidian vaults appear as cards linked to the agents and departments which may read them.
+
+## Access and usage limits
+
+Owners and administrators can restrict agents and people. Nothing is restricted until a rule is set. Rules are checked when a task is about to start, whichever way it was created.
+
+Per agent and AI account: whether the agent may use the account, a weekly token limit (provider-reported input plus output tokens of the last seven days; unmeasured runs cannot count), and a percent limit. The percent limit compares the fullest window the provider CLI reports for the whole account. The server reads it every 10 minutes for accounts with such a rule; without a reading from the last 30 minutes the account is not used.
+
+Per member: which agents they may use and a weekly token limit over the tasks they created. Owners and administrators are never restricted.
+
+When a limit is reached the task moves to the next backup account of the agent; without a usable one it waits and is checked again every 5 minutes (at once after a rule changes). A task which no rule allows fails with `access_not_allowed`. A task already running is not interrupted, so a limit can be exceeded by the last run.

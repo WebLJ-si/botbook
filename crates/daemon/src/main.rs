@@ -161,6 +161,51 @@ async fn main() {
         std::process::exit(1);
     }
 }
+/// Usage rules need a recent percent for every account they limit by percent.
+async fn account_percents(store: botbook_store::Store, org: botbook_core::Uuid) {
+    loop {
+        let task_store = store.clone();
+        let outcome = tokio::task::spawn_blocking(move || -> botbook_core::Result<()> {
+            let mut database = task_store.open(org)?;
+            for (profile, kind, paths) in database.accounts_with_percent_rules()? {
+                if !matches!(
+                    kind,
+                    botbook_core::DriverKind::ClaudeCli | botbook_core::DriverKind::CodexCli
+                ) || !botbook_drivers::k3s_cli_sandbox::is_available()
+                {
+                    continue;
+                }
+                let percent = botbook_drivers::k3s_cli_sandbox::read_limits(
+                    org,
+                    profile,
+                    kind,
+                    &paths.config,
+                    &paths.workspace,
+                )
+                .ok()
+                .and_then(|report| report.used_percent());
+                match percent {
+                    Some(percent) => database.record_account_percent(profile, percent)?,
+                    None => log(
+                        Level::Warn,
+                        "account_percent_unreadable",
+                        serde_json::json!({ "profile_id": profile }),
+                    ),
+                }
+            }
+            Ok(())
+        })
+        .await;
+        if !matches!(outcome, Ok(Ok(()))) {
+            log(
+                Level::Error,
+                "account_percent_failed",
+                serde_json::json!({}),
+            );
+        }
+        tokio::time::sleep(Duration::from_secs(600)).await;
+    }
+}
 async fn weekly_backups(store: botbook_store::Store, org: botbook_core::Uuid) {
     loop {
         let task_store = store.clone();
@@ -254,6 +299,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let collaboration_stop = receiver.clone();
     let lifecycle = store.clone();
     let backup_store = store.clone();
+    let percent_store = store.clone();
     let runtime_control = runtime.clone();
     let diagnostic_store = store.clone();
     let diagnostic_stop = receiver.clone();
@@ -928,6 +974,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         // Checked hourly; the store decides whether a week has passed. It ends with the runtime.
         tokio::spawn(weekly_backups(backup_store, org));
     }
+    tokio::spawn(account_percents(percent_store, org));
     let mut channels = tokio::spawn(botbook_daemon::channel_supervisor::run(
         channel_store,
         org,

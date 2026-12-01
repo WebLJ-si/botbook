@@ -581,7 +581,7 @@ impl OrgStore {
         self.route_profile_for_task(task, profile)?;
         self.materialize_profile_paths(profile)
     }
-    fn materialize_profile_paths(&self, id: Uuid) -> Result<ProfilePaths> {
+    pub(super) fn materialize_profile_paths(&self, id: Uuid) -> Result<ProfilePaths> {
         self.profile_for_worker(id)?;
         let root = self.folder.join("profiles");
         private_dir(&root)?;
