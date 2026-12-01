@@ -51,8 +51,8 @@ with tempfile.TemporaryDirectory(prefix="botbook-ui-") as directory:
         assert [mount["Destination"] for mount in state["Mounts"]] == ["/data"]
         port = int(published[0]["HostPort"])
 
-        def request(path, body=None, token=None, key=None):
-            headers = {}
+        def request(path, body=None, token=None, key=None, cookie=None):
+            headers = {} if cookie is None else {"Cookie": cookie}
             if token is not None:
                 headers["Authorization"] = "Bearer " + token
             if key is not None:
@@ -111,6 +111,16 @@ with tempfile.TemporaryDirectory(prefix="botbook-ui-") as directory:
         current = json.loads(body)
         assert current["organization"] == {"id": org, "name": "UI fixture"}
         assert current["actor"]["role"] == "owner"
+        # With its cookie the gateway lets an administrator through. No desktop runs here, so the
+        # forwarded request fails further on, which is anything but "unauthorized".
+        own = "botbook-desktop-" + org.replace("-", "") + "-abc123"
+        status, headers, body = request(f"/v1/orgs/{org}/desktop-containers/{own}/ticket", {}, token)
+        assert status == 204, f"desktop ticket answered {status}"
+        cookie = headers["set-cookie"].split(";")[0]
+        for path in [f"/desktop/{own}/", f"/desktop/{own}/websocket"]:
+            status, _, _ = request(path, cookie=cookie)
+            assert status != 401, "the gateway refused a valid desktop cookie"
+        assert request(f"/desktop/{own}/", cookie="botbook_desktop=guess")[0] == 401
         status, _, body = request(f"/v1/orgs/{org}/tokens", {"scope": "read", "lifetime_seconds": 600}, token)
         assert status == 200
         read_token = json.loads(body)["token"]
