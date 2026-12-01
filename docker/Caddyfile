@@ -14,18 +14,31 @@ http://:8090 {
 	# pattern admits nothing but a desktop name, so no other service can be reached.
 	@desktop path_regexp desk ^/desktop/(botbook-desktop-[0-9a-f]{32}-[0-9a-f]+)(/.*)?$
 	handle @desktop {
-		forward_auth 127.0.0.1:8080 {
-			uri /desktop-auth/{re.desk.1}
-		}
-		# A changing upstream takes no scheme; the TLS option below makes it HTTPS.
-		reverse_proxy {re.desk.1}.{$BOTBOOK_NAMESPACE:default}.svc.cluster.local:3001 {
-			flush_interval -1
-			# The cookie stays with Botbook; the desktop has its own self-signed certificate.
-			header_up -Cookie
-			transport http {
-				tls_insecure_skip_verify
+		# `route` keeps this order: a visitor's own copy of the header is dropped first, then
+		# Botbook says where the desktop listens.
+		route {
+			request_header -X-Botbook-Desktop
+			forward_auth 127.0.0.1:8080 {
+				uri /desktop-auth/{re.desk.1}
+				copy_headers X-Botbook-Desktop
+			}
+			# A changing upstream takes no scheme; the TLS option below makes it HTTPS.
+			reverse_proxy {http.request.header.X-Botbook-Desktop}:3001 {
+				flush_interval -1
+				# The cookie stays with Botbook; the desktop has its own self-signed certificate.
+				header_up -Cookie
+				transport http {
+					tls_insecure_skip_verify
+					dial_timeout 5s
+				}
 			}
 		}
+	}
+
+	# An unreachable desktop says so. Not 502: Cloudflare replaces that body with its own page.
+	handle_errors 502 504 {
+		@desktop_down path /desktop/*
+		respond @desktop_down `{"error":"driver_unavailable","reason":"desktop_unreachable"}` 503
 	}
 
 	@api path /v1 /v1/* /health

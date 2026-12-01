@@ -25,11 +25,6 @@ if [ -L "$DATA_DIR/ui" ] || { [ -d "$DATA_DIR/ui" ] && [ -n "$(find "$DATA_DIR/u
     printf '%s\n' invalid_ui_assets >&2
     exit 1
 fi
-namespace_file=/var/run/secrets/kubernetes.io/serviceaccount/namespace
-if [ -r "$namespace_file" ]; then
-    BOTBOOK_NAMESPACE="$(cat "$namespace_file")"
-    export BOTBOOK_NAMESPACE
-fi
 if ! caddy validate --config /etc/botbook/Caddyfile --adapter caddyfile >/dev/null 2>&1; then
     serverctl diagnostic-event gateway_failure || :
     exit 1

@@ -636,6 +636,20 @@ fn desktop_service(org: Uuid, name: &str, node_port: Option<u16>) -> Value {
     })
 }
 
+/// The address inside the cluster where the gateway reaches a desktop. It is given as an IP so
+/// that the gateway does not depend on the pod resolving cluster names.
+pub fn proxy_address(name: &str) -> Option<std::net::IpAddr> {
+    let k8s = K8sClient::from_in_cluster()?;
+    cluster_ip(&k8s.get_json(&format!(
+        "/api/v1/namespaces/{}/services/{name}",
+        k8s.namespace
+    ))?)
+}
+
+fn cluster_ip(service: &Value) -> Option<std::net::IpAddr> {
+    service.pointer("/spec/clusterIP")?.as_str()?.parse().ok()
+}
+
 /// The service is what gives a desktop its address. An existing one is kept as it is.
 fn k8s_create_service(
     k8s: &K8sClient,
@@ -1041,6 +1055,20 @@ pub fn control(org: Uuid, name: &str, action: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_real_cluster_address_is_proxied_to() {
+        let address = |ip: Value| super::cluster_ip(&json!({ "spec": { "clusterIP": ip } }));
+        assert_eq!(address(json!("10.43.7.9")), "10.43.7.9".parse().ok());
+        for none in [
+            json!("None"),
+            json!(""),
+            json!("desktop.example"),
+            json!(null),
+        ] {
+            assert_eq!(address(none), None);
+        }
+    }
 
     #[test]
     fn the_web_path_counts_only_when_it_names_this_desktop() {

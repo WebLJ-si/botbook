@@ -16,6 +16,7 @@ use botbook_core::{
 use serde_json::json;
 use std::{
     collections::HashMap,
+    net::IpAddr,
     sync::{Mutex, OnceLock},
     time::{Duration, Instant},
 };
@@ -23,6 +24,8 @@ use std::{
 const COOKIE: &str = "botbook_desktop";
 const LIFETIME: Duration = Duration::from_secs(8 * 60 * 60);
 const MAX_TICKETS: usize = 256;
+/// Tells the gateway where to forward an accepted request.
+const UPSTREAM: &str = "x-botbook-desktop";
 
 struct Ticket {
     org: Uuid,
@@ -30,6 +33,8 @@ struct Ticket {
     /// The session which asked; signing it out or revoking it ends the ticket too.
     session: Secret,
     expires: Instant,
+    /// Where the desktop listens inside the cluster, looked up when the ticket is issued.
+    upstream: Option<String>,
 }
 
 fn tickets() -> &'static Mutex<HashMap<String, Ticket>> {
@@ -74,6 +79,16 @@ pub(super) async fn ticket(
         db.record_desktop_container_action(&actor, &desktop, "open")
     })
     .await?;
+    let looked_up = name.clone();
+    let upstream = tokio::task::spawn_blocking(move || {
+        botbook_drivers::desktop_containers::proxy_address(&looked_up)
+    })
+    .await
+    .map_err(|_| Error::Storage)?
+    .map(|address| match address {
+        IpAddr::V4(v4) => v4.to_string(),
+        IpAddr::V6(v6) => format!("[{v6}]"),
+    });
     let value = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
     // Always `Secure`: a desktop needs HTTPS, and over plain HTTP the direct link is used.
     let cookie = format!(
@@ -87,6 +102,7 @@ pub(super) async fn ticket(
             desktop: name,
             session: kept,
             expires: Instant::now() + LIFETIME,
+            upstream,
         },
     )?;
     Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]))
@@ -94,18 +110,19 @@ pub(super) async fn ticket(
 
 /// The gateway shows this answer to the visitor, so the reason says which step failed. It never
 /// carries the cookie or the session.
-fn refuse(name: &str, reason: &'static str) -> Response {
+fn refuse(name: &str, error: Error, reason: &'static str) -> Response {
     let desktop: String = name.chars().take(80).collect();
     log::emit(
         Level::Warn,
         "desktop_refused",
         json!({"desktop": desktop, "reason": reason}),
     );
-    (
-        StatusCode::UNAUTHORIZED,
-        Json(json!({"error": "unauthorized", "reason": reason})),
-    )
-        .into_response()
+    let (status, code) = match error {
+        Error::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthorized"),
+        // Not 502: a proxy such as Cloudflare replaces that body with its own page.
+        _ => (StatusCode::SERVICE_UNAVAILABLE, "driver_unavailable"),
+    };
+    (status, Json(json!({"error": code, "reason": reason}))).into_response()
 }
 
 /// Asked by the gateway for every desktop request and socket.
@@ -119,20 +136,26 @@ pub(super) async fn check(
         cookie_value(&headers).find_map(|value| {
             all.get(value)
                 .filter(|t| t.desktop == name && t.expires > Instant::now())
-                .map(|t| (t.org, Secret::new(t.session.expose().to_owned())))
+                .map(|t| {
+                    let session = Secret::new(t.session.expose().to_owned());
+                    (t.org, session, t.upstream.clone())
+                })
         })
     };
-    let Some((org, session)) = found else {
+    let Some((org, session, upstream)) = found else {
         let reason = match cookie_value(&headers).next() {
             None => "no_cookie",
             Some(_) => "unknown_ticket",
         };
-        return Ok(refuse(&name, reason));
+        return Ok(refuse(&name, Error::Unauthorized, reason));
     };
     match db(state.store, org, session, |_, actor| actor.admin()).await {
-        Ok(()) => Ok(StatusCode::NO_CONTENT.into_response()),
+        Ok(()) => Ok(match upstream {
+            Some(upstream) => (StatusCode::NO_CONTENT, [(UPSTREAM, upstream)]).into_response(),
+            None => refuse(&name, Error::DriverUnavailable, "no_desktop_service"),
+        }),
         Err(ApiError(Error::Unauthorized | Error::Forbidden)) => {
-            Ok(refuse(&name, "session_refused"))
+            Ok(refuse(&name, Error::Unauthorized, "session_refused"))
         }
         Err(error) => Err(error),
     }
@@ -216,10 +239,18 @@ mod tests {
         }
         assert!(set.contains(&format!("Path=/desktop/{name}/")));
         let cookie = set.split(';').next().unwrap();
-        assert_eq!(
-            check(&name, Some(cookie)).await.unwrap().status(),
-            StatusCode::NO_CONTENT
-        );
+        // No cluster here, so there is no address to forward to.
+        let unplaced = check(&name, Some(cookie)).await.unwrap();
+        assert_eq!(unplaced.status(), StatusCode::SERVICE_UNAVAILABLE);
+        super::tickets()
+            .lock()
+            .unwrap()
+            .get_mut(cookie.split_once('=').unwrap().1)
+            .unwrap()
+            .upstream = Some("10.43.7.9".into());
+        let accepted = check(&name, Some(cookie)).await.unwrap();
+        assert_eq!(accepted.status(), StatusCode::NO_CONTENT);
+        assert_eq!(accepted.headers()[super::UPSTREAM], "10.43.7.9");
         for (name, cookie, reason) in [
             (name.as_str(), None, "no_cookie"),
             (

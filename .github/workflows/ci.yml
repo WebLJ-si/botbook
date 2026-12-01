@@ -24,6 +24,7 @@ jobs:
       - run: python3 scripts/smoke-docker.py
       - run: python3 scripts/smoke-compose.py
       - run: python3 scripts/smoke-ui.py
+      - run: python3 scripts/smoke-desktop-proxy.py
       - run: python3 scripts/smoke-collaboration-docker.py
       - run: python3 scripts/smoke-organization-compose.py
       - run: python3 scripts/smoke-endpoints-docker.py
