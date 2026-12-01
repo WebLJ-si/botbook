@@ -25,6 +25,7 @@ mod departments;
 pub mod diagnostic_forwarding;
 pub mod diagnostics;
 pub mod endpoints;
+pub mod fresh_start;
 mod history;
 mod identity;
 mod inefficiency;

@@ -71,6 +71,10 @@ On a plain HTTP network address the desktop keeps opening on its own direct port
 
 A new agent can be given a backup straight away, and every backup has its own profile and model (Claude, Codex, Antigravity or a local model). An agent's world view panel has **Backup models**: an ordered queue of profiles behind the agent's own profile. A backup takes over only when the profile before it cannot be reached (signed out, server not answering, quota used up) and uses the model chosen for it, or that profile's default. Changing the agent's profile keeps the queue.
 
+## Fresh start
+
+**Settings → Fresh start** (owner only) deletes every agent, AI profile including its provider sign-in, department, group room, chat, task, schedule and Telegram, mail and webhook connection. Users and sign-in, desktops, vault and skill definitions (without their assignments), downloaded local models, uploaded artifact files, the audit trail and backups stay. One agent, `lead`, remains on the `default-mock` profile, as after installation. The organization name must be typed, nothing may be running, and a database backup named `backup-before-fresh-start-…` is made first. Sign-ins are files outside the database and cannot be restored from it.
+
 ## Weekly backups
 
 The server makes an online backup of the organization database every week (checked hourly, also shortly after a start) and keeps the last 8 automatic ones in the same backups folder as manual ones, which are never removed. Set `BOTBOOK_AUTO_BACKUP=0` to turn this off. A restore also needs the vault key from DATA_DIR.
