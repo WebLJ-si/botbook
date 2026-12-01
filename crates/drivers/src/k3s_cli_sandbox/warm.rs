@@ -13,12 +13,19 @@ use std::{
     collections::HashSet,
     fs,
     path::{Path, PathBuf},
-    sync::{Mutex, OnceLock},
+    sync::{
+        Mutex, OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
 const JOBS_DIR: &str = ".jobs";
 const HEARTBEAT: &str = "alive";
+/// Touched by the server. A runner left without a server ends itself: the pod has no owner which
+/// the host could scale down, and a running pod can keep TrueNAS waiting to stop the app.
+const SERVER_HEARTBEAT: &str = "server";
+static STOPPING: AtomicBool = AtomicBool::new(false);
 /// The runner beats several times a second; this tolerates a busy host and shared storage.
 const STALE: Duration = Duration::from_secs(10);
 const PICKUP: Duration = Duration::from_secs(5);
@@ -38,7 +45,9 @@ pub(super) fn runner_script() -> String {
     format!(
         "mkdir -p /profile/home /profile/config /profile/workspace/.tmp /profile/workspace/.cache /profile/workspace/{JOBS_DIR} && cd /profile/workspace; \
          rm -f {JOBS_DIR}/*.job; \
-         while :; do \
+         beat=0; while :; do \
+           if [ $((beat % 50)) -eq 0 ] && [ -z \"$(find {JOBS_DIR}/{SERVER_HEARTBEAT} -mmin -2 2>/dev/null)\" ]; then exit 0; fi; \
+           beat=$((beat+1)); \
            touch {JOBS_DIR}/{HEARTBEAT}; \
            for job in {JOBS_DIR}/*.job; do \
              [ -f \"$job\" ] || continue; \
@@ -49,6 +58,12 @@ pub(super) fn runner_script() -> String {
            sleep 0.2; \
          done"
     )
+}
+
+fn server_beat(workspace: &Path) {
+    let dir = workspace.join(JOBS_DIR);
+    let _ = fs::create_dir_all(&dir);
+    let _ = fs::write(dir.join(SERVER_HEARTBEAT), "");
 }
 
 fn alive(workspace: &Path) -> bool {
@@ -167,6 +182,7 @@ fn connected_profiles(data_dir: &Path) -> Vec<(Uuid, Uuid, PathBuf)> {
 }
 
 fn check(org: Uuid, profile: Uuid, workspace: &Path) {
+    server_beat(workspace);
     static SEEN: OnceLock<Mutex<HashSet<Uuid>>> = OnceLock::new();
     let first = SEEN
         .get_or_init(Default::default)
@@ -182,7 +198,7 @@ fn check(org: Uuid, profile: Uuid, workspace: &Path) {
     }
     match pod_phase_and_reason(&name).0.as_deref() {
         None => {
-            let started = spawn_pod(&name, org, profile, &runner_script(), Vec::new(), "Always");
+            let started = spawn_pod(&name, org, profile, &runner_script(), Vec::new(), "Never");
             emit(
                 if started.is_ok() {
                     Level::Info
@@ -209,6 +225,9 @@ pub fn keep_warm(data_dir: PathBuf) -> Result<()> {
         .spawn(move || {
             loop {
                 for (org, profile, workspace) in connected_profiles(&data_dir) {
+                    if STOPPING.load(Ordering::Acquire) {
+                        return;
+                    }
                     check(org, profile, &workspace);
                 }
                 std::thread::sleep(CHECK_EVERY);
@@ -216,6 +235,17 @@ pub fn keep_warm(data_dir: PathBuf) -> Result<()> {
         })
         .map(|_| ())
         .map_err(|_| Error::DriverUnavailable)
+}
+
+/// Removes the warm pods on shutdown, so stopping the app does not wait for them to expire.
+pub fn stop_warm(data_dir: &Path) {
+    STOPPING.store(true, Ordering::Release);
+    if !is_available() {
+        return;
+    }
+    for (_, profile, _) in connected_profiles(data_dir) {
+        delete_pod(&pod_name(profile));
+    }
 }
 
 #[cfg(all(test, unix))]
@@ -245,6 +275,7 @@ mod tests {
         let workspace = dir.path().join("workspace");
         let profile = Uuid::new_v4();
         assert!(Job::submit(profile, &workspace, "early", "true").is_none());
+        server_beat(&workspace);
         let _runner = Runner(
             std::process::Command::new("sh")
                 .arg("-c")
@@ -267,6 +298,36 @@ mod tests {
             fs::read_to_string(workspace.join("out.txt")).unwrap(),
             "answer\n"
         );
+    }
+
+    #[test]
+    fn a_runner_without_a_server_ends_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_str().unwrap();
+        let workspace = dir.path().join("workspace");
+        server_beat(&workspace);
+        fs::File::options()
+            .write(true)
+            .open(workspace.join(JOBS_DIR).join(SERVER_HEARTBEAT))
+            .unwrap()
+            .set_modified(std::time::SystemTime::now() - Duration::from_secs(600))
+            .unwrap();
+        let mut runner = Runner(
+            std::process::Command::new("sh")
+                .arg("-c")
+                .arg(runner_script().replace("/profile", root))
+                .spawn()
+                .unwrap(),
+        );
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let status = loop {
+            if let Some(status) = runner.0.try_wait().unwrap() {
+                break status;
+            }
+            assert!(Instant::now() < deadline, "runner did not stop");
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        assert!(status.success());
     }
 
     #[test]

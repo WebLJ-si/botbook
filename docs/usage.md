@@ -51,6 +51,10 @@ Claude profiles on the k3s runtime sign in with `claude auth login`: Botbook sho
 
 ## CLI sandboxes on k3s
 
-Every profile with a Claude or Codex sign-in keeps one pod online (`botbook-warm-<profile>`, requests 100m CPU and 256Mi, limits 2 CPU and 2Gi), so a task does not wait for a pod to start. Tasks hand it a job through the profile's `workspace/.jobs` directory; if the pod does not take the job within 5 seconds, the task uses a one-shot pod as before. Botbook checks the pods every 30 seconds and replaces them after its own restart. A task which exceeds its 180 second limit stops the warm pod.
+Every profile with a Claude or Codex sign-in keeps one pod online (`botbook-warm-<profile>`, requests 100m CPU and 256Mi, limits 2 CPU and 2Gi), so a task does not wait for a pod to start. Tasks hand it a job through the profile's `workspace/.jobs` directory; if the pod does not take the job within 5 seconds, the task uses a one-shot pod as before. Botbook checks the pods every 30 seconds and replaces them after its own restart. It deletes them when it shuts down, and a pod which sees no running Botbook for two minutes ends itself, so stopping the app is not left waiting for them. A task which exceeds its 180 second limit stops the warm pod.
 
 Unlike a one-shot pod, the warm pod keeps its container between the tasks of one profile. It mounts only that profile's directory, and neither CLI is given a tool that writes files. Set `BOTBOOK_CLI_WARM_PODS=0` to use one-shot pods only. Sign-ins and limit reads always use one-shot pods.
+
+## Desktop CPU and memory
+
+The size chosen for a desktop is its limit. Each desktop reserves only 250m CPU and 512Mi, so idle cores stay available to everything else. A desktop created by an earlier version takes the smaller reservation when it is stopped and started again; its data is kept.

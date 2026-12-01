@@ -979,6 +979,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     let _ = stop.send(true);
     runtime_control.shutdown();
+    let data_dir = lifecycle.root().to_path_buf();
+    let _ =
+        tokio::task::spawn_blocking(move || botbook_drivers::k3s_cli_sandbox::stop_warm(&data_dir))
+            .await;
     // Authentication owns subprocesses too; close its start gate and join before releasing DATA_DIR.
     let authentication = tokio::task::spawn_blocking(move || connections.shutdown()).await;
     if !matches!(authentication, Ok(Ok(()))) && outcome.is_ok() {

@@ -7,7 +7,7 @@
 //! (see `warm`) or in a one-shot pod; sign-ins and limit reads always use one-shot pods.
 //! Secrets are never placed in Pod specs or environment literals.
 mod warm;
-pub use warm::keep_warm;
+pub use warm::{keep_warm, stop_warm};
 
 use crate::DriverResponse;
 use crate::limits::{self, LimitsReport, LimitsState};

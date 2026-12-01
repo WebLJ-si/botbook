@@ -422,11 +422,23 @@ fn k8s_list(org: Uuid) -> DesktopContainersStatus {
     }
 }
 
+fn desktop_requests() -> Value {
+    json!({ "cpu": "250m", "memory": "512Mi" })
+}
+
+/// Starting also lowers the reservation of a desktop created by an earlier version. A strategic
+/// merge keeps the rest of the container, including its limits and data volume.
+fn start_patch() -> Value {
+    json!({ "spec": { "replicas": 1, "template": { "spec": { "containers": [
+        { "name": "webtop", "resources": { "requests": desktop_requests() } }
+    ] } } } })
+}
+
 /// The chosen size is a cap. Reserving all of it left a small host unable to schedule a second
 /// desktop, or any CLI pod ("Insufficient cpu").
 fn desktop_resources(cpus: u8, memory_mb: u32) -> Value {
     json!({
-        "requests": { "cpu": "250m", "memory": "512Mi" },
+        "requests": desktop_requests(),
         "limits": { "cpu": cpus.to_string(), "memory": format!("{memory_mb}Mi") }
     })
 }
@@ -628,13 +640,20 @@ fn k8s_control(org: Uuid, name: &str, action: &str) -> Result<()> {
     }
     match action {
         "start" | "stop" => {
-            let replicas = if action == "start" { 1 } else { 0 };
+            let (content_type, patch) = if action == "start" {
+                ("application/strategic-merge-patch+json", start_patch())
+            } else {
+                (
+                    "application/merge-patch+json",
+                    json!({ "spec": { "replicas": 0 } }),
+                )
+            };
             let resp = k8s
                 .http
                 .patch(&dep_url)
                 .bearer_auth(&k8s.token)
-                .header("content-type", "application/merge-patch+json")
-                .json(&json!({ "spec": { "replicas": replicas } }))
+                .header("content-type", content_type)
+                .json(&patch)
                 .send()
                 .map_err(|_| Error::DriverUnavailable)?;
             if !resp.status().is_success() {
@@ -906,6 +925,11 @@ mod tests {
         assert_eq!(resources["requests"]["cpu"], "250m");
         assert_eq!(resources["limits"]["cpu"], "2");
         assert_eq!(resources["limits"]["memory"], "2048Mi");
+        let patch = start_patch();
+        let container = &patch["spec"]["template"]["spec"]["containers"][0];
+        assert_eq!(container["name"], "webtop");
+        assert_eq!(container["resources"]["requests"]["cpu"], "250m");
+        assert!(container["resources"].get("limits").is_none());
     }
 
     #[test]
