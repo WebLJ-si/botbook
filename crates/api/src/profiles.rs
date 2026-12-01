@@ -222,6 +222,28 @@ pub(super) async fn rebind(
     .await?;
     Ok(StatusCode::NO_CONTENT)
 }
+#[derive(serde::Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RemoveAgent {
+    /// The agent's exact name, typed again.
+    confirm_name: String,
+}
+
+#[utoipa::path(post,path="/v1/orgs/{org}/agents/{agent}/remove",params(("org"=Uuid,Path),("agent"=Uuid,Path)),request_body=RemoveAgent,responses((status=204),(status=400),(status=401),(status=403),(status=404),(status=409)),security(("bearer"=[])))]
+pub(super) async fn remove(
+    State(state): State<ApiState>,
+    Path((org, agent)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+    body: Result<Json<RemoveAgent>, JsonRejection>,
+) -> Result<StatusCode, ApiError> {
+    let Json(body) = body.map_err(|_| Error::InvalidInput)?;
+    db(state.store, org, bearer(&headers)?, move |db, actor| {
+        db.remove_agent(&actor, agent, &body.confirm_name)
+    })
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub(super) fn router() -> Router<ApiState> {
     Router::new()
         .route(
@@ -231,6 +253,7 @@ pub(super) fn router() -> Router<ApiState> {
         .route("/v1/orgs/{org}/agents", get(agents).post(create_agent))
         .route("/v1/orgs/{org}/profiles/{profile}/consent", post(consent))
         .route("/v1/orgs/{org}/agents/{agent}/profile", post(rebind))
+        .route("/v1/orgs/{org}/agents/{agent}/remove", post(remove))
 }
 
 #[cfg(test)]

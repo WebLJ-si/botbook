@@ -95,6 +95,12 @@ Each agent has a history file (agent panel, **Prenesi zgodovino**), rendered fro
 
 While a task runs, the chat shows the steps, tools, thinking and the answer as it is written (Claude Code and local models; Codex answers in one piece). It costs no extra tokens. Only the person who may read the task, and administrators, see this content.
 
+## Setup builder and removing agents
+
+Choose **Zgradi setup** in a chat and describe what you want. The agent answers with a plan: departments, agents (profile, model, effort, backups, department, skills, vaults, first message), new skills and vaults, and removals. Nothing changes until an owner or administrator clicks **Izvedi načrt** and confirms; the browser then applies it step by step with that person's rights and reports each step. More than three removals require typing IZBRIŠI. A plan which failed halfway is not run again; ask for a new one.
+
+Removing an agent (agent panel) needs its name typed. Past tasks stay, waiting ones fail, the default agent `lead` and agents with running work cannot be removed.
+
 ## What an agent treats as a request
 
 A task typed by a signed-in person (chat or new task) reaches the model as that person's request. Session history and the organization charter go with it as background. Input from every other path (mail, webhooks, chat channels, schedules, other agents) stays marked as untrusted data. The server records the origin when the task is created; text inside a message cannot change it.

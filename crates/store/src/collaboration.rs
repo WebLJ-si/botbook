@@ -80,7 +80,7 @@ fn directory(
         )
         .map_err(storage)?;
     let query = if has_delegation_table {
-        "SELECT a.id,a.name,COALESCE(d.description,''),COALESCE(d.revision,0) FROM agents a LEFT JOIN agent_descriptions d ON d.agent_id=a.id WHERE NOT EXISTS(SELECT 1 FROM lead_delegation_children c WHERE c.child_agent_id=a.id AND c.active=0) ORDER BY CASE WHEN a.id=?1 THEN 0 ELSE 1 END,a.id LIMIT 33"
+        "SELECT a.id,a.name,COALESCE(d.description,''),COALESCE(d.revision,0) FROM agents a LEFT JOIN agent_descriptions d ON d.agent_id=a.id WHERE NOT EXISTS(SELECT 1 FROM lead_delegation_children c WHERE c.child_agent_id=a.id AND c.active=0) AND a.id NOT IN (SELECT agent_id FROM removed_agents) ORDER BY CASE WHEN a.id=?1 THEN 0 ELSE 1 END,a.id LIMIT 33"
     } else {
         "SELECT a.id,a.name,COALESCE(d.description,''),COALESCE(d.revision,0) FROM agents a LEFT JOIN agent_descriptions d ON d.agent_id=a.id ORDER BY CASE WHEN a.id=?1 THEN 0 ELSE 1 END,a.id LIMIT 33"
     };

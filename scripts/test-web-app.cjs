@@ -27,7 +27,7 @@ function fixture() {
   };
   vm.createContext(context);
   vm.runInContext(source.slice(0, source.indexOf('  // Restore persisted session')) + `
-    globalThis.test = { state, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, reusableSession, chatModeHtml, sessionTitle, liveActivityHtml, typingStep, accessRulesFrom, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, renderProviderQuotaPills,
+    globalThis.test = { state, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, reusableSession, chatModeHtml, sessionTitle, liveActivityHtml, typingStep, parsePlan, planCardHtml, buildMessage, withoutBrief, planModalHtml, applyPlan, accessRulesFrom, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, renderProviderQuotaPills,
       replaceRefresh(fn) { refreshFromApi = fn; },
       replaceRender(fn) { render = fn; }, viewSecurity };
   })();`, context);
@@ -131,6 +131,34 @@ function fixture() {
       assert.ok(Math.abs(one.y - other.y) >= 28 || Math.abs(one.x - other.x) >= (one.room.name.length + other.room.name.length) * 4 + 72, 'rooms with the same members do not cover each other');
     }
   }
+
+  const build = fixture();
+  Object.assign(build.state, { actor: { role: 'owner' }, profiles: [{ id: 'p', name: 'Claude', kind: 'claude_cli' }], agents: [{ id: 'a', name: 'Pisec' }], departments: [], catalogItems: [], vaultsState: { vaults: [] } });
+  const plan = (body) => '```botbook-plan\n' + JSON.stringify(body) + '\n```';
+  const good = build.context.test.parsePlan(plan({ departments: [{ name: 'Prodaja' }], agents: [{ name: 'Raziskovalec', profile: 'claude', department: 'prodaja', effort: 'ultra' }] }));
+  assert.equal(good.agents[0].effort, 'medium');
+  assert.equal(build.context.test.parsePlan('brez načrta'), null);
+  assert.match(build.context.test.parsePlan(plan({ agents: [{ name: 'X', profile: 'Tuji' }] })).errors.join(), /profile "Tuji"/);
+  assert.ok(build.context.test.parsePlan(plan({ agents: [{ name: 'Pisec', profile: 'Claude' }] })).errors, 'an existing agent is never overwritten');
+  assert.ok(build.context.test.parsePlan(plan({ delete_agents: ['Nihče'] })).errors);
+  const asked = build.context.test.buildMessage('naredi ekipo');
+  assert.equal(build.context.test.withoutBrief(asked), 'naredi ekipo');
+  const answer = { role: 'assistant', taskId: 't', text: plan({ delete_agents: ['Pisec'] }) };
+  build.state.chatMessages = [{ role: 'user', taskId: 't', text: 'navadno sporočilo' }, answer];
+  assert.equal(build.context.test.planCardHtml(answer), '', 'only a builder request offers a plan');
+  build.state.chatMessages[0].text = asked;
+  assert.match(build.context.test.planCardHtml(answer), /Odstrani agenta[\s\S]*data-plan-apply="t"/);
+  build.state.actor = { role: 'member' };
+  assert.doesNotMatch(build.context.test.planCardHtml(answer), /data-plan-apply/);
+  const few = { delete_agents: ['a', 'b', 'c'], delete_departments: [], departments: [], new_skills: [], new_vaults: [], agents: [] };
+  assert.doesNotMatch(build.context.test.planModalHtml('t', few), /name="word"/);
+  assert.match(build.context.test.planModalHtml('t', { ...few, delete_departments: ['d'] }), /name="word"[^>]*pattern="IZBRIŠI"/);
+  build.requests.length = 0;
+  build.context.fetch = async (url, options) => { build.requests.push({ url, method: options.method, body: options.body }); const data = url.endsWith('/agents') ? { id: 'new' } : url.endsWith('/route') ? { revision: 0 } : url.endsWith('/departments') ? [{ id: 'd', name: 'Prodaja', members: [], revision: 2 }] : {}; return { ok: true, headers: { get() { return null; } }, text: async () => JSON.stringify(data) }; };
+  const steps = [];
+  await build.context.test.applyPlan(good, (label, ok) => steps.push(ok));
+  assert.deepEqual([...steps], [true, true]);
+  assert.deepEqual(build.requests.filter((r) => r.method !== 'GET' && r.method).map((r) => r.url.replace(/^\/v1\/orgs\/[^/]+/, '')), ['/departments', '/agents', '/agents/new/effort', '/departments/d/members']);
 
   const live = fixture();
   live.state.noAnim = true;

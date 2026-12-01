@@ -63,7 +63,7 @@
       worldTitle: "Agenti & Svet",
       worldSub: "Organiziraj agente, oddelke, vloge, modele in dodeljena namizja na enem mestu.",
       newAgent: "Nov agent",
-      loginStarting: "Zaganjam prijavno okolje", loginReady: "Povezava je pripravljena, čakam na prijavo", loginChecking: "Preverjam prijavo pri ponudniku", loginSlow: "traja dlje kot običajno", copyLink: "Kopiraj povezavo", copied: "Kopirano v odložišče", copyFailed: "Kopiranje ni uspelo", worldResetLayout: "Ponastavi razpored", worldDragHint: "Kartice povleci, kamor želiš. Razpored se shrani v tem brskalniku.", backupTitle: "Rezervni modeli", backupHelp: "Rezerva prevzame nalogo samo, če profil pred njo ni dosegljiv: ni prijavljen, strežnik ne odgovarja ali je kvota porabljena. Rezerve uporabljajo privzeti model svojega profila.", backupPrimary: "Glavni", backupNone: "Brez rezerve: če glavni profil ne dela, naloga ne uspe.", backupUp: "Premakni gor", backupUpShort: "Gor", backupDownShort: "Dol", backupDown: "Premakni dol", backupRemove: "Odstrani", backupPaid: "Dovoli rezerve s plačljivim API ključem", backupSaved: "Rezervni modeli so shranjeni", backupNeedsProfile: "Za rezervo potrebuješ še en AI profil.", agentWorking: "dela…", localSpeed: "Hitrost lokalnih modelov", speedLast: "Zadnji odgovor", speedAvg: "Povprečje", lastDuration: "Trajanje zadnjega", tokensInOut: "Žetoni vhod / izhod", runsCount: "Izvedbe", noRuns: "Še ni izmerjenih izvedb.", speedNote: "Hitrost je izhodni žetoni na sekundo celotne izvedbe, skupaj z nalaganjem modela.", vaultSection: "Obsidian vaulti", vaultAdd: "Dodaj Obsidian vault", vaultNone: "še ni dodanega", vaultRead: "samo branje", vaultWrite: "branje in pisanje", vaultWho: "Kdo ima dostop", vaultNobody: "Nihče še nima dostopa.", vaultEdit: "Uredi dostope", vaultOpen: "Odpri vaulte in skille", vaultLine: "Dostop do vaulta", vaultWithAccess: "z dostopom", autoBackupNote: "Vsak teden se samodejno naredi kopija; hrani se zadnjih 8. Ročne kopije ostanejo.", autoBackupNext: "Naslednja samodejna", autoBackupTag: "samodejna", manualBackupTag: "ročna", accessTitle: "Računi in omejitve", accessEdit: "Uredi omejitve", accessHelp: "Brez nastavitev ni omejitev. Ko je meja dosežena, nalogo prevzame naslednji rezervni račun; če ga ni, počaka.", accessAllowed: "Sme uporabljati ta račun", accessWeekly: "Žetonov na teden", accessPercent: "Meja računa v %", accessNoLimit: "brez omejitve", accessPercentNote: "Odstotek javi ponudnik za cel račun; Botbook ga bere vsakih 10 minut.", accessNoPercent: "Ta račun odstotkov ne javi.", accessSaved: "Omejitve so shranjene", accessNone: "Za tega agenta ni omejitev.", accessOverview: "Omejitve po agentih in računih", accessOverviewHelp: "Poraba zadnjih 7 dni glede na nastavljene meje. Štejejo le žetoni, ki jih javi ponudnik.", accessEmpty: "Ni nastavljenih omejitev. Nastaviš jih v Svetu: klikni agenta in Uredi omejitve.", accessOpen: "v uporabi", accessNotAllowed: "ni dovoljen", accessTokenLimit: "meja žetonov dosežena", accessAccountPercent: "račun je nad mejo", accessPercentUnknown: "odstotek ni znan, račun miruje", accessTokens: "žetonov", accessAccount: "Račun", accessUsed: "porabljeno", userRights: "Pravice", userAllAgents: "Sme uporabljati vse agente", userSomeAgents: "Dovoljeni agenti", userWeekly: "Žetonov na teden za njegove naloge", userSaved: "Pravice so shranjene", userUnrestricted: "Lastnik in skrbniki nimajo omejitev.", userAll: "vsi agenti", userCount: "Dovoljeni agenti", errorAccess: "Pravila ne dovolijo te naloge (agent ali račun ni dovoljen).", newTaskMode: "Nova naloga", continueMode: "Nadaljuj pogovor", newTaskHint: "Naslednje sporočilo začne novo sejo brez prejšnjega konteksta.", continueHint: "Agent dobi tudi dosedanji pogovor te seje.", sessionPick: "Seja", historyDownload: "Prenesi zgodovino (.md)", historyFailed: "Zgodovine ni bilo mogoče prenesti.", liveThinking: "Razmišljanje", liveSteps: "Potek dela", liveAnswer: "Odgovor nastaja", showProcess: "Prikaži potek dela in razmišljanje", liveChars: "znakov", desktopRepair: "Obnovi povezavo", desktopRepairing: "Obnavljam...", desktopRepaired: "Povezava je obnovljena", desktopNoAddress: "Namizje teče, a nima omrežnega naslova.", desktopNoCapacity: "Strežnik nima dovolj prostega procesorja ali pomnilnika za to namizje. Ustavi ali izbriši drugo namizje, ali pa izberi manj jeder.",
+      loginStarting: "Zaganjam prijavno okolje", loginReady: "Povezava je pripravljena, čakam na prijavo", loginChecking: "Preverjam prijavo pri ponudniku", loginSlow: "traja dlje kot običajno", copyLink: "Kopiraj povezavo", copied: "Kopirano v odložišče", copyFailed: "Kopiranje ni uspelo", worldResetLayout: "Ponastavi razpored", worldDragHint: "Kartice povleci, kamor želiš. Razpored se shrani v tem brskalniku.", backupTitle: "Rezervni modeli", backupHelp: "Rezerva prevzame nalogo samo, če profil pred njo ni dosegljiv: ni prijavljen, strežnik ne odgovarja ali je kvota porabljena. Rezerve uporabljajo privzeti model svojega profila.", backupPrimary: "Glavni", backupNone: "Brez rezerve: če glavni profil ne dela, naloga ne uspe.", backupUp: "Premakni gor", backupUpShort: "Gor", backupDownShort: "Dol", backupDown: "Premakni dol", backupRemove: "Odstrani", backupPaid: "Dovoli rezerve s plačljivim API ključem", backupSaved: "Rezervni modeli so shranjeni", backupNeedsProfile: "Za rezervo potrebuješ še en AI profil.", agentWorking: "dela…", localSpeed: "Hitrost lokalnih modelov", speedLast: "Zadnji odgovor", speedAvg: "Povprečje", lastDuration: "Trajanje zadnjega", tokensInOut: "Žetoni vhod / izhod", runsCount: "Izvedbe", noRuns: "Še ni izmerjenih izvedb.", speedNote: "Hitrost je izhodni žetoni na sekundo celotne izvedbe, skupaj z nalaganjem modela.", vaultSection: "Obsidian vaulti", vaultAdd: "Dodaj Obsidian vault", vaultNone: "še ni dodanega", vaultRead: "samo branje", vaultWrite: "branje in pisanje", vaultWho: "Kdo ima dostop", vaultNobody: "Nihče še nima dostopa.", vaultEdit: "Uredi dostope", vaultOpen: "Odpri vaulte in skille", vaultLine: "Dostop do vaulta", vaultWithAccess: "z dostopom", autoBackupNote: "Vsak teden se samodejno naredi kopija; hrani se zadnjih 8. Ročne kopije ostanejo.", autoBackupNext: "Naslednja samodejna", autoBackupTag: "samodejna", manualBackupTag: "ročna", accessTitle: "Računi in omejitve", accessEdit: "Uredi omejitve", accessHelp: "Brez nastavitev ni omejitev. Ko je meja dosežena, nalogo prevzame naslednji rezervni račun; če ga ni, počaka.", accessAllowed: "Sme uporabljati ta račun", accessWeekly: "Žetonov na teden", accessPercent: "Meja računa v %", accessNoLimit: "brez omejitve", accessPercentNote: "Odstotek javi ponudnik za cel račun; Botbook ga bere vsakih 10 minut.", accessNoPercent: "Ta račun odstotkov ne javi.", accessSaved: "Omejitve so shranjene", accessNone: "Za tega agenta ni omejitev.", accessOverview: "Omejitve po agentih in računih", accessOverviewHelp: "Poraba zadnjih 7 dni glede na nastavljene meje. Štejejo le žetoni, ki jih javi ponudnik.", accessEmpty: "Ni nastavljenih omejitev. Nastaviš jih v Svetu: klikni agenta in Uredi omejitve.", accessOpen: "v uporabi", accessNotAllowed: "ni dovoljen", accessTokenLimit: "meja žetonov dosežena", accessAccountPercent: "račun je nad mejo", accessPercentUnknown: "odstotek ni znan, račun miruje", accessTokens: "žetonov", accessAccount: "Račun", accessUsed: "porabljeno", userRights: "Pravice", userAllAgents: "Sme uporabljati vse agente", userSomeAgents: "Dovoljeni agenti", userWeekly: "Žetonov na teden za njegove naloge", userSaved: "Pravice so shranjene", userUnrestricted: "Lastnik in skrbniki nimajo omejitev.", userAll: "vsi agenti", userCount: "Dovoljeni agenti", errorAccess: "Pravila ne dovolijo te naloge (agent ali račun ni dovoljen).", newTaskMode: "Nova naloga", continueMode: "Nadaljuj pogovor", newTaskHint: "Naslednje sporočilo začne novo sejo brez prejšnjega konteksta.", continueHint: "Agent dobi tudi dosedanji pogovor te seje.", sessionPick: "Seja", historyDownload: "Prenesi zgodovino (.md)", historyFailed: "Zgodovine ni bilo mogoče prenesti.", liveThinking: "Razmišljanje", liveSteps: "Potek dela", liveAnswer: "Odgovor nastaja", showProcess: "Prikaži potek dela in razmišljanje", liveChars: "znakov", buildMode: "Zgradi setup", buildHint: "Agent pripravi načrt (agenti, oddelki, modeli, skilli, vaulti). Nič se ne spremeni, dokler ne klikneš Izvedi.", buildChip: "Gradnja setupa", planTitle: "Načrt sprememb", planApply: "Izvedi načrt", planApplied: "Načrt je izveden", planAdminOnly: "Načrt lahko izvede samo skrbnik.", planInvalid: "Načrta ni mogoče uporabiti:", planEmpty: "Načrt ne vsebuje sprememb.", planDeletes: "Trajne odstranitve", planTypeWord: "Za več kot tri odstranitve vpiši", planWord: "IZBRIŠI", planConfirm: "Potrdi in izvedi", planRunning: "Izvajam…", planDone: "narejeno", planFailed: "ni uspelo", planNewAgent: "Nov agent", planNewDept: "Nov oddelek", planNewSkill: "Nov skill", planNewVault: "Nov vault", planRemoveAgent: "Odstrani agenta", planRemoveDept: "Odstrani oddelek", planBackups: "rezerve", planFirst: "prvo sporočilo", removeAgent: "Odstrani agenta", removeAgentHelp: "Agent ne more več delati in izgine iz seznamov; pretekle naloge ostanejo. Za potrditev vpiši njegovo ime.", removeAgentDone: "Agent je odstranjen", desktopRepair: "Obnovi povezavo", desktopRepairing: "Obnavljam...", desktopRepaired: "Povezava je obnovljena", desktopNoAddress: "Namizje teče, a nima omrežnega naslova.", desktopNoCapacity: "Strežnik nima dovolj prostega procesorja ali pomnilnika za to namizje. Ustavi ali izbriši drugo namizje, ali pa izberi manj jeder.",
       waitingQuestion: "Čaka odgovor človeka",
       waitingBus: "Čaka drugega agenta",
       roomQuestionsTitle: "Vprašanja v sobi",
@@ -161,7 +161,7 @@
       worldTitle: "World & agents",
       worldSub: "Active agents, profile bindings, routes, and schedules. Tap any agent to manage.",
       newAgent: "New agent",
-      loginStarting: "Starting the sign-in environment", loginReady: "The link is ready, waiting for your sign-in", loginChecking: "Checking the sign-in with the provider", loginSlow: "taking longer than usual", copyLink: "Copy link", copied: "Copied to the clipboard", copyFailed: "Copying failed", worldResetLayout: "Reset arrangement", worldDragHint: "Drag cards anywhere. The arrangement is saved in this browser.", backupTitle: "Backup models", backupHelp: "A backup takes over only when the profile before it cannot be reached: signed out, server not answering, or quota used up. Backups use the default model of their own profile.", backupPrimary: "Primary", backupNone: "No backup: if the primary profile fails, the task fails.", backupUp: "Move up", backupUpShort: "Up", backupDownShort: "Down", backupDown: "Move down", backupRemove: "Remove", backupPaid: "Allow backups with a paid API key", backupSaved: "Backup models saved", backupNeedsProfile: "A backup needs another AI profile.", agentWorking: "is working…", localSpeed: "Local model speed", speedLast: "Last answer", speedAvg: "Average", lastDuration: "Last duration", tokensInOut: "Tokens in / out", runsCount: "Runs", noRuns: "No measured runs yet.", speedNote: "Speed is output tokens per second of the whole run, including model loading.", vaultSection: "Obsidian vaults", vaultAdd: "Add an Obsidian vault", vaultNone: "none added yet", vaultRead: "read only", vaultWrite: "read and write", vaultWho: "Who has access", vaultNobody: "Nobody has access yet.", vaultEdit: "Edit access", vaultOpen: "Open vaults and skills", vaultLine: "Vault access", vaultWithAccess: "with access", autoBackupNote: "A backup is made automatically every week and the last 8 are kept. Manual backups stay.", autoBackupNext: "Next automatic one", autoBackupTag: "automatic", manualBackupTag: "manual", accessTitle: "Accounts and limits", accessEdit: "Edit limits", accessHelp: "Nothing is limited until you set it. At a limit the next backup account takes the task; without one it waits.", accessAllowed: "May use this account", accessWeekly: "Tokens per week", accessPercent: "Account limit in %", accessNoLimit: "no limit", accessPercentNote: "The provider reports the percent for the whole account; Botbook reads it every 10 minutes.", accessNoPercent: "This account reports no percent.", accessSaved: "Limits saved", accessNone: "This agent has no limits.", accessOverview: "Limits per agent and account", accessOverviewHelp: "Use over the last 7 days against the configured limits. Only provider-reported tokens count.", accessEmpty: "No limits are set. Set them in the world view: pick an agent and Edit limits.", accessOpen: "in use", accessNotAllowed: "not allowed", accessTokenLimit: "token limit reached", accessAccountPercent: "account above its limit", accessPercentUnknown: "percent unknown, account paused", accessTokens: "tokens", accessAccount: "Account", accessUsed: "used", userRights: "Rights", userAllAgents: "May use every agent", userSomeAgents: "Allowed agents", userWeekly: "Tokens per week for their tasks", userSaved: "Rights saved", userUnrestricted: "The owner and administrators are never limited.", userAll: "every agent", userCount: "Agents allowed", errorAccess: "The rules do not allow this task (agent or account not allowed).", newTaskMode: "New task", continueMode: "Continue conversation", newTaskHint: "The next message starts a new session without earlier context.", continueHint: "The agent also receives this session's conversation.", sessionPick: "Session", historyDownload: "Download history (.md)", historyFailed: "The history could not be downloaded.", liveThinking: "Thinking", liveSteps: "Work so far", liveAnswer: "Answer in progress", showProcess: "Show the work and thinking", liveChars: "characters", desktopRepair: "Restore connection", desktopRepairing: "Restoring...", desktopRepaired: "The connection is restored", desktopNoAddress: "The desktop is running but has no network address.", desktopNoCapacity: "The server has no free CPU or memory for this desktop. Stop or delete another desktop, or choose fewer cores.",
+      loginStarting: "Starting the sign-in environment", loginReady: "The link is ready, waiting for your sign-in", loginChecking: "Checking the sign-in with the provider", loginSlow: "taking longer than usual", copyLink: "Copy link", copied: "Copied to the clipboard", copyFailed: "Copying failed", worldResetLayout: "Reset arrangement", worldDragHint: "Drag cards anywhere. The arrangement is saved in this browser.", backupTitle: "Backup models", backupHelp: "A backup takes over only when the profile before it cannot be reached: signed out, server not answering, or quota used up. Backups use the default model of their own profile.", backupPrimary: "Primary", backupNone: "No backup: if the primary profile fails, the task fails.", backupUp: "Move up", backupUpShort: "Up", backupDownShort: "Down", backupDown: "Move down", backupRemove: "Remove", backupPaid: "Allow backups with a paid API key", backupSaved: "Backup models saved", backupNeedsProfile: "A backup needs another AI profile.", agentWorking: "is working…", localSpeed: "Local model speed", speedLast: "Last answer", speedAvg: "Average", lastDuration: "Last duration", tokensInOut: "Tokens in / out", runsCount: "Runs", noRuns: "No measured runs yet.", speedNote: "Speed is output tokens per second of the whole run, including model loading.", vaultSection: "Obsidian vaults", vaultAdd: "Add an Obsidian vault", vaultNone: "none added yet", vaultRead: "read only", vaultWrite: "read and write", vaultWho: "Who has access", vaultNobody: "Nobody has access yet.", vaultEdit: "Edit access", vaultOpen: "Open vaults and skills", vaultLine: "Vault access", vaultWithAccess: "with access", autoBackupNote: "A backup is made automatically every week and the last 8 are kept. Manual backups stay.", autoBackupNext: "Next automatic one", autoBackupTag: "automatic", manualBackupTag: "manual", accessTitle: "Accounts and limits", accessEdit: "Edit limits", accessHelp: "Nothing is limited until you set it. At a limit the next backup account takes the task; without one it waits.", accessAllowed: "May use this account", accessWeekly: "Tokens per week", accessPercent: "Account limit in %", accessNoLimit: "no limit", accessPercentNote: "The provider reports the percent for the whole account; Botbook reads it every 10 minutes.", accessNoPercent: "This account reports no percent.", accessSaved: "Limits saved", accessNone: "This agent has no limits.", accessOverview: "Limits per agent and account", accessOverviewHelp: "Use over the last 7 days against the configured limits. Only provider-reported tokens count.", accessEmpty: "No limits are set. Set them in the world view: pick an agent and Edit limits.", accessOpen: "in use", accessNotAllowed: "not allowed", accessTokenLimit: "token limit reached", accessAccountPercent: "account above its limit", accessPercentUnknown: "percent unknown, account paused", accessTokens: "tokens", accessAccount: "Account", accessUsed: "used", userRights: "Rights", userAllAgents: "May use every agent", userSomeAgents: "Allowed agents", userWeekly: "Tokens per week for their tasks", userSaved: "Rights saved", userUnrestricted: "The owner and administrators are never limited.", userAll: "every agent", userCount: "Agents allowed", errorAccess: "The rules do not allow this task (agent or account not allowed).", newTaskMode: "New task", continueMode: "Continue conversation", newTaskHint: "The next message starts a new session without earlier context.", continueHint: "The agent also receives this session's conversation.", sessionPick: "Session", historyDownload: "Download history (.md)", historyFailed: "The history could not be downloaded.", liveThinking: "Thinking", liveSteps: "Work so far", liveAnswer: "Answer in progress", showProcess: "Show the work and thinking", liveChars: "characters", buildMode: "Build setup", buildHint: "The agent prepares a plan (agents, departments, models, skills, vaults). Nothing changes until you click Apply.", buildChip: "Setup builder", planTitle: "Planned changes", planApply: "Apply plan", planApplied: "The plan is applied", planAdminOnly: "Only an administrator can apply a plan.", planInvalid: "The plan cannot be used:", planEmpty: "The plan changes nothing.", planDeletes: "Permanent removals", planTypeWord: "For more than three removals type", planWord: "DELETE", planConfirm: "Confirm and apply", planRunning: "Applying…", planDone: "done", planFailed: "failed", planNewAgent: "New agent", planNewDept: "New department", planNewSkill: "New skill", planNewVault: "New vault", planRemoveAgent: "Remove agent", planRemoveDept: "Remove department", planBackups: "backups", planFirst: "first message", removeAgent: "Remove agent", removeAgentHelp: "The agent can no longer work and leaves the lists; past tasks stay. Type its name to confirm.", removeAgentDone: "Agent removed", desktopRepair: "Restore connection", desktopRepairing: "Restoring...", desktopRepaired: "The connection is restored", desktopNoAddress: "The desktop is running but has no network address.", desktopNoCapacity: "The server has no free CPU or memory for this desktop. Stop or delete another desktop, or choose fewer cores.",
       waitingQuestion: "Awaiting human answer",
       waitingBus: "Waiting for another agent",
       roomQuestionsTitle: "Room questions",
@@ -458,7 +458,8 @@
       return `
         <div class="msg-user rise">
           <div class="bubble">
-            <div>${renderMarkdown(m.text)}</div>
+            ${String(m.text).includes(BUILD_MARK) ? `<span class="chip t-info">${esc(tr("buildChip"))}</span>` : ""}
+            <div>${renderMarkdown(withoutBrief(m.text))}</div>
             <div class="msg-meta">
               <span>${esc(timeStr)}</span>
               <span class="read-mark ${answered ? "read" : ""}" title="${answered ? "Agent je odgovoril" : m.failed ? "Opravilo ni uspelo" : "Poslano agentu"}">${answered ? "✓✓ Odgovorjeno" : m.failed ? "✕ Ni uspelo" : "✓ Poslano"}</span>
@@ -788,7 +789,8 @@ try {
     const choice = (value, label, on) => `<button class="mode-btn" type="button" data-chat-mode="${value}" aria-pressed="${on}" ${value === "continue" && !open ? "disabled" : ""}>${esc(label)}</button>`;
     return `<div class="chat-mode" role="group" aria-label="${esc(tr("sessionPick"))}">
       ${choice("new", tr("newTaskMode"), !going)}${choice("continue", tr("continueMode"), going)}
-      <span class="muted small">${esc(tr(going ? "continueHint" : "newTaskHint"))}</span>
+      <button class="mode-btn" type="button" data-build-mode aria-pressed="${Boolean(state.buildMode)}">${esc(tr("buildMode"))}</button>
+      <span class="muted small">${esc(tr(state.buildMode ? "buildHint" : going ? "continueHint" : "newTaskHint"))}</span>
     </div>`;
   }
 
@@ -911,6 +913,7 @@ try {
         time: msgs[i].role === "user" && task ? task.updated : "",
         failed: Boolean(task && task.state === "failed")
       }, fallbackName, hasReplyAfter);
+      if (msgs[i].role !== "user") html += planCardHtml(msgs[i]);
       if (i === lastAssistantIdx && act && act.state === "done" && act.task_id === msgs[i].taskId) {
         // An inline <think> block is already shown inside the answer.
         const hasThinking = Boolean(act.thinking && String(act.thinking).trim() && !msgs[i].text.includes("<think>"));
@@ -2520,6 +2523,7 @@ try {
             <button class="btn sm" data-agent-backups="${esc(ag.id)}" type="button">${svgIcon("link", 14)} ${esc(tr("backupTitle"))}</button>
             <button class="btn sm" data-agent-history="${esc(ag.id)}" type="button">${svgIcon("book", 14)} ${esc(tr("historyDownload"))}</button>
             ${agentAccessHtml(ag.id)}
+            ${ag.name === "lead" ? "" : `<button class="btn sm" data-agent-remove="${esc(ag.id)}" type="button" style="color:var(--bad-ink)">${esc(tr("removeAgent"))}</button>`}
           ` : ""}
           ${((state.vaultsState.vaults || []).length || (state.catalogItems || []).length) ? `
             <form id="agent-resources-form" data-agent-id="${esc(ag.id)}" style="display:flex;flex-direction:column;gap:8px;padding-top:8px;border-top:1px solid var(--border-soft)">
@@ -4053,6 +4057,189 @@ try {
     } catch (_) { showToast(tr("historyFailed"), "bad"); }
   }
 
+  // SETUP BUILDER: a model proposes a plan, a person applies it with their own rights.
+  const BUILD_MARK = "[[botbook-builder]]";
+  const PLAN_LIMITS = { agents: 20, departments: 10, new_skills: 10, new_vaults: 5, delete_agents: 20, delete_departments: 10 };
+  const named = (list, name) => (list || []).find((item) => String(item.name).toLowerCase() === String(name).toLowerCase());
+  const clip = (value, length) => String(value == null ? "" : value).slice(0, length).trim();
+
+  function setupInventory() {
+    return {
+      profiles: state.profiles.map((p) => ({ name: p.name, kind: p.kind })),
+      departments: state.departments.map((d) => d.name),
+      agents: state.agents.map((a) => a.name),
+      skills: (state.catalogItems || []).map((s) => s.name),
+      vaults: ((state.vaultsState && state.vaultsState.vaults) || []).map((v) => v.name)
+    };
+  }
+  function buildMessage(text) {
+    return `${text}\n\n${BUILD_MARK}
+The person wants you to design this setup. Explain your plan briefly, say plainly if the request is a bad idea, then give exactly one fenced code block tagged botbook-plan containing JSON:
+{"departments":[{"name":"","description":""}],"agents":[{"name":"","role":"","profile":"","model":"","effort":"low|medium|high|max","department":"","backups":[""],"skills":[""],"vaults":[""],"first_message":""}],"new_skills":[{"name":"","description":"","content":""}],"new_vaults":[{"name":"","description":"","access":"read_only|read_write"}],"delete_agents":[""],"delete_departments":[""]}
+Leave out what is not needed. Use only profile names from the inventory. Names of departments, skills and vaults must exist or be created in the same plan. Delete only when the person asked for it. Nothing happens until the person approves.
+Inventory: ${JSON.stringify(setupInventory())}`;
+  }
+  const withoutBrief = (text) => String(text || "").split(BUILD_MARK)[0].trim();
+
+  // Returns the normalised plan, or the reasons it cannot be used.
+  function parsePlan(text) {
+    const block = String(text || "").match(/```botbook-plan\s*([\s\S]*?)```/);
+    if (!block) return null;
+    let raw;
+    try { raw = JSON.parse(block[1]); } catch (_) { return { errors: ["JSON"] }; }
+    const errors = [];
+    const list = (key) => {
+      const value = raw && raw[key];
+      if (value == null) return [];
+      if (!Array.isArray(value) || value.length > PLAN_LIMITS[key]) { errors.push(key); return []; }
+      return value;
+    };
+    const names = (value) => (Array.isArray(value) ? value.slice(0, 10).map((v) => clip(v, 80)).filter(Boolean) : []);
+    const plan = {
+      departments: list("departments").map((d) => ({ name: clip(d.name, 80), description: clip(d.description, 500) })),
+      new_skills: list("new_skills").map((s) => ({ name: clip(s.name, 80), description: clip(s.description, 300), content: clip(s.content, 20000) })),
+      new_vaults: list("new_vaults").map((v) => ({ name: clip(v.name, 80), description: clip(v.description, 300), access: v.access === "read_write" ? "read_write" : "read_only" })),
+      agents: list("agents").map((a) => ({
+        name: clip(a.name, 80), role: clip(a.role, 2000), profile: clip(a.profile, 80), model: clip(a.model, 120),
+        effort: ["low", "medium", "high", "max"].includes(a.effort) ? a.effort : "medium",
+        department: clip(a.department, 80), backups: names(a.backups), skills: names(a.skills), vaults: names(a.vaults),
+        first_message: clip(a.first_message, 4000)
+      })),
+      delete_agents: list("delete_agents").map((n) => clip(n, 80)).filter(Boolean),
+      delete_departments: list("delete_departments").map((n) => clip(n, 80)).filter(Boolean)
+    };
+    const have = setupInventory();
+    const known = (existing, added, name) => [...existing, ...added.map((x) => x.name)].some((n) => String(n).toLowerCase() === name.toLowerCase());
+    for (const item of [...plan.departments, ...plan.new_skills, ...plan.new_vaults, ...plan.agents]) if (!item.name) errors.push("name");
+    for (const a of plan.agents) {
+      if (known(have.agents, [], a.name)) errors.push(`${a.name}: ${tr("planNewAgent")}?`);
+      for (const p of [a.profile, ...a.backups]) if (!named(state.profiles, p)) errors.push(`${a.name}: profile "${p}"`);
+      if (a.model && !/^[A-Za-z0-9_.:\/-]+$/.test(a.model)) errors.push(`${a.name}: model`);
+      if (a.department && !known(have.departments, plan.departments, a.department)) errors.push(`${a.name}: ${a.department}`);
+      for (const s of a.skills) if (!known(have.skills, plan.new_skills, s)) errors.push(`${a.name}: ${s}`);
+      for (const v of a.vaults) if (!known(have.vaults, plan.new_vaults, v)) errors.push(`${a.name}: ${v}`);
+    }
+    for (const n of plan.delete_agents) if (!named(state.agents, n)) errors.push(`${tr("planRemoveAgent")}: ${n}?`);
+    for (const n of plan.delete_departments) if (!named(state.departments, n)) errors.push(`${tr("planRemoveDept")}: ${n}?`);
+    return errors.length ? { errors: [...new Set(errors)].slice(0, 12) } : plan;
+  }
+  const removals = (plan) => plan.delete_agents.length + plan.delete_departments.length;
+  const planSize = (plan) => plan.departments.length + plan.new_skills.length + plan.new_vaults.length + plan.agents.length + removals(plan);
+
+  function planLines(plan) {
+    const line = (kind, name, detail = "") => `<li><b>${esc(tr(kind))}:</b> ${esc(name)}${detail ? `<span class="muted small"> · ${esc(detail)}</span>` : ""}</li>`;
+    return [
+      ...plan.departments.map((d) => line("planNewDept", d.name, d.description)),
+      ...plan.new_vaults.map((v) => line("planNewVault", v.name, v.access)),
+      ...plan.new_skills.map((s) => line("planNewSkill", s.name, s.description)),
+      ...plan.agents.map((a) => line("planNewAgent", a.name, [a.profile, a.model, a.effort, a.department, a.backups.length ? `${tr("planBackups")}: ${a.backups.join(" → ")}` : "", a.skills.join(", "), a.vaults.join(", "), a.first_message ? `${tr("planFirst")}: ${a.first_message.slice(0, 160)}` : ""].filter(Boolean).join(" · "))),
+      ...plan.delete_agents.map((n) => line("planRemoveAgent", n)),
+      ...plan.delete_departments.map((n) => line("planRemoveDept", n))
+    ].join("");
+  }
+
+  const appliedKey = () => `botbook.appliedPlans.${state.orgId || "local"}`;
+  const appliedPlans = () => { try { return JSON.parse(localStorage.getItem(appliedKey()) || "[]"); } catch (_) { return []; } };
+  // Only an answer to a builder request becomes an actionable card.
+  function planCardHtml(message) {
+    const asked = (state.chatMessages || []).some((m) => m.role === "user" && m.taskId === message.taskId && String(m.text).includes(BUILD_MARK));
+    if (!asked) return "";
+    const plan = parsePlan(message.text);
+    if (!plan) return "";
+    if (plan.errors) return `<div class="plan-card" role="alert"><b>${esc(tr("planInvalid"))}</b><span class="small">${esc(plan.errors.join("; "))}</span></div>`;
+    if (!planSize(plan)) return `<div class="plan-card"><span class="muted small">${esc(tr("planEmpty"))}</span></div>`;
+    const done = appliedPlans().includes(message.taskId);
+    const admin = Boolean(state.actor && (state.actor.role === "owner" || state.actor.role === "admin"));
+    return `<div class="plan-card"><span class="eyebrow">${esc(tr("planTitle"))}</span><ul>${planLines(plan)}</ul>
+      ${done ? `<span class="chip t-ok">${esc(tr("planApplied"))}</span>` : admin ? `<button class="btn primary sm" data-plan-apply="${esc(message.taskId)}" type="button">${esc(tr("planApply"))}</button>` : `<span class="muted small">${esc(tr("planAdminOnly"))}</span>`}</div>`;
+  }
+
+  function planModalHtml(taskId, plan) {
+    const many = removals(plan) > 3;
+    return `<div class="modal-head"><h2>${esc(tr("planTitle"))}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+      <form id="plan-form" data-task-id="${esc(taskId)}" class="modal-body">
+        <ul class="plan-list">${planLines(plan)}</ul>
+        ${removals(plan) ? `<p role="alert" style="margin:0;color:var(--bad-ink);font-weight:600">${esc(tr("planDeletes"))}: ${removals(plan)}</p>` : ""}
+        ${many ? `<label class="small" style="display:flex;flex-direction:column;gap:4px">${esc(tr("planTypeWord"))} ${esc(tr("planWord"))}<input class="input" name="word" autocomplete="off" required pattern="${esc(tr("planWord"))}"></label>` : ""}
+        <div id="plan-progress" aria-live="polite"></div>
+        <div class="modal-foot" style="padding:10px 0 0;border-top:0"><button class="btn ghost" data-close-modal type="button">${esc(tr("close"))}</button><button class="btn primary" type="submit">${esc(tr("planConfirm"))}</button></div>
+      </form>`;
+  }
+
+  // Applies a plan step by step with the person's own session; the server checks every step.
+  async function applyPlan(plan, report) {
+    const o = `/v1/orgs/${state.orgId}`;
+    const call = async (path, options) => (await apiFetch(path, options)).data;
+    const key = () => `ui-plan-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const step = async (label, work) => {
+      try { await work(); report(label, true); } catch (err) { report(`${label}: ${err.message}`, false); }
+    };
+    for (const d of plan.departments) await step(`${tr("planNewDept")} ${d.name}`, () => call(`${o}/departments`, { method: "POST", headers: { "Idempotency-Key": key() }, body: { name: d.name, description: d.description } }));
+    for (const v of plan.new_vaults) await step(`${tr("planNewVault")} ${v.name}`, () => call(`${o}/vaults`, { method: "POST", body: { name: v.name, path: null, description: v.description, access_mode: v.access } }));
+    for (const s of plan.new_skills) await step(`${tr("planNewSkill")} ${s.name}`, () => call(`${o}/catalog`, { method: "POST", body: { kind: "skill", name: s.name, description: s.description, content: s.content || s.description || s.name, created_by: state.userName || "admin" } }));
+    for (const a of plan.agents) {
+      await step(`${tr("planNewAgent")} ${a.name}`, async () => {
+        const profile = named(state.profiles, a.profile);
+        const agent = await call(`${o}/agents`, { method: "POST", body: { name: a.name, profile_id: profile.id } });
+        if (a.role) await call(`${o}/agents/${agent.id}/description`, { method: "PUT", body: { description: a.role, expected_revision: 0 } });
+        await call(`${o}/agents/${agent.id}/effort`, { method: "PUT", body: { effort: a.effort, model: a.model || "" } });
+        if (a.backups.length) {
+          const route = await call(`${o}/agents/${agent.id}/route`);
+          await call(`${o}/agents/${agent.id}/route`, { method: "PUT", body: routeBody(profile.id, a.backups.map((n) => backupLink(named(state.profiles, n).id)), false, (route && route.revision) || 0) });
+        }
+        if (a.department) {
+          const dept = named(await call(`${o}/departments`), a.department);
+          await call(`${o}/departments/${dept.id}/members`, { method: "PUT", body: { agents: [...new Set([...(dept.members || dept.agents || []), agent.id])], expected_revision: dept.revision || 0 } });
+        }
+        if (a.vaults.length) {
+          const all = ((await call(`${o}/vaults`)) || {}).vaults || [];
+          for (const n of a.vaults) { const v = named(all, n); await call(`${o}/vaults/${v.id}`, { method: "PUT", body: { assigned_agent_ids: [...new Set([...(v.assigned_agent_ids || []), agent.id])] } }); }
+        }
+        if (a.skills.length) {
+          const all = await call(`${o}/catalog`);
+          for (const n of a.skills) { const s = named(all, n); await call(`${o}/catalog/${s.id}`, { method: "PUT", body: { assigned_agent_ids: [...new Set([...(s.assigned_agent_ids || []), agent.id])] } }); }
+        }
+        if (a.first_message) {
+          const session = await call(`${o}/sessions`, { method: "POST", body: { title: sessionTitle(a.first_message), agent_id: agent.id, shared: false } });
+          await call(`${o}/sessions/${session.id}/messages`, { method: "POST", headers: { "Idempotency-Key": key() }, body: { content: a.first_message, approval: false, deferrable: false } });
+        }
+      });
+    }
+    for (const n of plan.delete_agents) await step(`${tr("planRemoveAgent")} ${n}`, () => { const agent = named(state.agents, n); return call(`${o}/agents/${agent.id}/remove`, { method: "POST", body: { confirm_name: agent.name } }); });
+    for (const n of plan.delete_departments) await step(`${tr("planRemoveDept")} ${n}`, async () => {
+      const dept = named(await call(`${o}/departments`), n);
+      await call(`${o}/departments/${dept.id}`, { method: "DELETE", body: { expected_revision: dept.revision || 0 } });
+    });
+  }
+
+  async function submitPlan(form) {
+    const taskId = form.getAttribute("data-task-id");
+    const message = (state.chatMessages || []).find((m) => m.role !== "user" && m.taskId === taskId);
+    const plan = message && parsePlan(message.text);
+    if (!plan || plan.errors) return;
+    const word = form.querySelector('[name="word"]');
+    if (removals(plan) > 3 && (!word || word.value !== tr("planWord"))) return;
+    const button = form.querySelector('button[type="submit"]');
+    button.disabled = true;
+    button.textContent = tr("planRunning");
+    // Marked first: a plan which failed halfway must not run twice.
+    try { localStorage.setItem(appliedKey(), JSON.stringify([...appliedPlans(), taskId].slice(-200))); } catch (_) {}
+    const progress = form.querySelector("#plan-progress");
+    await applyPlan(plan, (label, ok) => progress.insertAdjacentHTML("beforeend", `<div class="small" style="color:var(${ok ? "--ok-ink" : "--bad-ink"})">${esc(label)} — ${esc(tr(ok ? "planDone" : "planFailed"))}</div>`));
+    button.remove();
+    await refreshFromApi();
+  }
+
+  function removeAgentModalHtml(agentId) {
+    const name = agentName(agentId);
+    return `<div class="modal-head"><h2>${esc(tr("removeAgent"))} · ${esc(name)}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+      <form id="remove-agent-form" data-agent-id="${esc(agentId)}" class="modal-body">
+        <p style="margin:0">${esc(tr("removeAgentHelp"))}</p>
+        <input class="input" name="confirm" autocomplete="off" required aria-label="${esc(name)}" placeholder="${esc(name)}">
+        <div class="modal-foot" style="padding:10px 0 0;border-top:0"><button class="btn ghost" data-close-modal type="button">${esc(tr("close"))}</button><button class="btn primary" type="submit">${esc(tr("removeAgent"))}</button></div>
+      </form>`;
+  }
+
   function openMoreSheet() {
     openModal(`
       <div class="modal-head"><h2>${esc(tr("more"))}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
@@ -4729,6 +4916,17 @@ try {
       await loadActiveSessionMessages();
       return;
     }
+    if (e.target.closest("[data-build-mode]")) { state.buildMode = !state.buildMode; render(); return; }
+    const planBtn = e.target.closest("[data-plan-apply]");
+    if (planBtn && state.token) {
+      const taskId = planBtn.getAttribute("data-plan-apply");
+      const message = (state.chatMessages || []).find((m) => m.role !== "user" && m.taskId === taskId);
+      const plan = message && parsePlan(message.text);
+      if (plan && !plan.errors) openModal(planModalHtml(taskId, plan));
+      return;
+    }
+    const removeBtn = e.target.closest("[data-agent-remove]");
+    if (removeBtn && state.token) { openModal(removeAgentModalHtml(removeBtn.getAttribute("data-agent-remove"))); return; }
     const historyBtn = e.target.closest("[data-agent-history]");
     if (historyBtn && state.token) { await downloadHistory(historyBtn.getAttribute("data-agent-history")); return; }
     const modeBtn = e.target.closest("[data-chat-mode]");
@@ -5342,6 +5540,7 @@ try {
       const input = document.getElementById("chat-input");
       const text = (input.value || "").trim();
       if (!text) return;
+      const content = state.buildMode ? buildMessage(text) : text;
       const targetAgentId = e.target.getAttribute("data-target-agent");
       const targetAgent = state.agents.find((a) => a.id === targetAgentId);
       if (!targetAgent) return;
@@ -5380,9 +5579,10 @@ try {
         const sentTask = await apiFetch(`/v1/orgs/${org}/sessions/${sessionId}/messages`, {
           method: "POST",
           headers: { "Idempotency-Key": submission.key },
-          body: { content: text, approval: false, deferrable: false }
+          body: { content, approval: false, deferrable: false }
         });
         if (token !== state.token || org !== state.orgId) return;
+        state.buildMode = false;
         delete state.chatSendRetries[sessionId];
         if (state.activeSessionId === sessionId && currentChatAgentId() === targetAgentId) {
           startChatThinking(targetAgent.name, sessionId, sentTask.data && sentTask.data.id);
@@ -5625,6 +5825,22 @@ try {
         showToast(`Namizje "${label}" se zaganja v ozadju — gumb Upravljaj se pojavi samodejno!`, "ok");
         refreshFromApi();
       } catch (err) { restore(); showToast(err.message, "bad"); }
+      return;
+    }
+
+    if (e.target.id === "plan-form" && state.token && state.orgId) {
+      e.preventDefault();
+      await submitPlan(e.target);
+      return;
+    }
+    if (e.target.id === "remove-agent-form" && state.token && state.orgId) {
+      e.preventDefault();
+      const agentId = e.target.getAttribute("data-agent-id");
+      try {
+        await apiFetch(`/v1/orgs/${state.orgId}/agents/${agentId}/remove`, { method: "POST", body: { confirm_name: e.target.querySelector('[name="confirm"]').value } });
+        state.selectedWorldNode = "";
+        closeModal(); showToast(tr("removeAgentDone"), "ok"); await refreshFromApi();
+      } catch (err) { showToast(err.message, "bad"); }
       return;
     }
 

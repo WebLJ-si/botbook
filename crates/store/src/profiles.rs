@@ -14,7 +14,7 @@ pub(super) fn resolve_agent(tx: &Transaction<'_>, requested: Option<Uuid>) -> Re
     let row: Option<(String, String)> = match requested {
         Some(id) => tx
             .query_row(
-                "SELECT id,profile_id FROM agents WHERE id=?1",
+                "SELECT id,profile_id FROM agents WHERE id=?1 AND id NOT IN (SELECT agent_id FROM removed_agents)",
                 [id.to_string()],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
@@ -603,7 +603,7 @@ impl OrgStore {
         actor.read(false)?;
         let mut stmt = self
             .conn
-            .prepare("SELECT a.id,a.name,a.profile_id FROM agents a WHERE NOT EXISTS(SELECT 1 FROM lead_delegation_children c WHERE c.child_agent_id=a.id AND c.active=0) ORDER BY a.id LIMIT 100")
+            .prepare("SELECT a.id,a.name,a.profile_id FROM agents a WHERE NOT EXISTS(SELECT 1 FROM lead_delegation_children c WHERE c.child_agent_id=a.id AND c.active=0) AND a.id NOT IN (SELECT agent_id FROM removed_agents) ORDER BY a.id LIMIT 100")
             .map_err(storage)?;
         let rows = stmt
             .query_map([], |r| {
