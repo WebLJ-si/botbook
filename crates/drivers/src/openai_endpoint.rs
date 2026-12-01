@@ -56,6 +56,7 @@ pub struct OpenAiEndpoint {
     endpoint: Url,
     client: Client,
     reasoning_effort: Option<String>,
+    progress: Option<Progress>,
 }
 impl OpenAiEndpoint {
     pub fn new(config: Config) -> Result<Self> {
@@ -84,7 +85,12 @@ impl OpenAiEndpoint {
             endpoint,
             client,
             reasoning_effort: None,
+            progress: None,
         })
+    }
+    pub fn with_progress(mut self, progress: Progress) -> Self {
+        self.progress = Some(progress);
+        self
     }
     /// Redirects a validated `EndpointSource::Local` driver to the Botbook-managed Ollama pod/service
     /// origin in k3s/containerized deployments (where `127.0.0.1:11434` lives in a sibling pod).
@@ -127,6 +133,11 @@ impl OpenAiEndpoint {
             organization,
         })?;
         let content = std::str::from_utf8(&turn).map_err(|_| Error::InvalidInput)?;
+        // Only a local model is watched while it writes; remote providers answer in one piece.
+        let watching = self
+            .progress
+            .as_ref()
+            .filter(|_| matches!(self.config.source, EndpointSource::Local));
         let mut messages = Vec::with_capacity(2);
         if organization.is_some_and(|value| value.from_person) {
             messages.push(Message {
@@ -141,11 +152,20 @@ impl OpenAiEndpoint {
         let body = bounded_json(&Request {
             model: &self.config.model,
             messages,
-            stream: false,
+            stream: watching.is_some(),
             n: 1,
             reasoning_effort: self.reasoning_effort.as_deref(),
+            stream_options: watching.is_some().then_some(StreamOptions {
+                include_usage: true,
+            }),
         })?;
-        decode(&self.send(body)?)
+        match watching {
+            Some(progress) => decode(&assemble(
+                std::io::BufReader::new(self.respond(body)?),
+                progress.as_ref(),
+            )?),
+            None => decode(&self.send(body)?),
+        }
     }
     fn log(&self, level: Level, event: &str, mut fields: Value) {
         fields["url"] = json!(self.endpoint.as_str());
@@ -153,6 +173,18 @@ impl OpenAiEndpoint {
         emit(level, event, fields);
     }
     fn send(&self, body: Vec<u8>) -> Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        self.respond(body)?
+            .take(MAX_RESPONSE as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| Error::DriverUnavailable)?;
+        if bytes.len() > MAX_RESPONSE {
+            return Err(Error::DriverUnavailable);
+        }
+        Ok(bytes)
+    }
+    /// Sends the request and returns a successful response with its body still unread.
+    fn respond(&self, body: Vec<u8>) -> Result<reqwest::blocking::Response> {
         let timeout = match self.config.source {
             EndpointSource::Local => LOCAL_REQUEST_TIMEOUT,
             EndpointSource::ApiKey => REQUEST_TIMEOUT,
@@ -241,15 +273,7 @@ impl OpenAiEndpoint {
             }
             return Err(Error::DriverUnavailable);
         }
-        let mut bytes = Vec::new();
-        response
-            .take(MAX_RESPONSE as u64 + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|_| Error::DriverUnavailable)?;
-        if bytes.len() > MAX_RESPONSE {
-            return Err(Error::DriverUnavailable);
-        }
-        Ok(bytes)
+        Ok(response)
     }
     fn turn_with_tool_observations(
         &self,
@@ -355,7 +379,16 @@ struct Request<'a> {
     n: u8,
     #[serde(skip_serializing_if = "Option::is_none")]
     reasoning_effort: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stream_options: Option<StreamOptions>,
 }
+#[derive(Serialize)]
+struct StreamOptions {
+    include_usage: bool,
+}
+
+/// Receives the answer and the reasoning written so far.
+pub type Progress = std::sync::Arc<dyn Fn(&str, &str) + Send + Sync>;
 
 #[derive(Serialize)]
 struct ToolRequest {
@@ -918,6 +951,66 @@ struct AssistantMessage {
     tool_calls: Option<Value>,
     function_call: Option<Value>,
 }
+const MAX_STREAM: u64 = 8 * 1024 * 1024;
+
+/// Collects a streamed chat completion into the shape of a plain one, so the same checks apply.
+fn assemble(stream: impl std::io::BufRead, progress: &dyn Fn(&str, &str)) -> Result<Vec<u8>> {
+    let (mut content, mut reasoning) = (String::new(), String::new());
+    let (mut finish, mut usage, mut tool_calls) = (None, Value::Null, false);
+    let mut done = false;
+    for line in std::io::BufRead::lines(stream.take(MAX_STREAM)) {
+        let line = line.map_err(|_| Error::DriverUnavailable)?;
+        let Some(data) = line.strip_prefix("data:").map(str::trim) else {
+            continue;
+        };
+        if data == "[DONE]" {
+            done = true;
+            break;
+        }
+        let chunk: Value = serde_json::from_str(data).map_err(|_| Error::DriverUnavailable)?;
+        if chunk["usage"].is_object() {
+            usage = chunk["usage"].clone();
+        }
+        let Some(choice) = chunk["choices"].get(0) else {
+            continue;
+        };
+        if let Some(reason) = choice["finish_reason"].as_str() {
+            finish = Some(reason.to_owned());
+        }
+        let delta = &choice["delta"];
+        tool_calls |= delta["tool_calls"]
+            .as_array()
+            .is_some_and(|c| !c.is_empty());
+        let mut grew = false;
+        for key in ["content", "reasoning", "reasoning_content"] {
+            if let Some(piece) = delta[key].as_str().filter(|p| !p.is_empty()) {
+                if key == "content" {
+                    content.push_str(piece);
+                } else {
+                    reasoning.push_str(piece);
+                }
+                grew = true;
+            }
+        }
+        if content.len() > MAX_ANSWER || reasoning.len() > MAX_RESPONSE {
+            return Err(Error::DriverUnavailable);
+        }
+        if grew {
+            progress(&content, &reasoning);
+        }
+    }
+    // A stream which stops early is a truncated answer, never a result.
+    if !done || tool_calls {
+        return Err(Error::DriverUnavailable);
+    }
+    let mut body = json!({"choices": [{"index": 0, "finish_reason": finish, "message": {
+        "role": "assistant", "content": content, "reasoning": reasoning }}]});
+    if usage.is_object() {
+        body["usage"] = usage;
+    }
+    bounded_json(&body)
+}
+
 fn decode(bytes: &[u8]) -> Result<DriverResponse> {
     let rejected = || {
         emit(
@@ -1587,6 +1680,30 @@ mod tests {
             Err(Error::DriverUnavailable)
         ));
         worker.join().unwrap();
+    }
+
+    #[test]
+    fn a_stream_is_shown_while_it_grows_and_must_finish() {
+        let events = [
+            r#"data: {"choices":[{"delta":{"reasoning":"think"}}]}"#,
+            r#"data: {"choices":[{"delta":{"content":"Hel"}}]}"#,
+            "",
+            r#"data: {"choices":[{"delta":{"content":"lo"},"finish_reason":"stop"}]}"#,
+            r#"data: {"choices":[],"usage":{"prompt_tokens":3,"completion_tokens":2,"prompt_tokens_details":{"cached_tokens":0}}}"#,
+        ];
+        let seen = std::sync::Mutex::new(Vec::new());
+        let watch = |answer: &str, thinking: &str| {
+            seen.lock().unwrap().push(format!("{answer}|{thinking}"));
+        };
+        let whole = format!("{}\ndata: [DONE]\n", events.join("\n"));
+        let response = decode(&assemble(whole.as_bytes(), &watch).unwrap()).unwrap();
+        assert_eq!(response.answer, "Hello");
+        assert_eq!(response.usage.unwrap().output, 2);
+        assert_eq!(
+            *seen.lock().unwrap(),
+            ["|think", "Hel|think", "Hello|think"]
+        );
+        assert!(assemble(events.join("\n").as_bytes(), &watch).is_err());
     }
 
     #[test]

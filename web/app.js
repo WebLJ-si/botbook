@@ -63,7 +63,7 @@
       worldTitle: "Agenti & Svet",
       worldSub: "Organiziraj agente, oddelke, vloge, modele in dodeljena namizja na enem mestu.",
       newAgent: "Nov agent",
-      loginStarting: "Zaganjam prijavno okolje", loginReady: "Povezava je pripravljena, čakam na prijavo", loginChecking: "Preverjam prijavo pri ponudniku", loginSlow: "traja dlje kot običajno", copyLink: "Kopiraj povezavo", copied: "Kopirano v odložišče", copyFailed: "Kopiranje ni uspelo", worldResetLayout: "Ponastavi razpored", worldDragHint: "Kartice povleci, kamor želiš. Razpored se shrani v tem brskalniku.", backupTitle: "Rezervni modeli", backupHelp: "Rezerva prevzame nalogo samo, če profil pred njo ni dosegljiv: ni prijavljen, strežnik ne odgovarja ali je kvota porabljena. Rezerve uporabljajo privzeti model svojega profila.", backupPrimary: "Glavni", backupNone: "Brez rezerve: če glavni profil ne dela, naloga ne uspe.", backupUp: "Premakni gor", backupUpShort: "Gor", backupDownShort: "Dol", backupDown: "Premakni dol", backupRemove: "Odstrani", backupPaid: "Dovoli rezerve s plačljivim API ključem", backupSaved: "Rezervni modeli so shranjeni", backupNeedsProfile: "Za rezervo potrebuješ še en AI profil.", agentWorking: "dela…", localSpeed: "Hitrost lokalnih modelov", speedLast: "Zadnji odgovor", speedAvg: "Povprečje", lastDuration: "Trajanje zadnjega", tokensInOut: "Žetoni vhod / izhod", runsCount: "Izvedbe", noRuns: "Še ni izmerjenih izvedb.", speedNote: "Hitrost je izhodni žetoni na sekundo celotne izvedbe, skupaj z nalaganjem modela.", vaultSection: "Obsidian vaulti", vaultAdd: "Dodaj Obsidian vault", vaultNone: "še ni dodanega", vaultRead: "samo branje", vaultWrite: "branje in pisanje", vaultWho: "Kdo ima dostop", vaultNobody: "Nihče še nima dostopa.", vaultEdit: "Uredi dostope", vaultOpen: "Odpri vaulte in skille", vaultLine: "Dostop do vaulta", vaultWithAccess: "z dostopom", autoBackupNote: "Vsak teden se samodejno naredi kopija; hrani se zadnjih 8. Ročne kopije ostanejo.", autoBackupNext: "Naslednja samodejna", autoBackupTag: "samodejna", manualBackupTag: "ročna", accessTitle: "Računi in omejitve", accessEdit: "Uredi omejitve", accessHelp: "Brez nastavitev ni omejitev. Ko je meja dosežena, nalogo prevzame naslednji rezervni račun; če ga ni, počaka.", accessAllowed: "Sme uporabljati ta račun", accessWeekly: "Žetonov na teden", accessPercent: "Meja računa v %", accessNoLimit: "brez omejitve", accessPercentNote: "Odstotek javi ponudnik za cel račun; Botbook ga bere vsakih 10 minut.", accessNoPercent: "Ta račun odstotkov ne javi.", accessSaved: "Omejitve so shranjene", accessNone: "Za tega agenta ni omejitev.", accessOverview: "Omejitve po agentih in računih", accessOverviewHelp: "Poraba zadnjih 7 dni glede na nastavljene meje. Štejejo le žetoni, ki jih javi ponudnik.", accessEmpty: "Ni nastavljenih omejitev. Nastaviš jih v Svetu: klikni agenta in Uredi omejitve.", accessOpen: "v uporabi", accessNotAllowed: "ni dovoljen", accessTokenLimit: "meja žetonov dosežena", accessAccountPercent: "račun je nad mejo", accessPercentUnknown: "odstotek ni znan, račun miruje", accessTokens: "žetonov", accessAccount: "Račun", accessUsed: "porabljeno", userRights: "Pravice", userAllAgents: "Sme uporabljati vse agente", userSomeAgents: "Dovoljeni agenti", userWeekly: "Žetonov na teden za njegove naloge", userSaved: "Pravice so shranjene", userUnrestricted: "Lastnik in skrbniki nimajo omejitev.", userAll: "vsi agenti", userCount: "Dovoljeni agenti", errorAccess: "Pravila ne dovolijo te naloge (agent ali račun ni dovoljen).", newTaskMode: "Nova naloga", continueMode: "Nadaljuj pogovor", newTaskHint: "Naslednje sporočilo začne novo sejo brez prejšnjega konteksta.", continueHint: "Agent dobi tudi dosedanji pogovor te seje.", sessionPick: "Seja", historyDownload: "Prenesi zgodovino (.md)", historyFailed: "Zgodovine ni bilo mogoče prenesti.", desktopRepair: "Obnovi povezavo", desktopRepairing: "Obnavljam...", desktopRepaired: "Povezava je obnovljena", desktopNoAddress: "Namizje teče, a nima omrežnega naslova.", desktopNoCapacity: "Strežnik nima dovolj prostega procesorja ali pomnilnika za to namizje. Ustavi ali izbriši drugo namizje, ali pa izberi manj jeder.",
+      loginStarting: "Zaganjam prijavno okolje", loginReady: "Povezava je pripravljena, čakam na prijavo", loginChecking: "Preverjam prijavo pri ponudniku", loginSlow: "traja dlje kot običajno", copyLink: "Kopiraj povezavo", copied: "Kopirano v odložišče", copyFailed: "Kopiranje ni uspelo", worldResetLayout: "Ponastavi razpored", worldDragHint: "Kartice povleci, kamor želiš. Razpored se shrani v tem brskalniku.", backupTitle: "Rezervni modeli", backupHelp: "Rezerva prevzame nalogo samo, če profil pred njo ni dosegljiv: ni prijavljen, strežnik ne odgovarja ali je kvota porabljena. Rezerve uporabljajo privzeti model svojega profila.", backupPrimary: "Glavni", backupNone: "Brez rezerve: če glavni profil ne dela, naloga ne uspe.", backupUp: "Premakni gor", backupUpShort: "Gor", backupDownShort: "Dol", backupDown: "Premakni dol", backupRemove: "Odstrani", backupPaid: "Dovoli rezerve s plačljivim API ključem", backupSaved: "Rezervni modeli so shranjeni", backupNeedsProfile: "Za rezervo potrebuješ še en AI profil.", agentWorking: "dela…", localSpeed: "Hitrost lokalnih modelov", speedLast: "Zadnji odgovor", speedAvg: "Povprečje", lastDuration: "Trajanje zadnjega", tokensInOut: "Žetoni vhod / izhod", runsCount: "Izvedbe", noRuns: "Še ni izmerjenih izvedb.", speedNote: "Hitrost je izhodni žetoni na sekundo celotne izvedbe, skupaj z nalaganjem modela.", vaultSection: "Obsidian vaulti", vaultAdd: "Dodaj Obsidian vault", vaultNone: "še ni dodanega", vaultRead: "samo branje", vaultWrite: "branje in pisanje", vaultWho: "Kdo ima dostop", vaultNobody: "Nihče še nima dostopa.", vaultEdit: "Uredi dostope", vaultOpen: "Odpri vaulte in skille", vaultLine: "Dostop do vaulta", vaultWithAccess: "z dostopom", autoBackupNote: "Vsak teden se samodejno naredi kopija; hrani se zadnjih 8. Ročne kopije ostanejo.", autoBackupNext: "Naslednja samodejna", autoBackupTag: "samodejna", manualBackupTag: "ročna", accessTitle: "Računi in omejitve", accessEdit: "Uredi omejitve", accessHelp: "Brez nastavitev ni omejitev. Ko je meja dosežena, nalogo prevzame naslednji rezervni račun; če ga ni, počaka.", accessAllowed: "Sme uporabljati ta račun", accessWeekly: "Žetonov na teden", accessPercent: "Meja računa v %", accessNoLimit: "brez omejitve", accessPercentNote: "Odstotek javi ponudnik za cel račun; Botbook ga bere vsakih 10 minut.", accessNoPercent: "Ta račun odstotkov ne javi.", accessSaved: "Omejitve so shranjene", accessNone: "Za tega agenta ni omejitev.", accessOverview: "Omejitve po agentih in računih", accessOverviewHelp: "Poraba zadnjih 7 dni glede na nastavljene meje. Štejejo le žetoni, ki jih javi ponudnik.", accessEmpty: "Ni nastavljenih omejitev. Nastaviš jih v Svetu: klikni agenta in Uredi omejitve.", accessOpen: "v uporabi", accessNotAllowed: "ni dovoljen", accessTokenLimit: "meja žetonov dosežena", accessAccountPercent: "račun je nad mejo", accessPercentUnknown: "odstotek ni znan, račun miruje", accessTokens: "žetonov", accessAccount: "Račun", accessUsed: "porabljeno", userRights: "Pravice", userAllAgents: "Sme uporabljati vse agente", userSomeAgents: "Dovoljeni agenti", userWeekly: "Žetonov na teden za njegove naloge", userSaved: "Pravice so shranjene", userUnrestricted: "Lastnik in skrbniki nimajo omejitev.", userAll: "vsi agenti", userCount: "Dovoljeni agenti", errorAccess: "Pravila ne dovolijo te naloge (agent ali račun ni dovoljen).", newTaskMode: "Nova naloga", continueMode: "Nadaljuj pogovor", newTaskHint: "Naslednje sporočilo začne novo sejo brez prejšnjega konteksta.", continueHint: "Agent dobi tudi dosedanji pogovor te seje.", sessionPick: "Seja", historyDownload: "Prenesi zgodovino (.md)", historyFailed: "Zgodovine ni bilo mogoče prenesti.", liveThinking: "Razmišljanje", liveSteps: "Potek dela", liveAnswer: "Odgovor nastaja", showProcess: "Prikaži potek dela in razmišljanje", liveChars: "znakov", desktopRepair: "Obnovi povezavo", desktopRepairing: "Obnavljam...", desktopRepaired: "Povezava je obnovljena", desktopNoAddress: "Namizje teče, a nima omrežnega naslova.", desktopNoCapacity: "Strežnik nima dovolj prostega procesorja ali pomnilnika za to namizje. Ustavi ali izbriši drugo namizje, ali pa izberi manj jeder.",
       waitingQuestion: "Čaka odgovor človeka",
       waitingBus: "Čaka drugega agenta",
       roomQuestionsTitle: "Vprašanja v sobi",
@@ -161,7 +161,7 @@
       worldTitle: "World & agents",
       worldSub: "Active agents, profile bindings, routes, and schedules. Tap any agent to manage.",
       newAgent: "New agent",
-      loginStarting: "Starting the sign-in environment", loginReady: "The link is ready, waiting for your sign-in", loginChecking: "Checking the sign-in with the provider", loginSlow: "taking longer than usual", copyLink: "Copy link", copied: "Copied to the clipboard", copyFailed: "Copying failed", worldResetLayout: "Reset arrangement", worldDragHint: "Drag cards anywhere. The arrangement is saved in this browser.", backupTitle: "Backup models", backupHelp: "A backup takes over only when the profile before it cannot be reached: signed out, server not answering, or quota used up. Backups use the default model of their own profile.", backupPrimary: "Primary", backupNone: "No backup: if the primary profile fails, the task fails.", backupUp: "Move up", backupUpShort: "Up", backupDownShort: "Down", backupDown: "Move down", backupRemove: "Remove", backupPaid: "Allow backups with a paid API key", backupSaved: "Backup models saved", backupNeedsProfile: "A backup needs another AI profile.", agentWorking: "is working…", localSpeed: "Local model speed", speedLast: "Last answer", speedAvg: "Average", lastDuration: "Last duration", tokensInOut: "Tokens in / out", runsCount: "Runs", noRuns: "No measured runs yet.", speedNote: "Speed is output tokens per second of the whole run, including model loading.", vaultSection: "Obsidian vaults", vaultAdd: "Add an Obsidian vault", vaultNone: "none added yet", vaultRead: "read only", vaultWrite: "read and write", vaultWho: "Who has access", vaultNobody: "Nobody has access yet.", vaultEdit: "Edit access", vaultOpen: "Open vaults and skills", vaultLine: "Vault access", vaultWithAccess: "with access", autoBackupNote: "A backup is made automatically every week and the last 8 are kept. Manual backups stay.", autoBackupNext: "Next automatic one", autoBackupTag: "automatic", manualBackupTag: "manual", accessTitle: "Accounts and limits", accessEdit: "Edit limits", accessHelp: "Nothing is limited until you set it. At a limit the next backup account takes the task; without one it waits.", accessAllowed: "May use this account", accessWeekly: "Tokens per week", accessPercent: "Account limit in %", accessNoLimit: "no limit", accessPercentNote: "The provider reports the percent for the whole account; Botbook reads it every 10 minutes.", accessNoPercent: "This account reports no percent.", accessSaved: "Limits saved", accessNone: "This agent has no limits.", accessOverview: "Limits per agent and account", accessOverviewHelp: "Use over the last 7 days against the configured limits. Only provider-reported tokens count.", accessEmpty: "No limits are set. Set them in the world view: pick an agent and Edit limits.", accessOpen: "in use", accessNotAllowed: "not allowed", accessTokenLimit: "token limit reached", accessAccountPercent: "account above its limit", accessPercentUnknown: "percent unknown, account paused", accessTokens: "tokens", accessAccount: "Account", accessUsed: "used", userRights: "Rights", userAllAgents: "May use every agent", userSomeAgents: "Allowed agents", userWeekly: "Tokens per week for their tasks", userSaved: "Rights saved", userUnrestricted: "The owner and administrators are never limited.", userAll: "every agent", userCount: "Agents allowed", errorAccess: "The rules do not allow this task (agent or account not allowed).", newTaskMode: "New task", continueMode: "Continue conversation", newTaskHint: "The next message starts a new session without earlier context.", continueHint: "The agent also receives this session's conversation.", sessionPick: "Session", historyDownload: "Download history (.md)", historyFailed: "The history could not be downloaded.", desktopRepair: "Restore connection", desktopRepairing: "Restoring...", desktopRepaired: "The connection is restored", desktopNoAddress: "The desktop is running but has no network address.", desktopNoCapacity: "The server has no free CPU or memory for this desktop. Stop or delete another desktop, or choose fewer cores.",
+      loginStarting: "Starting the sign-in environment", loginReady: "The link is ready, waiting for your sign-in", loginChecking: "Checking the sign-in with the provider", loginSlow: "taking longer than usual", copyLink: "Copy link", copied: "Copied to the clipboard", copyFailed: "Copying failed", worldResetLayout: "Reset arrangement", worldDragHint: "Drag cards anywhere. The arrangement is saved in this browser.", backupTitle: "Backup models", backupHelp: "A backup takes over only when the profile before it cannot be reached: signed out, server not answering, or quota used up. Backups use the default model of their own profile.", backupPrimary: "Primary", backupNone: "No backup: if the primary profile fails, the task fails.", backupUp: "Move up", backupUpShort: "Up", backupDownShort: "Down", backupDown: "Move down", backupRemove: "Remove", backupPaid: "Allow backups with a paid API key", backupSaved: "Backup models saved", backupNeedsProfile: "A backup needs another AI profile.", agentWorking: "is working…", localSpeed: "Local model speed", speedLast: "Last answer", speedAvg: "Average", lastDuration: "Last duration", tokensInOut: "Tokens in / out", runsCount: "Runs", noRuns: "No measured runs yet.", speedNote: "Speed is output tokens per second of the whole run, including model loading.", vaultSection: "Obsidian vaults", vaultAdd: "Add an Obsidian vault", vaultNone: "none added yet", vaultRead: "read only", vaultWrite: "read and write", vaultWho: "Who has access", vaultNobody: "Nobody has access yet.", vaultEdit: "Edit access", vaultOpen: "Open vaults and skills", vaultLine: "Vault access", vaultWithAccess: "with access", autoBackupNote: "A backup is made automatically every week and the last 8 are kept. Manual backups stay.", autoBackupNext: "Next automatic one", autoBackupTag: "automatic", manualBackupTag: "manual", accessTitle: "Accounts and limits", accessEdit: "Edit limits", accessHelp: "Nothing is limited until you set it. At a limit the next backup account takes the task; without one it waits.", accessAllowed: "May use this account", accessWeekly: "Tokens per week", accessPercent: "Account limit in %", accessNoLimit: "no limit", accessPercentNote: "The provider reports the percent for the whole account; Botbook reads it every 10 minutes.", accessNoPercent: "This account reports no percent.", accessSaved: "Limits saved", accessNone: "This agent has no limits.", accessOverview: "Limits per agent and account", accessOverviewHelp: "Use over the last 7 days against the configured limits. Only provider-reported tokens count.", accessEmpty: "No limits are set. Set them in the world view: pick an agent and Edit limits.", accessOpen: "in use", accessNotAllowed: "not allowed", accessTokenLimit: "token limit reached", accessAccountPercent: "account above its limit", accessPercentUnknown: "percent unknown, account paused", accessTokens: "tokens", accessAccount: "Account", accessUsed: "used", userRights: "Rights", userAllAgents: "May use every agent", userSomeAgents: "Allowed agents", userWeekly: "Tokens per week for their tasks", userSaved: "Rights saved", userUnrestricted: "The owner and administrators are never limited.", userAll: "every agent", userCount: "Agents allowed", errorAccess: "The rules do not allow this task (agent or account not allowed).", newTaskMode: "New task", continueMode: "Continue conversation", newTaskHint: "The next message starts a new session without earlier context.", continueHint: "The agent also receives this session's conversation.", sessionPick: "Session", historyDownload: "Download history (.md)", historyFailed: "The history could not be downloaded.", liveThinking: "Thinking", liveSteps: "Work so far", liveAnswer: "Answer in progress", showProcess: "Show the work and thinking", liveChars: "characters", desktopRepair: "Restore connection", desktopRepairing: "Restoring...", desktopRepaired: "The connection is restored", desktopNoAddress: "The desktop is running but has no network address.", desktopNoCapacity: "The server has no free CPU or memory for this desktop. Stop or delete another desktop, or choose fewer cores.",
       waitingQuestion: "Awaiting human answer",
       waitingBus: "Waiting for another agent",
       roomQuestionsTitle: "Room questions",
@@ -693,6 +693,10 @@ try {
 
   function stopChatThinking() {
     state.chatThinking = null;
+    if (state.followTimer) {
+      clearInterval(state.followTimer);
+      state.followTimer = null;
+    }
     if (state.chatThinkingTimer) {
       clearInterval(state.chatThinkingTimer);
       state.chatThinkingTimer = null;
@@ -701,6 +705,7 @@ try {
 
   function startChatThinking(agentName, sessionId, taskId) {
     stopChatThinking();
+    state.followTimer = setInterval(followActivity, 600);
     const prevBotCount = state.chatMessages.filter((m) => m.role !== "user").length;
     state.chatThinking = { startedAt: Date.now(), agentName: agentName || "Agent", sessionId, prevBotCount, taskId };
     state.chatThinkingTimer = setInterval(() => {
@@ -829,6 +834,63 @@ try {
     `;
   }
 
+  // The answer is revealed gradually, so it reads as typing even when it arrives in pieces.
+  const typing = { task: null, shown: 0, target: "", frame: 0 };
+  const calm = () => state.noAnim || Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  function typedAnswer(act) {
+    const answer = String((act && act.answer) || "");
+    if (typing.task !== act.task_id) Object.assign(typing, { task: act.task_id, shown: 0 });
+    typing.target = answer;
+    if (calm()) typing.shown = answer.length;
+    return answer.slice(0, typing.shown);
+  }
+  // Faster when it has fallen far behind, never slower than two characters a frame.
+  const typingStep = (shown, length) => Math.min(length, shown + Math.max(2, Math.ceil((length - shown) / 24)));
+  function typeFrame() {
+    typing.frame = 0;
+    const box = document.getElementById("live-answer");
+    if (!box || typing.shown >= typing.target.length) return;
+    typing.shown = typingStep(typing.shown, typing.target.length);
+    box.textContent = typing.target.slice(0, typing.shown);
+    const scroll = document.getElementById("chat-scroll");
+    if (scroll && scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 120) scroll.scrollTop = scroll.scrollHeight;
+    scheduleTyping();
+  }
+  function scheduleTyping() {
+    if (!typing.frame && window.requestAnimationFrame) typing.frame = window.requestAnimationFrame(typeFrame);
+  }
+
+  function liveActivityHtml(act) {
+    const steps = Array.isArray(act.steps) ? act.steps : [];
+    const answer = typedAnswer(act);
+    const part = (title, body) => `<div class="live-part"><span class="eyebrow">${esc(title)}</span>${body}</div>`;
+    return `${renderActivityChips(act)}
+      ${steps.length > 1 ? part(tr("liveSteps"), `<ol class="live-steps">${steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>`) : ""}
+      ${act.thinking ? part(`${tr("liveThinking")} · ${fmtNum(String(act.thinking).length)} ${tr("liveChars")}`, `<pre class="chat-thinking-pre" data-follow>${esc(act.thinking)}</pre>`) : ""}
+      ${act.answer ? part(tr("liveAnswer"), `<div id="live-answer" class="live-answer">${esc(answer)}</div>`) : ""}`;
+  }
+
+  // While an agent works, only its box is refreshed, several times a second.
+  async function followActivity() {
+    const agentId = currentChatAgentId();
+    const box = document.getElementById("chat-live");
+    if (!box || !agentId || state.following) return;
+    state.following = true;
+    try {
+      const data = await safeGet(`/v1/orgs/${state.orgId}/agents/efforts`, null);
+      const act = data && data.activity && data.activity[agentId];
+      if (!act || act.state !== "working") return;
+      state.agentActivity = data.activity;
+      const current = document.getElementById("chat-live");
+      if (!current) return;
+      current.innerHTML = liveActivityHtml(act);
+      current.querySelectorAll("[data-follow]").forEach((el) => { el.scrollTop = el.scrollHeight; });
+      const phase = document.getElementById("chat-live-phase");
+      if (phase && act.phase) phase.textContent = act.phase;
+      scheduleTyping();
+    } finally { state.following = false; }
+  }
+
   function renderChatFeedMessages(fallbackName, agent) {
     const msgs = state.chatMessages || [];
     const act = agent && state.agentActivity ? state.agentActivity[agent.id] : null;
@@ -854,17 +916,19 @@ try {
         const hasThinking = Boolean(act.thinking && String(act.thinking).trim() && !msgs[i].text.includes("<think>"));
         const hasToolsOrFiles = (Array.isArray(act.tools) && act.tools.length > 0) || (Array.isArray(act.files) && act.files.length > 0);
         const durLabel = act.duration_ms ? fmtDurationMs(act.duration_ms) : null;
-        if (durLabel || hasThinking || hasToolsOrFiles) {
+        const steps = Array.isArray(act.steps) ? act.steps : [];
+        if (durLabel || hasThinking || hasToolsOrFiles || steps.length > 1) {
           html += `
             <div class="chat-trace-strip">
               <div class="chat-trace-meta">
                 ${durLabel ? `<span class="chat-duration-pill">⏱ ${esc(durLabel)}</span>` : ""}
                 ${renderActivityChips(act)}
               </div>
-              ${hasThinking ? `
+              ${hasThinking || steps.length > 1 ? `
                 <details class="chat-trace-details">
-                  <summary>💭 Prikaži razmišljanje agenta</summary>
-                  <pre class="chat-thinking-pre" style="margin-top:6px">${esc(act.thinking)}</pre>
+                  <summary>${esc(tr("showProcess"))}</summary>
+                  ${steps.length > 1 ? `<ol class="live-steps">${steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>` : ""}
+                  ${hasThinking ? `<pre class="chat-thinking-pre" style="margin-top:6px">${esc(act.thinking)}</pre>` : ""}
                 </details>
               ` : ""}
             </div>
@@ -896,12 +960,11 @@ try {
             <div class="chat-activity-head">
               <div style="display:flex;align-items:center;gap:8px">
                 <span class="dots"><i></i><i></i><i></i></span>
-                <span><b>${esc(who)}</b> · ${esc(phaseText)}</span>
+                <span><b>${esc(who)}</b> · <span id="chat-live-phase">${esc(phaseText)}</span></span>
               </div>
               <span id="chat-thinking-elapsed" class="chat-duration-pill">⏱ ${secs}s</span>
             </div>
-            ${liveWorking ? renderActivityChips(act) : ""}
-            ${liveWorking && act.thinking ? `<pre class="chat-thinking-pre">💭 ${esc(act.thinking)}</pre>` : ""}
+            <div id="chat-live">${liveWorking ? liveActivityHtml(act) : ""}</div>
           </div>
         </div>
       `;

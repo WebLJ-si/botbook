@@ -25,6 +25,8 @@ const K8S_CA_PATH: &str = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
 const K8S_NS_PATH: &str = "/var/run/secrets/kubernetes.io/serviceaccount/namespace";
 const DEFAULT_IMAGE: &str = "ghcr.io/weblj-si/botbook:latest";
 const MAX_OUTPUT_BYTES: usize = 256 * 1024;
+/// Claude's transcript repeats the answer piece by piece; the answer itself keeps the smaller limit.
+const MAX_STREAM_BYTES: usize = 4 * 1024 * 1024;
 /// The longest one-shot pod is a sign-in (10 minutes). `claude auth login` can outlive its input,
 /// and a pod which never ends keeps TrueNAS waiting to stop the app, so the cluster enforces this.
 const ONE_SHOT_SECONDS: u64 = 660;
@@ -719,6 +721,34 @@ pub struct LiveCliProgress {
     pub thinking: String,
     pub tools: Vec<String>,
     pub files: Vec<String>,
+    /// The answer written so far.
+    pub answer: String,
+    /// What the model has done, in order.
+    pub steps: Vec<String>,
+}
+
+const SHOWN_THINKING: usize = 6000;
+const SHOWN_STEPS: usize = 40;
+
+/// Keeps the end of a growing text, cut on a character boundary.
+fn keep_tail(text: &mut String, limit: usize) {
+    if text.len() > limit {
+        let skip = text.len() - limit;
+        let cut = text
+            .char_indices()
+            .find(|(index, _)| *index >= skip)
+            .map_or(0, |(index, _)| index);
+        text.drain(..cut);
+    }
+}
+
+impl LiveCliProgress {
+    fn note(&mut self, phase: String) {
+        if self.steps.last() != Some(&phase) && self.steps.len() < SHOWN_STEPS {
+            self.steps.push(phase.clone());
+        }
+        self.phase = phase;
+    }
 }
 
 /// Redacts token-like substrings and trims raw CLI stderr/error strings for safe display/logging.
@@ -816,6 +846,8 @@ pub fn parse_claude_stream_output(
     let mut stream_error: Option<String> = None;
     let mut fallback_text = String::new();
     let mut last_usage: Option<TokenUsage> = None;
+    // Text of the block still arriving; the complete message replaces it.
+    let (mut arriving_text, mut arriving_thinking) = (String::new(), String::new());
 
     for line in raw.lines() {
         let trimmed = line.trim();
@@ -832,7 +864,25 @@ pub fn parse_claude_stream_output(
                     progress.phase = "Povezujem s Claude...".to_owned();
                 }
             }
+            "stream_event" => match val.pointer("/event/delta/type").and_then(Value::as_str) {
+                Some("text_delta") => {
+                    if let Some(text) = val.pointer("/event/delta/text").and_then(Value::as_str) {
+                        arriving_text.push_str(text);
+                        progress.note("Pišem odgovor...".to_owned());
+                    }
+                }
+                Some("thinking_delta") => {
+                    if let Some(text) = val.pointer("/event/delta/thinking").and_then(Value::as_str)
+                    {
+                        arriving_thinking.push_str(text);
+                        progress.note("Razmišljam...".to_owned());
+                    }
+                }
+                _ => {}
+            },
             "assistant" => {
+                arriving_text.clear();
+                arriving_thinking.clear();
                 if let Some(u) = val.pointer("/message/usage") {
                     last_usage = Some(parse_usage_obj(u));
                 }
@@ -848,17 +898,8 @@ pub fn parse_claude_stream_output(
                                             progress.thinking.push_str("\n\n");
                                         }
                                         progress.thinking.push_str(t);
-                                        if progress.thinking.len() > 1400 {
-                                            let skip = progress.thinking.len() - 1400;
-                                            let cut = progress
-                                                .thinking
-                                                .char_indices()
-                                                .find(|(idx, _)| *idx >= skip)
-                                                .map(|(idx, _)| idx)
-                                                .unwrap_or(0);
-                                            progress.thinking = progress.thinking[cut..].to_owned();
-                                        }
-                                        progress.phase = "Razmišljam...".to_owned();
+                                        keep_tail(&mut progress.thinking, SHOWN_THINKING);
+                                        progress.note("Razmišljam...".to_owned());
                                     }
                                 }
                             }
@@ -887,17 +928,21 @@ pub fn parse_claude_stream_output(
                                         }
                                     }
                                 }
-                                progress.phase = match file_found {
+                                progress.note(match file_found {
                                     Some(f) => format!("{tool_name}: {f}"),
                                     None => format!("Uporabljam {tool_name}..."),
-                                };
+                                });
                             }
                             "text" => {
                                 if let Some(t) = item.get("text").and_then(Value::as_str) {
                                     let t = t.trim();
                                     if !t.is_empty() {
                                         fallback_text = t.to_owned();
-                                        progress.phase = "Pišem odgovor...".to_owned();
+                                        if !progress.answer.is_empty() {
+                                            progress.answer.push_str("\n\n");
+                                        }
+                                        progress.answer.push_str(t);
+                                        progress.note("Pišem odgovor...".to_owned());
                                     }
                                 }
                             }
@@ -936,6 +981,10 @@ pub fn parse_claude_stream_output(
             _ => {}
         }
     }
+
+    progress.answer.push_str(&arriving_text);
+    progress.thinking.push_str(&arriving_thinking);
+    keep_tail(&mut progress.thinking, SHOWN_THINKING);
 
     if final_response.is_none() && stream_error.is_none() {
         if let Some(single) = parse_claude_json_output(raw) {
@@ -996,6 +1045,8 @@ fn pod_cli_arguments(kind: DriverKind) -> Result<String> {
                 arguments[index + 1] = "stream-json";
             }
             arguments.push("--verbose");
+            // Same tokens; the answer and thinking arrive while they are written.
+            arguments.push("--include-partial-messages");
         }
         DriverKind::CodexCli => {
             // The pod adapter consumes the final plain-text answer, not the native JSON decoder.
@@ -1186,7 +1237,7 @@ where
     while Instant::now() < deadline {
         let (phase_now, _) = status();
         if kind == DriverKind::ClaudeCli
-            && let Ok(bytes) = read_bounded_output(&local_out, MAX_OUTPUT_BYTES)
+            && let Ok(bytes) = read_bounded_output(&local_out, MAX_STREAM_BYTES)
             && !bytes.is_empty()
         {
             let partial = String::from_utf8_lossy(&bytes);
@@ -1221,7 +1272,14 @@ where
         None => delete_pod(&pod_name),
     }
 
-    let output = read_bounded_output(&local_out, MAX_OUTPUT_BYTES);
+    let output = read_bounded_output(
+        &local_out,
+        if kind == DriverKind::ClaudeCli {
+            MAX_STREAM_BYTES
+        } else {
+            MAX_OUTPUT_BYTES
+        },
+    );
     let raw_out = output
         .as_ref()
         .map(|bytes| String::from_utf8_lossy(bytes).trim().to_owned())
@@ -1247,6 +1305,7 @@ where
         }
         if let Some(resp) = parsed_resp
             && succeeded
+            && resp.answer.len() <= MAX_OUTPUT_BYTES
         {
             return Ok(resp);
         }
@@ -1373,6 +1432,29 @@ mod tests {
     }
 
     #[test]
+    fn partial_messages_show_the_answer_while_it_is_written() {
+        let lines = [
+            r#"{"type":"stream_event","event":{"delta":{"type":"thinking_delta","thinking":"Weighing it"}}}"#,
+            r#"{"type":"stream_event","event":{"delta":{"type":"text_delta","text":"Hel"}}}"#,
+            r#"{"type":"stream_event","event":{"delta":{"type":"text_delta","text":"lo"}}}"#,
+        ];
+        let (live, done, _) = parse_claude_stream_output(&lines.join("\n"));
+        assert_eq!(
+            (live.answer.as_str(), live.thinking.as_str()),
+            ("Hello", "Weighing it")
+        );
+        assert_eq!(live.steps, ["Razmišljam...", "Pišem odgovor..."]);
+        assert!(done.is_none(), "a partial answer is never a result");
+        let complete =
+            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Hello"}]}}"#;
+        let (live, _, _) = parse_claude_stream_output(&format!("{}\n{complete}", lines.join("\n")));
+        assert_eq!(
+            live.answer, "Hello",
+            "the complete block replaces the partial one"
+        );
+    }
+
+    #[test]
     fn pod_transport_retains_native_cli_tool_and_config_restrictions() {
         let claude = pod_cli_arguments(DriverKind::ClaudeCli).unwrap();
         for required in [
@@ -1382,6 +1464,7 @@ mod tests {
             r#"'--mcp-config' '{"mcpServers":{}}'"#,
             "'--setting-sources' ''",
             "'--output-format' 'stream-json'",
+            "'--include-partial-messages'",
         ] {
             assert!(claude.contains(required), "missing {required}");
         }

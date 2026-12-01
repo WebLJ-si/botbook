@@ -40,8 +40,19 @@ struct AgentActivityRecord {
     tools: Vec<String>,
     files: Vec<String>,
     error_hint: Option<String>,
+    /// The answer written so far.
+    answer: Option<String>,
+    steps: Vec<String>,
 }
 
+/// The last `limit` bytes of a text, cut on a character boundary.
+fn tail(text: &str, limit: usize) -> String {
+    let skip = text.len().saturating_sub(limit);
+    let cut = (skip..=text.len())
+        .find(|index| text.is_char_boundary(*index))
+        .unwrap_or(text.len());
+    text[cut..].to_owned()
+}
 fn now_unix_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -74,6 +85,8 @@ fn write_agent_activity(
             "tools": record.tools,
             "files": record.files,
             "error_hint": record.error_hint,
+            "answer": record.answer,
+            "steps": record.steps,
         }),
     );
     if std::fs::create_dir_all(&dir).is_ok()
@@ -648,7 +661,47 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                         driver =
                                             driver.with_managed_local_origin(&managed_origin)?;
                                     }
-                                    botbook_daemon::run_task_tool_loop_with_attempt(
+                                    // A local model is watched while it writes.
+                                    let seen = std::sync::Arc::new(std::sync::Mutex::new((
+                                        std::time::Instant::now(),
+                                        String::new(),
+                                    )));
+                                    let watched = seen.clone();
+                                    let act_root = store.root().to_path_buf();
+                                    let (act_agent, act_task) = (task.agent_id, task.id);
+                                    driver = driver.with_progress(std::sync::Arc::new(
+                                        move |answer: &str, thinking: &str| {
+                                            let Ok(mut state) = watched.lock() else {
+                                                return;
+                                            };
+                                            state.1 = tail(thinking, 6000);
+                                            if state.0.elapsed() < Duration::from_millis(250) {
+                                                return;
+                                            }
+                                            state.0 = std::time::Instant::now();
+                                            write_agent_activity(
+                                                &act_root,
+                                                organization_id,
+                                                act_agent,
+                                                AgentActivityRecord {
+                                                    task_id: Some(act_task),
+                                                    state: "working".to_owned(),
+                                                    phase: if answer.is_empty() {
+                                                        "Razmišljam...".to_owned()
+                                                    } else {
+                                                        "Pišem odgovor...".to_owned()
+                                                    },
+                                                    started_at_ms: task_started_ms,
+                                                    thinking: (!state.1.is_empty())
+                                                        .then(|| state.1.clone()),
+                                                    answer: (!answer.is_empty())
+                                                        .then(|| answer.to_owned()),
+                                                    ..Default::default()
+                                                },
+                                            );
+                                        },
+                                    ));
+                                    let outcome = botbook_daemon::run_task_tool_loop_with_attempt(
                                         &mut org,
                                         task.id,
                                         &driver,
@@ -656,7 +709,12 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                         context.as_ref(),
                                         &organization,
                                         &attempt,
-                                    )
+                                    );
+                                    // Keep the reasoning for the finished message.
+                                    if let Ok(state) = seen.lock() {
+                                        live_cli_progress.thinking.clone_from(&state.1);
+                                    }
+                                    outcome
                                 }
                                 DriverKind::ClaudeCli
                                 | DriverKind::CodexCli
@@ -722,6 +780,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                                         },
                                                         tools: prog.tools.clone(),
                                                         files: prog.files.clone(),
+                                                        answer: (!prog.answer.is_empty())
+                                                            .then(|| prog.answer.clone()),
+                                                        steps: prog.steps.clone(),
                                                         ..Default::default()
                                                     },
                                                 );
@@ -882,6 +943,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     thinking: final_thinking,
                                     tools: live_cli_progress.tools.clone(),
                                     files: live_cli_progress.files.clone(),
+                                    steps: live_cli_progress.steps.clone(),
+                                    answer: None,
                                     error_hint: None,
                                 },
                             );
@@ -1020,6 +1083,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     },
                                     tools: live_cli_progress.tools.clone(),
                                     files: live_cli_progress.files.clone(),
+                                    steps: live_cli_progress.steps.clone(),
+                                    answer: None,
                                     error_hint: Some(hint),
                                 },
                             );

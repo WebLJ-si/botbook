@@ -39,6 +39,22 @@ pub struct AgentActivitySnapshot {
     #[serde(default)]
     pub files: Vec<String>,
     pub error_hint: Option<String>,
+    /// The answer written so far.
+    #[serde(default)]
+    pub answer: Option<String>,
+    #[serde(default)]
+    pub steps: Vec<String>,
+}
+
+impl AgentActivitySnapshot {
+    fn hide_content(&mut self) {
+        self.thinking = None;
+        self.answer = None;
+        self.error_hint = None;
+        self.tools.clear();
+        self.files.clear();
+        self.steps.clear();
+    }
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -96,7 +112,18 @@ pub(super) async fn list(
     let root = state.store.root().to_path_buf();
     let (settings, activity) = db(state.store, org, bearer(&headers)?, move |db, actor| {
         let settings = db.ui_document::<AgentSettings>(&actor, UiDocument::AgentSettings)?;
-        Ok((settings, load_activity_map(&root, org)))
+        let mut activity = load_activity_map(&root, org);
+        // What a model reads and writes belongs to whoever may read the task.
+        for snapshot in activity.values_mut() {
+            let visible = actor.admin().is_ok()
+                || snapshot
+                    .task_id
+                    .is_some_and(|task| db.task(&actor, task).is_ok());
+            if !visible {
+                snapshot.hide_content();
+            }
+        }
+        Ok((settings, activity))
     })
     .await?;
     let AgentSettings { efforts, models } = settings;
@@ -164,6 +191,25 @@ pub(super) fn router() -> Router<ApiState> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hidden_activity_keeps_only_the_state() {
+        let mut snapshot = AgentActivitySnapshot {
+            state: "working".into(),
+            thinking: Some("private".into()),
+            answer: Some("private".into()),
+            steps: vec!["Read: secret.txt".into()],
+            ..Default::default()
+        };
+        snapshot.hide_content();
+        assert!(
+            !serde_json::to_string(&snapshot)
+                .unwrap()
+                .contains("private")
+        );
+        assert!(!serde_json::to_string(&snapshot).unwrap().contains("secret"));
+        assert_eq!(snapshot.state, "working");
+    }
 
     #[test]
     fn model_validation_rejects_shell_metacharacters() {

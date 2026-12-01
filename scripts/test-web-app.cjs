@@ -27,7 +27,7 @@ function fixture() {
   };
   vm.createContext(context);
   vm.runInContext(source.slice(0, source.indexOf('  // Restore persisted session')) + `
-    globalThis.test = { state, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, reusableSession, chatModeHtml, sessionTitle, accessRulesFrom, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, renderProviderQuotaPills,
+    globalThis.test = { state, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, reusableSession, chatModeHtml, sessionTitle, liveActivityHtml, typingStep, accessRulesFrom, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, renderProviderQuotaPills,
       replaceRefresh(fn) { refreshFromApi = fn; },
       replaceRender(fn) { render = fn; }, viewSecurity };
   })();`, context);
@@ -131,6 +131,15 @@ function fixture() {
       assert.ok(Math.abs(one.y - other.y) >= 28 || Math.abs(one.x - other.x) >= (one.room.name.length + other.room.name.length) * 4 + 72, 'rooms with the same members do not cover each other');
     }
   }
+
+  const live = fixture();
+  live.state.noAnim = true;
+  const box = live.context.test.liveActivityHtml({ task_id: 't', answer: '<b>zdravo', thinking: 'premislek', steps: ['Razmišljam...', 'Read: a.txt'], tools: [], files: [] });
+  assert.match(box, /Potek dela[\s\S]*Read: a\.txt[\s\S]*premislek[\s\S]*id="live-answer"[^>]*>&lt;b&gt;zdravo</);
+  live.state.noAnim = false;
+  assert.match(live.context.test.liveActivityHtml({ task_id: 'u', answer: 'abc' }), /id="live-answer"[^>]*><\/div>/, 'a new answer starts empty and is typed');
+  assert.equal(live.context.test.typingStep(0, 480), 20);
+  assert.equal(live.context.test.typingStep(479, 480), 480);
 
   const talk = fixture();
   Object.assign(talk.state, { sessions: [{ id: 's1', agent_id: 'a', number: 4, title: 'staro' }], activeSessionId: 's1', messagesSessionId: 's1', chatMessages: [{ role: 'user' }], continueSession: null });

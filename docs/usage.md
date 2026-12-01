@@ -91,6 +91,10 @@ Every message starts a new session, so earlier conversation does not travel with
 
 Each agent has a history file (agent panel, **Prenesi zgodovino**), rendered from the task records, so it keeps conversations whose sessions expired. Administrators get everything, others their own. In a task a person wrote, a model which needs an earlier conversation may answer with one line `BOTBOOK_HISTORY: words`; the server then runs it once more with up to five matching exchanges between that agent and that person. Both runs count as usage. Outside input cannot trigger recall.
 
+## Watching an agent work
+
+While a task runs, the chat shows the steps, tools, thinking and the answer as it is written (Claude Code and local models; Codex answers in one piece). It costs no extra tokens. Only the person who may read the task, and administrators, see this content.
+
 ## What an agent treats as a request
 
 A task typed by a signed-in person (chat or new task) reaches the model as that person's request. Session history and the organization charter go with it as background. Input from every other path (mail, webhooks, chat channels, schedules, other agents) stays marked as untrusted data. The server records the origin when the task is created; text inside a message cannot change it.
