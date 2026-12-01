@@ -97,6 +97,8 @@ function fixture() {
   map.state.departments = [{ id: 'd', name: 'Prodaja', agents: ['a'] }];
   assert.equal(layer().match(/class="w-folder"/g).length, 1, 'only a department draws a folder');
   assert.doesNotMatch(layer(), /Brez oddelka/);
+  map.state.departments = [{ id: 'empty', name: 'Razvoj', agents: [] }];
+  assert.equal(new Set(map.context.test.worldLayout().bots.map((b) => b.x)).size, Math.min(3, map.state.agents.length), 'loose agents do not stack in one column');
   map.state.departments = [];
 
   assert.match(layer(), /data-nav="vaults" data-drag="vault:none"/, 'without a vault the world offers adding one');

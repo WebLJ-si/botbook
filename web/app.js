@@ -2101,7 +2101,8 @@ try {
     const folders = [];
     let x = orgX + W.pad, y = orgY + W.orgHead + band, rowHeight = 0, right = x;
     groups.forEach((group, index) => {
-      const columns = groups.length === 1 ? Math.min(3, Math.max(1, group.agents.length)) : 1;
+      // Departments are narrow folders; agents without one spread out beside them.
+      const columns = groups.length === 1 || !group.id ? Math.min(3, Math.max(1, group.agents.length)) : 1;
       const rows = Math.max(1, Math.ceil(group.agents.length / columns));
       const w = columns * (W.cardW + W.gapX) - W.gapX + W.pad * 2;
       const h = W.folderHead + rows * (W.cardH + W.gapY) + W.pad / 2;
