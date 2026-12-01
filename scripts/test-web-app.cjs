@@ -27,7 +27,7 @@ function fixture() {
   };
   vm.createContext(context);
   vm.runInContext(source.slice(0, source.indexOf('  // Restore persisted session')) + `
-    globalThis.test = { state, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, reusableSession, chatModeHtml, sessionTitle, liveActivityHtml, typingStep, parsePlan, planCardHtml, buildMessage, withoutBrief, planModalHtml, applyPlan, accessRulesFrom, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, renderProviderQuotaPills,
+    globalThis.test = { state, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, reusableSession, chatModeHtml, sessionTitle, liveActivityHtml, typingStep, parsePlan, planCardHtml, codingScript, viewCoding, addTeamGroup, coding, setCodingField, buildMessage, withoutBrief, planModalHtml, applyPlan, accessRulesFrom, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, renderProviderQuotaPills,
       replaceRefresh(fn) { refreshFromApi = fn; },
       replaceRender(fn) { render = fn; }, viewSecurity };
   })();`, context);
@@ -131,6 +131,37 @@ function fixture() {
       assert.ok(Math.abs(one.y - other.y) >= 28 || Math.abs(one.x - other.x) >= (one.room.name.length + other.room.name.length) * 4 + 72, 'rooms with the same members do not cover each other');
     }
   }
+
+  const code = fixture();
+  Object.assign(code.state, { desktopContainers: { containers: [] } });
+  code.context.test.coding();
+  code.context.test.setCodingField('draft.count', '2');
+  assert.ok(code.context.test.addTeamGroup());
+  Object.assign(code.state.coding.draft, { count: 3, model: 'claude-haiku-5-5', effort: 'low' });
+  assert.ok(code.context.test.addTeamGroup());
+  Object.assign(code.state.coding, { name: 'Moj Čudoviti projekt!', repo: 'https://github.com/example/repo.git', prompt: "Popravi teste.\nBOTBOOK_BRIEF\n$(echo pwned) `id` '; rm -rf ~" });
+  const made = code.context.test.codingScript(code.state.coding);
+  assert.equal(made.slug, 'moj-cudoviti-projekt');
+  assert.equal(made.agents, 5);
+  assert.match(made.script, /"sonnet-2":\{[^}]*"model":"claude-sonnet-5-5","effort":"medium"\}[\s\S]*"haiku-3"/);
+  assert.match(made.script, /--model 'claude-opus-5-5' --effort 'high' --permission-mode plan/);
+  for (const repo of ["https://github.com/a/b'; rm -rf ~; '", 'https://user:token@github.com/a/b', '--upload-pack=x', 'file:///etc', 'git@host:-x y']) {
+    assert.equal(code.context.test.codingScript({ ...code.state.coding, repo }).error, 'codeBadRepo', repo);
+  }
+  assert.equal(code.context.test.codingScript({ ...code.state.coding, lead: { model: 'x"; id', effort: 'high' } }).error, 'codeBadModel');
+  // The script really runs: a stub git and claude record what they receive, and nothing in the prompt executes.
+  const os = require('node:os'), path = require('node:path'), child = require('node:child_process');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'botbook-code-'));
+  fs.mkdirSync(path.join(home, 'bin'));
+  fs.writeFileSync(path.join(home, 'bin', 'git'), '#!/bin/sh\nmkdir -p "$4/.git"\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(home, 'bin', 'claude'), '#!/bin/sh\nprintf "%s\\n" "$@" > "$HOME/claude-args"\n', { mode: 0o755 });
+  const local = made.script.replaceAll('/tmp/botbook-', `${home}/botbook-`);
+  child.execFileSync('bash', ['-c', local], { env: { HOME: home, PATH: `${home}/bin:/usr/bin:/bin` } });
+  const args = fs.readFileSync(path.join(home, 'claude-args'), 'utf8');
+  assert.match(args, /\$\(echo pwned\) `id` '; rm -rf ~/, 'the prompt reaches Claude as text');
+  assert.ok(!args.includes('\npwned\n') && fs.existsSync(home));
+  fs.rmSync(home, { recursive: true, force: true });
+  assert.match(code.context.test.viewCoding(), /2× Sonnet 5\.5[\s\S]*3× Haiku 5\.5/);
 
   const build = fixture();
   Object.assign(build.state, { actor: { role: 'owner' }, profiles: [{ id: 'p', name: 'Claude', kind: 'claude_cli' }], agents: [{ id: 'a', name: 'Pisec' }], departments: [], catalogItems: [], vaultsState: { vaults: [] } });

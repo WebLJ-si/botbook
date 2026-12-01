@@ -101,6 +101,10 @@ Choose **Zgradi setup** in a chat and describe what you want. The agent answers 
 
 Removing an agent (agent panel) needs its name typed. Past tasks stay, waiting ones fail, the default agent `lead` and agents with running work cannot be removed.
 
+## Code in a desktop
+
+The **Koda** page takes a project name, a git repository (https or ssh, no password in the address) and a task, a main agent (Claude model and effort) and a team built from entries such as 2× Sonnet and 3× Haiku. **Pripravi skripto** produces a script to paste into a terminal in a virtual desktop. It clones the repository into `~/botbook-projects/<name>`, defines the workers with `claude --agents` and starts the main agent in plan mode: it judges the plan and the team, proposes better ones and waits for approval. Claude Code must be installed in the desktop and you sign in there yourself; Botbook passes no credential and stores nothing on the server (the form is kept in this browser).
+
 ## What an agent treats as a request
 
 A task typed by a signed-in person (chat or new task) reaches the model as that person's request. Session history and the organization charter go with it as background. Input from every other path (mail, webhooks, chat channels, schedules, other agents) stays marked as untrusted data. The server records the origin when the task is created; text inside a message cannot change it.

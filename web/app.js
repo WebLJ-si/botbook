@@ -63,7 +63,7 @@
       worldTitle: "Agenti & Svet",
       worldSub: "Organiziraj agente, oddelke, vloge, modele in dodeljena namizja na enem mestu.",
       newAgent: "Nov agent",
-      loginStarting: "Zaganjam prijavno okolje", loginReady: "Povezava je pripravljena, čakam na prijavo", loginChecking: "Preverjam prijavo pri ponudniku", loginSlow: "traja dlje kot običajno", copyLink: "Kopiraj povezavo", copied: "Kopirano v odložišče", copyFailed: "Kopiranje ni uspelo", worldResetLayout: "Ponastavi razpored", worldDragHint: "Kartice povleci, kamor želiš. Razpored se shrani v tem brskalniku.", backupTitle: "Rezervni modeli", backupHelp: "Rezerva prevzame nalogo samo, če profil pred njo ni dosegljiv: ni prijavljen, strežnik ne odgovarja ali je kvota porabljena. Rezerve uporabljajo privzeti model svojega profila.", backupPrimary: "Glavni", backupNone: "Brez rezerve: če glavni profil ne dela, naloga ne uspe.", backupUp: "Premakni gor", backupUpShort: "Gor", backupDownShort: "Dol", backupDown: "Premakni dol", backupRemove: "Odstrani", backupPaid: "Dovoli rezerve s plačljivim API ključem", backupSaved: "Rezervni modeli so shranjeni", backupNeedsProfile: "Za rezervo potrebuješ še en AI profil.", agentWorking: "dela…", localSpeed: "Hitrost lokalnih modelov", speedLast: "Zadnji odgovor", speedAvg: "Povprečje", lastDuration: "Trajanje zadnjega", tokensInOut: "Žetoni vhod / izhod", runsCount: "Izvedbe", noRuns: "Še ni izmerjenih izvedb.", speedNote: "Hitrost je izhodni žetoni na sekundo celotne izvedbe, skupaj z nalaganjem modela.", vaultSection: "Obsidian vaulti", vaultAdd: "Dodaj Obsidian vault", vaultNone: "še ni dodanega", vaultRead: "samo branje", vaultWrite: "branje in pisanje", vaultWho: "Kdo ima dostop", vaultNobody: "Nihče še nima dostopa.", vaultEdit: "Uredi dostope", vaultOpen: "Odpri vaulte in skille", vaultLine: "Dostop do vaulta", vaultWithAccess: "z dostopom", autoBackupNote: "Vsak teden se samodejno naredi kopija; hrani se zadnjih 8. Ročne kopije ostanejo.", autoBackupNext: "Naslednja samodejna", autoBackupTag: "samodejna", manualBackupTag: "ročna", accessTitle: "Računi in omejitve", accessEdit: "Uredi omejitve", accessHelp: "Brez nastavitev ni omejitev. Ko je meja dosežena, nalogo prevzame naslednji rezervni račun; če ga ni, počaka.", accessAllowed: "Sme uporabljati ta račun", accessWeekly: "Žetonov na teden", accessPercent: "Meja računa v %", accessNoLimit: "brez omejitve", accessPercentNote: "Odstotek javi ponudnik za cel račun; Botbook ga bere vsakih 10 minut.", accessNoPercent: "Ta račun odstotkov ne javi.", accessSaved: "Omejitve so shranjene", accessNone: "Za tega agenta ni omejitev.", accessOverview: "Omejitve po agentih in računih", accessOverviewHelp: "Poraba zadnjih 7 dni glede na nastavljene meje. Štejejo le žetoni, ki jih javi ponudnik.", accessEmpty: "Ni nastavljenih omejitev. Nastaviš jih v Svetu: klikni agenta in Uredi omejitve.", accessOpen: "v uporabi", accessNotAllowed: "ni dovoljen", accessTokenLimit: "meja žetonov dosežena", accessAccountPercent: "račun je nad mejo", accessPercentUnknown: "odstotek ni znan, račun miruje", accessTokens: "žetonov", accessAccount: "Račun", accessUsed: "porabljeno", userRights: "Pravice", userAllAgents: "Sme uporabljati vse agente", userSomeAgents: "Dovoljeni agenti", userWeekly: "Žetonov na teden za njegove naloge", userSaved: "Pravice so shranjene", userUnrestricted: "Lastnik in skrbniki nimajo omejitev.", userAll: "vsi agenti", userCount: "Dovoljeni agenti", errorAccess: "Pravila ne dovolijo te naloge (agent ali račun ni dovoljen).", newTaskMode: "Nova naloga", continueMode: "Nadaljuj pogovor", newTaskHint: "Naslednje sporočilo začne novo sejo brez prejšnjega konteksta.", continueHint: "Agent dobi tudi dosedanji pogovor te seje.", sessionPick: "Seja", historyDownload: "Prenesi zgodovino (.md)", historyFailed: "Zgodovine ni bilo mogoče prenesti.", liveThinking: "Razmišljanje", liveSteps: "Potek dela", liveAnswer: "Odgovor nastaja", showProcess: "Prikaži potek dela in razmišljanje", liveChars: "znakov", buildMode: "Zgradi setup", buildHint: "Agent pripravi načrt (agenti, oddelki, modeli, skilli, vaulti). Nič se ne spremeni, dokler ne klikneš Izvedi.", buildChip: "Gradnja setupa", planTitle: "Načrt sprememb", planApply: "Izvedi načrt", planApplied: "Načrt je izveden", planAdminOnly: "Načrt lahko izvede samo skrbnik.", planInvalid: "Načrta ni mogoče uporabiti:", planEmpty: "Načrt ne vsebuje sprememb.", planDeletes: "Trajne odstranitve", planTypeWord: "Za več kot tri odstranitve vpiši", planWord: "IZBRIŠI", planConfirm: "Potrdi in izvedi", planRunning: "Izvajam…", planDone: "narejeno", planFailed: "ni uspelo", planNewAgent: "Nov agent", planNewDept: "Nov oddelek", planNewSkill: "Nov skill", planNewVault: "Nov vault", planRemoveAgent: "Odstrani agenta", planRemoveDept: "Odstrani oddelek", planBackups: "rezerve", planFirst: "prvo sporočilo", removeAgent: "Odstrani agenta", removeAgentHelp: "Agent ne more več delati in izgine iz seznamov; pretekle naloge ostanejo. Za potrditev vpiši njegovo ime.", removeAgentDone: "Agent je odstranjen", desktopRepair: "Obnovi povezavo", desktopRepairing: "Obnavljam...", desktopRepaired: "Povezava je obnovljena", desktopNoAddress: "Namizje teče, a nima omrežnega naslova.", desktopNoCapacity: "Strežnik nima dovolj prostega procesorja ali pomnilnika za to namizje. Ustavi ali izbriši drugo namizje, ali pa izberi manj jeder.",
+      loginStarting: "Zaganjam prijavno okolje", loginReady: "Povezava je pripravljena, čakam na prijavo", loginChecking: "Preverjam prijavo pri ponudniku", loginSlow: "traja dlje kot običajno", copyLink: "Kopiraj povezavo", copied: "Kopirano v odložišče", copyFailed: "Kopiranje ni uspelo", worldResetLayout: "Ponastavi razpored", worldDragHint: "Kartice povleci, kamor želiš. Razpored se shrani v tem brskalniku.", backupTitle: "Rezervni modeli", backupHelp: "Rezerva prevzame nalogo samo, če profil pred njo ni dosegljiv: ni prijavljen, strežnik ne odgovarja ali je kvota porabljena. Rezerve uporabljajo privzeti model svojega profila.", backupPrimary: "Glavni", backupNone: "Brez rezerve: če glavni profil ne dela, naloga ne uspe.", backupUp: "Premakni gor", backupUpShort: "Gor", backupDownShort: "Dol", backupDown: "Premakni dol", backupRemove: "Odstrani", backupPaid: "Dovoli rezerve s plačljivim API ključem", backupSaved: "Rezervni modeli so shranjeni", backupNeedsProfile: "Za rezervo potrebuješ še en AI profil.", agentWorking: "dela…", localSpeed: "Hitrost lokalnih modelov", speedLast: "Zadnji odgovor", speedAvg: "Povprečje", lastDuration: "Trajanje zadnjega", tokensInOut: "Žetoni vhod / izhod", runsCount: "Izvedbe", noRuns: "Še ni izmerjenih izvedb.", speedNote: "Hitrost je izhodni žetoni na sekundo celotne izvedbe, skupaj z nalaganjem modela.", vaultSection: "Obsidian vaulti", vaultAdd: "Dodaj Obsidian vault", vaultNone: "še ni dodanega", vaultRead: "samo branje", vaultWrite: "branje in pisanje", vaultWho: "Kdo ima dostop", vaultNobody: "Nihče še nima dostopa.", vaultEdit: "Uredi dostope", vaultOpen: "Odpri vaulte in skille", vaultLine: "Dostop do vaulta", vaultWithAccess: "z dostopom", autoBackupNote: "Vsak teden se samodejno naredi kopija; hrani se zadnjih 8. Ročne kopije ostanejo.", autoBackupNext: "Naslednja samodejna", autoBackupTag: "samodejna", manualBackupTag: "ročna", accessTitle: "Računi in omejitve", accessEdit: "Uredi omejitve", accessHelp: "Brez nastavitev ni omejitev. Ko je meja dosežena, nalogo prevzame naslednji rezervni račun; če ga ni, počaka.", accessAllowed: "Sme uporabljati ta račun", accessWeekly: "Žetonov na teden", accessPercent: "Meja računa v %", accessNoLimit: "brez omejitve", accessPercentNote: "Odstotek javi ponudnik za cel račun; Botbook ga bere vsakih 10 minut.", accessNoPercent: "Ta račun odstotkov ne javi.", accessSaved: "Omejitve so shranjene", accessNone: "Za tega agenta ni omejitev.", accessOverview: "Omejitve po agentih in računih", accessOverviewHelp: "Poraba zadnjih 7 dni glede na nastavljene meje. Štejejo le žetoni, ki jih javi ponudnik.", accessEmpty: "Ni nastavljenih omejitev. Nastaviš jih v Svetu: klikni agenta in Uredi omejitve.", accessOpen: "v uporabi", accessNotAllowed: "ni dovoljen", accessTokenLimit: "meja žetonov dosežena", accessAccountPercent: "račun je nad mejo", accessPercentUnknown: "odstotek ni znan, račun miruje", accessTokens: "žetonov", accessAccount: "Račun", accessUsed: "porabljeno", userRights: "Pravice", userAllAgents: "Sme uporabljati vse agente", userSomeAgents: "Dovoljeni agenti", userWeekly: "Žetonov na teden za njegove naloge", userSaved: "Pravice so shranjene", userUnrestricted: "Lastnik in skrbniki nimajo omejitev.", userAll: "vsi agenti", userCount: "Dovoljeni agenti", errorAccess: "Pravila ne dovolijo te naloge (agent ali račun ni dovoljen).", newTaskMode: "Nova naloga", continueMode: "Nadaljuj pogovor", newTaskHint: "Naslednje sporočilo začne novo sejo brez prejšnjega konteksta.", continueHint: "Agent dobi tudi dosedanji pogovor te seje.", sessionPick: "Seja", historyDownload: "Prenesi zgodovino (.md)", historyFailed: "Zgodovine ni bilo mogoče prenesti.", liveThinking: "Razmišljanje", liveSteps: "Potek dela", liveAnswer: "Odgovor nastaja", showProcess: "Prikaži potek dela in razmišljanje", liveChars: "znakov", buildMode: "Zgradi setup", buildHint: "Agent pripravi načrt (agenti, oddelki, modeli, skilli, vaulti). Nič se ne spremeni, dokler ne klikneš Izvedi.", buildChip: "Gradnja setupa", planTitle: "Načrt sprememb", planApply: "Izvedi načrt", planApplied: "Načrt je izveden", planAdminOnly: "Načrt lahko izvede samo skrbnik.", planInvalid: "Načrta ni mogoče uporabiti:", planEmpty: "Načrt ne vsebuje sprememb.", planDeletes: "Trajne odstranitve", planTypeWord: "Za več kot tri odstranitve vpiši", planWord: "IZBRIŠI", planConfirm: "Potrdi in izvedi", planRunning: "Izvajam…", planDone: "narejeno", planFailed: "ni uspelo", planNewAgent: "Nov agent", planNewDept: "Nov oddelek", planNewSkill: "Nov skill", planNewVault: "Nov vault", planRemoveAgent: "Odstrani agenta", planRemoveDept: "Odstrani oddelek", planBackups: "rezerve", planFirst: "prvo sporočilo", removeAgent: "Odstrani agenta", removeAgentHelp: "Agent ne more več delati in izgine iz seznamov; pretekle naloge ostanejo. Za potrditev vpiši njegovo ime.", removeAgentDone: "Agent je odstranjen", codeNav: "Koda", codeTitle: "Koda v namizju", codeSub: "Sestavi ekipo za git projekt. Botbook pripravi skripto, ki jo zaženeš v terminalu virtualnega namizja; tam se prijaviš v Claude Code.", codeName: "Ime projekta", codeRepo: "Git repozitorij", codeRepoHint: "https://… ali git@… brez gesla v naslovu", codePrompt: "Kaj naj ekipa naredi", codeLead: "Glavni agent (koordinator)", codeLeadHint: "Najprej oceni tvoj načrt in ekipo, predlaga boljše in počaka na tvojo potrditev.", codeModel: "Model", codeEffort: "Razmišljanje", codeTeam: "Sestavljalec agentov", codeCount: "Količina", codeRole: "Vloga (neobvezno)", codeAdd: "Dodaj agente", codeRemove: "Odstrani", codeNoTeam: "Ekipa je prazna: glavni agent bo delal sam.", codeCustom: "Drug model…", codeMake: "Pripravi skripto", codeScript: "Skripta za terminal v namizju", codeSteps: "Odpri namizje, v njem odpri terminal, prilepi skripto in pritisni Enter. Ob prvem zagonu se v Claude Code prijavi sam.", codeCopy: "Kopiraj skripto", codeDownload: "Prenesi .sh", codeOpenDesk: "Odpri namizje", codeNoDesk: "Ni zagnanega namizja. Ustvari ali zaženi ga na strani Namizja.", codeBadName: "Vpiši ime projekta.", codeBadRepo: "Naslov repozitorija ni veljaven (https://… ali git@…, brez gesla v naslovu).", codeBadPrompt: "Opiši, kaj naj ekipa naredi.", codeBadModel: "Ime modela vsebuje nedovoljene znake.", codeTooMany: "Največ 20 agentov.", desktopRepair: "Obnovi povezavo", desktopRepairing: "Obnavljam...", desktopRepaired: "Povezava je obnovljena", desktopNoAddress: "Namizje teče, a nima omrežnega naslova.", desktopNoCapacity: "Strežnik nima dovolj prostega procesorja ali pomnilnika za to namizje. Ustavi ali izbriši drugo namizje, ali pa izberi manj jeder.",
       waitingQuestion: "Čaka odgovor človeka",
       waitingBus: "Čaka drugega agenta",
       roomQuestionsTitle: "Vprašanja v sobi",
@@ -161,7 +161,7 @@
       worldTitle: "World & agents",
       worldSub: "Active agents, profile bindings, routes, and schedules. Tap any agent to manage.",
       newAgent: "New agent",
-      loginStarting: "Starting the sign-in environment", loginReady: "The link is ready, waiting for your sign-in", loginChecking: "Checking the sign-in with the provider", loginSlow: "taking longer than usual", copyLink: "Copy link", copied: "Copied to the clipboard", copyFailed: "Copying failed", worldResetLayout: "Reset arrangement", worldDragHint: "Drag cards anywhere. The arrangement is saved in this browser.", backupTitle: "Backup models", backupHelp: "A backup takes over only when the profile before it cannot be reached: signed out, server not answering, or quota used up. Backups use the default model of their own profile.", backupPrimary: "Primary", backupNone: "No backup: if the primary profile fails, the task fails.", backupUp: "Move up", backupUpShort: "Up", backupDownShort: "Down", backupDown: "Move down", backupRemove: "Remove", backupPaid: "Allow backups with a paid API key", backupSaved: "Backup models saved", backupNeedsProfile: "A backup needs another AI profile.", agentWorking: "is working…", localSpeed: "Local model speed", speedLast: "Last answer", speedAvg: "Average", lastDuration: "Last duration", tokensInOut: "Tokens in / out", runsCount: "Runs", noRuns: "No measured runs yet.", speedNote: "Speed is output tokens per second of the whole run, including model loading.", vaultSection: "Obsidian vaults", vaultAdd: "Add an Obsidian vault", vaultNone: "none added yet", vaultRead: "read only", vaultWrite: "read and write", vaultWho: "Who has access", vaultNobody: "Nobody has access yet.", vaultEdit: "Edit access", vaultOpen: "Open vaults and skills", vaultLine: "Vault access", vaultWithAccess: "with access", autoBackupNote: "A backup is made automatically every week and the last 8 are kept. Manual backups stay.", autoBackupNext: "Next automatic one", autoBackupTag: "automatic", manualBackupTag: "manual", accessTitle: "Accounts and limits", accessEdit: "Edit limits", accessHelp: "Nothing is limited until you set it. At a limit the next backup account takes the task; without one it waits.", accessAllowed: "May use this account", accessWeekly: "Tokens per week", accessPercent: "Account limit in %", accessNoLimit: "no limit", accessPercentNote: "The provider reports the percent for the whole account; Botbook reads it every 10 minutes.", accessNoPercent: "This account reports no percent.", accessSaved: "Limits saved", accessNone: "This agent has no limits.", accessOverview: "Limits per agent and account", accessOverviewHelp: "Use over the last 7 days against the configured limits. Only provider-reported tokens count.", accessEmpty: "No limits are set. Set them in the world view: pick an agent and Edit limits.", accessOpen: "in use", accessNotAllowed: "not allowed", accessTokenLimit: "token limit reached", accessAccountPercent: "account above its limit", accessPercentUnknown: "percent unknown, account paused", accessTokens: "tokens", accessAccount: "Account", accessUsed: "used", userRights: "Rights", userAllAgents: "May use every agent", userSomeAgents: "Allowed agents", userWeekly: "Tokens per week for their tasks", userSaved: "Rights saved", userUnrestricted: "The owner and administrators are never limited.", userAll: "every agent", userCount: "Agents allowed", errorAccess: "The rules do not allow this task (agent or account not allowed).", newTaskMode: "New task", continueMode: "Continue conversation", newTaskHint: "The next message starts a new session without earlier context.", continueHint: "The agent also receives this session's conversation.", sessionPick: "Session", historyDownload: "Download history (.md)", historyFailed: "The history could not be downloaded.", liveThinking: "Thinking", liveSteps: "Work so far", liveAnswer: "Answer in progress", showProcess: "Show the work and thinking", liveChars: "characters", buildMode: "Build setup", buildHint: "The agent prepares a plan (agents, departments, models, skills, vaults). Nothing changes until you click Apply.", buildChip: "Setup builder", planTitle: "Planned changes", planApply: "Apply plan", planApplied: "The plan is applied", planAdminOnly: "Only an administrator can apply a plan.", planInvalid: "The plan cannot be used:", planEmpty: "The plan changes nothing.", planDeletes: "Permanent removals", planTypeWord: "For more than three removals type", planWord: "DELETE", planConfirm: "Confirm and apply", planRunning: "Applying…", planDone: "done", planFailed: "failed", planNewAgent: "New agent", planNewDept: "New department", planNewSkill: "New skill", planNewVault: "New vault", planRemoveAgent: "Remove agent", planRemoveDept: "Remove department", planBackups: "backups", planFirst: "first message", removeAgent: "Remove agent", removeAgentHelp: "The agent can no longer work and leaves the lists; past tasks stay. Type its name to confirm.", removeAgentDone: "Agent removed", desktopRepair: "Restore connection", desktopRepairing: "Restoring...", desktopRepaired: "The connection is restored", desktopNoAddress: "The desktop is running but has no network address.", desktopNoCapacity: "The server has no free CPU or memory for this desktop. Stop or delete another desktop, or choose fewer cores.",
+      loginStarting: "Starting the sign-in environment", loginReady: "The link is ready, waiting for your sign-in", loginChecking: "Checking the sign-in with the provider", loginSlow: "taking longer than usual", copyLink: "Copy link", copied: "Copied to the clipboard", copyFailed: "Copying failed", worldResetLayout: "Reset arrangement", worldDragHint: "Drag cards anywhere. The arrangement is saved in this browser.", backupTitle: "Backup models", backupHelp: "A backup takes over only when the profile before it cannot be reached: signed out, server not answering, or quota used up. Backups use the default model of their own profile.", backupPrimary: "Primary", backupNone: "No backup: if the primary profile fails, the task fails.", backupUp: "Move up", backupUpShort: "Up", backupDownShort: "Down", backupDown: "Move down", backupRemove: "Remove", backupPaid: "Allow backups with a paid API key", backupSaved: "Backup models saved", backupNeedsProfile: "A backup needs another AI profile.", agentWorking: "is working…", localSpeed: "Local model speed", speedLast: "Last answer", speedAvg: "Average", lastDuration: "Last duration", tokensInOut: "Tokens in / out", runsCount: "Runs", noRuns: "No measured runs yet.", speedNote: "Speed is output tokens per second of the whole run, including model loading.", vaultSection: "Obsidian vaults", vaultAdd: "Add an Obsidian vault", vaultNone: "none added yet", vaultRead: "read only", vaultWrite: "read and write", vaultWho: "Who has access", vaultNobody: "Nobody has access yet.", vaultEdit: "Edit access", vaultOpen: "Open vaults and skills", vaultLine: "Vault access", vaultWithAccess: "with access", autoBackupNote: "A backup is made automatically every week and the last 8 are kept. Manual backups stay.", autoBackupNext: "Next automatic one", autoBackupTag: "automatic", manualBackupTag: "manual", accessTitle: "Accounts and limits", accessEdit: "Edit limits", accessHelp: "Nothing is limited until you set it. At a limit the next backup account takes the task; without one it waits.", accessAllowed: "May use this account", accessWeekly: "Tokens per week", accessPercent: "Account limit in %", accessNoLimit: "no limit", accessPercentNote: "The provider reports the percent for the whole account; Botbook reads it every 10 minutes.", accessNoPercent: "This account reports no percent.", accessSaved: "Limits saved", accessNone: "This agent has no limits.", accessOverview: "Limits per agent and account", accessOverviewHelp: "Use over the last 7 days against the configured limits. Only provider-reported tokens count.", accessEmpty: "No limits are set. Set them in the world view: pick an agent and Edit limits.", accessOpen: "in use", accessNotAllowed: "not allowed", accessTokenLimit: "token limit reached", accessAccountPercent: "account above its limit", accessPercentUnknown: "percent unknown, account paused", accessTokens: "tokens", accessAccount: "Account", accessUsed: "used", userRights: "Rights", userAllAgents: "May use every agent", userSomeAgents: "Allowed agents", userWeekly: "Tokens per week for their tasks", userSaved: "Rights saved", userUnrestricted: "The owner and administrators are never limited.", userAll: "every agent", userCount: "Agents allowed", errorAccess: "The rules do not allow this task (agent or account not allowed).", newTaskMode: "New task", continueMode: "Continue conversation", newTaskHint: "The next message starts a new session without earlier context.", continueHint: "The agent also receives this session's conversation.", sessionPick: "Session", historyDownload: "Download history (.md)", historyFailed: "The history could not be downloaded.", liveThinking: "Thinking", liveSteps: "Work so far", liveAnswer: "Answer in progress", showProcess: "Show the work and thinking", liveChars: "characters", buildMode: "Build setup", buildHint: "The agent prepares a plan (agents, departments, models, skills, vaults). Nothing changes until you click Apply.", buildChip: "Setup builder", planTitle: "Planned changes", planApply: "Apply plan", planApplied: "The plan is applied", planAdminOnly: "Only an administrator can apply a plan.", planInvalid: "The plan cannot be used:", planEmpty: "The plan changes nothing.", planDeletes: "Permanent removals", planTypeWord: "For more than three removals type", planWord: "DELETE", planConfirm: "Confirm and apply", planRunning: "Applying…", planDone: "done", planFailed: "failed", planNewAgent: "New agent", planNewDept: "New department", planNewSkill: "New skill", planNewVault: "New vault", planRemoveAgent: "Remove agent", planRemoveDept: "Remove department", planBackups: "backups", planFirst: "first message", removeAgent: "Remove agent", removeAgentHelp: "The agent can no longer work and leaves the lists; past tasks stay. Type its name to confirm.", removeAgentDone: "Agent removed", codeNav: "Code", codeTitle: "Code in a desktop", codeSub: "Assemble a team for a git project. Botbook prepares a script you run in the virtual desktop's terminal; you sign in to Claude Code there.", codeName: "Project name", codeRepo: "Git repository", codeRepoHint: "https://… or git@… without a password in the address", codePrompt: "What the team should do", codeLead: "Main agent (coordinator)", codeLeadHint: "It first judges your plan and team, proposes better ones and waits for your approval.", codeModel: "Model", codeEffort: "Effort", codeTeam: "Agent builder", codeCount: "Count", codeRole: "Role (optional)", codeAdd: "Add agents", codeRemove: "Remove", codeNoTeam: "The team is empty: the main agent works alone.", codeCustom: "Another model…", codeMake: "Prepare script", codeScript: "Script for the desktop terminal", codeSteps: "Open the desktop, open a terminal in it, paste the script and press Enter. On the first run sign in to Claude Code yourself.", codeCopy: "Copy script", codeDownload: "Download .sh", codeOpenDesk: "Open desktop", codeNoDesk: "No desktop is running. Create or start one on the Desktops page.", codeBadName: "Enter a project name.", codeBadRepo: "The repository address is not valid (https://… or git@…, no password in it).", codeBadPrompt: "Describe what the team should do.", codeBadModel: "The model name contains characters which are not allowed.", codeTooMany: "At most 20 agents.", desktopRepair: "Restore connection", desktopRepairing: "Restoring...", desktopRepaired: "The connection is restored", desktopNoAddress: "The desktop is running but has no network address.", desktopNoCapacity: "The server has no free CPU or memory for this desktop. Stop or delete another desktop, or choose fewer cores.",
       waitingQuestion: "Awaiting human answer",
       waitingBus: "Waiting for another agent",
       roomQuestionsTitle: "Room questions",
@@ -1723,7 +1723,8 @@ try {
         items: [
           { id: "profiles", label: tr("profiles"), icon: "cpu", dot: ollamaPulling ? "warn" : (ollamaUp ? "ok" : null) },
           { id: "machines", label: "Namizja & Remote", icon: "monitor", okBadge: runningDesktops || null },
-          { id: "vaults", label: "Vaulti & Skilli", icon: "book" }
+          { id: "vaults", label: "Vaulti & Skilli", icon: "book" },
+          { id: "coding", label: tr("codeNav"), icon: "bolt" }
         ]
       },
       {
@@ -1769,7 +1770,7 @@ try {
       { id: "more", label: tr("more"), icon: "more" }
     ];
     bottom.innerHTML = mobileTabs.map((it) => {
-      const active = state.view === it.id || (it.id === "more" && ["chat", "overview", "tasks", "vaults", "usage", "rooms", "integrations", "security"].includes(state.view));
+      const active = state.view === it.id || (it.id === "more" && ["chat", "overview", "tasks", "coding", "vaults", "usage", "rooms", "integrations", "security"].includes(state.view));
       return `<button class="bnav-btn ${active ? "active" : ""}" data-nav="${it.id}" type="button">${svgIcon(it.icon, 20)}<span>${esc(it.label)}</span></button>`;
     }).join("");
   }
@@ -4243,6 +4244,167 @@ Inventory: ${JSON.stringify(setupInventory())}`;
       </form>`;
   }
 
+  // CODE: a script for a desktop terminal which clones the repository and starts Claude Code with a
+  // coordinator and its team. The server stores nothing and no credential leaves Botbook.
+  const CODE_MODELS = [["claude-sonnet-5-5", "Sonnet 5.5"], ["claude-opus-5-5", "Opus 5.5"], ["claude-haiku-5-5", "Haiku 5.5"], ["claude-fable-5-2", "Fable 5.2"]];
+  const CODE_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
+  const modelLabel = (id) => (CODE_MODELS.find((m) => m[0] === id) || [id, id])[1];
+  const codingKey = () => `botbook.coding.${state.orgId || "local"}`;
+  function coding() {
+    if (state.codingKey !== codingKey()) {
+      state.codingKey = codingKey();
+      let saved = null;
+      try { saved = JSON.parse(localStorage.getItem(state.codingKey) || "null"); } catch (_) {}
+      state.coding = { name: "", repo: "", prompt: "", lead: { model: "claude-opus-5-5", effort: "high" }, team: [], draft: { count: 1, model: "claude-sonnet-5-5", custom: "", effort: "medium", role: "" }, ...(saved || {}) };
+      state.codingScript = null;
+    }
+    return state.coding;
+  }
+  const saveCoding = () => { try { localStorage.setItem(codingKey(), JSON.stringify(state.coding)); } catch (_) {} };
+  const validModel = (m) => /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(String(m));
+  // Only plain https and ssh forms; nothing a shell or git could read as an option or a secret.
+  const validRepo = (url) => /^https:\/\/[A-Za-z0-9.-]+(:\d+)?\/[A-Za-z0-9._~\/-]+$/.test(url) || /^git@[A-Za-z0-9.-]+:[A-Za-z0-9._\/-]+$/.test(url);
+  const projectSlug = (name) => String(name).normalize("NFKD").toLowerCase().replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+
+  function teamAgents(team) {
+    const agents = {};
+    const seen = {};
+    for (const group of team) {
+      const short = (modelLabel(group.model).split(/[ .]/)[0] || "worker").toLowerCase().replace(/[^a-z0-9-]/g, "") || "worker";
+      for (let i = 0; i < group.count; i += 1) {
+        seen[short] = (seen[short] || 0) + 1;
+        const role = group.role || "General software work given by the coordinator.";
+        agents[`${short}-${seen[short]}`] = {
+          description: `${modelLabel(group.model)} worker, ${group.effort} effort. ${role}`,
+          prompt: `You are a worker in a coding team. Your role: ${role} Work only on the subtask you are given, say what you changed and what you could not verify. Never push.`,
+          model: group.model, effort: group.effort
+        };
+      }
+    }
+    return agents;
+  }
+
+  // A quoted heredoc expands nothing; the end marker must not appear as a line of the text.
+  function heredoc(file, tag, text) {
+    let marker = tag;
+    const lines = String(text).split("\n");
+    while (lines.includes(marker)) marker += "_X";
+    return `cat > ${file} <<'${marker}'\n${lines.join("\n")}\n${marker}`;
+  }
+
+  function codingScript(project) {
+    const slug = projectSlug(project.name);
+    const repo = String(project.repo).trim();
+    const prompt = String(project.prompt).replace(/\r/g, "").trim();
+    const total = project.team.reduce((sum, g) => sum + g.count, 0);
+    if (!slug) return { error: "codeBadName" };
+    if (!validRepo(repo)) return { error: "codeBadRepo" };
+    if (!prompt) return { error: "codeBadPrompt" };
+    if (total > 20) return { error: "codeTooMany" };
+    if (![project.lead, ...project.team].every((g) => validModel(g.model) && CODE_EFFORTS.includes(g.effort))) return { error: "codeBadModel" };
+    const agents = teamAgents(project.team);
+    const roster = Object.entries(agents).map(([name, a]) => `- ${name}: ${a.description}`).join("\n") || "- no workers; you do the work yourself";
+    const brief = `You coordinate a coding team on the project "${project.name.replace(/"/g, "'")}" in this git repository.
+
+Your workers:
+${roster}
+
+Before changing anything:
+1. Read the repository enough to judge the task.
+2. Say plainly if the plan below is weak or risky, and whether this team is a poor fit. Propose a better plan and a better team (count, model, effort) with reasons.
+3. Wait for my approval.
+
+After approval: create a new branch, split the work, give independent subtasks to workers in parallel, review what they return, run the project's checks, and commit. Never push or rewrite history unless I ask.
+
+The task:
+${prompt}`;
+    const script = [
+      "#!/usr/bin/env bash",
+      "set -euo pipefail",
+      `# Botbook coding project: ${slug}`,
+      'command -v git >/dev/null || { echo "git is missing: sudo apt-get update && sudo apt-get install -y git"; exit 1; }',
+      'command -v claude >/dev/null || { echo "Install Claude Code first (https://code.claude.com/docs), then run this script again."; exit 1; }',
+      `base="$HOME/botbook-projects/${slug}"`,
+      'mkdir -p "$base"',
+      'cd "$base"',
+      `[ -d repo/.git ] || git clone -- '${repo}' repo`,
+      heredoc("agents.json", "BOTBOOK_AGENTS", JSON.stringify(agents)),
+      heredoc("brief.md", "BOTBOOK_BRIEF", brief),
+      "cd repo",
+      `exec claude --model '${project.lead.model}' --effort '${project.lead.effort}' --permission-mode plan --agents "$(cat ../agents.json)" "$(cat ../brief.md)"`
+    ].join("\n");
+    // Pasted into an interactive terminal, so it runs as its own bash and leaves the shell alone.
+    // `set +H` keeps a pasted "!" from being read as shell history.
+    return { slug, script: `set +H 2>/dev/null || true\n${heredoc(`/tmp/botbook-${slug}.sh`, "BOTBOOK_SCRIPT", script)}\nbash /tmp/botbook-${slug}.sh`, agents: total };
+  }
+
+  const modelSelect = (name, value, withCustom) => `<select class="input" data-coding="${name}" aria-label="${esc(tr("codeModel"))}">${CODE_MODELS.map(([id, label]) => `<option value="${id}" ${value === id ? "selected" : ""}>Claude ${label}</option>`).join("")}${withCustom ? `<option value="" ${value === "" ? "selected" : ""}>${esc(tr("codeCustom"))}</option>` : ""}</select>`;
+  const effortSelect = (name, value) => `<select class="input" data-coding="${name}" aria-label="${esc(tr("codeEffort"))}">${CODE_EFFORTS.map((e) => `<option value="${e}" ${value === e ? "selected" : ""}>${e}</option>`).join("")}</select>`;
+  const field = (label, control, grow = 1) => `<label class="small" style="display:flex;flex-direction:column;gap:4px;flex:${grow} 1 160px;min-width:0">${esc(label)}${control}</label>`;
+
+  function viewCoding() {
+    const c = coding();
+    const desktops = ((state.desktopContainers && state.desktopContainers.containers) || []).filter((d) => d.state === "running" && d.url);
+    const result = state.codingScript;
+    return `<div class="page"><div class="page-inner">
+      <div><h1>${esc(tr("codeTitle"))}</h1><p class="muted">${esc(tr("codeSub"))}</p></div>
+      <section class="card section-card">
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          ${field(tr("codeName"), `<input id="code-name" class="input" data-coding="name" maxlength="80" value="${esc(c.name)}">`)}
+          ${field(tr("codeRepo"), `<input id="code-repo" class="input mono" data-coding="repo" maxlength="300" placeholder="${esc(tr("codeRepoHint"))}" value="${esc(c.repo)}">`, 2)}
+        </div>
+        ${field(tr("codePrompt"), `<textarea id="code-prompt" class="input" data-coding="prompt" rows="5" maxlength="12000">${esc(c.prompt)}</textarea>`)}
+      </section>
+      <section class="card section-card">
+        <div><h2>${esc(tr("codeLead"))}</h2><p class="muted small">${esc(tr("codeLeadHint"))}</p></div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">${field(tr("codeModel"), modelSelect("lead.model", c.lead.model))}${field(tr("codeEffort"), effortSelect("lead.effort", c.lead.effort))}</div>
+      </section>
+      <section class="card section-card">
+        <h2>${esc(tr("codeTeam"))}</h2>
+        ${c.team.length ? c.team.map((g, i) => `<div class="kv"><span style="min-width:0;overflow-wrap:anywhere"><b>${g.count}× ${esc(modelLabel(g.model))}</b> <span class="muted">· ${esc(g.effort)}${g.role ? ` · ${esc(g.role)}` : ""}</span></span><button class="btn ghost sm" data-code-remove="${i}" type="button">${esc(tr("codeRemove"))}</button></div>`).join("") : `<p class="muted small" style="margin:0">${esc(tr("codeNoTeam"))}</p>`}
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;padding-top:10px;border-top:1px solid var(--border-soft)">
+          ${field(tr("codeCount"), `<input id="code-count" class="input num" data-coding="draft.count" type="number" inputmode="numeric" min="1" max="8" value="${esc(c.draft.count)}">`, 0)}
+          ${field(tr("codeModel"), modelSelect("draft.model", c.draft.model, true))}
+          ${c.draft.model === "" ? field(tr("codeCustom"), `<input id="code-custom" class="input mono" data-coding="draft.custom" maxlength="80" value="${esc(c.draft.custom)}">`) : ""}
+          ${field(tr("codeEffort"), effortSelect("draft.effort", c.draft.effort))}
+          ${field(tr("codeRole"), `<input id="code-role" class="input" data-coding="draft.role" maxlength="200" value="${esc(c.draft.role)}">`, 2)}
+          <button class="btn" data-code-add type="button">${svgIcon("plus", 15)} ${esc(tr("codeAdd"))}</button>
+        </div>
+      </section>
+      <div><button class="btn primary" data-code-make type="button">${esc(tr("codeMake"))}</button></div>
+      ${result ? result.error ? `<p role="alert" style="color:var(--bad-ink);font-weight:600">${esc(tr(result.error))}</p>` : `<section class="card section-card">
+        <div><h2>${esc(tr("codeScript"))}</h2><p class="muted small">${esc(tr("codeSteps"))}</p></div>
+        <pre class="code-script" tabindex="0">${esc(result.script)}</pre>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn primary sm" data-copy-text="${esc(result.script)}" type="button">${esc(tr("codeCopy"))}</button>
+          <button class="btn sm" data-code-download type="button">${esc(tr("codeDownload"))}</button>
+          ${desktops.map((d) => `<a class="btn sm" href="${esc(d.url.replace("://0.0.0.0:", `://${window.location.hostname}:`))}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">${esc(tr("codeOpenDesk"))}${desktops.length > 1 ? ` …${esc(d.name.slice(-4))}` : ""}</a>`).join("")}
+        </div>
+        ${desktops.length ? "" : `<p class="muted small" style="margin:0">${esc(tr("codeNoDesk"))}</p>`}
+      </section>` : ""}
+    </div></div>`;
+  }
+
+  function setCodingField(path, value) {
+    const c = coding();
+    const [head, tail] = path.split(".");
+    if (tail) c[head][tail] = tail === "count" ? Math.min(8, Math.max(1, Math.floor(Number(value)) || 1)) : value;
+    else c[head] = value;
+    state.codingScript = null;
+    saveCoding();
+  }
+
+  function addTeamGroup() {
+    const c = coding();
+    const model = c.draft.model || c.draft.custom.trim();
+    if (!validModel(model)) { state.codingScript = { error: "codeBadModel" }; return false; }
+    if (c.team.reduce((sum, g) => sum + g.count, 0) + c.draft.count > 20) { state.codingScript = { error: "codeTooMany" }; return false; }
+    c.team.push({ count: c.draft.count, model, effort: c.draft.effort, role: c.draft.role.trim() });
+    state.codingScript = null;
+    saveCoding();
+    return true;
+  }
+
   function openMoreSheet() {
     openModal(`
       <div class="modal-head"><h2>${esc(tr("more"))}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
@@ -4250,6 +4412,7 @@ Inventory: ${JSON.stringify(setupInventory())}`;
         <button class="btn" data-nav="chat" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("chat", 18)} ${esc(tr("chat"))}</button>
         <button class="btn" data-nav="overview" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("home", 18)} ${esc(tr("overview"))}</button>
         <button class="btn" data-nav="tasks" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("tasks", 18)} ${esc(tr("tasks"))}</button>
+        <button class="btn" data-nav="coding" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("bolt", 18)} ${esc(tr("codeNav"))}</button>
         <button class="btn" data-nav="vaults" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("book", 18)} Vaulti & Skilli</button>
         <button class="btn" data-nav="usage" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("bars", 18)} ${esc(tr("usage"))}</button>
         <button class="btn" data-nav="rooms" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("rooms", 18)} ${esc(tr("rooms"))}</button>
@@ -4738,6 +4901,7 @@ Inventory: ${JSON.stringify(setupInventory())}`;
     else if (state.view === "tasks") main.innerHTML = viewTasks();
     else if (state.view === "rooms") main.innerHTML = viewRooms();
     else if (state.view === "vaults") main.innerHTML = viewVaultsCatalog();
+    else if (state.view === "coding") main.innerHTML = viewCoding();
     else if (state.view === "integrations") main.innerHTML = viewIntegrations();
     else if (state.view === "machines") main.innerHTML = viewMachines();
     else if (state.view === "agent_dashboard") main.innerHTML = viewAgentDashboard();
@@ -4917,6 +5081,20 @@ Inventory: ${JSON.stringify(setupInventory())}`;
     if (selSessBtn) {
       state.activeSessionId = selSessBtn.getAttribute("data-select-session");
       await loadActiveSessionMessages();
+      return;
+    }
+    if (e.target.closest("[data-code-add]")) { addTeamGroup(); render(); return; }
+    const codeRemove = e.target.closest("[data-code-remove]");
+    if (codeRemove) { coding().team.splice(Number(codeRemove.getAttribute("data-code-remove")), 1); state.codingScript = null; saveCoding(); render(); return; }
+    if (e.target.closest("[data-code-make]")) { state.codingScript = codingScript(coding()); render(); return; }
+    if (e.target.closest("[data-code-download]") && state.codingScript && state.codingScript.script) {
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([`${state.codingScript.script}\n`], { type: "text/x-shellscript" }));
+      link.download = `botbook-${state.codingScript.slug}.sh`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(link.href);
       return;
     }
     if (e.target.closest("[data-build-mode]")) { state.buildMode = !state.buildMode; render(); return; }
@@ -6250,6 +6428,13 @@ Inventory: ${JSON.stringify(setupInventory())}`;
 
   // Auto-grow chat textarea (no scrollbar until 220px) + Enter to send / Shift+Enter for newline
   document.addEventListener("input", (e) => {
+    const codingInput = e.target && e.target.getAttribute && e.target.getAttribute("data-coding");
+    if (codingInput) {
+      setCodingField(codingInput, e.target.value);
+      // The custom model field appears only when it is chosen.
+      if (codingInput === "draft.model") render();
+      return;
+    }
     if (e.target && e.target.id === "chat-input") {
       if (e.target.dataset.draftKey) state.chatDrafts[e.target.dataset.draftKey] = e.target.value;
       e.target.style.height = "auto";

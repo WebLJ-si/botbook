@@ -682,6 +682,7 @@ input[type="file"].input::file-selector-button:hover { border-color: var(--prima
 .plan-card ul, .plan-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; overflow-wrap: anywhere; }
 .plan-card .btn { align-self: flex-start; }
 .plan-list { max-height: 45vh; overflow: auto; }
+.code-script { margin: 0; max-height: 340px; overflow: auto; padding: 12px; border-radius: 12px; background: #0F172A; color: #E2E8F0; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; }
 .scroll-list { max-height: 320px; overflow-y: auto; overscroll-behavior: contain; padding-right: 6px; }
 
 /* INTERACTIVE PAN/ZOOM WORLD CANVAS */
