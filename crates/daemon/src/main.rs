@@ -220,6 +220,29 @@ async fn weekly_backups(store: botbook_store::Store, org: botbook_core::Uuid) {
                 .weekly_backup(&dir, u128::from(now_unix_ms()))
         })
         .await;
+        // Old conversations go only after the week's backup had its chance to keep them.
+        let days = std::env::var("BOTBOOK_SESSION_RETENTION_DAYS")
+            .ok()
+            .and_then(|value| value.trim().parse::<u32>().ok())
+            .unwrap_or(30);
+        if days > 0 && matches!(outcome, Ok(Ok(_))) {
+            let cutoff =
+                i64::try_from(now_unix_ms() / 1000).unwrap_or(0) - i64::from(days) * 86_400;
+            let task_store = store.clone();
+            match tokio::task::spawn_blocking(move || {
+                task_store.open(org)?.expire_sessions(cutoff, 3)
+            })
+            .await
+            {
+                Ok(Ok(0)) => {}
+                Ok(Ok(count)) => log(
+                    Level::Info,
+                    "sessions_expired",
+                    serde_json::json!({ "count": count }),
+                ),
+                _ => log(Level::Error, "session_expiry_failed", serde_json::json!({})),
+            }
+        }
         match outcome {
             Ok(Ok(Some(filename))) => log(
                 Level::Info,

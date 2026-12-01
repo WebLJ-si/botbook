@@ -83,6 +83,10 @@ Per member: which agents they may use and a weekly token limit over the tasks th
 
 When a limit is reached the task moves to the next backup account of the agent; without a usable one it waits and is checked again every 5 minutes (at once after a rule changes). A task which no rule allows fails with `access_not_allowed`. A task already running is not interrupted, so a limit can be exceeded by the last run.
 
+## Sessions
+
+Every message starts a new session, so earlier conversation does not travel with it; choose **Nadaljuj pogovor** to keep going in the open one. Sessions are numbered per agent. Sessions without activity for 30 days are deleted (the three most recent per agent, unfinished ones and channel sessions stay); task records remain without their conversation context. `BOTBOOK_SESSION_RETENTION_DAYS` changes the period and `0` disables it.
+
 ## What an agent treats as a request
 
 A task typed by a signed-in person (chat or new task) reaches the model as that person's request. Session history and the organization charter go with it as background. Input from every other path (mail, webhooks, chat channels, schedules, other agents) stays marked as untrusted data. The server records the origin when the task is created; text inside a message cannot change it.

@@ -59,7 +59,7 @@ pub use skills::AgentSkillInput;
 pub use tools::TaskToolCheckpoint;
 pub use webhooks::{InboundWebhook, InboundWebhookSetup, WebhookAccepted};
 
-const SCHEMA_VERSION: i64 = 59;
+const SCHEMA_VERSION: i64 = 60;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -79,7 +79,7 @@ fn uuid(value: String) -> Result<Uuid> {
 fn validate_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
     if !(36..=38).contains(&version)
         && !(40..=43).contains(&version)
-        && !(47..=59).contains(&version)
+        && !(47..=60).contains(&version)
     {
         return Ok(());
     }
@@ -760,7 +760,7 @@ fn validate_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
                 && node_cert_tables
                 && !remote_artifact_tables
         }
-        54..=59 => {
+        54..=60 => {
             result
                 && chat
                 && delegation
@@ -797,6 +797,7 @@ fn validate_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
                         ],
                     )?)
                 && (version < 59 || has_column(conn, "tasks", "from_person")?)
+                && (version < 60 || has_column(conn, "sessions", "number")?)
         }
         _ => true,
     };
@@ -1317,6 +1318,21 @@ impl OrgStore {
                         .map_err(storage)?;
                 }
                 tx.pragma_update(None, "user_version", 59)
+                    .map_err(storage)?;
+            }
+            if current < 60 {
+                let present: bool = tx
+                    .query_row(
+                        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('sessions') WHERE name='number')",
+                        [],
+                        |r| r.get(0),
+                    )
+                    .map_err(storage)?;
+                if !present {
+                    tx.execute_batch(include_str!("../migrations/060-session-numbers.sql"))
+                        .map_err(storage)?;
+                }
+                tx.pragma_update(None, "user_version", 60)
                     .map_err(storage)?;
             }
             tx.commit().map_err(storage)?;

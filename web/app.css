@@ -669,6 +669,11 @@ input[type="file"].input::file-selector-button:hover { border-color: var(--prima
 .meter { display: block; height: 6px; border-radius: 999px; background: var(--border-soft); overflow: hidden; }
 .meter > span { display: block; height: 100%; background: var(--primary); }
 .meter > span.full { background: var(--bad-ink); }
+.chat-mode { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; max-width: 820px; width: 100%; margin: 0 auto 6px; }
+.mode-btn { min-height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--surface); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.mode-btn[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: #fff; }
+.mode-btn:disabled { opacity: .5; cursor: default; }
+.session-select { width: auto; max-width: 220px; min-height: 36px; padding: 4px 10px; }
 .scroll-list { max-height: 320px; overflow-y: auto; overscroll-behavior: contain; padding-right: 6px; }
 
 /* INTERACTIVE PAN/ZOOM WORLD CANVAS */

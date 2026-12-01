@@ -1,5 +1,5 @@
 //! Durable server-side conversation data and bounded context; no content grants authority.
-use super::{OrgStore, audit, profiles::resolve_agent, storage, uuid, validate_actor};
+use super::{OrgStore, audit, now, profiles::resolve_agent, storage, uuid, validate_actor};
 use botbook_core::{
     ContextTrust, Error, MessageRole, Principal, Result, Session, SessionContext, SessionMessage,
     Uuid,
@@ -28,14 +28,23 @@ impl OrgStore {
         validate_actor(&tx, actor)?;
         let (agent, _) = resolve_agent(&tx, agent)?;
         let id = Uuid::new_v4();
+        let number: i64 = tx
+            .query_row(
+                "INSERT INTO session_numbers(agent_id,last) VALUES (?1,1) ON CONFLICT(agent_id) DO UPDATE SET last=last+1 RETURNING last",
+                [agent.to_string()],
+                |r| r.get(0),
+            )
+            .map_err(storage)?;
         tx.execute(
-            "INSERT INTO sessions(id,agent_id,title,shared,created_by) VALUES (?1,?2,?3,?4,?5)",
+            "INSERT INTO sessions(id,agent_id,title,shared,created_by,number,created_at) VALUES (?1,?2,?3,?4,?5,?6,?7)",
             params![
                 id.to_string(),
                 agent.to_string(),
                 title,
                 shared,
-                actor.user_id.to_string()
+                actor.user_id.to_string(),
+                number,
+                now()?
             ],
         )
         .map_err(storage)?;
@@ -60,7 +69,7 @@ impl OrgStore {
         let tx = self.conn.unchecked_transaction().map_err(storage)?;
         validate_actor(&tx, actor)?;
         let mut stmt = tx
-            .prepare("SELECT id FROM sessions WHERE shared=1 OR ?1=1 ORDER BY id LIMIT 100")
+            .prepare("SELECT id FROM sessions WHERE shared=1 OR ?1=1 ORDER BY rowid DESC LIMIT 200")
             .map_err(storage)?;
         let ids = stmt
             .query_map([actor.role != botbook_core::Role::Guest], |r| {
@@ -176,10 +185,51 @@ impl OrgStore {
         context_from_db(&self.conn, task)
     }
 }
+impl OrgStore {
+    /// Deletes conversations without activity since `cutoff`, keeping each agent's `keep` most
+    /// recent ones, any with unfinished work and any bound to a channel. Task records stay, without
+    /// the conversation context they carried. Returns how many sessions were removed.
+    pub fn expire_sessions(&mut self, cutoff: i64, keep: u32) -> Result<usize> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        let expired = {
+            let mut statement = tx
+                .prepare(
+                    "SELECT expiring FROM (SELECT s.id AS expiring,
+                        MAX(s.created_at,COALESCE((SELECT MAX(created_at) FROM tasks t WHERE t.session_id=s.id),0)) AS active,
+                        ROW_NUMBER() OVER (PARTITION BY s.agent_id ORDER BY MAX(s.created_at,COALESCE((SELECT MAX(created_at) FROM tasks t WHERE t.session_id=s.id),0)) DESC,s.number DESC) AS position
+                      FROM sessions s)
+                     WHERE active<?1 AND position>?2
+                       AND NOT EXISTS(SELECT 1 FROM tasks t WHERE t.session_id=expiring AND t.state IN ('queued','running','awaiting_approval'))
+                       AND NOT EXISTS(SELECT 1 FROM telegram_channels c WHERE c.session_id=expiring)",
+                )
+                .map_err(storage)?;
+            statement
+                .query_map(params![cutoff, keep], |r| r.get::<_, String>(0))
+                .map_err(storage)?
+                .collect::<std::result::Result<Vec<_>, _>>()
+                .map_err(storage)?
+        };
+        for id in &expired {
+            for statement in [
+                "DELETE FROM session_messages WHERE session_id=?1",
+                "UPDATE tasks SET session_id=NULL,context_summary='',context_revision=NULL,context_snapshot=NULL WHERE session_id=?1",
+                "DELETE FROM sessions WHERE id=?1",
+            ] {
+                tx.execute(statement, [id]).map_err(storage)?;
+            }
+            audit(&tx, "daemon", "session.expired", id)?;
+        }
+        tx.commit().map_err(storage)?;
+        Ok(expired.len())
+    }
+}
 fn read_session(conn: &rusqlite::Connection, actor: &Principal, id: Uuid) -> Result<Session> {
-    let (agent, title, shared, summary, revision) = conn
+    let (agent, title, shared, summary, revision, number) = conn
         .query_row(
-            "SELECT agent_id,title,shared,summary,revision FROM sessions WHERE id=?1",
+            "SELECT agent_id,title,shared,summary,revision,number FROM sessions WHERE id=?1",
             [id.to_string()],
             |row| {
                 Ok((
@@ -188,6 +238,7 @@ fn read_session(conn: &rusqlite::Connection, actor: &Principal, id: Uuid) -> Res
                     row.get::<_, bool>(2)?,
                     row.get::<_, String>(3)?,
                     row.get::<_, i64>(4)?,
+                    row.get::<_, i64>(5)?,
                 ))
             },
         )
@@ -202,6 +253,7 @@ fn read_session(conn: &rusqlite::Connection, actor: &Principal, id: Uuid) -> Res
         shared,
         summary,
         revision,
+        number,
     })
 }
 fn bound_context(
@@ -524,5 +576,73 @@ mod tests {
                 .all(|message| std::str::from_utf8(message.content.as_bytes()).is_ok())
         );
         assert!(db.session_context(&guest, private.id).is_err());
+    }
+}
+
+#[cfg(test)]
+mod expiry_tests {
+    use botbook_core::{EnqueueRequest, Execution};
+
+    #[test]
+    fn sessions_are_numbered_per_agent_and_old_ones_expire() {
+        let (_dir, store, org_id, token) = crate::tests::fixture();
+        let mut org = store.open(org_id).unwrap();
+        let owner = org.authenticate(&token).unwrap();
+        let first = org.agents(&owner).unwrap()[0].clone();
+        let other = org
+            .create_agent(&owner, "other", first.profile_id)
+            .unwrap()
+            .id;
+        let make = |org: &mut crate::OrgStore, agent| {
+            org.create_session(&owner, Some(agent), "talk", false)
+                .unwrap()
+        };
+        let sessions: Vec<_> = (0..3).map(|_| make(&mut org, first.id)).collect();
+        assert_eq!(
+            sessions.iter().map(|s| s.number).collect::<Vec<_>>(),
+            [1, 2, 3]
+        );
+        assert_eq!(make(&mut org, other).number, 1);
+
+        let busy = org
+            .enqueue_request(
+                &owner,
+                &EnqueueRequest {
+                    input: "still queued",
+                    shared: false,
+                    approval: false,
+                    key: "busy",
+                    execution: &Execution::Mock,
+                    agent_id: Some(first.id),
+                    session_id: Some(sessions[0].id),
+                    channel_id: None,
+                },
+            )
+            .unwrap();
+        // Activity follows the session number, so the order does not depend on the clock.
+        org.conn
+            .execute("UPDATE sessions SET created_at=number", [])
+            .unwrap();
+        org.conn
+            .execute("UPDATE tasks SET created_at=0", [])
+            .unwrap();
+        // Nothing is old yet.
+        assert_eq!(org.expire_sessions(0, 0).unwrap(), 0);
+        // Everything is old: one per agent is kept, and unfinished work protects its session.
+        assert_eq!(org.expire_sessions(i64::MAX, 1).unwrap(), 1);
+        assert_eq!(org.sessions(&owner).unwrap().len(), 3);
+        org.claim().unwrap().unwrap();
+        org.complete(busy.id, "done").unwrap();
+        org.conn
+            .execute("UPDATE sessions SET created_at=0", [])
+            .unwrap();
+        org.conn
+            .execute("UPDATE tasks SET created_at=0", [])
+            .unwrap();
+        assert_eq!(org.expire_sessions(1, 1).unwrap(), 1);
+        assert_eq!(org.task(&owner, busy.id).unwrap().session_id, None);
+        // A deleted number is not handed out again.
+        assert_eq!(make(&mut org, first.id).number, 4);
+        assert!(org.verify_audit().unwrap() > 0);
     }
 }

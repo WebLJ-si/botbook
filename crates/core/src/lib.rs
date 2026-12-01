@@ -528,6 +528,8 @@ pub struct Session {
     pub shared: bool,
     pub summary: String,
     pub revision: i64,
+    /// Position among this agent's sessions, starting at 1.
+    pub number: i64,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]

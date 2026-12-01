@@ -27,7 +27,7 @@ function fixture() {
   };
   vm.createContext(context);
   vm.runInContext(source.slice(0, source.indexOf('  // Restore persisted session')) + `
-    globalThis.test = { state, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, accessRulesFrom, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, renderProviderQuotaPills,
+    globalThis.test = { state, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, reusableSession, chatModeHtml, sessionTitle, accessRulesFrom, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, renderProviderQuotaPills,
       replaceRefresh(fn) { refreshFromApi = fn; },
       replaceRender(fn) { render = fn; }, viewSecurity };
   })();`, context);
@@ -131,6 +131,17 @@ function fixture() {
       assert.ok(Math.abs(one.y - other.y) >= 28 || Math.abs(one.x - other.x) >= (one.room.name.length + other.room.name.length) * 4 + 72, 'rooms with the same members do not cover each other');
     }
   }
+
+  const talk = fixture();
+  Object.assign(talk.state, { sessions: [{ id: 's1', agent_id: 'a', number: 4, title: 'staro' }], activeSessionId: 's1', messagesSessionId: 's1', chatMessages: [{ role: 'user' }], continueSession: null });
+  assert.equal(talk.context.test.reusableSession('a'), null, 'a message starts a new session by default');
+  assert.match(talk.context.test.chatModeHtml('a'), /data-chat-mode="new" aria-pressed="true"/);
+  talk.state.continueSession = 's1';
+  assert.equal(talk.context.test.reusableSession('a').id, 's1');
+  assert.equal(talk.context.test.reusableSession('b'), null);
+  Object.assign(talk.state, { continueSession: null, chatMessages: [] });
+  assert.equal(talk.context.test.reusableSession('a').id, 's1', 'an empty session is filled, not duplicated');
+  assert.equal(talk.context.test.sessionTitle('a\n  b ' + 'x'.repeat(80)).length, 60);
 
   const rights = fixture();
   Object.assign(rights.state, { agents: [{ id: 'a', name: 'Pisec' }], profiles: [{ id: 'p', name: 'Claude', kind: 'claude_cli' }, { id: 'l', name: 'Lokalni', kind: 'openai_endpoint' }] });
