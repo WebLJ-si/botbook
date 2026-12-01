@@ -47,6 +47,9 @@ pub struct OrganizationContext {
     pub collaboration: Option<CollaborationTaskContext>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub requester_preferences: Option<crate::preferences::UserPreferenceContext>,
+    /// Set by the server only, for a task a signed-in person wrote. It is never read from data.
+    #[serde(skip)]
+    pub from_person: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]

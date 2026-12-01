@@ -141,6 +141,7 @@ pub(super) fn context(
         node: node(tx)?,
         collaboration: None,
         requester_preferences: None,
+        from_person: false,
     })
 }
 

@@ -116,7 +116,7 @@ pub(super) async fn send(
         .ok_or(Error::InvalidInput)?
         .to_owned();
     let task = db(state.store, org, bearer(&headers)?, move |db, actor| {
-        db.enqueue_request_with_deferrable(
+        db.enqueue_from_person(
             &actor,
             &EnqueueRequest {
                 input: &body.content,

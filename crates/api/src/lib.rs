@@ -213,7 +213,7 @@ async fn create_task(
         .ok_or(Error::InvalidInput)?
         .to_owned();
     let task = db(state.store, org, token, move |db, actor| {
-        db.enqueue_request_with_deferrable(
+        db.enqueue_from_person(
             &actor,
             &EnqueueRequest {
                 input: &body.input,

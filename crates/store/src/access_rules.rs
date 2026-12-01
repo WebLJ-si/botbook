@@ -705,3 +705,31 @@ mod tests {
         assert_eq!((status.used_tokens, status.all_agents), (50, false));
     }
 }
+
+#[cfg(test)]
+mod origin_tests {
+    use botbook_core::{EnqueueRequest, Execution};
+
+    #[test]
+    fn only_the_person_route_marks_a_task_as_written_by_a_person() {
+        let (_dir, store, org_id, token) = crate::tests::fixture();
+        let mut org = store.open(org_id).unwrap();
+        let owner = org.authenticate(&token).unwrap();
+        let request = |key| EnqueueRequest {
+            input: "work",
+            shared: false,
+            approval: false,
+            key,
+            execution: &Execution::Mock,
+            agent_id: None,
+            session_id: None,
+            channel_id: None,
+        };
+        let machine = org.enqueue_request(&owner, &request("machine")).unwrap();
+        let person = org
+            .enqueue_from_person(&owner, &request("person"), false)
+            .unwrap();
+        assert!(!org.task_from_person(machine.id).unwrap());
+        assert!(org.task_from_person(person.id).unwrap());
+    }
+}

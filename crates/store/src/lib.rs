@@ -59,7 +59,7 @@ pub use skills::AgentSkillInput;
 pub use tools::TaskToolCheckpoint;
 pub use webhooks::{InboundWebhook, InboundWebhookSetup, WebhookAccepted};
 
-const SCHEMA_VERSION: i64 = 58;
+const SCHEMA_VERSION: i64 = 59;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -79,7 +79,7 @@ fn uuid(value: String) -> Result<Uuid> {
 fn validate_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
     if !(36..=38).contains(&version)
         && !(40..=43).contains(&version)
-        && !(47..=58).contains(&version)
+        && !(47..=59).contains(&version)
     {
         return Ok(());
     }
@@ -760,7 +760,7 @@ fn validate_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
                 && node_cert_tables
                 && !remote_artifact_tables
         }
-        54..=58 => {
+        54..=59 => {
             result
                 && chat
                 && delegation
@@ -796,6 +796,7 @@ fn validate_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
                             "max_account_percent",
                         ],
                     )?)
+                && (version < 59 || has_column(conn, "tasks", "from_person")?)
         }
         _ => true,
     };
@@ -1303,6 +1304,21 @@ impl OrgStore {
                 tx.execute_batch(include_str!("../migrations/058-access-rules.sql"))
                     .map_err(storage)?;
             }
+            if current < 59 {
+                let present: bool = tx
+                    .query_row(
+                        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('tasks') WHERE name='from_person')",
+                        [],
+                        |r| r.get(0),
+                    )
+                    .map_err(storage)?;
+                if !present {
+                    tx.execute_batch(include_str!("../migrations/059-person-requests.sql"))
+                        .map_err(storage)?;
+                }
+                tx.pragma_update(None, "user_version", 59)
+                    .map_err(storage)?;
+            }
             tx.commit().map_err(storage)?;
             if version < 55 {
                 let fk_violations: i64 = conn
@@ -1435,6 +1451,35 @@ impl OrgStore {
         request: &EnqueueRequest<'_>,
         deferrable: bool,
     ) -> Result<Task> {
+        self.enqueue_task(actor, request, deferrable, false)
+    }
+    /// For the API routes on which a signed-in person writes the task themself. The model is
+    /// told to treat that input as a request; input from every other path stays untrusted.
+    pub fn enqueue_from_person(
+        &mut self,
+        actor: &Principal,
+        request: &EnqueueRequest<'_>,
+        deferrable: bool,
+    ) -> Result<Task> {
+        self.enqueue_task(actor, request, deferrable, request.channel_id.is_none())
+    }
+    /// Whether a person wrote this task's input.
+    pub fn task_from_person(&self, task: Uuid) -> Result<bool> {
+        self.conn
+            .query_row(
+                "SELECT from_person FROM tasks WHERE id=?1",
+                [task.to_string()],
+                |r| r.get(0),
+            )
+            .map_err(storage)
+    }
+    fn enqueue_task(
+        &mut self,
+        actor: &Principal,
+        request: &EnqueueRequest<'_>,
+        deferrable: bool,
+        from_person: bool,
+    ) -> Result<Task> {
         let EnqueueRequest {
             input,
             shared,
@@ -1533,7 +1578,7 @@ impl OrgStore {
             "queued"
         };
         let created_at = now()?;
-        tx.execute("INSERT INTO tasks(id,input,state,shared,created_by,idempotency_key,created_at,requires_approval,execution,agent_id,profile_id,session_id,context_summary,context_revision,enqueue_seq,route_snapshot,route_index,is_deferrable) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,(SELECT COALESCE(MAX(enqueue_seq),0)+1 FROM tasks),?15,?16,?17)",params![id.to_string(),input,state,shared,actor.user_id.to_string(),key,created_at,approval,execution,agent_id.to_string(),profile_id.to_string(),session_id.map(|id|id.to_string()),summary,revision,route_snapshot,route_index as i64,deferrable]).map_err(storage)?;
+        tx.execute("INSERT INTO tasks(id,input,state,shared,created_by,idempotency_key,created_at,requires_approval,execution,agent_id,profile_id,session_id,context_summary,context_revision,enqueue_seq,route_snapshot,route_index,is_deferrable,from_person) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,(SELECT COALESCE(MAX(enqueue_seq),0)+1 FROM tasks),?15,?16,?17,?18)",params![id.to_string(),input,state,shared,actor.user_id.to_string(),key,created_at,approval,execution,agent_id.to_string(),profile_id.to_string(),session_id.map(|id|id.to_string()),summary,revision,route_snapshot,route_index as i64,deferrable,from_person]).map_err(storage)?;
         skills::snapshot_for_task(&tx, id, agent_id, created_at)?;
         collaboration::freeze_organization_context(&tx, id)?;
         audit(

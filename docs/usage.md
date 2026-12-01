@@ -82,3 +82,7 @@ Per agent and AI account: whether the agent may use the account, a weekly token 
 Per member: which agents they may use and a weekly token limit over the tasks they created. Owners and administrators are never restricted.
 
 When a limit is reached the task moves to the next backup account of the agent; without a usable one it waits and is checked again every 5 minutes (at once after a rule changes). A task which no rule allows fails with `access_not_allowed`. A task already running is not interrupted, so a limit can be exceeded by the last run.
+
+## What an agent treats as a request
+
+A task typed by a signed-in person (chat or new task) reaches the model as that person's request. Session history and the organization charter go with it as background. Input from every other path (mail, webhooks, chat channels, schedules, other agents) stays marked as untrusted data. The server records the origin when the task is created; text inside a message cannot change it.
