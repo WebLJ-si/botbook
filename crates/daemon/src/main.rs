@@ -1122,6 +1122,14 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         tokio::spawn(weekly_backups(backup_store, org));
     }
     tokio::spawn(account_percents(percent_store, org));
+    tokio::spawn(async {
+        loop {
+            let _ =
+                tokio::task::spawn_blocking(botbook_drivers::desktop_containers::restore_services)
+                    .await;
+            tokio::time::sleep(Duration::from_secs(120)).await;
+        }
+    });
     let mut channels = tokio::spawn(botbook_daemon::channel_supervisor::run(
         channel_store,
         org,

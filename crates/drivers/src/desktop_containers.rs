@@ -713,6 +713,60 @@ fn k8s_control(org: Uuid, name: &str, action: &str) -> Result<()> {
     }
 }
 
+/// Desktops among `deployments` without a service of the same name, with their organization.
+fn desktops_without_service(deployments: &Value, services: &Value) -> Vec<(Uuid, String)> {
+    let names: std::collections::HashSet<&str> = services["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|service| service["metadata"]["name"].as_str())
+        .collect();
+    deployments["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|deployment| {
+            let metadata = &deployment["metadata"];
+            let name = metadata["name"].as_str()?;
+            let org = metadata["labels"]["app.botbook.io/organization"]
+                .as_str()
+                .and_then(|value| Uuid::parse_str(value).ok())?;
+            (owns_container_name(org, name) && !names.contains(name))
+                .then(|| (org, name.to_owned()))
+        })
+        .collect()
+}
+
+/// Recreates missing desktop services. An app update on the host can remove them, which leaves a
+/// desktop running without an address.
+pub fn restore_services() {
+    if !is_enabled() || !is_k8s_environment() {
+        return;
+    }
+    let Some(k8s) = K8sClient::from_in_cluster() else {
+        return;
+    };
+    // Both lists must be readable, otherwise nothing is known to be missing.
+    let (Some(deployments), Some(services)) = (
+        k8s.get_json(&format!(
+            "/apis/apps/v1/namespaces/{}/deployments?labelSelector={K8S_LABEL_SELECTOR}",
+            k8s.namespace
+        )),
+        k8s.get_json(&format!("/api/v1/namespaces/{}/services", k8s.namespace)),
+    ) else {
+        return;
+    };
+    for (org, name) in desktops_without_service(&deployments, &services) {
+        if k8s_create_service(&k8s, org, &name, None).is_ok() {
+            log::emit(
+                log::Level::Info,
+                "desktop_service_restored",
+                json!({ "desktop": name }),
+            );
+        }
+    }
+}
+
 pub fn list(org: Uuid) -> DesktopContainersStatus {
     if !is_enabled() {
         return DesktopContainersStatus {
@@ -946,6 +1000,25 @@ pub fn control(org: Uuid, name: &str, action: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_botbook_desktops_without_a_service_are_restored() {
+        let org = Uuid::nil();
+        let own = format!("{}lost", organization_prefix(org));
+        let kept = format!("{}kept", organization_prefix(org));
+        let deployment = |name: &str, owner: &str| json!({"metadata": {"name": name, "labels": {"app.botbook.io/organization": owner}}});
+        let deployments = json!({"items": [
+            deployment(&own, &org.to_string()),
+            deployment(&kept, &org.to_string()),
+            deployment("botbook-desktop-foreign", &org.to_string()),
+            deployment(&own, "not-an-id"),
+        ]});
+        let services = json!({"items": [{"metadata": {"name": kept}}]});
+        assert_eq!(
+            desktops_without_service(&deployments, &services),
+            [(org, own)]
+        );
+    }
 
     #[test]
     fn a_desktop_service_pins_only_a_valid_node_port() {

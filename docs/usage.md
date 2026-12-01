@@ -59,7 +59,7 @@ Unlike a one-shot pod, the warm pod keeps its container between the tasks of one
 
 The size chosen for a desktop is its limit. Each desktop reserves only 250m CPU and 512Mi, so idle cores stay available to everything else. A desktop created by an earlier version takes the smaller reservation when it is stopped and started again; its data is kept.
 
-A running desktop shows **Upravljaj**, which opens its screen in a new tab. If it runs without a network address, it shows **Obnovi povezavo** instead: this creates the missing Kubernetes service and does not restart the desktop.
+A running desktop shows **Upravljaj**, which opens its screen in a new tab. The server also recreates a missing service at start and every two minutes, so an address lost in an app update returns by itself, possibly on a different port. If it runs without a network address, it shows **Obnovi povezavo** instead: this creates the missing Kubernetes service and does not restart the desktop.
 
 ## Backup models
 
