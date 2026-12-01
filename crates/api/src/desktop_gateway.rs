@@ -3,13 +3,17 @@
 //! cookie limited to one desktop's path. The gateway asks here before it forwards anything.
 use super::{ApiError, ApiState, bearer, db};
 use axum::{
-    Router,
+    Json, Router,
     extract::{Path, State},
     http::{HeaderMap, StatusCode, header},
-    response::IntoResponse,
+    response::{IntoResponse, Response},
     routing::{get, post},
 };
-use botbook_core::{Error, Secret, Uuid};
+use botbook_core::{
+    Error, Secret, Uuid,
+    log::{self, Level},
+};
+use serde_json::json;
 use std::{
     collections::HashMap,
     sync::{Mutex, OnceLock},
@@ -88,12 +92,28 @@ pub(super) async fn ticket(
     Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]))
 }
 
+/// The gateway shows this answer to the visitor, so the reason says which step failed. It never
+/// carries the cookie or the session.
+fn refuse(name: &str, reason: &'static str) -> Response {
+    let desktop: String = name.chars().take(80).collect();
+    log::emit(
+        Level::Warn,
+        "desktop_refused",
+        json!({"desktop": desktop, "reason": reason}),
+    );
+    (
+        StatusCode::UNAUTHORIZED,
+        Json(json!({"error": "unauthorized", "reason": reason})),
+    )
+        .into_response()
+}
+
 /// Asked by the gateway for every desktop request and socket.
 pub(super) async fn check(
     State(state): State<ApiState>,
     Path(name): Path<String>,
     headers: HeaderMap,
-) -> Result<StatusCode, ApiError> {
+) -> Result<Response, ApiError> {
     let found = {
         let all = tickets().lock().map_err(|_| Error::Storage)?;
         cookie_value(&headers).find_map(|value| {
@@ -102,9 +122,20 @@ pub(super) async fn check(
                 .map(|t| (t.org, Secret::new(t.session.expose().to_owned())))
         })
     };
-    let (org, session) = found.ok_or(Error::Unauthorized)?;
-    db(state.store, org, session, |_, actor| actor.admin()).await?;
-    Ok(StatusCode::NO_CONTENT)
+    let Some((org, session)) = found else {
+        let reason = match cookie_value(&headers).next() {
+            None => "no_cookie",
+            Some(_) => "unknown_ticket",
+        };
+        return Ok(refuse(&name, reason));
+    };
+    match db(state.store, org, session, |_, actor| actor.admin()).await {
+        Ok(()) => Ok(StatusCode::NO_CONTENT.into_response()),
+        Err(ApiError(Error::Unauthorized | Error::Forbidden)) => {
+            Ok(refuse(&name, "session_refused"))
+        }
+        Err(error) => Err(error),
+    }
 }
 
 pub(super) fn router() -> Router<ApiState> {
@@ -122,6 +153,15 @@ mod tests {
     use botbook_core::{Role, Scope, Secret};
     use botbook_store::Store;
     use tower::ServiceExt;
+
+    async fn refused(response: axum::response::Response, reason: &str) {
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        let body = axum::body::to_bytes(response.into_body(), 1024)
+            .await
+            .unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["reason"], reason);
+    }
 
     #[tokio::test]
     async fn only_an_admins_cookie_opens_exactly_that_desktop_until_sign_out() {
@@ -180,20 +220,18 @@ mod tests {
             check(&name, Some(cookie)).await.unwrap().status(),
             StatusCode::NO_CONTENT
         );
-        for (name, cookie) in [
-            (name.as_str(), None),
-            (name.as_str(), Some("botbook_desktop=guess")),
-            ("botbook-desktop-other", Some(cookie)),
+        for (name, cookie, reason) in [
+            (name.as_str(), None, "no_cookie"),
+            (
+                name.as_str(),
+                Some("botbook_desktop=guess"),
+                "unknown_ticket",
+            ),
+            ("botbook-desktop-other", Some(cookie), "unknown_ticket"),
         ] {
-            assert_eq!(
-                check(name, cookie).await.unwrap().status(),
-                StatusCode::UNAUTHORIZED
-            );
+            refused(check(name, cookie).await.unwrap(), reason).await;
         }
         db.revoke_token(&owner, owner.token_id).unwrap();
-        assert_ne!(
-            check(&name, Some(cookie)).await.unwrap().status(),
-            StatusCode::NO_CONTENT
-        );
+        refused(check(&name, Some(cookie)).await.unwrap(), "session_refused").await;
     }
 }

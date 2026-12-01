@@ -5,6 +5,8 @@ use axum::{
     response::{IntoResponse, Response},
     routing::get,
 };
+use ring::digest;
+use std::sync::OnceLock;
 
 const INDEX_HTML: &str = include_str!("../../../web/index.html");
 const APP_CSS: &str = include_str!("../../../web/app.css");
@@ -32,8 +34,30 @@ fn static_asset(content_type: &'static str, body: &'static str) -> Response {
     response
 }
 
+/// A cache in front of Botbook (a CDN, for example) may keep scripts for hours, so each build
+/// asks for them at a new address.
+fn page() -> &'static str {
+    static PAGE: OnceLock<String> = OnceLock::new();
+    PAGE.get_or_init(|| {
+        let version = |body: &str| -> String {
+            let hash = digest::digest(&digest::SHA256, body.as_bytes());
+            hash.as_ref()
+                .iter()
+                .take(6)
+                .map(|b| format!("{b:02x}"))
+                .collect()
+        };
+        INDEX_HTML
+            .replace(
+                "\"/app.css\"",
+                &format!("\"/app.css?v={}\"", version(APP_CSS)),
+            )
+            .replace("\"/app.js\"", &format!("\"/app.js?v={}\"", version(APP_JS)))
+    })
+}
+
 async fn index() -> Response {
-    static_asset("text/html; charset=utf-8", INDEX_HTML)
+    static_asset("text/html; charset=utf-8", page())
 }
 
 async fn css() -> Response {
@@ -97,6 +121,11 @@ mod tests {
             let body = to_bytes(res.into_body(), 1024 * 1024).await.unwrap();
             let text = std::str::from_utf8(&body).unwrap();
             assert!(text.contains(needle), "{path} missing {needle}");
+        }
+
+        let page = super::page();
+        for asset in ["\"/app.css?v=", "\"/app.js?v="] {
+            assert!(page.contains(asset), "{asset}");
         }
 
         let presets_path = format!("/v1/orgs/{org}/models/presets");

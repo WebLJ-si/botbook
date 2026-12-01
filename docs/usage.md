@@ -63,7 +63,7 @@ A running desktop shows **Upravljaj**, which opens its screen in a new tab. The 
 
 ## One port, and a domain in front
 
-Everything, desktops included, can go through Botbook's own port, so a tunnel (for example Cloudflare Tunnel to `http://<host>:9888`) is all that needs forwarding. Opened over HTTPS, **Upravljaj** shows a desktop at `/desktop/<name>/` on the same address, for signed-in administrators only; the cookie it uses is limited to that desktop and ends with the session. Older desktops show **Omogoči prek domene** once, which restarts them. This works on k3s (TrueNAS) only.
+Everything, desktops included, can go through Botbook's own port, so a tunnel (for example Cloudflare Tunnel to `http://<host>:9888`) is all that needs forwarding. Opened over HTTPS, **Upravljaj** shows a desktop at `/desktop/<name>/` on the same address, for signed-in administrators only; the cookie it uses is limited to that desktop and ends with the session. Older desktops show **Omogoči prek domene** once, which restarts them. This works on k3s (TrueNAS) only. If the desktop answers `unauthorized`, the same answer carries a `reason` (also logged as `desktop_refused`): `no_cookie` means the browser sent no desktop cookie, `unknown_ticket` that it expired or Botbook restarted, `session_refused` that the sign-in ended or is not an administrator's. In each case, reload Botbook and use **Upravljaj** again.
 
 On a plain HTTP network address the desktop keeps opening on its own direct port, because it needs HTTPS. Those direct ports have no password: do not forward them to the internet. A desktop gives root access inside its container, so also protect the domain itself (for example with Cloudflare Access) and turn on a second sign-in factor.
 
