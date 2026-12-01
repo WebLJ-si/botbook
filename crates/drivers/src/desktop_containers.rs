@@ -32,6 +32,8 @@ pub struct DesktopContainerInfo {
     pub mem_percent: String,
     pub net_io: String,
     pub url: Option<String>,
+    /// Path under which the desktop serves itself once it can also be opened through Botbook.
+    pub web_path: Option<String>,
     pub logs: String,
 }
 
@@ -410,6 +412,7 @@ fn k8s_list(org: Uuid) -> DesktopContainersStatus {
                 mem_percent: "—".to_owned(),
                 net_io: "k3s".to_owned(),
                 url,
+                web_path: subfolder(dep),
                 logs,
             });
         }
@@ -420,6 +423,38 @@ fn k8s_list(org: Uuid) -> DesktopContainersStatus {
         docker_reachable: true,
         containers,
     }
+}
+
+const SUBFOLDER_ENV: &str = "SUBFOLDER";
+
+/// The path the gateway forwards to this desktop; the image needs both slashes.
+fn web_path(name: &str) -> String {
+    format!("/desktop/{name}/")
+}
+
+/// The desktop's own web path, when its container was told about it.
+fn subfolder(deployment: &Value) -> Option<String> {
+    let name = deployment["metadata"]["name"].as_str()?;
+    deployment["spec"]["template"]["spec"]["containers"]
+        .as_array()?
+        .iter()
+        .flat_map(|container| container["env"].as_array().into_iter().flatten())
+        .find(|variable| variable["name"] == SUBFOLDER_ENV)
+        .and_then(|variable| variable["value"].as_str())
+        .filter(|value| *value == web_path(name))
+        .map(str::to_owned)
+}
+
+/// Tells an existing desktop its web path. The container restarts once.
+fn expose_patch(name: &str) -> Value {
+    json!({ "spec": { "template": { "spec": { "containers": [
+        { "name": "webtop", "env": [ { "name": SUBFOLDER_ENV, "value": web_path(name) } ] }
+    ] } } } })
+}
+
+/// Desktops can be reached through Botbook's own port only where the gateway can resolve them.
+pub fn proxy_available() -> bool {
+    is_enabled() && is_k8s_environment()
 }
 
 fn desktop_requests() -> Value {
@@ -518,7 +553,8 @@ fn k8s_create(
                         "env": [
                             { "name": "PUID", "value": puid },
                             { "name": "PGID", "value": pgid },
-                            { "name": "TZ", "value": "Europe/Ljubljana" }
+                            { "name": "TZ", "value": "Europe/Ljubljana" },
+                            { "name": SUBFOLDER_ENV, "value": web_path(name) }
                         ],
                         "readinessProbe": {
                             "tcpSocket": { "port": 3001 },
@@ -667,9 +703,11 @@ fn k8s_control(org: Uuid, name: &str, action: &str) -> Result<()> {
         }
     }
     match action {
-        "start" | "stop" => {
+        "start" | "stop" | "expose" => {
             let (content_type, patch) = if action == "start" {
                 ("application/strategic-merge-patch+json", start_patch())
+            } else if action == "expose" {
+                ("application/strategic-merge-patch+json", expose_patch(name))
             } else {
                 (
                     "application/merge-patch+json",
@@ -859,6 +897,7 @@ pub fn list(org: Uuid) -> DesktopContainersStatus {
             mem_percent,
             net_io,
             url: parse_desktop_port(cols[3]),
+            web_path: None,
             logs: String::new(),
         });
     }
@@ -955,7 +994,9 @@ pub fn control(org: Uuid, name: &str, action: &str) -> Result<()> {
     if !owns_container_name(org, name) {
         return Err(Error::Forbidden);
     }
-    if !matches!(action, "start" | "stop" | "remove") {
+    if !matches!(action, "start" | "stop" | "remove" | "expose")
+        || (action == "expose" && !is_k8s_environment())
+    {
         return Err(Error::InvalidInput);
     }
     if !is_enabled() {
@@ -1000,6 +1041,25 @@ pub fn control(org: Uuid, name: &str, action: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_web_path_counts_only_when_it_names_this_desktop() {
+        let deployment = |value: &str| {
+            json!({"metadata": {"name": "botbook-desktop-a"}, "spec": {"template": {"spec": {"containers": [
+                {"name": "webtop", "env": [{"name": "SUBFOLDER", "value": value}]}]}}}})
+        };
+        assert_eq!(
+            subfolder(&deployment("/desktop/botbook-desktop-a/")).as_deref(),
+            Some("/desktop/botbook-desktop-a/")
+        );
+        assert!(subfolder(&deployment("/desktop/botbook-desktop-b/")).is_none());
+        assert!(subfolder(&json!({"metadata": {"name": "botbook-desktop-a"}})).is_none());
+        let patch = expose_patch("botbook-desktop-a");
+        assert_eq!(
+            patch["spec"]["template"]["spec"]["containers"][0]["env"][0]["value"],
+            "/desktop/botbook-desktop-a/"
+        );
+    }
 
     #[test]
     fn only_botbook_desktops_without_a_service_are_restored() {

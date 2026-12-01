@@ -228,7 +228,10 @@ impl OrgStore {
         if target.trim().is_empty()
             || target.len() > 200
             || target.chars().any(char::is_control)
-            || !matches!(action, "create" | "start" | "stop" | "remove")
+            || !matches!(
+                action,
+                "create" | "start" | "stop" | "remove" | "expose" | "open"
+            )
         {
             return Err(Error::InvalidInput);
         }

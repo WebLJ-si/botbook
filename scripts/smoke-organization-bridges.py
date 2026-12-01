@@ -72,7 +72,8 @@ class Node:
                                body=None if body is None else json.dumps(body))
             response = connection.getresponse()
             payload = response.read(MAX_BODY + 1)
-            require(response.status == expected, "unexpected bridge fixture HTTP status; output withheld")
+            # The path holds only fixture identifiers, so it is safe to name the failing call.
+            require(response.status == expected, f"unexpected bridge fixture HTTP status {response.status} (expected {expected}) for {method} {suffix}")
             require(len(payload) <= MAX_BODY, "bridge fixture response exceeded bound")
             return json.loads(payload) if payload else None
         finally:

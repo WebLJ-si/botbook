@@ -61,6 +61,12 @@ The size chosen for a desktop is its limit. Each desktop reserves only 250m CPU 
 
 A running desktop shows **Upravljaj**, which opens its screen in a new tab. The server also recreates a missing service at start and every two minutes, so an address lost in an app update returns by itself, possibly on a different port. If it runs without a network address, it shows **Obnovi povezavo** instead: this creates the missing Kubernetes service and does not restart the desktop.
 
+## One port, and a domain in front
+
+Everything, desktops included, can go through Botbook's own port, so a tunnel (for example Cloudflare Tunnel to `http://<host>:9888`) is all that needs forwarding. Opened over HTTPS, **Upravljaj** shows a desktop at `/desktop/<name>/` on the same address, for signed-in administrators only; the cookie it uses is limited to that desktop and ends with the session. Older desktops show **Omogoči prek domene** once, which restarts them. This works on k3s (TrueNAS) only.
+
+On a plain HTTP network address the desktop keeps opening on its own direct port, because it needs HTTPS. Those direct ports have no password: do not forward them to the internet. A desktop gives root access inside its container, so also protect the domain itself (for example with Cloudflare Access) and turn on a second sign-in factor.
+
 ## Backup models
 
 A new agent can be given a backup straight away, and every backup has its own profile and model (Claude, Codex, Antigravity or a local model). An agent's world view panel has **Backup models**: an ordered queue of profiles behind the agent's own profile. A backup takes over only when the profile before it cannot be reached (signed out, server not answering, quota used up) and uses the model chosen for it, or that profile's default. Changing the agent's profile keeps the queue.

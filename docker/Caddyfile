@@ -10,6 +10,24 @@ http://:8090 {
         Referrer-Policy no-referrer
         X-Frame-Options DENY
     }
+	# A desktop is served through this port only after Botbook accepts the visitor's cookie. The
+	# pattern admits nothing but a desktop name, so no other service can be reached.
+	@desktop path_regexp desk ^/desktop/(botbook-desktop-[0-9a-f]{32}-[0-9a-f]+)(/.*)?$
+	handle @desktop {
+		forward_auth 127.0.0.1:8080 {
+			uri /desktop-auth/{re.desk.1}
+		}
+		# A changing upstream takes no scheme; the TLS option below makes it HTTPS.
+		reverse_proxy {re.desk.1}.{$BOTBOOK_NAMESPACE:default}.svc.cluster.local:3001 {
+			flush_interval -1
+			# The cookie stays with Botbook; the desktop has its own self-signed certificate.
+			header_up -Cookie
+			transport http {
+				tls_insecure_skip_verify
+			}
+		}
+	}
+
 	@api path /v1 /v1/* /health
 	handle @api {
 		reverse_proxy 127.0.0.1:8080 {

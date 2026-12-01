@@ -92,6 +92,10 @@ with tempfile.TemporaryDirectory(prefix="botbook-ui-") as directory:
             status, headers, body = request(path)
             assert status == 200 and body == FIXTURE
             assert headers["content-type"].startswith("text/html")
+        # A desktop is never forwarded without the cookie Botbook issues.
+        desktop = "/desktop/botbook-desktop-" + "0" * 32 + "-abc123/"
+        assert request(desktop)[0] == 401
+        assert request(desktop + "websocket")[0] == 401
         assert request("/v1/auth/login", {"username": "owner", "password": "wrong"})[0] == 401
         status, headers, body = request("/v1/auth/login", {"username": "owner", "password": PASSWORD})
         assert status == 200 and headers["cache-control"] == "no-store"

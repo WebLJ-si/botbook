@@ -78,6 +78,17 @@ function fixture() {
   assert.match(vm(null), /data-vm-repair[^>]*>Obnovi povezavo/);
   assert.doesNotMatch(vm(null), /▶ Zaženi/, 'a running desktop without an address is repaired, not started');
 
+  const through = (protocol, web_path) => {
+    desktops.context.window.location.protocol = protocol;
+    desktops.state.desktopContainers.containers = [{ name: 'botbook-desktop-a', state: 'running', status: 'k3s 1/1', url: 'https://0.0.0.0:31000', web_path }];
+    return desktops.context.test.viewMachines();
+  };
+  assert.match(through('http:', '/desktop/botbook-desktop-a/'), /:31000\/desktop\/botbook-desktop-a\/"[^>]*>🖥 Upravljaj/);
+  assert.match(through('https:', '/desktop/botbook-desktop-a/'), /data-desktop-open data-vm-name="botbook-desktop-a"/);
+  assert.doesNotMatch(through('https:', '/desktop/botbook-desktop-a/'), /31000/, 'a domain visitor is never sent to a direct port');
+  assert.match(through('https:', null), /data-vm-act="expose"/);
+  desktops.context.window.location.protocol = 'http:';
+
   const map = fixture();
   Object.assign(map.state, { token: null, departments: [], rooms: [{ id: 'r', name: 'Ideje', kind: 'group', members: ['a', 'b'] }] });
   const before = map.context.test.worldLayout();

@@ -263,6 +263,7 @@ pub(super) struct DesktopContainerView {
     mem_percent: String,
     net_io: String,
     url: Option<String>,
+    web_path: Option<String>,
     logs: String,
 }
 
@@ -301,6 +302,7 @@ pub(super) async fn desktop_containers(
                 mem_percent: c.mem_percent,
                 net_io: c.net_io,
                 url: c.url,
+                web_path: c.web_path,
                 logs: c.logs,
             })
             .collect(),
