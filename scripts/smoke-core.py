@@ -154,7 +154,10 @@ with tempfile.TemporaryDirectory(prefix="botbook-smoke-") as directory:
         request(profiles_path, "POST", {"name": "denied", "kind": "mock"}, auth=reader, expected=403)
         request(profiles_path, auth=guest, expected=403)
         profile = request(profiles_path, "POST", {"name": "isolated-codex", "kind": "codex_cli"}, expected=201)
-        assert profile["execution_available"] is None
+        # Without a sign-in a CLI profile is never reported executable; which reason is given
+        # depends on whether this machine has a sandbox.
+        assert profile["execution_available"] is not True
+        assert profile["unavailable_reason"] in ("sandbox_unavailable", "login_required", "runtime_check_required")
         assert profile["profile"]["subscription_opt_in"] is False
         config = json.loads(run([str(BIN / "serverctl"), "profile-paths", profile["profile"]["id"]], env, token + "\n"))
         assert Path(config["config"]).is_relative_to(Path(directory))

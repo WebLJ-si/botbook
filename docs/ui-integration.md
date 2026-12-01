@@ -4,7 +4,7 @@ The image bundles the backend, constrained Claude/Codex CLI runners and a static
 
 ## Install and sign in
 
-Build the image, run `docker compose run --rm --no-deps botbook serverctl wizard sl` once to create the organization/owner, then `docker compose up -d`. The wizard delivers the initial token once; normal UI login uses the owner username/password. UI files must contain public assets only, with no symlinks into other DATA_DIR state. Missing UI returns ui_not_installed/503; the API remains usable. For separate machines see organization-deployment.md.
+Build the image, run `docker compose run --rm --no-deps botbook serverctl wizard sl` once to create the organization/owner, then `docker compose up -d`. The wizard delivers the initial token once; normal UI login uses the owner username/password. UI files must contain public assets only, with no symlinks into other DATA_DIR state. Without `/data/ui/index.html` the gateway serves the web UI built into the daemon. For separate machines see organization-deployment.md.
 
 1. Send `POST /v1/auth/login`, JSON `{username,password,code?}`. The optional code is the owner's TOTP/recovery code. The response contains `{token,info}` and `X-Organization-ID`; Cache-Control is no-store. Invalid credentials return 401 and throttling returns 429.
 2. Keep the bearer token in client memory and fetch `GET /v1/orgs/{organization}/auth/me` with Authorization. The response contains actor user_id/role/scope and organization id/name. Role and effective scope both constrain UI actions. Token refresh is explicit rotation/login; do not assume a browser cookie.

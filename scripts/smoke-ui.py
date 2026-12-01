@@ -82,8 +82,10 @@ with tempfile.TemporaryDirectory(prefix="botbook-ui-") as directory:
             raise AssertionError("Gateway readiness timeout")
 
         ready()
-        status, _, body = request("/")
-        assert status == 503 and json.loads(body) == {"status": "ui_not_installed"}
+        # Without installed assets the gateway serves the UI built into the daemon.
+        status, headers, body = request("/")
+        assert status == 200 and "<title>Botbook</title>" in body and body != FIXTURE
+        assert headers["content-type"].startswith("text/html")
         docker([*execution, "-i", name, "sh", "-c",
                 'mkdir -p /data/ui && cat > /data/ui/index.html'], FIXTURE)
         for path in ["/", "/sessions/fixture"]:

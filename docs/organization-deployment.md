@@ -41,7 +41,7 @@ docker compose --env-file /srv/botbook/acme.env -f /path/to/botbook/compose.orga
 docker compose --env-file /srv/botbook/acme.env -f /path/to/botbook/compose.organization.yaml restart botbook
 ```
 
-Open `http://127.0.0.1:8090`. Until UI assets are installed, the gateway returns `503` with `{"status":"ui_not_installed"}`. SPA routes use `index.html`; `/v1/*` and `/health` proxy to the daemon on container loopback.
+Open `http://127.0.0.1:8090`. Until custom UI assets are installed in `/data/ui`, the gateway serves the web UI built into the daemon. SPA routes use `index.html`; `/v1/*` and `/health` proxy to the daemon on container loopback.
 
 The UI uses relative API URLs on this same origin:
 
