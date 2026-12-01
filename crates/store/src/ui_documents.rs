@@ -19,6 +19,9 @@ pub enum UiDocument {
 pub struct AgentSettings {
     pub efforts: HashMap<Uuid, String>,
     pub models: HashMap<Uuid, String>,
+    /// Per agent, the model to use on each backup profile.
+    #[serde(default)]
+    pub backup_models: HashMap<Uuid, HashMap<Uuid, String>>,
 }
 
 impl UiDocument {

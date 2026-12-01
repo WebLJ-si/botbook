@@ -27,7 +27,7 @@ function fixture() {
   };
   vm.createContext(context);
   vm.runInContext(source.slice(0, source.indexOf('  // Restore persisted session')) + `
-    globalThis.test = { state, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, reusableSession, chatModeHtml, sessionTitle, liveActivityHtml, typingStep, parsePlan, planCardHtml, codingScript, viewCoding, addTeamGroup, coding, setCodingField, buildMessage, withoutBrief, planModalHtml, applyPlan, accessRulesFrom, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, renderProviderQuotaPills,
+    globalThis.test = { state, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, reusableSession, chatModeHtml, sessionTitle, liveActivityHtml, typingStep, parsePlan, planCardHtml, codingScript, viewCoding, backupModalHtml, backupChoices, getModelChoicesForProfile, rememberProject, openProject, newProject, codingProjects, addTeamGroup, coding, setCodingField, buildMessage, withoutBrief, planModalHtml, applyPlan, accessRulesFrom, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, renderProviderQuotaPills,
       replaceRefresh(fn) { refreshFromApi = fn; },
       replaceRender(fn) { render = fn; }, viewSecurity };
   })();`, context);
@@ -162,6 +162,34 @@ function fixture() {
   assert.ok(!args.includes('\npwned\n') && fs.existsSync(home));
   fs.rmSync(home, { recursive: true, force: true });
   assert.match(code.context.test.viewCoding(), /2× Sonnet 5\.5[\s\S]*3× Haiku 5\.5/);
+
+  const shelf = fixture();
+  const store = {};
+  shelf.context.localStorage.getItem = (key) => store[key] ?? null;
+  shelf.context.localStorage.setItem = (key, value) => { store[key] = value; };
+  Object.assign(shelf.state, { desktopContainers: { containers: [] } });
+  for (const name of ['Prvi', 'Drugi']) {
+    Object.assign(shelf.context.test.coding(), { name, repo: 'https://github.com/a/b.git', prompt: `naloga ${name}`, team: [{ count: 2, model: 'claude-sonnet-5-5', effort: 'low', role: '' }] });
+    shelf.context.test.rememberProject();
+  }
+  shelf.context.test.newProject();
+  assert.equal(shelf.state.coding.name, '');
+  assert.match(shelf.context.test.viewCoding(), /Moji projekti[\s\S]*Drugi[\s\S]*Prvi[\s\S]*2× Sonnet 5\.5/);
+  assert.ok(shelf.context.test.openProject('prvi'));
+  assert.equal(shelf.state.coding.prompt, 'naloga Prvi');
+  const again = shelf.context.test.codingScript({ ...shelf.state.coding, prompt: '' }, 'continue');
+  assert.match(again.script, /claude --continue --model 'claude-opus-5-5'/);
+  assert.doesNotMatch(again.script, /git clone|permission-mode/);
+  assert.match(shelf.context.test.codingScript(shelf.state.coding, 'resume').script, /claude --resume /);
+
+  const spare = fixture();
+  spare.state.profiles = [{ id: 'p', name: 'Claude', kind: 'claude_cli' }, { id: 'x', name: 'Koda', kind: 'codex_cli' }, { id: 'g', name: 'Google', kind: 'antigravity_cli' }, { id: 'l', name: 'Lokalni', kind: 'openai_endpoint' }];
+  spare.state.agents = [{ id: 'a', name: 'Pisec', profileId: 'p' }];
+  spare.state.fallbackEditor = { agentId: 'a', primary: 'p', revision: 0, queue: [{ profile_id: 'x' }], models: { x: 'gpt-5.2', g: 'gemini-2.5-pro' }, adding: 'g', paid: false };
+  const dialog = spare.context.test.backupModalHtml();
+  assert.match(dialog, /id="bk-0-model-sel"[\s\S]*value="gpt-5\.2" selected[\s\S]*id="bk-add-profile"[\s\S]*value="g" selected[\s\S]*gemini-2\.5-flash/);
+  assert.deepEqual({ ...spare.context.test.backupChoices(spare.state.fallbackEditor) }, { x: 'gpt-5.2' }, 'only queued profiles keep a model');
+  assert.ok(spare.context.test.getModelChoicesForProfile(spare.state.profiles[0]).some((c) => c.value === 'claude-haiku-5-5'));
 
   const build = fixture();
   Object.assign(build.state, { actor: { role: 'owner' }, profiles: [{ id: 'p', name: 'Claude', kind: 'claude_cli' }], agents: [{ id: 'a', name: 'Pisec' }], departments: [], catalogItems: [], vaultsState: { vaults: [] } });

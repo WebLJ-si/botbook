@@ -63,7 +63,7 @@ A running desktop shows **Upravljaj**, which opens its screen in a new tab. The 
 
 ## Backup models
 
-An agent's world view panel has **Backup models**: an ordered queue of profiles behind the agent's own profile. A backup takes over only when the profile before it cannot be reached (signed out, server not answering, quota used up) and uses that profile's default model. Changing the agent's profile keeps the queue.
+A new agent can be given a backup straight away, and every backup has its own profile and model (Claude, Codex, Antigravity or a local model). An agent's world view panel has **Backup models**: an ordered queue of profiles behind the agent's own profile. A backup takes over only when the profile before it cannot be reached (signed out, server not answering, quota used up) and uses the model chosen for it, or that profile's default. Changing the agent's profile keeps the queue.
 
 ## Weekly backups
 
@@ -103,7 +103,7 @@ Removing an agent (agent panel) needs its name typed. Past tasks stay, waiting o
 
 ## Code in a desktop
 
-The **Koda** page takes a project name, a git repository (https or ssh, no password in the address) and a task, a main agent (Claude model and effort) and a team built from entries such as 2× Sonnet and 3× Haiku. **Pripravi skripto** produces a script to paste into a terminal in a virtual desktop. It clones the repository into `~/botbook-projects/<name>`, defines the workers with `claude --agents` and starts the main agent in plan mode: it judges the plan and the team, proposes better ones and waits for approval. Claude Code must be installed in the desktop and you sign in there yourself; Botbook passes no credential and stores nothing on the server (the form is kept in this browser).
+The **Koda** page, near the top of the menu, keeps a list of projects in this browser: continue the last Claude Code session, choose an older one, or open a project to change it. It takes a project name, a git repository (https or ssh, no password in the address) and a task, a main agent (Claude model and effort) and a team built from entries such as 2× Sonnet and 3× Haiku. **Pripravi skripto** produces a script to paste into a terminal in a virtual desktop. It clones the repository into `~/botbook-projects/<name>`, defines the workers with `claude --agents` and starts the main agent in plan mode: it judges the plan and the team, proposes better ones and waits for approval. Claude Code must be installed in the desktop and you sign in there yourself; Botbook passes no credential and stores nothing on the server (the form is kept in this browser).
 
 ## What an agent treats as a request
 

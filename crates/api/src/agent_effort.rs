@@ -23,6 +23,9 @@ pub struct SetAgentEffortRequest {
     pub effort: Option<String>,
     #[serde(default)]
     pub model: Option<String>,
+    /// Replaces the agent's model choices for its backup profiles; an empty name means default.
+    #[serde(default)]
+    pub backup_models: Option<HashMap<Uuid, String>>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
@@ -61,6 +64,7 @@ impl AgentActivitySnapshot {
 pub struct AgentEffortsView {
     pub efforts: HashMap<Uuid, String>,
     pub models: HashMap<Uuid, String>,
+    pub backup_models: HashMap<Uuid, HashMap<Uuid, String>>,
     pub activity: HashMap<Uuid, AgentActivitySnapshot>,
 }
 
@@ -126,10 +130,15 @@ pub(super) async fn list(
         Ok((settings, activity))
     })
     .await?;
-    let AgentSettings { efforts, models } = settings;
+    let AgentSettings {
+        efforts,
+        models,
+        backup_models,
+    } = settings;
     Ok(Json(AgentEffortsView {
         efforts,
         models,
+        backup_models,
         activity,
     }))
 }
@@ -142,7 +151,7 @@ pub(super) async fn set(
     body: Result<Json<SetAgentEffortRequest>, JsonRejection>,
 ) -> Result<StatusCode, ApiError> {
     let Json(body) = body.map_err(|_| Error::InvalidInput)?;
-    if body.effort.is_none() && body.model.is_none() {
+    if body.effort.is_none() && body.model.is_none() && body.backup_models.is_none() {
         return Err(Error::InvalidInput.into());
     }
     let effort_update = match body.effort.as_deref() {
@@ -153,6 +162,22 @@ pub(super) async fn set(
         Some(raw) => Some(normalize_model(raw)?),
         None => None,
     };
+    let backups_update = match body.backup_models {
+        Some(chosen) => {
+            // A route holds at most sixteen links.
+            if chosen.len() > 16 {
+                return Err(Error::InvalidInput.into());
+            }
+            let mut normalized = HashMap::new();
+            for (profile, raw) in chosen {
+                if let Some(model) = normalize_model(&raw)? {
+                    normalized.insert(profile, model);
+                }
+            }
+            Some(normalized)
+        }
+        None => None,
+    };
     db(state.store, org, bearer(&headers)?, move |db, actor| {
         if !db.agents(&actor)?.iter().any(|a| a.id == agent) {
             return Err(Error::NotFound);
@@ -161,6 +186,13 @@ pub(super) async fn set(
             &actor,
             UiDocument::AgentSettings,
             |settings: &mut AgentSettings| {
+                if let Some(chosen) = backups_update {
+                    if chosen.is_empty() {
+                        settings.backup_models.remove(&agent);
+                    } else {
+                        settings.backup_models.insert(agent, chosen);
+                    }
+                }
                 if let Some(effort) = effort_update {
                     settings.efforts.insert(agent, effort);
                 }

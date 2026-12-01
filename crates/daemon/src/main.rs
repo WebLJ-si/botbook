@@ -140,12 +140,24 @@ fn routing_failure_hint(
     fallback.to_owned()
 }
 
+/// The model chosen for this run: the agent's own on its primary profile, or the one chosen for
+/// the backup profile which took over. `None` means the profile's default.
 fn read_agent_model(
     root: &std::path::Path,
     org_id: botbook_core::Uuid,
     agent_id: botbook_core::Uuid,
+    profile_id: botbook_core::Uuid,
+    on_backup: bool,
 ) -> Option<String> {
-    read_agent_setting(root, org_id, agent_id, "agent_models.json")
+    if !on_backup {
+        return read_agent_setting(root, org_id, agent_id, "agent_models.json");
+    }
+    let store = botbook_store::Store::new(root).ok()?;
+    let mut settings = store.open(org_id).ok()?.worker_agent_settings().ok()?;
+    settings
+        .backup_models
+        .remove(&agent_id)?
+        .remove(&profile_id)
 }
 
 #[tokio::main]
@@ -632,8 +644,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                         store.root(),
                                         organization_id,
                                         task.agent_id,
-                                    )
-                                    .filter(|_| !on_backup);
+                                        profile.id,
+                                        on_backup,
+                                    );
                                     let model = custom_model.unwrap_or(configuration.model);
                                     if matches!(
                                         configuration.source,
@@ -729,8 +742,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                         store.root(),
                                         organization_id,
                                         task.agent_id,
-                                    )
-                                    .filter(|_| !on_backup);
+                                        profile.id,
+                                        on_backup,
+                                    );
                                     if !runtime.sandbox_available()
                                         && botbook_drivers::k3s_cli_sandbox::is_available()
                                         && matches!(

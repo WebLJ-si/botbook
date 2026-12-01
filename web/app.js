@@ -63,7 +63,7 @@
       worldTitle: "Agenti & Svet",
       worldSub: "Organiziraj agente, oddelke, vloge, modele in dodeljena namizja na enem mestu.",
       newAgent: "Nov agent",
-      loginStarting: "Zaganjam prijavno okolje", loginReady: "Povezava je pripravljena, čakam na prijavo", loginChecking: "Preverjam prijavo pri ponudniku", loginSlow: "traja dlje kot običajno", copyLink: "Kopiraj povezavo", copied: "Kopirano v odložišče", copyFailed: "Kopiranje ni uspelo", worldResetLayout: "Ponastavi razpored", worldDragHint: "Kartice povleci, kamor želiš. Razpored se shrani v tem brskalniku.", backupTitle: "Rezervni modeli", backupHelp: "Rezerva prevzame nalogo samo, če profil pred njo ni dosegljiv: ni prijavljen, strežnik ne odgovarja ali je kvota porabljena. Rezerve uporabljajo privzeti model svojega profila.", backupPrimary: "Glavni", backupNone: "Brez rezerve: če glavni profil ne dela, naloga ne uspe.", backupUp: "Premakni gor", backupUpShort: "Gor", backupDownShort: "Dol", backupDown: "Premakni dol", backupRemove: "Odstrani", backupPaid: "Dovoli rezerve s plačljivim API ključem", backupSaved: "Rezervni modeli so shranjeni", backupNeedsProfile: "Za rezervo potrebuješ še en AI profil.", agentWorking: "dela…", localSpeed: "Hitrost lokalnih modelov", speedLast: "Zadnji odgovor", speedAvg: "Povprečje", lastDuration: "Trajanje zadnjega", tokensInOut: "Žetoni vhod / izhod", runsCount: "Izvedbe", noRuns: "Še ni izmerjenih izvedb.", speedNote: "Hitrost je izhodni žetoni na sekundo celotne izvedbe, skupaj z nalaganjem modela.", vaultSection: "Obsidian vaulti", vaultAdd: "Dodaj Obsidian vault", vaultNone: "še ni dodanega", vaultRead: "samo branje", vaultWrite: "branje in pisanje", vaultWho: "Kdo ima dostop", vaultNobody: "Nihče še nima dostopa.", vaultEdit: "Uredi dostope", vaultOpen: "Odpri vaulte in skille", vaultLine: "Dostop do vaulta", vaultWithAccess: "z dostopom", autoBackupNote: "Vsak teden se samodejno naredi kopija; hrani se zadnjih 8. Ročne kopije ostanejo.", autoBackupNext: "Naslednja samodejna", autoBackupTag: "samodejna", manualBackupTag: "ročna", accessTitle: "Računi in omejitve", accessEdit: "Uredi omejitve", accessHelp: "Brez nastavitev ni omejitev. Ko je meja dosežena, nalogo prevzame naslednji rezervni račun; če ga ni, počaka.", accessAllowed: "Sme uporabljati ta račun", accessWeekly: "Žetonov na teden", accessPercent: "Meja računa v %", accessNoLimit: "brez omejitve", accessPercentNote: "Odstotek javi ponudnik za cel račun; Botbook ga bere vsakih 10 minut.", accessNoPercent: "Ta račun odstotkov ne javi.", accessSaved: "Omejitve so shranjene", accessNone: "Za tega agenta ni omejitev.", accessOverview: "Omejitve po agentih in računih", accessOverviewHelp: "Poraba zadnjih 7 dni glede na nastavljene meje. Štejejo le žetoni, ki jih javi ponudnik.", accessEmpty: "Ni nastavljenih omejitev. Nastaviš jih v Svetu: klikni agenta in Uredi omejitve.", accessOpen: "v uporabi", accessNotAllowed: "ni dovoljen", accessTokenLimit: "meja žetonov dosežena", accessAccountPercent: "račun je nad mejo", accessPercentUnknown: "odstotek ni znan, račun miruje", accessTokens: "žetonov", accessAccount: "Račun", accessUsed: "porabljeno", userRights: "Pravice", userAllAgents: "Sme uporabljati vse agente", userSomeAgents: "Dovoljeni agenti", userWeekly: "Žetonov na teden za njegove naloge", userSaved: "Pravice so shranjene", userUnrestricted: "Lastnik in skrbniki nimajo omejitev.", userAll: "vsi agenti", userCount: "Dovoljeni agenti", errorAccess: "Pravila ne dovolijo te naloge (agent ali račun ni dovoljen).", newTaskMode: "Nova naloga", continueMode: "Nadaljuj pogovor", newTaskHint: "Naslednje sporočilo začne novo sejo brez prejšnjega konteksta.", continueHint: "Agent dobi tudi dosedanji pogovor te seje.", sessionPick: "Seja", historyDownload: "Prenesi zgodovino (.md)", historyFailed: "Zgodovine ni bilo mogoče prenesti.", liveThinking: "Razmišljanje", liveSteps: "Potek dela", liveAnswer: "Odgovor nastaja", showProcess: "Prikaži potek dela in razmišljanje", liveChars: "znakov", buildMode: "Zgradi setup", buildHint: "Agent pripravi načrt (agenti, oddelki, modeli, skilli, vaulti). Nič se ne spremeni, dokler ne klikneš Izvedi.", buildChip: "Gradnja setupa", planTitle: "Načrt sprememb", planApply: "Izvedi načrt", planApplied: "Načrt je izveden", planAdminOnly: "Načrt lahko izvede samo skrbnik.", planInvalid: "Načrta ni mogoče uporabiti:", planEmpty: "Načrt ne vsebuje sprememb.", planDeletes: "Trajne odstranitve", planTypeWord: "Za več kot tri odstranitve vpiši", planWord: "IZBRIŠI", planConfirm: "Potrdi in izvedi", planRunning: "Izvajam…", planDone: "narejeno", planFailed: "ni uspelo", planNewAgent: "Nov agent", planNewDept: "Nov oddelek", planNewSkill: "Nov skill", planNewVault: "Nov vault", planRemoveAgent: "Odstrani agenta", planRemoveDept: "Odstrani oddelek", planBackups: "rezerve", planFirst: "prvo sporočilo", removeAgent: "Odstrani agenta", removeAgentHelp: "Agent ne more več delati in izgine iz seznamov; pretekle naloge ostanejo. Za potrditev vpiši njegovo ime.", removeAgentDone: "Agent je odstranjen", codeNav: "Koda", codeTitle: "Koda v namizju", codeSub: "Sestavi ekipo za git projekt. Botbook pripravi skripto, ki jo zaženeš v terminalu virtualnega namizja; tam se prijaviš v Claude Code.", codeName: "Ime projekta", codeRepo: "Git repozitorij", codeRepoHint: "https://… ali git@… brez gesla v naslovu", codePrompt: "Kaj naj ekipa naredi", codeLead: "Glavni agent (koordinator)", codeLeadHint: "Najprej oceni tvoj načrt in ekipo, predlaga boljše in počaka na tvojo potrditev.", codeModel: "Model", codeEffort: "Razmišljanje", codeTeam: "Sestavljalec agentov", codeCount: "Količina", codeRole: "Vloga (neobvezno)", codeAdd: "Dodaj agente", codeRemove: "Odstrani", codeNoTeam: "Ekipa je prazna: glavni agent bo delal sam.", codeCustom: "Drug model…", codeMake: "Pripravi skripto", codeScript: "Skripta za terminal v namizju", codeSteps: "Odpri namizje, v njem odpri terminal, prilepi skripto in pritisni Enter. Ob prvem zagonu se v Claude Code prijavi sam.", codeCopy: "Kopiraj skripto", codeDownload: "Prenesi .sh", codeOpenDesk: "Odpri namizje", codeNoDesk: "Ni zagnanega namizja. Ustvari ali zaženi ga na strani Namizja.", codeBadName: "Vpiši ime projekta.", codeBadRepo: "Naslov repozitorija ni veljaven (https://… ali git@…, brez gesla v naslovu).", codeBadPrompt: "Opiši, kaj naj ekipa naredi.", codeBadModel: "Ime modela vsebuje nedovoljene znake.", codeTooMany: "Največ 20 agentov.", desktopRepair: "Obnovi povezavo", desktopRepairing: "Obnavljam...", desktopRepaired: "Povezava je obnovljena", desktopNoAddress: "Namizje teče, a nima omrežnega naslova.", desktopNoCapacity: "Strežnik nima dovolj prostega procesorja ali pomnilnika za to namizje. Ustavi ali izbriši drugo namizje, ali pa izberi manj jeder.",
+      loginStarting: "Zaganjam prijavno okolje", loginReady: "Povezava je pripravljena, čakam na prijavo", loginChecking: "Preverjam prijavo pri ponudniku", loginSlow: "traja dlje kot običajno", copyLink: "Kopiraj povezavo", copied: "Kopirano v odložišče", copyFailed: "Kopiranje ni uspelo", worldResetLayout: "Ponastavi razpored", worldDragHint: "Kartice povleci, kamor želiš. Razpored se shrani v tem brskalniku.", backupTitle: "Rezervni modeli", backupHelp: "Rezerva prevzame nalogo samo, če profil pred njo ni dosegljiv: ni prijavljen, strežnik ne odgovarja ali je kvota porabljena. Za vsako rezervo izbereš profil in model.", backupPrimary: "Glavni", backupNone: "Brez rezerve: če glavni profil ne dela, naloga ne uspe.", backupUp: "Premakni gor", backupUpShort: "Gor", backupDownShort: "Dol", backupDown: "Premakni dol", backupRemove: "Odstrani", backupPaid: "Dovoli rezerve s plačljivim API ključem", backupSaved: "Rezervni modeli so shranjeni", backupNeedsProfile: "Za rezervo potrebuješ še en AI profil.", agentWorking: "dela…", localSpeed: "Hitrost lokalnih modelov", speedLast: "Zadnji odgovor", speedAvg: "Povprečje", lastDuration: "Trajanje zadnjega", tokensInOut: "Žetoni vhod / izhod", runsCount: "Izvedbe", noRuns: "Še ni izmerjenih izvedb.", speedNote: "Hitrost je izhodni žetoni na sekundo celotne izvedbe, skupaj z nalaganjem modela.", vaultSection: "Obsidian vaulti", vaultAdd: "Dodaj Obsidian vault", vaultNone: "še ni dodanega", vaultRead: "samo branje", vaultWrite: "branje in pisanje", vaultWho: "Kdo ima dostop", vaultNobody: "Nihče še nima dostopa.", vaultEdit: "Uredi dostope", vaultOpen: "Odpri vaulte in skille", vaultLine: "Dostop do vaulta", vaultWithAccess: "z dostopom", autoBackupNote: "Vsak teden se samodejno naredi kopija; hrani se zadnjih 8. Ročne kopije ostanejo.", autoBackupNext: "Naslednja samodejna", autoBackupTag: "samodejna", manualBackupTag: "ročna", accessTitle: "Računi in omejitve", accessEdit: "Uredi omejitve", accessHelp: "Brez nastavitev ni omejitev. Ko je meja dosežena, nalogo prevzame naslednji rezervni račun; če ga ni, počaka.", accessAllowed: "Sme uporabljati ta račun", accessWeekly: "Žetonov na teden", accessPercent: "Meja računa v %", accessNoLimit: "brez omejitve", accessPercentNote: "Odstotek javi ponudnik za cel račun; Botbook ga bere vsakih 10 minut.", accessNoPercent: "Ta račun odstotkov ne javi.", accessSaved: "Omejitve so shranjene", accessNone: "Za tega agenta ni omejitev.", accessOverview: "Omejitve po agentih in računih", accessOverviewHelp: "Poraba zadnjih 7 dni glede na nastavljene meje. Štejejo le žetoni, ki jih javi ponudnik.", accessEmpty: "Ni nastavljenih omejitev. Nastaviš jih v Svetu: klikni agenta in Uredi omejitve.", accessOpen: "v uporabi", accessNotAllowed: "ni dovoljen", accessTokenLimit: "meja žetonov dosežena", accessAccountPercent: "račun je nad mejo", accessPercentUnknown: "odstotek ni znan, račun miruje", accessTokens: "žetonov", accessAccount: "Račun", accessUsed: "porabljeno", userRights: "Pravice", userAllAgents: "Sme uporabljati vse agente", userSomeAgents: "Dovoljeni agenti", userWeekly: "Žetonov na teden za njegove naloge", userSaved: "Pravice so shranjene", userUnrestricted: "Lastnik in skrbniki nimajo omejitev.", userAll: "vsi agenti", userCount: "Dovoljeni agenti", errorAccess: "Pravila ne dovolijo te naloge (agent ali račun ni dovoljen).", newTaskMode: "Nova naloga", continueMode: "Nadaljuj pogovor", newTaskHint: "Naslednje sporočilo začne novo sejo brez prejšnjega konteksta.", continueHint: "Agent dobi tudi dosedanji pogovor te seje.", sessionPick: "Seja", historyDownload: "Prenesi zgodovino (.md)", historyFailed: "Zgodovine ni bilo mogoče prenesti.", liveThinking: "Razmišljanje", liveSteps: "Potek dela", liveAnswer: "Odgovor nastaja", showProcess: "Prikaži potek dela in razmišljanje", liveChars: "znakov", buildMode: "Zgradi setup", buildHint: "Agent pripravi načrt (agenti, oddelki, modeli, skilli, vaulti). Nič se ne spremeni, dokler ne klikneš Izvedi.", buildChip: "Gradnja setupa", planTitle: "Načrt sprememb", planApply: "Izvedi načrt", planApplied: "Načrt je izveden", planAdminOnly: "Načrt lahko izvede samo skrbnik.", planInvalid: "Načrta ni mogoče uporabiti:", planEmpty: "Načrt ne vsebuje sprememb.", planDeletes: "Trajne odstranitve", planTypeWord: "Za več kot tri odstranitve vpiši", planWord: "IZBRIŠI", planConfirm: "Potrdi in izvedi", planRunning: "Izvajam…", planDone: "narejeno", planFailed: "ni uspelo", planNewAgent: "Nov agent", planNewDept: "Nov oddelek", planNewSkill: "Nov skill", planNewVault: "Nov vault", planRemoveAgent: "Odstrani agenta", planRemoveDept: "Odstrani oddelek", planBackups: "rezerve", planFirst: "prvo sporočilo", removeAgent: "Odstrani agenta", removeAgentHelp: "Agent ne more več delati in izgine iz seznamov; pretekle naloge ostanejo. Za potrditev vpiši njegovo ime.", removeAgentDone: "Agent je odstranjen", codeNav: "Koda", codeTitle: "Koda v namizju", codeSub: "Sestavi ekipo za git projekt. Botbook pripravi skripto, ki jo zaženeš v terminalu virtualnega namizja; tam se prijaviš v Claude Code.", codeName: "Ime projekta", codeRepo: "Git repozitorij", codeRepoHint: "https://… ali git@… brez gesla v naslovu", codePrompt: "Kaj naj ekipa naredi", codeLead: "Glavni agent (koordinator)", codeLeadHint: "Najprej oceni tvoj načrt in ekipo, predlaga boljše in počaka na tvojo potrditev.", codeModel: "Model", codeEffort: "Razmišljanje", codeTeam: "Sestavljalec agentov", codeCount: "Količina", codeRole: "Vloga (neobvezno)", codeAdd: "Dodaj agente", codeRemove: "Odstrani", codeNoTeam: "Ekipa je prazna: glavni agent bo delal sam.", codeCustom: "Drug model…", codeMake: "Pripravi skripto", codeScript: "Skripta za terminal v namizju", codeSteps: "Odpri namizje, v njem odpri terminal, prilepi skripto in pritisni Enter. Ob prvem zagonu se v Claude Code prijavi sam.", codeCopy: "Kopiraj skripto", codeDownload: "Prenesi .sh", codeOpenDesk: "Odpri namizje", codeNoDesk: "Ni zagnanega namizja. Ustvari ali zaženi ga na strani Namizja.", codeBadName: "Vpiši ime projekta.", codeBadRepo: "Naslov repozitorija ni veljaven (https://… ali git@…, brez gesla v naslovu).", codeBadPrompt: "Opiši, kaj naj ekipa naredi.", codeBadModel: "Ime modela vsebuje nedovoljene znake.", codeTooMany: "Največ 20 agentov.", codeProjects: "Moji projekti", codeOpen: "Odpri", codeResume: "Nadaljuj zadnjo sejo", codePick: "Izberi sejo", codeForget: "Odstrani s seznama", codeNewProject: "Nov projekt", codeContinueSteps: "Prilepi v terminal namizja. Odpre se Claude Code v tem projektu z ekipo, ki je shranjena zdaj.", codeNeedsRun: "Projekt prvič zaženi s pripravljeno skripto.", backupModel: "Model rezerve", backupAdd: "Dodaj rezervo", backupProfile: "Profil rezerve", backupOptional: "Rezervni model (neobvezno)", backupNoneChoice: "Brez rezerve", desktopRepair: "Obnovi povezavo", desktopRepairing: "Obnavljam...", desktopRepaired: "Povezava je obnovljena", desktopNoAddress: "Namizje teče, a nima omrežnega naslova.", desktopNoCapacity: "Strežnik nima dovolj prostega procesorja ali pomnilnika za to namizje. Ustavi ali izbriši drugo namizje, ali pa izberi manj jeder.",
       waitingQuestion: "Čaka odgovor človeka",
       waitingBus: "Čaka drugega agenta",
       roomQuestionsTitle: "Vprašanja v sobi",
@@ -161,7 +161,7 @@
       worldTitle: "World & agents",
       worldSub: "Active agents, profile bindings, routes, and schedules. Tap any agent to manage.",
       newAgent: "New agent",
-      loginStarting: "Starting the sign-in environment", loginReady: "The link is ready, waiting for your sign-in", loginChecking: "Checking the sign-in with the provider", loginSlow: "taking longer than usual", copyLink: "Copy link", copied: "Copied to the clipboard", copyFailed: "Copying failed", worldResetLayout: "Reset arrangement", worldDragHint: "Drag cards anywhere. The arrangement is saved in this browser.", backupTitle: "Backup models", backupHelp: "A backup takes over only when the profile before it cannot be reached: signed out, server not answering, or quota used up. Backups use the default model of their own profile.", backupPrimary: "Primary", backupNone: "No backup: if the primary profile fails, the task fails.", backupUp: "Move up", backupUpShort: "Up", backupDownShort: "Down", backupDown: "Move down", backupRemove: "Remove", backupPaid: "Allow backups with a paid API key", backupSaved: "Backup models saved", backupNeedsProfile: "A backup needs another AI profile.", agentWorking: "is working…", localSpeed: "Local model speed", speedLast: "Last answer", speedAvg: "Average", lastDuration: "Last duration", tokensInOut: "Tokens in / out", runsCount: "Runs", noRuns: "No measured runs yet.", speedNote: "Speed is output tokens per second of the whole run, including model loading.", vaultSection: "Obsidian vaults", vaultAdd: "Add an Obsidian vault", vaultNone: "none added yet", vaultRead: "read only", vaultWrite: "read and write", vaultWho: "Who has access", vaultNobody: "Nobody has access yet.", vaultEdit: "Edit access", vaultOpen: "Open vaults and skills", vaultLine: "Vault access", vaultWithAccess: "with access", autoBackupNote: "A backup is made automatically every week and the last 8 are kept. Manual backups stay.", autoBackupNext: "Next automatic one", autoBackupTag: "automatic", manualBackupTag: "manual", accessTitle: "Accounts and limits", accessEdit: "Edit limits", accessHelp: "Nothing is limited until you set it. At a limit the next backup account takes the task; without one it waits.", accessAllowed: "May use this account", accessWeekly: "Tokens per week", accessPercent: "Account limit in %", accessNoLimit: "no limit", accessPercentNote: "The provider reports the percent for the whole account; Botbook reads it every 10 minutes.", accessNoPercent: "This account reports no percent.", accessSaved: "Limits saved", accessNone: "This agent has no limits.", accessOverview: "Limits per agent and account", accessOverviewHelp: "Use over the last 7 days against the configured limits. Only provider-reported tokens count.", accessEmpty: "No limits are set. Set them in the world view: pick an agent and Edit limits.", accessOpen: "in use", accessNotAllowed: "not allowed", accessTokenLimit: "token limit reached", accessAccountPercent: "account above its limit", accessPercentUnknown: "percent unknown, account paused", accessTokens: "tokens", accessAccount: "Account", accessUsed: "used", userRights: "Rights", userAllAgents: "May use every agent", userSomeAgents: "Allowed agents", userWeekly: "Tokens per week for their tasks", userSaved: "Rights saved", userUnrestricted: "The owner and administrators are never limited.", userAll: "every agent", userCount: "Agents allowed", errorAccess: "The rules do not allow this task (agent or account not allowed).", newTaskMode: "New task", continueMode: "Continue conversation", newTaskHint: "The next message starts a new session without earlier context.", continueHint: "The agent also receives this session's conversation.", sessionPick: "Session", historyDownload: "Download history (.md)", historyFailed: "The history could not be downloaded.", liveThinking: "Thinking", liveSteps: "Work so far", liveAnswer: "Answer in progress", showProcess: "Show the work and thinking", liveChars: "characters", buildMode: "Build setup", buildHint: "The agent prepares a plan (agents, departments, models, skills, vaults). Nothing changes until you click Apply.", buildChip: "Setup builder", planTitle: "Planned changes", planApply: "Apply plan", planApplied: "The plan is applied", planAdminOnly: "Only an administrator can apply a plan.", planInvalid: "The plan cannot be used:", planEmpty: "The plan changes nothing.", planDeletes: "Permanent removals", planTypeWord: "For more than three removals type", planWord: "DELETE", planConfirm: "Confirm and apply", planRunning: "Applying…", planDone: "done", planFailed: "failed", planNewAgent: "New agent", planNewDept: "New department", planNewSkill: "New skill", planNewVault: "New vault", planRemoveAgent: "Remove agent", planRemoveDept: "Remove department", planBackups: "backups", planFirst: "first message", removeAgent: "Remove agent", removeAgentHelp: "The agent can no longer work and leaves the lists; past tasks stay. Type its name to confirm.", removeAgentDone: "Agent removed", codeNav: "Code", codeTitle: "Code in a desktop", codeSub: "Assemble a team for a git project. Botbook prepares a script you run in the virtual desktop's terminal; you sign in to Claude Code there.", codeName: "Project name", codeRepo: "Git repository", codeRepoHint: "https://… or git@… without a password in the address", codePrompt: "What the team should do", codeLead: "Main agent (coordinator)", codeLeadHint: "It first judges your plan and team, proposes better ones and waits for your approval.", codeModel: "Model", codeEffort: "Effort", codeTeam: "Agent builder", codeCount: "Count", codeRole: "Role (optional)", codeAdd: "Add agents", codeRemove: "Remove", codeNoTeam: "The team is empty: the main agent works alone.", codeCustom: "Another model…", codeMake: "Prepare script", codeScript: "Script for the desktop terminal", codeSteps: "Open the desktop, open a terminal in it, paste the script and press Enter. On the first run sign in to Claude Code yourself.", codeCopy: "Copy script", codeDownload: "Download .sh", codeOpenDesk: "Open desktop", codeNoDesk: "No desktop is running. Create or start one on the Desktops page.", codeBadName: "Enter a project name.", codeBadRepo: "The repository address is not valid (https://… or git@…, no password in it).", codeBadPrompt: "Describe what the team should do.", codeBadModel: "The model name contains characters which are not allowed.", codeTooMany: "At most 20 agents.", desktopRepair: "Restore connection", desktopRepairing: "Restoring...", desktopRepaired: "The connection is restored", desktopNoAddress: "The desktop is running but has no network address.", desktopNoCapacity: "The server has no free CPU or memory for this desktop. Stop or delete another desktop, or choose fewer cores.",
+      loginStarting: "Starting the sign-in environment", loginReady: "The link is ready, waiting for your sign-in", loginChecking: "Checking the sign-in with the provider", loginSlow: "taking longer than usual", copyLink: "Copy link", copied: "Copied to the clipboard", copyFailed: "Copying failed", worldResetLayout: "Reset arrangement", worldDragHint: "Drag cards anywhere. The arrangement is saved in this browser.", backupTitle: "Backup models", backupHelp: "A backup takes over only when the profile before it cannot be reached: signed out, server not answering, or quota used up. For each backup you choose the profile and the model.", backupPrimary: "Primary", backupNone: "No backup: if the primary profile fails, the task fails.", backupUp: "Move up", backupUpShort: "Up", backupDownShort: "Down", backupDown: "Move down", backupRemove: "Remove", backupPaid: "Allow backups with a paid API key", backupSaved: "Backup models saved", backupNeedsProfile: "A backup needs another AI profile.", agentWorking: "is working…", localSpeed: "Local model speed", speedLast: "Last answer", speedAvg: "Average", lastDuration: "Last duration", tokensInOut: "Tokens in / out", runsCount: "Runs", noRuns: "No measured runs yet.", speedNote: "Speed is output tokens per second of the whole run, including model loading.", vaultSection: "Obsidian vaults", vaultAdd: "Add an Obsidian vault", vaultNone: "none added yet", vaultRead: "read only", vaultWrite: "read and write", vaultWho: "Who has access", vaultNobody: "Nobody has access yet.", vaultEdit: "Edit access", vaultOpen: "Open vaults and skills", vaultLine: "Vault access", vaultWithAccess: "with access", autoBackupNote: "A backup is made automatically every week and the last 8 are kept. Manual backups stay.", autoBackupNext: "Next automatic one", autoBackupTag: "automatic", manualBackupTag: "manual", accessTitle: "Accounts and limits", accessEdit: "Edit limits", accessHelp: "Nothing is limited until you set it. At a limit the next backup account takes the task; without one it waits.", accessAllowed: "May use this account", accessWeekly: "Tokens per week", accessPercent: "Account limit in %", accessNoLimit: "no limit", accessPercentNote: "The provider reports the percent for the whole account; Botbook reads it every 10 minutes.", accessNoPercent: "This account reports no percent.", accessSaved: "Limits saved", accessNone: "This agent has no limits.", accessOverview: "Limits per agent and account", accessOverviewHelp: "Use over the last 7 days against the configured limits. Only provider-reported tokens count.", accessEmpty: "No limits are set. Set them in the world view: pick an agent and Edit limits.", accessOpen: "in use", accessNotAllowed: "not allowed", accessTokenLimit: "token limit reached", accessAccountPercent: "account above its limit", accessPercentUnknown: "percent unknown, account paused", accessTokens: "tokens", accessAccount: "Account", accessUsed: "used", userRights: "Rights", userAllAgents: "May use every agent", userSomeAgents: "Allowed agents", userWeekly: "Tokens per week for their tasks", userSaved: "Rights saved", userUnrestricted: "The owner and administrators are never limited.", userAll: "every agent", userCount: "Agents allowed", errorAccess: "The rules do not allow this task (agent or account not allowed).", newTaskMode: "New task", continueMode: "Continue conversation", newTaskHint: "The next message starts a new session without earlier context.", continueHint: "The agent also receives this session's conversation.", sessionPick: "Session", historyDownload: "Download history (.md)", historyFailed: "The history could not be downloaded.", liveThinking: "Thinking", liveSteps: "Work so far", liveAnswer: "Answer in progress", showProcess: "Show the work and thinking", liveChars: "characters", buildMode: "Build setup", buildHint: "The agent prepares a plan (agents, departments, models, skills, vaults). Nothing changes until you click Apply.", buildChip: "Setup builder", planTitle: "Planned changes", planApply: "Apply plan", planApplied: "The plan is applied", planAdminOnly: "Only an administrator can apply a plan.", planInvalid: "The plan cannot be used:", planEmpty: "The plan changes nothing.", planDeletes: "Permanent removals", planTypeWord: "For more than three removals type", planWord: "DELETE", planConfirm: "Confirm and apply", planRunning: "Applying…", planDone: "done", planFailed: "failed", planNewAgent: "New agent", planNewDept: "New department", planNewSkill: "New skill", planNewVault: "New vault", planRemoveAgent: "Remove agent", planRemoveDept: "Remove department", planBackups: "backups", planFirst: "first message", removeAgent: "Remove agent", removeAgentHelp: "The agent can no longer work and leaves the lists; past tasks stay. Type its name to confirm.", removeAgentDone: "Agent removed", codeNav: "Code", codeTitle: "Code in a desktop", codeSub: "Assemble a team for a git project. Botbook prepares a script you run in the virtual desktop's terminal; you sign in to Claude Code there.", codeName: "Project name", codeRepo: "Git repository", codeRepoHint: "https://… or git@… without a password in the address", codePrompt: "What the team should do", codeLead: "Main agent (coordinator)", codeLeadHint: "It first judges your plan and team, proposes better ones and waits for your approval.", codeModel: "Model", codeEffort: "Effort", codeTeam: "Agent builder", codeCount: "Count", codeRole: "Role (optional)", codeAdd: "Add agents", codeRemove: "Remove", codeNoTeam: "The team is empty: the main agent works alone.", codeCustom: "Another model…", codeMake: "Prepare script", codeScript: "Script for the desktop terminal", codeSteps: "Open the desktop, open a terminal in it, paste the script and press Enter. On the first run sign in to Claude Code yourself.", codeCopy: "Copy script", codeDownload: "Download .sh", codeOpenDesk: "Open desktop", codeNoDesk: "No desktop is running. Create or start one on the Desktops page.", codeBadName: "Enter a project name.", codeBadRepo: "The repository address is not valid (https://… or git@…, no password in it).", codeBadPrompt: "Describe what the team should do.", codeBadModel: "The model name contains characters which are not allowed.", codeTooMany: "At most 20 agents.", codeProjects: "My projects", codeOpen: "Open", codeResume: "Continue last session", codePick: "Choose a session", codeForget: "Remove from the list", codeNewProject: "New project", codeContinueSteps: "Paste into the desktop terminal. Claude Code opens in this project with the team as it is saved now.", codeNeedsRun: "Run the project once with the prepared script first.", backupModel: "Backup model", backupAdd: "Add backup", backupProfile: "Backup profile", backupOptional: "Backup model (optional)", backupNoneChoice: "No backup", desktopRepair: "Restore connection", desktopRepairing: "Restoring...", desktopRepaired: "The connection is restored", desktopNoAddress: "The desktop is running but has no network address.", desktopNoCapacity: "The server has no free CPU or memory for this desktop. Stop or delete another desktop, or choose fewer cores.",
       waitingQuestion: "Awaiting human answer",
       waitingBus: "Waiting for another agent",
       roomQuestionsTitle: "Room questions",
@@ -627,7 +627,8 @@ try {
         { value: "", label: "Privzeti model (Claude CLI — samodejno najnovejši)" },
         { value: "sonnet", label: "Claude Sonnet (vedno najnovejši · samodejno posodabljanje)" },
         { value: "opus", label: "Claude Opus (vedno najnovejši · samodejno posodabljanje)" },
-        { value: "haiku", label: "Claude Haiku (vedno najnovejši · samodejno posodabljanje)" }
+        { value: "haiku", label: "Claude Haiku (vedno najnovejši · samodejno posodabljanje)" },
+        ...CODE_MODELS.map(([value, label]) => ({ value, label: `Claude ${label} (${value})` }))
       );
     } else if (kind === "codex_cli") {
       choices.push(
@@ -1382,6 +1383,7 @@ try {
       state.catalogItems = Array.isArray(catalogData) ? catalogData : [];
       state.agentEfforts = (effortsData && effortsData.efforts) || {};
       state.agentModels = (effortsData && effortsData.models) || {};
+      state.backupModels = (effortsData && effortsData.backup_models) || {};
       state.agentActivity = (effortsData && effortsData.activity) || {};
       const dirMap = {};
       if (dirData && Array.isArray(dirData.agents)) {
@@ -1713,6 +1715,7 @@ try {
         title: tr("navWork"),
         items: [
           { id: "main_chat", label: state.lang === "sl" ? "Glavni chat" : "Main chat", icon: "sparkles" },
+          { id: "coding", label: tr("codeNav"), icon: "bolt" },
           { id: "chat", label: tr("chat"), icon: "chat" },
           { id: "world", label: tr("world"), icon: "net", count: state.agents.length || null },
           { id: "tasks", label: tr("tasks"), icon: "tasks", badge: awaitingTasks }
@@ -1723,8 +1726,7 @@ try {
         items: [
           { id: "profiles", label: tr("profiles"), icon: "cpu", dot: ollamaPulling ? "warn" : (ollamaUp ? "ok" : null) },
           { id: "machines", label: "Namizja & Remote", icon: "monitor", okBadge: runningDesktops || null },
-          { id: "vaults", label: "Vaulti & Skilli", icon: "book" },
-          { id: "coding", label: tr("codeNav"), icon: "bolt" }
+          { id: "vaults", label: "Vaulti & Skilli", icon: "book" }
         ]
       },
       {
@@ -3874,10 +3876,31 @@ try {
     state.fallbackEditor = {
       agentId, primary: agent.profileId, revision: route.revision || 0,
       queue: (route.links || []).slice(1),
+      models: { ...((state.backupModels || {})[agentId] || {}) },
+      adding: null,
       paid: Boolean(route.policy && route.policy.api_key_opt_in)
     };
     openModal(backupModalHtml());
   }
+
+  // Adding a backup asks for the profile first and then for the exact model of that provider.
+  function backupAddHtml(free, chosen) {
+    const picked = free.find((p) => p.id === chosen) || free[0];
+    return `<div class="limit-row">
+      <label class="small muted" for="bk-add-profile">${esc(tr("backupProfile"))}</label>
+      <select id="bk-add-profile" class="input">${free.map((p) => `<option value="${esc(p.id)}" ${p.id === picked.id ? "selected" : ""}>${esc(p.name)} (${esc(fmtDriverKind(p.kind).label)})</option>`).join("")}</select>
+      <label class="small muted" for="bk-add-model-sel">${esc(tr("backupModel"))}</label>
+      <div id="bk-add-model-wrap">${renderModelPickerHtml("bk-add", picked.id, "")}</div>
+      <button class="btn sm" data-backup-add type="button" style="align-self:flex-start">${svgIcon("plus", 13)} ${esc(tr("backupAdd"))}</button>
+    </div>`;
+  }
+  // Choices on screen are kept before the dialog is drawn again.
+  function collectBackupModels(editor) {
+    editor.queue.forEach((link, i) => {
+      if (document.getElementById(`bk-${i}-model-sel`)) editor.models[link.profile_id] = readModelPickerValue(`bk-${i}`);
+    });
+  }
+  const backupChoices = (editor) => Object.fromEntries(editor.queue.map((link) => [link.profile_id, editor.models[link.profile_id] || ""]).filter(([, model]) => model));
 
   function backupModalHtml() {
     const editor = state.fallbackEditor;
@@ -3890,11 +3913,13 @@ try {
       <div class="modal-body">
         <p class="muted small" style="margin:0">${esc(tr("backupHelp"))}</p>
         ${row(1, profileName(editor.primary), `<span class="chip t-info">${esc(tr("backupPrimary"))}</span>`)}
-        ${editor.queue.map((link, i) => row(i + 2, profileName(link.profile_id),
+        ${editor.queue.map((link, i) => `<div class="limit-row">${row(i + 2, profileName(link.profile_id),
           move(i, -1, tr("backupUp"), esc(tr("backupUpShort")), i === 0) + move(i, 1, tr("backupDown"), esc(tr("backupDownShort")), i === editor.queue.length - 1)
-          + `<button class="btn ghost sm" data-backup-remove="${i}" type="button">${esc(tr("backupRemove"))}</button>`)).join("")}
+          + `<button class="btn ghost sm" data-backup-remove="${i}" type="button">${esc(tr("backupRemove"))}</button>`)}
+          <label class="small muted" for="bk-${i}-model-sel">${esc(tr("backupModel"))}</label>
+          <div>${renderModelPickerHtml(`bk-${i}`, link.profile_id, editor.models[link.profile_id])}</div></div>`).join("")}
         ${editor.queue.length ? "" : `<p class="muted small" style="margin:0">${esc(tr("backupNone"))}</p>`}
-        ${free.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap">${free.map((p) => `<button class="btn sm" data-backup-add="${esc(p.id)}" type="button">${svgIcon("plus", 13)} ${esc(p.name)}</button>`).join("")}</div>`
+        ${free.length ? backupAddHtml(free, editor.adding)
           : editor.queue.length ? "" : `<p class="muted small" style="margin:0">${esc(tr("backupNeedsProfile"))}</p><button class="btn sm" data-open-profile-modal="" type="button" style="align-self:flex-start">${svgIcon("plus", 13)} ${esc(tr("newProfile"))}</button>`}
         <label style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" data-backup-paid ${editor.paid ? "checked" : ""}> ${esc(tr("backupPaid"))}</label>
         <div class="modal-foot" style="padding:10px 0 0;border-top:0">
@@ -3912,16 +3937,26 @@ try {
       return;
     }
     if (!editor) return;
+    collectBackupModels(editor);
     if (button.hasAttribute("data-backup-save")) {
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/agents/${editor.agentId}/route`, { method: "PUT", body: routeBody(editor.primary, editor.queue, editor.paid, editor.revision) });
+        const chosen = backupChoices(editor);
+        await apiFetch(`/v1/orgs/${state.orgId}/agents/${editor.agentId}/effort`, { method: "PUT", body: { backup_models: chosen } });
+        state.backupModels = { ...(state.backupModels || {}), [editor.agentId]: chosen };
         state.fallbackEditor = null;
         closeModal();
         showToast(tr("backupSaved"), "ok");
       } catch (err) { showToast(err.message, "bad"); }
       return;
     }
-    if (button.hasAttribute("data-backup-add")) editor.queue.push(backupLink(button.getAttribute("data-backup-add")));
+    if (button.hasAttribute("data-backup-add")) {
+      const select = document.getElementById("bk-add-profile");
+      if (!select || !select.value) return;
+      editor.queue.push(backupLink(select.value));
+      editor.models[select.value] = readModelPickerValue("bk-add");
+      editor.adding = null;
+    }
     if (button.hasAttribute("data-backup-remove")) editor.queue.splice(Number(button.getAttribute("data-backup-remove")), 1);
     if (button.hasAttribute("data-backup-move")) {
       const [from, step] = button.getAttribute("data-backup-move").split(":").map(Number);
@@ -4292,14 +4327,14 @@ Inventory: ${JSON.stringify(setupInventory())}`;
     return `cat > ${file} <<'${marker}'\n${lines.join("\n")}\n${marker}`;
   }
 
-  function codingScript(project) {
+  function codingScript(project, mode = "new") {
     const slug = projectSlug(project.name);
     const repo = String(project.repo).trim();
     const prompt = String(project.prompt).replace(/\r/g, "").trim();
     const total = project.team.reduce((sum, g) => sum + g.count, 0);
     if (!slug) return { error: "codeBadName" };
     if (!validRepo(repo)) return { error: "codeBadRepo" };
-    if (!prompt) return { error: "codeBadPrompt" };
+    if (!prompt && mode === "new") return { error: "codeBadPrompt" };
     if (total > 20) return { error: "codeTooMany" };
     if (![project.lead, ...project.team].every((g) => validModel(g.model) && CODE_EFFORTS.includes(g.effort))) return { error: "codeBadModel" };
     const agents = teamAgents(project.team);
@@ -4318,7 +4353,19 @@ After approval: create a new branch, split the work, give independent subtasks t
 
 The task:
 ${prompt}`;
-    const script = [
+    // `--continue` reopens the latest conversation of the directory, `--resume` lists them.
+    const again = mode === "new" ? null : [
+      "#!/usr/bin/env bash",
+      "set -euo pipefail",
+      'command -v claude >/dev/null || { echo "Install Claude Code first (https://code.claude.com/docs), then run this script again."; exit 1; }',
+      `base="$HOME/botbook-projects/${slug}"`,
+      `[ -d "$base/repo/.git" ] || { echo "Run the project once with the new-run script first."; exit 1; }`,
+      'cd "$base"',
+      heredoc("agents.json", "BOTBOOK_AGENTS", JSON.stringify(agents)),
+      "cd repo",
+      `exec claude ${mode === "resume" ? "--resume" : "--continue"} --model '${project.lead.model}' --effort '${project.lead.effort}' --agents "$(cat ../agents.json)"`
+    ].join("\n");
+    const script = again || [
       "#!/usr/bin/env bash",
       "set -euo pipefail",
       `# Botbook coding project: ${slug}`,
@@ -4333,9 +4380,54 @@ ${prompt}`;
       "cd repo",
       `exec claude --model '${project.lead.model}' --effort '${project.lead.effort}' --permission-mode plan --agents "$(cat ../agents.json)" "$(cat ../brief.md)"`
     ].join("\n");
+    const file = `/tmp/botbook-${slug}${mode === "new" ? "" : `-${mode}`}.sh`;
     // Pasted into an interactive terminal, so it runs as its own bash and leaves the shell alone.
     // `set +H` keeps a pasted "!" from being read as shell history.
-    return { slug, script: `set +H 2>/dev/null || true\n${heredoc(`/tmp/botbook-${slug}.sh`, "BOTBOOK_SCRIPT", script)}\nbash /tmp/botbook-${slug}.sh`, agents: total };
+    return { slug, mode, script: `set +H 2>/dev/null || true\n${heredoc(file, "BOTBOOK_SCRIPT", script)}\nbash ${file}`, agents: total };
+  }
+
+  const projectsKey = () => `botbook.codingProjects.${state.orgId || "local"}`;
+  function codingProjects() {
+    try { const list = JSON.parse(localStorage.getItem(projectsKey()) || "[]"); return Array.isArray(list) ? list : []; } catch (_) { return []; }
+  }
+  // A project is remembered under its folder name once a script was made for it.
+  function rememberProject() {
+    const c = coding();
+    const slug = projectSlug(c.name);
+    const saved = { slug, name: c.name, repo: c.repo, prompt: c.prompt, lead: c.lead, team: c.team, updated: Date.now() };
+    try { localStorage.setItem(projectsKey(), JSON.stringify([saved, ...codingProjects().filter((p) => p.slug !== slug)].slice(0, 50))); } catch (_) {}
+  }
+  function openProject(slug) {
+    const found = codingProjects().find((p) => p.slug === slug);
+    if (!found) return false;
+    const c = coding();
+    Object.assign(c, { name: found.name, repo: found.repo, prompt: found.prompt, lead: { ...found.lead }, team: found.team.map((g) => ({ ...g })) });
+    state.codingScript = null;
+    saveCoding();
+    return true;
+  }
+  function forgetProject(slug) {
+    try { localStorage.setItem(projectsKey(), JSON.stringify(codingProjects().filter((p) => p.slug !== slug))); } catch (_) {}
+  }
+  function newProject() {
+    Object.assign(coding(), { name: "", repo: "", prompt: "", team: [] });
+    state.codingScript = null;
+    saveCoding();
+  }
+  function projectListHtml() {
+    const projects = codingProjects();
+    if (!projects.length) return "";
+    const current = projectSlug(coding().name);
+    const action = (slug, name, label, primary) => `<button class="btn sm ${primary ? "primary" : ""}" data-code-project="${name}" data-slug="${esc(slug)}" type="button">${esc(tr(label))}</button>`;
+    return `<section class="card section-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h2>${esc(tr("codeProjects"))}</h2><button class="btn sm" data-code-project="new" type="button">${svgIcon("plus", 14)} ${esc(tr("codeNewProject"))}</button></div>
+      ${projects.map((p) => `<div class="code-project ${p.slug === current ? "sel" : ""}">
+        <div style="min-width:0;flex:1 1 220px"><b style="overflow-wrap:anywhere">${esc(p.name)}</b>
+          <div class="muted small" style="overflow-wrap:anywhere">${esc(p.repo)}</div>
+          <div class="muted small">${esc(p.team.map((g) => `${g.count}× ${modelLabel(g.model)}`).join(", ") || modelLabel(p.lead.model))}</div></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">${action(p.slug, "continue", "codeResume", true)}${action(p.slug, "resume", "codePick")}${action(p.slug, "open", "codeOpen")}${action(p.slug, "forget", "codeForget")}</div>
+      </div>`).join("")}
+    </section>`;
   }
 
   const modelSelect = (name, value, withCustom) => `<select class="input" data-coding="${name}" aria-label="${esc(tr("codeModel"))}">${CODE_MODELS.map(([id, label]) => `<option value="${id}" ${value === id ? "selected" : ""}>Claude ${label}</option>`).join("")}${withCustom ? `<option value="" ${value === "" ? "selected" : ""}>${esc(tr("codeCustom"))}</option>` : ""}</select>`;
@@ -4348,7 +4440,8 @@ ${prompt}`;
     const result = state.codingScript;
     return `<div class="page"><div class="page-inner">
       <div><h1>${esc(tr("codeTitle"))}</h1><p class="muted">${esc(tr("codeSub"))}</p></div>
-      <section class="card section-card">
+      ${projectListHtml()}
+      <section id="code-form" class="card section-card">
         <div style="display:flex;gap:10px;flex-wrap:wrap">
           ${field(tr("codeName"), `<input id="code-name" class="input" data-coding="name" maxlength="80" value="${esc(c.name)}">`)}
           ${field(tr("codeRepo"), `<input id="code-repo" class="input mono" data-coding="repo" maxlength="300" placeholder="${esc(tr("codeRepoHint"))}" value="${esc(c.repo)}">`, 2)}
@@ -4373,7 +4466,7 @@ ${prompt}`;
       </section>
       <div><button class="btn primary" data-code-make type="button">${esc(tr("codeMake"))}</button></div>
       ${result ? result.error ? `<p role="alert" style="color:var(--bad-ink);font-weight:600">${esc(tr(result.error))}</p>` : `<section class="card section-card">
-        <div><h2>${esc(tr("codeScript"))}</h2><p class="muted small">${esc(tr("codeSteps"))}</p></div>
+        <div><h2>${esc(tr("codeScript"))}</h2><p class="muted small">${esc(tr(result.mode === "new" ? "codeSteps" : "codeContinueSteps"))}</p></div>
         <pre class="code-script" tabindex="0">${esc(result.script)}</pre>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn primary sm" data-copy-text="${esc(result.script)}" type="button">${esc(tr("codeCopy"))}</button>
@@ -4383,6 +4476,11 @@ ${prompt}`;
         ${desktops.length ? "" : `<p class="muted small" style="margin:0">${esc(tr("codeNoDesk"))}</p>`}
       </section>` : ""}
     </div></div>`;
+  }
+
+  function showScript() {
+    const box = document.querySelector(".code-script");
+    if (box && box.scrollIntoView) box.scrollIntoView({ block: "nearest" });
   }
 
   function setCodingField(path, value) {
@@ -4409,10 +4507,10 @@ ${prompt}`;
     openModal(`
       <div class="modal-head"><h2>${esc(tr("more"))}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
       <div class="modal-body">
+        <button class="btn" data-nav="coding" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("bolt", 18)} ${esc(tr("codeNav"))}</button>
         <button class="btn" data-nav="chat" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("chat", 18)} ${esc(tr("chat"))}</button>
         <button class="btn" data-nav="overview" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("home", 18)} ${esc(tr("overview"))}</button>
         <button class="btn" data-nav="tasks" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("tasks", 18)} ${esc(tr("tasks"))}</button>
-        <button class="btn" data-nav="coding" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("bolt", 18)} ${esc(tr("codeNav"))}</button>
         <button class="btn" data-nav="vaults" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("book", 18)} Vaulti & Skilli</button>
         <button class="btn" data-nav="usage" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("bars", 18)} ${esc(tr("usage"))}</button>
         <button class="btn" data-nav="rooms" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("rooms", 18)} ${esc(tr("rooms"))}</button>
@@ -4738,6 +4836,11 @@ ${prompt}`;
           <label class="eyebrow" for="ag-model-sel">Model ponudnika</label>
           <div id="ag-model-wrap">${renderModelPickerHtml("ag", defaultProfId, "")}</div>
           <div class="field-hint">Izberi konkreten model za Claude, Codex, Antigravity ali lokalni Ollama — ali pusti privzeto.</div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:6px">
+          <label class="eyebrow" for="ag-bk-prof">${esc(tr("backupOptional"))}</label>
+          <select id="ag-bk-prof" class="input"><option value="">${esc(tr("backupNoneChoice"))}</option>${state.profiles.map((p) => `<option value="${esc(p.id)}">${esc(p.name)} (${esc(fmtDriverKind(p.kind).label)})</option>`).join("")}</select>
+          <div id="ag-bk-model-wrap"></div>
         </div>
         <div>
           <label class="eyebrow" for="ag-effort">Stopnja razmišljanja (Effort)</label>
@@ -5086,7 +5189,24 @@ ${prompt}`;
     if (e.target.closest("[data-code-add]")) { addTeamGroup(); render(); return; }
     const codeRemove = e.target.closest("[data-code-remove]");
     if (codeRemove) { coding().team.splice(Number(codeRemove.getAttribute("data-code-remove")), 1); state.codingScript = null; saveCoding(); render(); return; }
-    if (e.target.closest("[data-code-make]")) { state.codingScript = codingScript(coding()); render(); return; }
+    if (e.target.closest("[data-code-make]")) {
+      state.codingScript = codingScript(coding());
+      if (!state.codingScript.error) rememberProject();
+      render();
+      showScript();
+      return;
+    }
+    const projectBtn = e.target.closest("[data-code-project]");
+    if (projectBtn) {
+      const what = projectBtn.getAttribute("data-code-project");
+      const slug = projectBtn.getAttribute("data-slug");
+      if (what === "new") newProject();
+      else if (what === "forget") forgetProject(slug);
+      else if (openProject(slug) && what !== "open") state.codingScript = codingScript(coding(), what);
+      render();
+      if (what === "continue" || what === "resume") showScript();
+      return;
+    }
     if (e.target.closest("[data-code-download]") && state.codingScript && state.codingScript.script) {
       const link = document.createElement("a");
       link.href = URL.createObjectURL(new Blob([`${state.codingScript.script}\n`], { type: "text/x-shellscript" }));
@@ -6162,6 +6282,8 @@ ${prompt}`;
       const model = readModelPickerValue("ag");
       const effort = (document.getElementById("ag-effort") || {}).value || "medium";
       const deskId = (document.getElementById("ag-desk") || {}).value || "";
+      const backupProfile = (document.getElementById("ag-bk-prof") || {}).value || "";
+      const backupModel = backupProfile ? readModelPickerValue("ag-bk") : "";
       const selVaults = Array.from(e.target.querySelectorAll('input[name="ag-vaults"]:checked')).map((el) => el.value);
       const selCat = Array.from(e.target.querySelectorAll('input[name="ag-catalog"]:checked')).map((el) => el.value);
       const restore = setButtonBusy(e.target.querySelector('button[type="submit"]'), "Ustvarjam agenta...");
@@ -6174,8 +6296,11 @@ ${prompt}`;
         createdAgentId = aid;
         if (aid) {
           const followUps = [
-            apiFetch(`/v1/orgs/${state.orgId}/agents/${aid}/effort`, { method: "PUT", body: { effort, model } })
+            apiFetch(`/v1/orgs/${state.orgId}/agents/${aid}/effort`, { method: "PUT", body: { effort, model, ...(backupProfile && backupModel ? { backup_models: { [backupProfile]: backupModel } } : {}) } })
           ];
+          if (backupProfile && backupProfile !== profile_id) {
+            followUps.push(apiFetch(`/v1/orgs/${state.orgId}/agents/${aid}/route`, { method: "PUT", body: routeBody(profile_id, [backupLink(backupProfile)], false, 0) }));
+          }
           if (description) {
             followUps.push(
               apiFetch(`/v1/orgs/${state.orgId}/agents/${aid}/description`, {
@@ -6390,6 +6515,17 @@ ${prompt}`;
       const cliNote = document.getElementById("pf-cli-note");
       if (epFields) epFields.style.display = isEp ? "" : "none";
       if (cliNote) cliNote.style.display = isEp ? "none" : "";
+      return;
+    }
+    if (e.target && e.target.id === "bk-add-profile") {
+      if (state.fallbackEditor) state.fallbackEditor.adding = e.target.value;
+      const wrap = document.getElementById("bk-add-model-wrap");
+      if (wrap) wrap.innerHTML = renderModelPickerHtml("bk-add", e.target.value, "");
+      return;
+    }
+    if (e.target && e.target.id === "ag-bk-prof") {
+      const wrap = document.getElementById("ag-bk-model-wrap");
+      if (wrap) wrap.innerHTML = e.target.value ? renderModelPickerHtml("ag-bk", e.target.value, "") : "";
       return;
     }
     if (e.target && e.target.id === "ag-prof") {
