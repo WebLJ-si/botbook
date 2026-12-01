@@ -908,12 +908,14 @@ try {
     for (let i = 0; i < msgs.length; i++) {
       const task = taskById.get(msgs[i].taskId);
       const hasReplyAfter = msgs[i].role === "user" && msgs.slice(i + 1).some((x) => x.role !== "user" && x.taskId === msgs[i].taskId);
+      const card = msgs[i].role !== "user" ? planCardHtml(msgs[i]) : "";
       html += renderChatMessage({
         ...msgs[i],
+        // The card shows a readable plan, so its raw block is left out of the bubble.
+        text: card && !card.includes('role="alert"') ? String(msgs[i].text).replace(/```botbook-plan[\s\S]*?```/, "").trim() : msgs[i].text,
         time: msgs[i].role === "user" && task ? task.updated : "",
         failed: Boolean(task && task.state === "failed")
-      }, fallbackName, hasReplyAfter);
-      if (msgs[i].role !== "user") html += planCardHtml(msgs[i]);
+      }, fallbackName, hasReplyAfter) + card;
       if (i === lastAssistantIdx && act && act.state === "done" && act.task_id === msgs[i].taskId) {
         // An inline <think> block is already shown inside the answer.
         const hasThinking = Boolean(act.thinking && String(act.thinking).trim() && !msgs[i].text.includes("<think>"));
@@ -4144,14 +4146,15 @@ Inventory: ${JSON.stringify(setupInventory())}`;
   function planCardHtml(message) {
     const asked = (state.chatMessages || []).some((m) => m.role === "user" && m.taskId === message.taskId && String(m.text).includes(BUILD_MARK));
     if (!asked) return "";
+    // An applied plan no longer validates, because what it created now exists.
+    if (appliedPlans().includes(message.taskId)) return `<div class="plan-card"><span class="chip t-ok">${esc(tr("planApplied"))}</span></div>`;
     const plan = parsePlan(message.text);
     if (!plan) return "";
     if (plan.errors) return `<div class="plan-card" role="alert"><b>${esc(tr("planInvalid"))}</b><span class="small">${esc(plan.errors.join("; "))}</span></div>`;
     if (!planSize(plan)) return `<div class="plan-card"><span class="muted small">${esc(tr("planEmpty"))}</span></div>`;
-    const done = appliedPlans().includes(message.taskId);
     const admin = Boolean(state.actor && (state.actor.role === "owner" || state.actor.role === "admin"));
     return `<div class="plan-card"><span class="eyebrow">${esc(tr("planTitle"))}</span><ul>${planLines(plan)}</ul>
-      ${done ? `<span class="chip t-ok">${esc(tr("planApplied"))}</span>` : admin ? `<button class="btn primary sm" data-plan-apply="${esc(message.taskId)}" type="button">${esc(tr("planApply"))}</button>` : `<span class="muted small">${esc(tr("planAdminOnly"))}</span>`}</div>`;
+      ${admin ? `<button class="btn primary sm" data-plan-apply="${esc(message.taskId)}" type="button">${esc(tr("planApply"))}</button>` : `<span class="muted small">${esc(tr("planAdminOnly"))}</span>`}</div>`;
   }
 
   function planModalHtml(taskId, plan) {

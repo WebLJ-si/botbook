@@ -149,6 +149,11 @@ function fixture() {
   build.state.chatMessages[0].text = asked;
   assert.match(build.context.test.planCardHtml(answer), /Odstrani agenta[\s\S]*data-plan-apply="t"/);
   build.state.actor = { role: 'member' };
+  build.context.localStorage.getItem = () => '["t"]';
+  build.state.agents = [];
+  assert.match(build.context.test.planCardHtml(answer), /Načrt je izveden/, 'an applied plan stays applied although it no longer validates');
+  build.context.localStorage.getItem = () => null;
+  build.state.agents = [{ id: 'a', name: 'Pisec' }];
   assert.doesNotMatch(build.context.test.planCardHtml(answer), /data-plan-apply/);
   const few = { delete_agents: ['a', 'b', 'c'], delete_departments: [], departments: [], new_skills: [], new_vaults: [], agents: [] };
   assert.doesNotMatch(build.context.test.planModalHtml('t', few), /name="word"/);
