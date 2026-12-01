@@ -583,7 +583,13 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                     let mut cli_error_hint: Option<String> = None;
                     let mut local_model: Option<String> = None;
                     let context = org.context_for_worker(task.id)?;
-                    let result = match &task.execution {
+                    // A model which asks for an earlier conversation is asked once more with it.
+                    let may_recall = org.task_from_person(task.id)?;
+                    let mut context = context;
+                    let mut recalled = false;
+                    let mut spent_before: Option<botbook_core::usage::TokenUsage> = None;
+                    let result = loop {
+                    let attempt_result = match &task.execution {
                         Execution::Mock | Execution::Agent => (|| {
                             let profile = org.profile_for_task(task.id)?;
                             let mut organization = org.organization_context_for_task(task.id)?;
@@ -775,6 +781,58 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                 .map(botbook_daemon::TaskRunOutcome::Complete)
                         }
                     };
+                    let words = match &attempt_result {
+                        Ok(botbook_daemon::TaskRunOutcome::Complete(response))
+                            if may_recall && !recalled =>
+                        {
+                            botbook_drivers::cli_runner::history_request(&response.answer)
+                                .map(str::to_owned)
+                        }
+                        _ => None,
+                    };
+                    let Some(words) = words else {
+                        break attempt_result;
+                    };
+                    if let Ok(botbook_daemon::TaskRunOutcome::Complete(response)) = &attempt_result
+                    {
+                        spent_before = response.usage;
+                    }
+                    recalled = true;
+                    let found = org.recall_for_task(task.id, &words)?;
+                    log(
+                        Level::Info,
+                        "task_recalled_history",
+                        serde_json::json!({ "task_id": task.id, "found_bytes": found.len() }),
+                    );
+                    let mut with_history = context.take().unwrap_or(botbook_core::SessionContext {
+                        frozen: true,
+                        session_id: task.session_id.unwrap_or(task.id),
+                        revision: 0,
+                        trust: botbook_core::ContextTrust::UntrustedData,
+                        summary: String::new(),
+                        messages: Vec::new(),
+                        truncated: false,
+                    });
+                    with_history.summary = format!(
+                        "Earlier exchanges you asked for. Answer the request now.\n\n{}",
+                        if found.is_empty() { "None exist." } else { &found }
+                    );
+                    context = Some(with_history);
+                    };
+                    // Both runs cost tokens, so both are recorded.
+                    let result = result.map(|outcome| match outcome {
+                        botbook_daemon::TaskRunOutcome::Complete(mut response) => {
+                            if let (Some(first), Some(last)) = (spent_before, response.usage) {
+                                response.usage = Some(botbook_core::usage::TokenUsage {
+                                    input: first.input.saturating_add(last.input),
+                                    cached_input: first.cached_input.saturating_add(last.cached_input),
+                                    output: first.output.saturating_add(last.output),
+                                });
+                            }
+                            botbook_daemon::TaskRunOutcome::Complete(response)
+                        }
+                        other => other,
+                    });
                     match org.validate_worker_attempt(attempt.task_id(), attempt.attempt_id()) {
                         Ok(()) => {}
                         Err(Error::Conflict) => return Ok(()),

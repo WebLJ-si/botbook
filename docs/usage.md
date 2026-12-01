@@ -87,6 +87,10 @@ When a limit is reached the task moves to the next backup account of the agent; 
 
 Every message starts a new session, so earlier conversation does not travel with it; choose **Nadaljuj pogovor** to keep going in the open one. Sessions are numbered per agent. Sessions without activity for 30 days are deleted (the three most recent per agent, unfinished ones and channel sessions stay); task records remain without their conversation context. `BOTBOOK_SESSION_RETENTION_DAYS` changes the period and `0` disables it.
 
+## History file and recall
+
+Each agent has a history file (agent panel, **Prenesi zgodovino**), rendered from the task records, so it keeps conversations whose sessions expired. Administrators get everything, others their own. In a task a person wrote, a model which needs an earlier conversation may answer with one line `BOTBOOK_HISTORY: words`; the server then runs it once more with up to five matching exchanges between that agent and that person. Both runs count as usage. Outside input cannot trigger recall.
+
 ## What an agent treats as a request
 
 A task typed by a signed-in person (chat or new task) reaches the model as that person's request. Session history and the organization charter go with it as background. Input from every other path (mail, webhooks, chat channels, schedules, other agents) stays marked as untrusted data. The server records the origin when the task is created; text inside a message cannot change it.
