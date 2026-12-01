@@ -58,3 +58,11 @@ Unlike a one-shot pod, the warm pod keeps its container between the tasks of one
 ## Desktop CPU and memory
 
 The size chosen for a desktop is its limit. Each desktop reserves only 250m CPU and 512Mi, so idle cores stay available to everything else. A desktop created by an earlier version takes the smaller reservation when it is stopped and started again; its data is kept.
+
+## Backup models
+
+An agent's world view panel has **Backup models**: an ordered queue of profiles behind the agent's own profile. A backup takes over only when the profile before it cannot be reached (signed out, server not answering, quota used up) and uses that profile's default model. Changing the agent's profile keeps the queue.
+
+## World view and the model page
+
+Cards on the world view can be dragged; connections follow and the arrangement is saved in the browser. The model page shows CPU use in percent since the previous reading and, per local model, tokens per second of finished runs. The top bar names the working agent and opens its chat.

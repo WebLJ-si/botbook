@@ -63,6 +63,8 @@ pub struct SystemMetrics {
     pub cpu_cores: u16,
     pub cpu_load_1m: f32,
     pub cpu_freq_ghz: Option<f32>,
+    /// Busy share of all cores since the previous reading.
+    pub cpu_percent: Option<u8>,
     pub temp_c: Option<f32>,
     pub vram_used_gb: Option<f32>,
     pub vram_total_gb: Option<f32>,
@@ -330,6 +332,8 @@ fn collect_system_metrics(
             m.ram_percent = ((used_kb.saturating_mul(100)) / total_kb).min(100) as u8;
         }
     }
+
+    m.cpu_percent = cpu_percent();
 
     // 2. CPU 1-min load from /proc/loadavg + frequency from /proc/cpuinfo
     if let Ok(loadavg) = std::fs::read_to_string("/proc/loadavg")
@@ -1555,9 +1559,56 @@ pub async fn stop(preset: &LocalModelPreset) -> Result<()> {
     Ok(())
 }
 
+/// Idle and total jiffies from the first line of `/proc/stat`.
+fn cpu_times(stat: &str) -> Option<(u64, u64)> {
+    let mut fields = stat.lines().next()?.split_whitespace();
+    if fields.next()? != "cpu" {
+        return None;
+    }
+    // user nice system idle iowait irq softirq steal; guest time is already inside user.
+    let values: Vec<u64> = fields.take(8).filter_map(|v| v.parse().ok()).collect();
+    if values.len() < 5 {
+        return None;
+    }
+    Some((values[3] + values[4], values.iter().sum()))
+}
+
+fn busy_percent(before: (u64, u64), after: (u64, u64)) -> Option<u8> {
+    let total = after.1.checked_sub(before.1).filter(|total| *total > 0)?;
+    let idle = after.0.saturating_sub(before.0).min(total);
+    Some(((total - idle) * 100 / total) as u8)
+}
+
+fn cpu_percent() -> Option<u8> {
+    static PREVIOUS: std::sync::Mutex<Option<(u64, u64)>> = std::sync::Mutex::new(None);
+    let read = || cpu_times(&std::fs::read_to_string("/proc/stat").ok()?);
+    let mut previous = PREVIOUS.lock().ok()?;
+    let before = match *previous {
+        Some(before) => before,
+        None => {
+            let first = read()?;
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            first
+        }
+    };
+    let now = read()?;
+    *previous = Some(now);
+    busy_percent(before, now)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cpu_usage_is_the_busy_share_between_two_readings() {
+        let first = cpu_times("cpu  100 0 100 700 100 0 0 0 5 0\ncpu0 1 2 3 4 5").unwrap();
+        assert_eq!(first, (800, 1000));
+        let second = cpu_times("cpu  400 0 200 1200 200 0 0 0").unwrap();
+        assert_eq!(busy_percent(first, second), Some(40));
+        assert_eq!(busy_percent(second, second), None);
+        assert!(cpu_times("intr 1 2 3").is_none());
+    }
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 

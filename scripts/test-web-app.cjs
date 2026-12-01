@@ -27,7 +27,7 @@ function fixture() {
   };
   vm.createContext(context);
   vm.runInContext(source.slice(0, source.indexOf('  // Restore persisted session')) + `
-    globalThis.test = { state, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, renderProviderQuotaPills,
+    globalThis.test = { state, worldLayout, worldLink, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, renderProviderQuotaPills,
       replaceRefresh(fn) { refreshFromApi = fn; },
       replaceRender(fn) { render = fn; }, viewSecurity };
   })();`, context);
@@ -67,6 +67,41 @@ function fixture() {
   const machines = desktops.context.test.viewMachines();
   assert.match(machines, /nima dovolj prostega procesorja/);
   assert.doesNotMatch(machines, /Upravljaj/, 'a desktop which cannot start offers no remote link');
+
+  const map = fixture();
+  Object.assign(map.state, { token: null, departments: [], rooms: [{ id: 'r', name: 'Ideje', kind: 'group', members: ['a', 'b'] }] });
+  const before = map.context.test.worldLayout();
+  map.state.worldPos['agent:a'] = { dx: 300, dy: 200 };
+  const after = map.context.test.worldLayout();
+  const bot = (layout, id) => layout.bots.find((b) => b.agent.id === id);
+  assert.equal(bot(after, 'a').x - bot(before, 'a').x, 300);
+  assert.equal(bot(after, 'b').x, bot(before, 'b').x, 'only the dragged card moves');
+  assert.ok(after.org.y + after.org.h >= bot(after, 'a').y + 64, 'the organization grows around its cards');
+  assert.ok(after.entries[0].y > after.org.y + after.org.h, 'entry points stay below the organization');
+  map.state.worldPos['agent:a'] = { dx: -5000, dy: -5000 };
+  assert.ok(bot(map.context.test.worldLayout(), 'a').x >= 24, 'cards cannot leave the canvas');
+  assert.match(map.context.test.worldLink({ x: 0, y: 0, w: 10, h: 10 }, { x: 100, y: 0, w: 10, h: 10 }), /^M 10 5 C/);
+
+  map.state.worldPos = {};
+  map.state.rooms = ['Ideje', 'Stranke', 'Marketing in finance', 'Podpora'].map((name, i) => ({ id: `r${i}`, name, kind: 'group', members: ['a', 'b'] }));
+  const chips = map.context.test.worldLayout().chips;
+  for (const [i, one] of chips.entries()) {
+    for (const other of chips.slice(i + 1)) {
+      assert.ok(Math.abs(one.y - other.y) >= 28 || Math.abs(one.x - other.x) >= (one.room.name.length + other.room.name.length) * 4 + 72, 'rooms with the same members do not cover each other');
+    }
+  }
+
+  const queue = fixture();
+  const link = (profile_id) => ({ profile_id, mode: 'auto', api_key_opt_in: null, hours: null, usage: null });
+  const body = queue.context.test.routeBody('p1', [link('p3'), link('p1'), link('p2')], false, 4);
+  assert.deepEqual([...body.links.map((l) => l.profile_id)], ['p1', 'p3', 'p2'], 'the primary stays first and only once');
+  assert.equal(body.revision, 4);
+  assert.equal(queue.context.test.routeBody('p1', [], true, 0).links.length, 0, 'no backups means no route');
+  queue.state.chatThinking = null;
+  assert.deepEqual([...queue.context.test.workingAgents([{ agentId: 'b', state: 'queued' }, { agentId: 'a', state: 'running' }])], ['a', 'b']);
+  queue.state.profiles = [{ id: 'l', name: 'Lokalni', kind: 'openai_endpoint' }];
+  queue.state.attempts = [{ profile_id: 'l', started_at: 10, finished_at: 20, tokens: { input: 5, output: 40 } }];
+  assert.match(queue.context.test.renderLocalModelSpeed(), /4\.0 tok\/s/);
 
   const signIn = fixture();
   const signInBox = {};

@@ -63,7 +63,7 @@
       worldTitle: "Agenti & Svet",
       worldSub: "Organiziraj agente, oddelke, vloge, modele in dodeljena namizja na enem mestu.",
       newAgent: "Nov agent",
-      loginStarting: "Zaganjam prijavno okolje", loginReady: "Povezava je pripravljena, čakam na prijavo", loginChecking: "Preverjam prijavo pri ponudniku", loginSlow: "traja dlje kot običajno", copyLink: "Kopiraj povezavo", copied: "Kopirano v odložišče", copyFailed: "Kopiranje ni uspelo", desktopNoCapacity: "Strežnik nima dovolj prostega procesorja ali pomnilnika za to namizje. Ustavi ali izbriši drugo namizje, ali pa izberi manj jeder.",
+      loginStarting: "Zaganjam prijavno okolje", loginReady: "Povezava je pripravljena, čakam na prijavo", loginChecking: "Preverjam prijavo pri ponudniku", loginSlow: "traja dlje kot običajno", copyLink: "Kopiraj povezavo", copied: "Kopirano v odložišče", copyFailed: "Kopiranje ni uspelo", worldResetLayout: "Ponastavi razpored", worldDragHint: "Kartice povleci, kamor želiš. Razpored se shrani v tem brskalniku.", backupTitle: "Rezervni modeli", backupHelp: "Rezerva prevzame nalogo samo, če profil pred njo ni dosegljiv: ni prijavljen, strežnik ne odgovarja ali je kvota porabljena. Rezerve uporabljajo privzeti model svojega profila.", backupPrimary: "Glavni", backupNone: "Brez rezerve: če glavni profil ne dela, naloga ne uspe.", backupUp: "Premakni gor", backupUpShort: "Gor", backupDownShort: "Dol", backupDown: "Premakni dol", backupRemove: "Odstrani", backupPaid: "Dovoli rezerve s plačljivim API ključem", backupSaved: "Rezervni modeli so shranjeni", backupNeedsProfile: "Za rezervo potrebuješ še en AI profil.", agentWorking: "dela…", localSpeed: "Hitrost lokalnih modelov", speedLast: "Zadnji odgovor", speedAvg: "Povprečje", lastDuration: "Trajanje zadnjega", tokensInOut: "Žetoni vhod / izhod", runsCount: "Izvedbe", noRuns: "Še ni izmerjenih izvedb.", speedNote: "Hitrost je izhodni žetoni na sekundo celotne izvedbe, skupaj z nalaganjem modela.", desktopNoCapacity: "Strežnik nima dovolj prostega procesorja ali pomnilnika za to namizje. Ustavi ali izbriši drugo namizje, ali pa izberi manj jeder.",
       waitingQuestion: "Čaka odgovor človeka",
       waitingBus: "Čaka drugega agenta",
       roomQuestionsTitle: "Vprašanja v sobi",
@@ -161,7 +161,7 @@
       worldTitle: "World & agents",
       worldSub: "Active agents, profile bindings, routes, and schedules. Tap any agent to manage.",
       newAgent: "New agent",
-      loginStarting: "Starting the sign-in environment", loginReady: "The link is ready, waiting for your sign-in", loginChecking: "Checking the sign-in with the provider", loginSlow: "taking longer than usual", copyLink: "Copy link", copied: "Copied to the clipboard", copyFailed: "Copying failed", desktopNoCapacity: "The server has no free CPU or memory for this desktop. Stop or delete another desktop, or choose fewer cores.",
+      loginStarting: "Starting the sign-in environment", loginReady: "The link is ready, waiting for your sign-in", loginChecking: "Checking the sign-in with the provider", loginSlow: "taking longer than usual", copyLink: "Copy link", copied: "Copied to the clipboard", copyFailed: "Copying failed", worldResetLayout: "Reset arrangement", worldDragHint: "Drag cards anywhere. The arrangement is saved in this browser.", backupTitle: "Backup models", backupHelp: "A backup takes over only when the profile before it cannot be reached: signed out, server not answering, or quota used up. Backups use the default model of their own profile.", backupPrimary: "Primary", backupNone: "No backup: if the primary profile fails, the task fails.", backupUp: "Move up", backupUpShort: "Up", backupDownShort: "Down", backupDown: "Move down", backupRemove: "Remove", backupPaid: "Allow backups with a paid API key", backupSaved: "Backup models saved", backupNeedsProfile: "A backup needs another AI profile.", agentWorking: "is working…", localSpeed: "Local model speed", speedLast: "Last answer", speedAvg: "Average", lastDuration: "Last duration", tokensInOut: "Tokens in / out", runsCount: "Runs", noRuns: "No measured runs yet.", speedNote: "Speed is output tokens per second of the whole run, including model loading.", desktopNoCapacity: "The server has no free CPU or memory for this desktop. Stop or delete another desktop, or choose fewer cores.",
       waitingQuestion: "Awaiting human answer",
       waitingBus: "Waiting for another agent",
       roomQuestionsTitle: "Room questions",
@@ -1132,7 +1132,13 @@ try {
         : [];
       const activeTasks = (state.tasks || []).filter((t) => t.state === "running" || t.state === "queued");
 
-      if (presetPulls.length || customPulls.length) {
+      const working = workingAgents(activeTasks);
+      state.bgActivityAgent = working[0] || null;
+      if (working.length) {
+        bgText.textContent = `${agentName(working[0])} ${tr("agentWorking")}${working.length > 1 ? ` (+${working.length - 1})` : ""}`;
+        state.bgActivityTargetView = "chat";
+        bgPill.hidden = false;
+      } else if (presetPulls.length || customPulls.length) {
         const p = presetPulls[0] || customPulls[0];
         const name = (p.display_name || p.model_tag || p.id || "Model").split("/").pop();
         const pct = p.pull_percent != null ? p.pull_percent : (p.percent || 0);
@@ -1149,14 +1155,28 @@ try {
         bgText.textContent = `🖥 Namizje ${vmName} se zaganja...`;
         state.bgActivityTargetView = "machines";
         bgPill.hidden = false;
-      } else if (activeTasks.length || state.chatThinking) {
-        bgText.textContent = `🤖 Agent obdeluje (${Math.max(1, activeTasks.length)})...`;
-        state.bgActivityTargetView = state.chatThinking ? state.view : "tasks";
-        bgPill.hidden = false;
       } else {
         bgPill.hidden = true;
       }
     }
+  }
+
+  // Agents with a running or queued task, running ones first; a message being sent counts too.
+  function workingAgents(activeTasks) {
+    const ordered = [...activeTasks].sort((a, b) => (a.state === "running" ? 0 : 1) - (b.state === "running" ? 0 : 1));
+    const ids = ordered.map((t) => t.agentId);
+    if (state.chatThinking) ids.push(currentChatAgentId());
+    return [...new Set(ids.filter(Boolean))];
+  }
+
+  async function openAgentChat(agentId) {
+    state.selectedSessionAgentId = agentId;
+    state.mainChatAgentId = agentId;
+    const first = state.sessions.find((s) => s.agent_id === agentId);
+    state.activeSessionId = first ? first.id : null;
+    state.view = "chat";
+    render();
+    await loadActiveSessionMessages();
   }
 
   async function apiFetch(path, opts = {}) {
@@ -2035,9 +2055,33 @@ try {
     return node ? node.label : "";
   }
 
-  // Deterministic positions: folders in rows of three, room chips in a band above them.
+  // MANUAL ARRANGEMENT: every card keeps an offset from its automatic place, per organization.
+  const worldStorageKey = () => `botbook.worldPos.${state.orgId || "local"}`;
+  function worldPositions() {
+    if (state.worldPosKey !== worldStorageKey()) {
+      state.worldPosKey = worldStorageKey();
+      state.worldPos = {};
+      try {
+        const saved = JSON.parse(localStorage.getItem(state.worldPosKey) || "{}");
+        for (const [key, v] of Object.entries(saved || {})) {
+          if (v && Number.isFinite(v.dx) && Number.isFinite(v.dy)) state.worldPos[key] = { dx: v.dx, dy: v.dy };
+        }
+      } catch (_) { /* a damaged entry only loses the arrangement */ }
+    }
+    return state.worldPos;
+  }
+  function saveWorldPositions() {
+    try { localStorage.setItem(worldStorageKey(), JSON.stringify(worldPositions())); } catch (_) {}
+  }
+
+  // Automatic places: folders in rows of three, room chips in a band above them. Offsets are added
+  // afterwards and the folder, organization and canvas boxes grow around whatever they contain.
   function worldLayout() {
     const W = WORLD;
+    const positions = worldPositions();
+    const offset = (key) => positions[key] || { dx: 0, dy: 0 };
+    const moved = (x, y, ...keys) => keys.reduce((p, key) => ({ x: p.x + offset(key).dx, y: p.y + offset(key).dy }), { x, y });
+    const inside = (p) => ({ x: Math.max(24, p.x), y: Math.max(24 + W.orgHead, p.y) });
     const grouped = new Set();
     const groups = state.departments.map((d) => {
       const agents = state.agents.filter((a) => (d.agents || []).includes(a.id));
@@ -2049,7 +2093,8 @@ try {
     const rooms = state.rooms.filter((r) => r.kind !== "organization");
     const orgX = 24, orgY = 24;
     const chipsPerRow = 3;
-    const band = rooms.length ? Math.ceil(rooms.length / chipsPerRow) * W.chipRow + 20 : 0;
+    const chipRows = Math.min(3, rooms.length);
+    const band = rooms.length ? chipRows * W.chipRow + 24 : 0;
     const folders = [];
     let x = orgX + W.pad, y = orgY + W.orgHead + band, rowHeight = 0, right = x;
     groups.forEach((group, index) => {
@@ -2058,32 +2103,74 @@ try {
       const w = columns * (W.cardW + W.gapX) - W.gapX + W.pad * 2;
       const h = W.folderHead + rows * (W.cardH + W.gapY) + W.pad / 2;
       if (index && index % 3 === 0) { x = orgX + W.pad; y += rowHeight + W.pad; rowHeight = 0; }
+      const folderKey = `dept:${group.id || "none"}`;
       const bots = group.agents.map((agent, i) => ({
         agent, deptId: group.id,
-        x: x + W.pad + (i % columns) * (W.cardW + W.gapX),
-        y: y + W.folderHead + Math.floor(i / columns) * (W.cardH + W.gapY)
+        ...inside(moved(x + W.pad + (i % columns) * (W.cardW + W.gapX), y + W.folderHead + Math.floor(i / columns) * (W.cardH + W.gapY), folderKey, `agent:${agent.id}`))
       }));
-      folders.push({ id: group.id, name: group.name, x, y, w, h, bots });
+      let box;
+      if (bots.length) {
+        const left = Math.min(...bots.map((b) => b.x)) - W.pad;
+        const top = Math.min(...bots.map((b) => b.y)) - W.folderHead;
+        box = { x: left, y: top, w: Math.max(...bots.map((b) => b.x)) + W.cardW + W.pad - left, h: Math.max(...bots.map((b) => b.y)) + W.cardH + W.gapY - top };
+      } else {
+        box = { ...moved(x, y, folderKey), w, h };
+      }
+      folders.push({ id: group.id, key: folderKey, name: group.name, ...box, bots });
       rowHeight = Math.max(rowHeight, h);
       x += w + W.pad;
       right = Math.max(right, x);
     });
-    const orgW = Math.max(right - orgX, 640);
-    const orgH = y + rowHeight + W.pad - orgY;
     const bots = folders.flatMap((f) => f.bots);
-    const slot = orgW / chipsPerRow;
-    const chips = rooms.map((room, i) => ({
-      room,
-      x: orgX + slot * (i % chipsPerRow) + slot / 2,
-      y: orgY + W.orgHead + Math.floor(i / chipsPerRow) * W.chipRow + 14,
-      members: bots.filter((b) => (room.members || []).includes(b.agent.id))
-    }));
-    const entryY = orgY + orgH + 56;
-    const entries = AUTOMATIONS.map((automation, i) => ({ automation, x: orgX + i * (W.cardW + W.gapX), y: entryY }));
-    const bridges = state.bridges.map((bridge, i) => ({ bridge, x: orgX + orgW + 130, y: orgY + 40 + i * 96 }));
-    const width = Math.max(orgX + orgW, entries.length * (W.cardW + W.gapX) + orgX, bridges.length ? orgX + orgW + 130 + W.cardW : 0) + 24;
-    const height = entryY + W.cardH + 96;
-    return { org: { x: orgX, y: orgY, w: orgW, h: orgH }, folders, bots, chips, entries, bridges, width, height };
+    const baseW = Math.max(right - orgX, 640);
+    const slot = baseW / chipsPerRow;
+    const placed = [];
+    const chips = rooms.map((room, i) => {
+      const members = bots.filter((b) => (room.members || []).includes(b.agent.id));
+      // A room sits above the middle of its members, in the first row where it covers no other room.
+      let centre = members.length ? members.reduce((sum, b) => sum + b.x + W.cardW / 2, 0) / members.length
+        : orgX + slot * (i % chipsPerRow) + slot / 2;
+      const half = 36 + String(room.name || "").length * 4;
+      const clash = (row) => placed.find((p) => p.row === row && Math.abs(p.centre - centre) < p.half + half + 8);
+      let row = 0;
+      while (row < chipRows - 1 && clash(row)) row += 1;
+      for (let other = clash(row); other; other = clash(row)) centre = other.centre + other.half + half + 12;
+      placed.push({ row, centre, half });
+      const place = moved(centre, orgY + W.orgHead + row * W.chipRow + 14, `room:${room.id}`);
+      return { room, members, x: Math.max(100, place.x), y: Math.max(24 + W.orgHead - 16, place.y) };
+    });
+    const xs = [orgX + baseW, ...folders.map((f) => f.x + f.w + W.pad), ...chips.map((c) => c.x + 110)];
+    const ys = [...folders.map((f) => f.y + f.h + W.pad), ...chips.map((c) => c.y + 60)];
+    const left = Math.max(8, Math.min(orgX, ...folders.map((f) => f.x - W.pad), ...chips.map((c) => c.x - 110)));
+    const top = Math.max(8, Math.min(orgY, ...folders.map((f) => f.y - W.orgHead), ...chips.map((c) => c.y - W.orgHead + 16)));
+    const org = { x: left, y: top, w: Math.max(...xs) - left, h: Math.max(...ys) - top };
+    const entryY = org.y + org.h + 56;
+    const entries = AUTOMATIONS.map((automation, i) => {
+      const place = moved(orgX + i * (W.cardW + W.gapX), entryY, automation.key);
+      return { automation, x: Math.max(8, place.x), y: Math.max(48, place.y) };
+    });
+    const bridges = state.bridges.map((bridge, i) => {
+      const place = moved(org.x + org.w + 130, org.y + 40 + i * 96, `bridge:${bridge.id}`);
+      return { bridge, x: Math.max(8, place.x), y: Math.max(8, place.y) };
+    });
+    const width = Math.max(org.x + org.w, ...entries.map((e) => e.x + W.cardW), ...bridges.map((b) => b.x + W.cardW)) + 24;
+    const height = Math.max(entryY + W.cardH, ...entries.map((e) => e.y + W.cardH), ...bridges.map((b) => b.y + 80)) + 96;
+    return { org, folders, bots, chips, entries, bridges, width, height };
+  }
+
+  // A curve between two boxes, leaving each from the side which faces the other.
+  function worldLink(from, to) {
+    const vertical = from.y + from.h <= to.y || to.y + to.h <= from.y;
+    if (vertical) {
+      const down = from.y < to.y;
+      const x1 = from.x + from.w / 2, y1 = down ? from.y + from.h : from.y;
+      const x2 = to.x + to.w / 2, y2 = down ? to.y : to.y + to.h;
+      return `M ${x1} ${y1} C ${x1} ${(y1 + y2) / 2}, ${x2} ${(y1 + y2) / 2}, ${x2} ${y2}`;
+    }
+    const rightward = from.x < to.x;
+    const x1 = rightward ? from.x + from.w : from.x, y1 = from.y + from.h / 2;
+    const x2 = rightward ? to.x : to.x + to.w, y2 = to.y + to.h / 2;
+    return `M ${x1} ${y1} C ${(x1 + x2) / 2} ${y1}, ${(x1 + x2) / 2} ${y2}, ${x2} ${y2}`;
   }
 
   function worldAttention() {
@@ -2202,6 +2289,58 @@ try {
       ${backToOverview}`;
   }
 
+  function worldLayerHtml(layout, sel) {
+    const W = WORLD;
+    const busy = new Set(state.tasks.filter((t) => t.state === "running").map((t) => t.agentId));
+    const card = (b) => ({ x: b.x, y: b.y, w: W.cardW, h: W.cardH });
+    const line = (from, to, cls, live, id) => `<path id="${id}" class="${cls}" d="${worldLink(from, to)}"/>${live && !state.noAnim ? `<circle r="4.5" class="comm-pkt"><animateMotion dur="2.2s" repeatCount="indefinite"><mpath href="#${id}"/></animateMotion></circle>` : ""}`;
+    const roomLines = layout.chips.flatMap((chip, i) => chip.members.map((b, j) => line({ x: chip.x - 50, y: chip.y, w: 100, h: 28 }, card(b), sel === `room:${chip.room.id}` || sel === `agent:${b.agent.id}` ? "w-line sel" : "w-line", busy.has(b.agent.id), `w-room-${i}-${j}`))).join("");
+    const bridgeLines = layout.bridges.map((b, i) => line({ x: layout.org.x, y: layout.org.y, w: layout.org.w, h: 80 + i * 192 }, { x: b.x, y: b.y, w: W.cardW, h: 72 }, "w-line bridge", false, `w-bridge-${i}`)).join("");
+    const entryLines = layout.entries.flatMap((e, i) => e.automation.list().filter((x) => x.enabled && x.agent_id).map((x, j) => {
+      const bot = layout.bots.find((b) => b.agent.id === x.agent_id);
+      return bot ? line(card(e), card(bot), "w-line trigger", false, `w-entry-${i}-${j}`) : "";
+    })).join("");
+    const orgRoom = state.rooms.find((r) => r.kind === "organization");
+    const policy = state.proactivePolicy;
+    const at = (x, y, w, h) => `left:${x}px;top:${y}px;${w ? `width:${w}px;` : ""}${h ? `height:${h}px;` : ""}`;
+    const chipButton = (node, style, icon, label, extra = "", drag = "") => `<button class="w-chip ${sel === node ? "sel" : ""}" data-world-node="${esc(node)}" ${drag ? `data-drag="${esc(drag)}"` : ""} type="button" style="${style}">${svgIcon(icon, 14)}<span>${esc(label)}</span>${extra}</button>`;
+    const count = (id) => { const n = ((state.worldFeed || {})[id] || []).length; return n ? `<span class="chip t-info" style="padding:0 7px">${n}</span>` : ""; };
+    return `
+              <div class="w-org ${sel === "org:main" ? "sel" : ""}" style="${at(layout.org.x, layout.org.y, layout.org.w, layout.org.h)}"></div>
+              ${layout.folders.map((f) => `<div class="w-folder" style="${at(f.x, f.y, f.w, f.h)}"></div>
+                <button class="w-folder-name" ${f.id ? `data-world-node="dept:${esc(f.id)}"` : ""} data-drag="${esc(f.key)}" type="button" style="${at(f.x + 10, f.y + 4)}">${esc(f.name)} <span class="muted">${f.bots.length}</span></button>`).join("")}
+              <svg class="w-lines" width="${layout.width}" height="${layout.height}" aria-hidden="true">${roomLines}${bridgeLines}${entryLines}</svg>
+              <button class="w-org-name" data-world-node="org:main" type="button" style="${at(layout.org.x + 10, layout.org.y + 8)}"><span class="org-dot"></span><span><b>${esc(state.orgName)}</b><span class="muted small" style="display:block">${state.agents.length} agentov · ${state.departments.length} oddelkov</span></span></button>
+              <div class="w-org-chips" style="left:${layout.org.x + 250}px;top:${layout.org.y + 16}px;width:${layout.org.w - 262}px">
+                ${orgRoom ? chipButton(`room:${orgRoom.id}`, "", "chat", "Soba organizacije", count(orgRoom.id)) : ""}
+                ${chipButton("policy", "", "net", `Zanka: ${policy ? (policy.enabled ? "vključena" : "izključena") : "—"}`)}
+                ${chipButton("mach:vram", "", "cpu", "Lokalni modeli")}
+              </div>
+              ${layout.chips.map((c) => chipButton(`room:${c.room.id}`, `${at(c.x, c.y)}position:absolute;transform:translateX(-50%)`, "chat", c.room.name, count(c.room.id), `room:${c.room.id}`)).join("")}
+              ${layout.bots.map(({ agent, deptId, x, y }) => {
+                const health = agentHealth(agent);
+                const desk = state.worldDesks ? deskForAgent(agent.id, deptId) : "";
+                return `<button class="w-bot ${sel === `agent:${agent.id}` ? "sel" : ""} ${busy.has(agent.id) ? "busy" : ""}" data-world-node="agent:${esc(agent.id)}" data-drag="agent:${esc(agent.id)}" type="button" style="${at(x, y, W.cardW, W.cardH)}" aria-label="${esc(`Agent ${agent.name}, ${health.label}`)}" title="${esc(health.label)}">
+                  <span class="avatar" style="background:${esc(agent.color)};color:#fff;width:34px;height:34px;font-size:14px">${esc(agent.name.slice(0, 1).toUpperCase())}</span>
+                  <span style="min-width:0;flex:1"><span class="w-clip" style="font-weight:600">${esc(agent.name)}</span><span class="w-clip muted" style="font-size:12px">${esc(agent.description || agent.model)}</span></span>
+                  <span class="w-health ${health.tone}">${svgIcon(health.icon, 14)}</span>
+                  ${desk ? `<span class="w-desk">${esc(desk)}</span>` : ""}
+                </button>`;
+              }).join("")}
+              <h3 style="position:absolute;${at(layout.org.x, layout.entries[0].y - 28)}">Vstopne točke</h3>
+              ${layout.entries.map(({ automation, x, y }) => {
+                const list = automation.list();
+                const active = list.filter((i) => i.enabled).length;
+                return `<button class="w-node ${active ? "active" : "idle"} ${sel === automation.key ? "sel" : ""}" data-world-node="${automation.key}" data-drag="${automation.key}" type="button" style="${at(x, y, W.cardW, W.cardH)}">
+                  <span class="avatar" style="background:#fff;border:1px solid var(--border);color:#3B4350;width:32px;height:32px">${svgIcon(automation.icon, 16)}</span>
+                  <span style="min-width:0;flex:1"><span class="w-clip" style="font-weight:600">${esc(automation.title)}</span><span class="w-clip muted" style="font-size:12px">${list.length ? `${active} od ${list.length} vklopljenih` : "ni nastavljen"}</span></span>
+                </button>`;
+              }).join("")}
+              ${layout.bridges.map(({ bridge, x, y }) => `<button class="w-node ${bridge.enabled ? "active" : "idle"}" data-nav="integrations" data-drag="bridge:${esc(bridge.id)}" type="button" style="${at(x, y, W.cardW, 72)}">
+                  <span style="min-width:0;flex:1"><span class="w-clip" style="font-weight:600">Organizacija ${esc(String(bridge.destination_organization_id).slice(0, 8))}</span><span class="w-clip muted" style="font-size:12px">Most ${bridge.enabled ? "aktiven" : "izklopljen"}</span></span>
+                </button>`).join("")}`;
+  }
+
   function viewWorld() {
     const sel = state.selectedWorldNode || "";
     const sandboxOk = state.runtimeCaps ? Boolean(state.runtimeCaps.sandbox_available) : false;
@@ -2241,6 +2380,7 @@ try {
               </select>
               <button class="btn primary sm" type="submit">Shrani nastavitve agenta</button>
             </form>
+            <button class="btn sm" data-agent-backups="${esc(ag.id)}" type="button">${svgIcon("link", 14)} ${esc(tr("backupTitle"))}</button>
           ` : ""}
           ${((state.vaultsState.vaults || []).length || (state.catalogItems || []).length) ? `
             <form id="agent-resources-form" data-agent-id="${esc(ag.id)}" style="display:flex;flex-direction:column;gap:8px;padding-top:8px;border-top:1px solid var(--border-soft)">
@@ -2381,19 +2521,6 @@ try {
       inspectorHtml += backToOverview;
     }
 
-    const busy = new Set(state.tasks.filter((t) => t.state === "running").map((t) => t.agentId));
-    const line = (x1, y1, x2, y2, cls, live, id) => `<path id="${id}" class="${cls}" d="M ${x1} ${y1} C ${x1} ${(y1 + y2) / 2}, ${x2} ${(y1 + y2) / 2}, ${x2} ${y2}"/>${live && !state.noAnim ? `<circle r="4.5" class="comm-pkt"><animateMotion dur="2.2s" repeatCount="indefinite"><mpath href="#${id}"/></animateMotion></circle>` : ""}`;
-    const roomLines = layout.chips.flatMap((chip, i) => chip.members.map((b, j) => line(chip.x, chip.y + 14, b.x + W.cardW / 2, b.y, sel === `room:${chip.room.id}` || sel === `agent:${b.agent.id}` ? "w-line sel" : "w-line", busy.has(b.agent.id), `w-room-${i}-${j}`))).join("");
-    const bridgeLines = layout.bridges.map((b, i) => line(layout.org.x + layout.org.w, b.y + 36, b.x, b.y + 36, "w-line bridge", false, `w-bridge-${i}`)).join("");
-    const entryLines = layout.entries.flatMap((e, i) => e.automation.list().filter((x) => x.enabled && x.agent_id).map((x, j) => {
-      const bot = layout.bots.find((b) => b.agent.id === x.agent_id);
-      return bot ? line(e.x + W.cardW / 2, e.y, bot.x + W.cardW / 2, bot.y + W.cardH, "w-line trigger", false, `w-entry-${i}-${j}`) : "";
-    })).join("");
-    const orgRoom = state.rooms.find((r) => r.kind === "organization");
-    const policy = state.proactivePolicy;
-    const at = (x, y, w, h) => `left:${x}px;top:${y}px;${w ? `width:${w}px;` : ""}${h ? `height:${h}px;` : ""}`;
-    const chipButton = (node, style, icon, label, extra = "") => `<button class="w-chip ${sel === node ? "sel" : ""}" data-world-node="${esc(node)}" type="button" style="${style}">${svgIcon(icon, 14)}<span>${esc(label)}</span>${extra}</button>`;
-    const count = (id) => { const n = ((state.worldFeed || {})[id] || []).length; return n ? `<span class="chip t-info" style="padding:0 7px">${n}</span>` : ""; };
     const latest = Object.entries(state.worldFeed || {}).flatMap(([roomId, ms]) => ms.map((m) => ({ roomId, m }))).sort((a, b) => (b.m.created_at || 0) - (a.m.created_at || 0))[0];
     const running = state.tasks.find((t) => t.state === "running");
 
@@ -2407,6 +2534,7 @@ try {
             <button id="btn-new-room" class="btn sm" type="button">${svgIcon("plus", 15)} Skupinska soba</button>
             <button class="btn sm" data-nav="integrations" type="button">${svgIcon("link", 15)} Poveži organizaciji</button>
             <label class="w-toggle"><input type="checkbox" id="chk-world-desks" data-world-desks ${state.worldDesks ? "checked" : ""}> Namizja</label>
+            <button class="btn ghost sm" data-world-arrange="reset" type="button" ${Object.keys(worldPositions()).length ? "" : "disabled"}>${esc(tr("worldResetLayout"))}</button>
           </div>
           <div id="world-viewport" class="world-viewport">
             ${running || latest ? `<div class="world-live-banner" aria-live="polite">
@@ -2418,39 +2546,7 @@ try {
               <span class="chip ${running ? "t-ok" : "t-mute"}">${running ? "V živo" : "Zadnje"}</span>
             </div>` : ""}
             <div id="world-pan-layer" class="world-pan-layer" data-width="${layout.width}" data-height="${layout.height}" style="width:${layout.width}px;height:${layout.height}px;transform:translate(${state.worldPanX}px,${state.worldPanY}px) scale(${state.worldZoom})">
-              <div class="w-org ${sel === "org:main" ? "sel" : ""}" style="${at(layout.org.x, layout.org.y, layout.org.w, layout.org.h)}"></div>
-              ${layout.folders.map((f) => `<div class="w-folder" style="${at(f.x, f.y, f.w, f.h)}"></div>
-                <button class="w-folder-name" ${f.id ? `data-world-node="dept:${esc(f.id)}"` : "disabled"} type="button" style="${at(f.x + 10, f.y + 4)}">${esc(f.name)} <span class="muted">${f.bots.length}</span></button>`).join("")}
-              <svg class="w-lines" width="${layout.width}" height="${layout.height}" aria-hidden="true">${roomLines}${bridgeLines}${entryLines}</svg>
-              <button class="w-org-name" data-world-node="org:main" type="button" style="${at(layout.org.x + 10, layout.org.y + 8)}"><span class="org-dot"></span><span><b>${esc(state.orgName)}</b><span class="muted small" style="display:block">${state.agents.length} agentov · ${state.departments.length} oddelkov</span></span></button>
-              <div class="w-org-chips" style="left:${layout.org.x + 250}px;top:${layout.org.y + 16}px;width:${layout.org.w - 262}px">
-                ${orgRoom ? chipButton(`room:${orgRoom.id}`, "", "chat", "Soba organizacije", count(orgRoom.id)) : ""}
-                ${chipButton("policy", "", "net", `Zanka: ${policy ? (policy.enabled ? "vključena" : "izključena") : "—"}`)}
-                ${chipButton("mach:vram", "", "cpu", "Lokalni modeli")}
-              </div>
-              ${layout.chips.map((c) => chipButton(`room:${c.room.id}`, `${at(c.x, c.y)}position:absolute;transform:translateX(-50%)`, "chat", c.room.name, count(c.room.id))).join("")}
-              ${layout.bots.map(({ agent, deptId, x, y }) => {
-                const health = agentHealth(agent);
-                const desk = state.worldDesks ? deskForAgent(agent.id, deptId) : "";
-                return `<button class="w-bot ${sel === `agent:${agent.id}` ? "sel" : ""} ${busy.has(agent.id) ? "busy" : ""}" data-world-node="agent:${esc(agent.id)}" type="button" style="${at(x, y, W.cardW, W.cardH)}" aria-label="${esc(`Agent ${agent.name}, ${health.label}`)}" title="${esc(health.label)}">
-                  <span class="avatar" style="background:${esc(agent.color)};color:#fff;width:34px;height:34px;font-size:14px">${esc(agent.name.slice(0, 1).toUpperCase())}</span>
-                  <span style="min-width:0;flex:1"><span class="w-clip" style="font-weight:600">${esc(agent.name)}</span><span class="w-clip muted" style="font-size:12px">${esc(agent.description || agent.model)}</span></span>
-                  <span class="w-health ${health.tone}">${svgIcon(health.icon, 14)}</span>
-                  ${desk ? `<span class="w-desk">${esc(desk)}</span>` : ""}
-                </button>`;
-              }).join("")}
-              <h3 style="position:absolute;${at(layout.org.x, layout.entries[0].y - 28)}">Vstopne točke</h3>
-              ${layout.entries.map(({ automation, x, y }) => {
-                const list = automation.list();
-                const active = list.filter((i) => i.enabled).length;
-                return `<button class="w-node ${active ? "active" : "idle"} ${sel === automation.key ? "sel" : ""}" data-world-node="${automation.key}" type="button" style="${at(x, y, W.cardW, W.cardH)}">
-                  <span class="avatar" style="background:#fff;border:1px solid var(--border);color:#3B4350;width:32px;height:32px">${svgIcon(automation.icon, 16)}</span>
-                  <span style="min-width:0;flex:1"><span class="w-clip" style="font-weight:600">${esc(automation.title)}</span><span class="w-clip muted" style="font-size:12px">${list.length ? `${active} od ${list.length} vklopljenih` : "ni nastavljen"}</span></span>
-                </button>`;
-              }).join("")}
-              ${layout.bridges.map(({ bridge, x, y }) => `<button class="w-node ${bridge.enabled ? "active" : "idle"}" data-nav="integrations" type="button" style="${at(x, y, W.cardW, 72)}">
-                  <span style="min-width:0;flex:1"><span class="w-clip" style="font-weight:600">Organizacija ${esc(String(bridge.destination_organization_id).slice(0, 8))}</span><span class="w-clip muted" style="font-size:12px">Most ${bridge.enabled ? "aktiven" : "izklopljen"}</span></span>
-                </button>`).join("")}
+              ${worldLayerHtml(layout, sel)}
             </div>
             <div class="world-zoom-bar">
               <button class="btn ghost sm" data-world-zoom="-0.15" type="button" aria-label="Pomanjšaj">−</button>
@@ -2462,7 +2558,7 @@ try {
               <div class="w-key"><span style="border-top:2px solid #B5BCCB"></span>Soba (pogovor agentov)</div>
               <div class="w-key"><span style="border-top:3px dashed #6B7487"></span>Most med organizacijama</div>
               <div class="w-key"><span style="border-top:2px dotted #3D63DD"></span>Vklopljen sprožilec</div>
-              <div class="muted">Premik pogleda ne spremeni strežnika.</div>
+              <div class="muted">${esc(tr("worldDragHint"))}</div>
             </div>
           </div>
         </div>
@@ -2533,6 +2629,46 @@ try {
     `;
   }
 
+  // Measured from finished local runs. Timestamps are whole seconds, so short runs read roughly.
+  function localModelStats() {
+    return state.profiles.filter((p) => p.kind === "openai_endpoint").map((profile) => {
+      const runs = state.attempts
+        .filter((a) => a.profile_id === profile.id && a.tokens && a.finished_at && a.started_at)
+        .sort((a, b) => b.finished_at - a.finished_at);
+      const seconds = (a) => Math.max(1, a.finished_at - a.started_at);
+      const sum = (pick) => runs.reduce((total, a) => total + pick(a), 0);
+      const output = sum((a) => Number(a.tokens.output || 0));
+      const last = runs[0];
+      return {
+        profile, runs: runs.length, output,
+        input: sum((a) => Number(a.tokens.input || 0)),
+        lastTps: last ? Number(last.tokens.output || 0) / seconds(last) : null,
+        avgTps: runs.length ? output / sum(seconds) : null,
+        lastSeconds: last ? seconds(last) : null
+      };
+    });
+  }
+
+  function renderLocalModelSpeed() {
+    const stats = localModelStats();
+    if (!stats.length) return "";
+    const speed = (v) => (v === null ? "—" : `${v >= 10 ? Math.round(v) : v.toFixed(1)} tok/s`);
+    const cell = (label, value) => `<div style="min-width:0"><span class="muted small" style="display:block">${esc(label)}</span><b class="num">${esc(value)}</b></div>`;
+    return `
+      <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px">
+        <h2>${esc(tr("localSpeed"))}</h2>
+        ${stats.map((s) => `
+          <div style="display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--border-soft);padding-top:10px">
+            <b style="overflow-wrap:anywhere">${esc(s.profile.name)}</b>
+            ${s.runs ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px">
+              ${cell(tr("speedLast"), speed(s.lastTps))}${cell(tr("speedAvg"), speed(s.avgTps))}${cell(tr("lastDuration"), `${s.lastSeconds} s`)}
+              ${cell(tr("tokensInOut"), `${fmtNum(s.input)} / ${fmtNum(s.output)}`)}${cell(tr("runsCount"), String(s.runs))}
+            </div>` : `<span class="muted small">${esc(tr("noRuns"))}</span>`}
+          </div>`).join("")}
+        <p class="muted small" style="margin:0">${esc(tr("speedNote"))}</p>
+      </section>`;
+  }
+
   // 5. PROFILES & LOCAL MODELS
   function viewProfiles() {
     const rt = state.ollamaRuntime || { state: "stopped", progress_percent: 0, message: "", logs: "", gpu_detected: false, gpu_vendor: "none", gpu_summary: "", metrics: null };
@@ -2543,6 +2679,7 @@ try {
     const ramTone = ramPct >= 90 ? "bad" : ramPct >= 75 ? "warn" : "ok";
     const cpuFreqLabel = m.cpu_freq_ghz ? `${Number(m.cpu_freq_ghz).toFixed(2)} GHz` : "—";
     const cpuLoadLabel = m.cpu_load_1m !== undefined && m.cpu_load_1m !== null ? Number(m.cpu_load_1m).toFixed(2) : "—";
+    const cpuPct = typeof m.cpu_percent === "number" ? Math.min(100, m.cpu_percent) : null;
     const tempVal = m.temp_c !== undefined && m.temp_c !== null ? Number(m.temp_c) : null;
     const tempLabel = tempVal !== null ? `${tempVal.toFixed(1)} °C` : "Ni senzorja";
     const tempTone = tempVal !== null ? (tempVal >= 85 ? "bad" : tempVal >= 72 ? "warn" : "ok") : "mute";
@@ -2589,8 +2726,9 @@ try {
             </div>
             <div class="hw-tile">
               <span class="hw-tile-label">CPU</span>
-              <span class="hw-tile-val">${esc(cpuFreqLabel)}</span>
-              <span class="hw-tile-sub">Load ${esc(cpuLoadLabel)} · ${m.cpu_cores || "?"} jeder</span>
+              <span class="hw-tile-val">${cpuPct === null ? esc(cpuFreqLabel) : `${cpuPct} %`}</span>
+              <span class="hw-tile-sub">${m.cpu_cores || "?"} jeder · ${esc(cpuFreqLabel)} · load ${esc(cpuLoadLabel)}</span>
+              ${cpuPct === null ? "" : `<div class="hw-bar"><div class="hw-bar-fill ${cpuPct >= 90 ? "bad" : cpuPct >= 75 ? "warn" : "ok"}" style="width:${cpuPct}%"></div></div>`}
             </div>
             <div class="hw-tile">
               <span class="hw-tile-label">Temperatura</span>
@@ -2623,6 +2761,8 @@ try {
             </div>
           ` : ""}
         </section>
+
+        ${renderLocalModelSpeed()}
 
         <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px;background:#F9FAFF;border-color:#D6DFFB">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
@@ -3522,6 +3662,85 @@ try {
     root.innerHTML = "";
   }
 
+  // BACKUP MODELS: an ordered queue of profiles behind the agent's own profile.
+  const profileName = (id) => (state.profiles.find((p) => p.id === id) || {}).name || String(id).slice(0, 8);
+  const backupLink = (profileId) => ({ profile_id: profileId, mode: "auto", api_key_opt_in: null, hours: null, usage: null });
+  // A queue is only a queue behind the current profile; without backups the route stays empty.
+  function routeBody(primary, queue, paid, revision) {
+    const consent = paid ? true : null;
+    const backups = queue.filter((link) => link.profile_id !== primary);
+    return {
+      links: backups.length ? [backupLink(primary), ...backups].map((link) => ({ ...link, api_key_opt_in: consent })) : [],
+      policy: { availability: "always_works", api_key_opt_in: consent },
+      selection: "fixed",
+      revision
+    };
+  }
+
+  async function openBackupModal(agentId) {
+    const agent = state.agents.find((a) => a.id === agentId);
+    if (!agent) return;
+    const route = (await apiFetch(`/v1/orgs/${state.orgId}/agents/${agentId}/route`)).data || {};
+    state.fallbackEditor = {
+      agentId, primary: agent.profileId, revision: route.revision || 0,
+      queue: (route.links || []).slice(1),
+      paid: Boolean(route.policy && route.policy.api_key_opt_in)
+    };
+    openModal(backupModalHtml());
+  }
+
+  function backupModalHtml() {
+    const editor = state.fallbackEditor;
+    const used = new Set([editor.primary, ...editor.queue.map((link) => link.profile_id)]);
+    const free = state.profiles.filter((p) => !used.has(p.id));
+    const row = (number, name, controls) => `<div class="kv"><span style="display:flex;gap:10px;align-items:center;min-width:0"><b class="num">${number}.</b><span style="overflow-wrap:anywhere">${esc(name)}</span></span><span style="display:flex;gap:4px">${controls}</span></div>`;
+    const move = (index, step, label, text, off) => `<button class="btn ghost sm" data-backup-move="${index}:${step}" type="button" aria-label="${esc(label)}" ${off ? "disabled" : ""}>${text}</button>`;
+    return `
+      <div class="modal-head"><h2>${esc(tr("backupTitle"))} · ${esc(agentName(editor.agentId))}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+      <div class="modal-body">
+        <p class="muted small" style="margin:0">${esc(tr("backupHelp"))}</p>
+        ${row(1, profileName(editor.primary), `<span class="chip t-info">${esc(tr("backupPrimary"))}</span>`)}
+        ${editor.queue.map((link, i) => row(i + 2, profileName(link.profile_id),
+          move(i, -1, tr("backupUp"), esc(tr("backupUpShort")), i === 0) + move(i, 1, tr("backupDown"), esc(tr("backupDownShort")), i === editor.queue.length - 1)
+          + `<button class="btn ghost sm" data-backup-remove="${i}" type="button">${esc(tr("backupRemove"))}</button>`)).join("")}
+        ${editor.queue.length ? "" : `<p class="muted small" style="margin:0">${esc(tr("backupNone"))}</p>`}
+        ${free.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap">${free.map((p) => `<button class="btn sm" data-backup-add="${esc(p.id)}" type="button">${svgIcon("plus", 13)} ${esc(p.name)}</button>`).join("")}</div>`
+          : editor.queue.length ? "" : `<p class="muted small" style="margin:0">${esc(tr("backupNeedsProfile"))}</p><button class="btn sm" data-open-profile-modal="" type="button" style="align-self:flex-start">${svgIcon("plus", 13)} ${esc(tr("newProfile"))}</button>`}
+        <label style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" data-backup-paid ${editor.paid ? "checked" : ""}> ${esc(tr("backupPaid"))}</label>
+        <div class="modal-foot" style="padding:10px 0 0;border-top:0">
+          <button class="btn ghost" data-close-modal type="button">${esc(tr("close"))}</button>
+          <button class="btn primary" data-backup-save type="button">${esc(tr("save"))}</button>
+        </div>
+      </div>`;
+  }
+
+  async function handleBackupClick(button) {
+    const editor = state.fallbackEditor;
+    if (button.hasAttribute("data-agent-backups")) {
+      try { await openBackupModal(button.getAttribute("data-agent-backups")); }
+      catch (err) { showToast(err.message, "bad"); }
+      return;
+    }
+    if (!editor) return;
+    if (button.hasAttribute("data-backup-save")) {
+      try {
+        await apiFetch(`/v1/orgs/${state.orgId}/agents/${editor.agentId}/route`, { method: "PUT", body: routeBody(editor.primary, editor.queue, editor.paid, editor.revision) });
+        state.fallbackEditor = null;
+        closeModal();
+        showToast(tr("backupSaved"), "ok");
+      } catch (err) { showToast(err.message, "bad"); }
+      return;
+    }
+    if (button.hasAttribute("data-backup-add")) editor.queue.push(backupLink(button.getAttribute("data-backup-add")));
+    if (button.hasAttribute("data-backup-remove")) editor.queue.splice(Number(button.getAttribute("data-backup-remove")), 1);
+    if (button.hasAttribute("data-backup-move")) {
+      const [from, step] = button.getAttribute("data-backup-move").split(":").map(Number);
+      const to = from + step;
+      if (to >= 0 && to < editor.queue.length) [editor.queue[from], editor.queue[to]] = [editor.queue[to], editor.queue[from]];
+    }
+    openModal(backupModalHtml());
+  }
+
   function openMoreSheet() {
     openModal(`
       <div class="modal-head"><h2>${esc(tr("more"))}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
@@ -4051,6 +4270,16 @@ try {
 
   // CLICK HANDLERS
   document.addEventListener("click", async (e) => {
+    // The click which ends a drag must not also select the card.
+    if (cardDragged && e.target.closest("#world-viewport")) { cardDragged = false; return; }
+    if (e.target.closest("[data-world-arrange]")) {
+      state.worldPos = {};
+      saveWorldPositions();
+      state.worldPanX = 0;
+      state.worldPanY = 0;
+      render();
+      return;
+    }
     const questionButton = e.target.closest("[data-question-answer]");
     if (questionButton) {
       await answerRoomQuestion(questionButton.getAttribute("data-question-answer"), Number(questionButton.getAttribute("data-answer-index")));
@@ -4196,15 +4425,12 @@ try {
       render();
       return;
     }
+    const backupBtn = e.target.closest("[data-agent-backups], [data-backup-add], [data-backup-remove], [data-backup-move], [data-backup-save]");
+    if (backupBtn && state.token && state.orgId) { await handleBackupClick(backupBtn); return; }
+    if (e.target.closest("[data-backup-paid]")) { if (state.fallbackEditor) state.fallbackEditor.paid = Boolean(e.target.checked); return; }
     const openAgChatBtn = e.target.closest("[data-open-agent-chat]");
     if (openAgChatBtn) {
-      const aid = openAgChatBtn.getAttribute("data-open-agent-chat");
-      state.selectedSessionAgentId = aid;
-      state.mainChatAgentId = aid;
-      const first = state.sessions.find((s) => s.agent_id === aid);
-      state.activeSessionId = first ? first.id : null;
-      state.view = "chat";
-      await loadActiveSessionMessages();
+      await openAgentChat(openAgChatBtn.getAttribute("data-open-agent-chat"));
       return;
     }
     const newAgForProfBtn = e.target.closest("[data-new-agent-for-profile]");
@@ -4728,7 +4954,10 @@ try {
     if (e.target.closest("#btn-login-lang")) { state.lang = state.lang === "sl" ? "en" : "sl"; document.documentElement.lang = state.lang; render(); return; }
     if (e.target.closest("#btn-enter-preview")) { state.previewMode = true; state.view = "overview"; render(); return; }
     if (e.target.closest("#btn-nav-toggle")) { state.navCollapsed = !state.navCollapsed; renderNav(); return; }
-    if (e.target.closest("#bg-activity-pill")) { state.view = state.bgActivityTargetView || "profiles"; render(); return; }
+    if (e.target.closest("#bg-activity-pill")) {
+      if (state.bgActivityTargetView === "chat" && state.bgActivityAgent) { await openAgentChat(state.bgActivityAgent); return; }
+      state.view = state.bgActivityTargetView || "profiles"; render(); return;
+    }
     if (e.target.closest("#btn-tpm-pill")) { state.view = "usage"; render(); return; }
     if (e.target.closest("#btn-anim-toggle")) { state.noAnim = !state.noAnim; showToast(state.noAnim ? tr("animOff") : tr("animOn")); render(); return; }
     if (e.target.closest("#btn-lang")) { state.lang = state.lang === "sl" ? "en" : "sl"; document.documentElement.lang = state.lang; render(); return; }
@@ -5282,6 +5511,10 @@ try {
       const curAgent = state.agents.find((a) => a.id === agentId);
       const restore = setButtonBusy(e.target.querySelector('button[type="submit"]'), "Shranjujem...");
       try {
+        // Changing the profile clears the route, so the backup queue is carried over.
+        const moved = !curAgent || curAgent.profileId !== profile_id;
+        const routePath = `/v1/orgs/${state.orgId}/agents/${agentId}/route`;
+        const before = moved ? await safeGet(routePath, null) : null;
         const ops = [
           apiFetch(`/v1/orgs/${state.orgId}/agents/${agentId}/effort`, { method: "PUT", body: { effort, model } })
         ];
@@ -5295,6 +5528,11 @@ try {
           }));
         }
         await Promise.all(ops);
+        const queue = before && Array.isArray(before.links) ? before.links.slice(1) : [];
+        if (queue.length) {
+          const after = (await apiFetch(routePath)).data || {};
+          await apiFetch(routePath, { method: "PUT", body: routeBody(profile_id, queue, Boolean(before.policy && before.policy.api_key_opt_in), after.revision || 0) });
+        }
         state.agentEfforts[agentId] = effort;
         if (model) state.agentModels[agentId] = model; else delete state.agentModels[agentId];
         showToast("Nastavitve agenta shranjene!", "ok");
@@ -5474,22 +5712,62 @@ try {
 
   // Interactive pan & wheel-zoom on Svet canvas
   let dragState = null;
+  let cardDrag = null;
+  let cardDragged = false;
+  function redrawWorldLayer() {
+    cardDrag.frame = 0;
+    const layer = document.getElementById("world-pan-layer");
+    if (!layer) return;
+    const layout = worldLayout();
+    layer.style.width = `${layout.width}px`;
+    layer.style.height = `${layout.height}px`;
+    layer.innerHTML = worldLayerHtml(layout, state.selectedWorldNode || "");
+  }
   document.addEventListener("pointerdown", (e) => {
+    cardDragged = false;
+    const card = e.target.closest("#world-viewport [data-drag]");
+    if (card && e.button === 0) {
+      const key = card.getAttribute("data-drag");
+      cardDrag = { key, x: e.clientX, y: e.clientY, base: worldPositions()[key] || { dx: 0, dy: 0 }, left: card.offsetLeft || 0, top: card.offsetTop || 0, moved: false, frame: 0 };
+      return;
+    }
     const vp = e.target.closest("#world-viewport");
     if (!vp || e.target.closest("button, input, select, .world-zoom-bar")) return;
     dragState = { x: e.clientX - state.worldPanX, y: e.clientY - state.worldPanY, vp };
     vp.classList.add("dragging");
   });
   document.addEventListener("pointermove", (e) => {
+    if (cardDrag) {
+      const dx = (e.clientX - cardDrag.x) / state.worldZoom;
+      const dy = (e.clientY - cardDrag.y) / state.worldZoom;
+      if (!cardDrag.moved && Math.hypot(dx, dy) < 5) return;
+      cardDrag.moved = true;
+      // A card stops at the top and left edge instead of storing a distance it cannot show.
+      worldPositions()[cardDrag.key] = {
+        dx: Math.round(cardDrag.base.dx + Math.max(dx, 16 - cardDrag.left)),
+        dy: Math.round(cardDrag.base.dy + Math.max(dy, 40 - cardDrag.top))
+      };
+      if (!cardDrag.frame) {
+        const frame = window.requestAnimationFrame || ((fn) => setTimeout(fn, 16));
+        cardDrag.frame = frame(redrawWorldLayer) || 1;
+      }
+      return;
+    }
     if (!dragState) return;
     state.worldPanX = e.clientX - dragState.x;
     state.worldPanY = e.clientY - dragState.y;
     const layer = document.getElementById("world-pan-layer");
     if (layer) layer.style.transform = `translate(${state.worldPanX}px,${state.worldPanY}px) scale(${state.worldZoom})`;
   });
-  document.addEventListener("pointerup", () => {
+  function endDrag() {
+    if (cardDrag) {
+      if (cardDrag.moved) { cardDragged = true; saveWorldPositions(); render(); }
+      cardDrag = null;
+    }
     if (dragState) { dragState.vp.classList.remove("dragging"); dragState = null; }
-  });
+  }
+  document.addEventListener("pointerup", endDrag);
+  document.addEventListener("pointercancel", endDrag);
   document.addEventListener("wheel", (e) => {
     if (!e.target.closest("#world-viewport")) return;
     e.preventDefault();
