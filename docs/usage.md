@@ -65,6 +65,10 @@ A running desktop shows **Upravljaj**, which opens its screen in a new tab. If i
 
 An agent's world view panel has **Backup models**: an ordered queue of profiles behind the agent's own profile. A backup takes over only when the profile before it cannot be reached (signed out, server not answering, quota used up) and uses that profile's default model. Changing the agent's profile keeps the queue.
 
+## Weekly backups
+
+The server makes an online backup of the organization database every week (checked hourly, also shortly after a start) and keeps the last 8 automatic ones in the same backups folder as manual ones, which are never removed. Set `BOTBOOK_AUTO_BACKUP=0` to turn this off. A restore also needs the vault key from DATA_DIR.
+
 ## World view and the model page
 
 Cards on the world view can be dragged; connections follow and the arrangement is saved in the browser. Departments are drawn as folders; agents without a department stand on the canvas itself. The model page shows CPU use in percent since the previous reading and, per local model, tokens per second of finished runs. The top bar names the working agent and opens its chat.

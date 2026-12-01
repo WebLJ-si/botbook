@@ -161,6 +161,32 @@ async fn main() {
         std::process::exit(1);
     }
 }
+async fn weekly_backups(store: botbook_store::Store, org: botbook_core::Uuid) {
+    loop {
+        let task_store = store.clone();
+        let outcome = tokio::task::spawn_blocking(move || {
+            let dir = task_store
+                .root()
+                .join("organizations")
+                .join(org.to_string())
+                .join("backups");
+            task_store
+                .open(org)?
+                .weekly_backup(&dir, u128::from(now_unix_ms()))
+        })
+        .await;
+        match outcome {
+            Ok(Ok(Some(filename))) => log(
+                Level::Info,
+                "weekly_backup_created",
+                serde_json::json!({ "filename": filename }),
+            ),
+            Ok(Ok(None)) => {}
+            _ => log(Level::Error, "weekly_backup_failed", serde_json::json!({})),
+        }
+        tokio::time::sleep(Duration::from_secs(3600)).await;
+    }
+}
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let startup_started = std::time::Instant::now();
     let store = store()?;
@@ -227,6 +253,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let collaboration_store = store.clone();
     let collaboration_stop = receiver.clone();
     let lifecycle = store.clone();
+    let backup_store = store.clone();
     let runtime_control = runtime.clone();
     let diagnostic_store = store.clone();
     let diagnostic_stop = receiver.clone();
@@ -897,6 +924,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         botbook_daemon::lifecycle_log::Outcome::Ok,
         None,
     );
+    if std::env::var("BOTBOOK_AUTO_BACKUP").as_deref() != Ok("0") {
+        // Checked hourly; the store decides whether a week has passed. It ends with the runtime.
+        tokio::spawn(weekly_backups(backup_store, org));
+    }
     let mut channels = tokio::spawn(botbook_daemon::channel_supervisor::run(
         channel_store,
         org,

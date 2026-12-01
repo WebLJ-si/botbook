@@ -12,6 +12,7 @@ use std::{
 
 mod approvals;
 pub mod artifacts;
+pub mod auto_backup;
 pub mod bridges;
 mod budgets;
 mod bus;
