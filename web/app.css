@@ -847,10 +847,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 }
 
 /* WORLD MAP NODES (positions are set per node) */
-.w-org, .w-folder { position: absolute; border-radius: 20px; }
-.w-org { background: #F0F3FE; border: 1px solid #C9D6FC; }
-.w-org.sel { border: 2px solid var(--primary); }
-.w-folder { background: rgba(255, 255, 255, .7); border: 1px dashed #C3CCE6; }
+.w-folder { position: absolute; border-radius: 20px; background: rgba(255, 255, 255, .7); border: 1px dashed #C3CCE6; }
 .w-lines { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
 .w-line { fill: none; stroke: #B5BCCB; stroke-width: 1.6; }
 .w-line.sel { stroke: var(--primary); stroke-width: 2.6; }
@@ -860,6 +857,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .w-org-name, .w-folder-name { position: absolute; border: 0; background: transparent; text-align: left; border-radius: 10px; }
 .w-org-name { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 8px; width: 232px; }
 .w-org-name:hover, .w-folder-name:hover:not(:disabled) { background: rgba(255, 255, 255, .8); }
+.w-org-name.sel { background: #fff; box-shadow: 0 0 0 2px var(--primary); }
 .w-folder-name { min-height: 26px; padding: 0 6px; font-size: 12.5px; font-weight: 700; color: var(--primary-ink); }
 .w-org-chips { position: absolute; display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
 .w-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 11px; border-radius: 999px; background: #fff; border: 1px solid var(--border); font-size: 12px; font-weight: 600; white-space: nowrap; z-index: 2; }

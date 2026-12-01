@@ -27,7 +27,7 @@ function fixture() {
   };
   vm.createContext(context);
   vm.runInContext(source.slice(0, source.indexOf('  // Restore persisted session')) + `
-    globalThis.test = { state, worldLayout, worldLink, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, renderProviderQuotaPills,
+    globalThis.test = { state, worldLayout, worldLink, worldLayerHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, renderProviderQuotaPills,
       replaceRefresh(fn) { refreshFromApi = fn; },
       replaceRender(fn) { render = fn; }, viewSecurity };
   })();`, context);
@@ -91,6 +91,13 @@ function fixture() {
   map.state.worldPos['agent:a'] = { dx: -5000, dy: -5000 };
   assert.ok(bot(map.context.test.worldLayout(), 'a').x >= 24, 'cards cannot leave the canvas');
   assert.match(map.context.test.worldLink({ x: 0, y: 0, w: 10, h: 10 }, { x: 100, y: 0, w: 10, h: 10 }), /^M 10 5 C/);
+
+  const layer = () => map.context.test.worldLayerHtml(map.context.test.worldLayout(), '');
+  assert.doesNotMatch(layer(), /class="w-org |w-folder/, 'agents without a department stand on the bare canvas');
+  map.state.departments = [{ id: 'd', name: 'Prodaja', agents: ['a'] }];
+  assert.equal(layer().match(/class="w-folder"/g).length, 1, 'only a department draws a folder');
+  assert.doesNotMatch(layer(), /Brez oddelka/);
+  map.state.departments = [];
 
   map.state.worldPos = {};
   map.state.rooms = ['Ideje', 'Stranke', 'Marketing in finance', 'Podpora'].map((name, i) => ({ id: `r${i}`, name, kind: 'group', members: ['a', 'b'] }));

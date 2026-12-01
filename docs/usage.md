@@ -67,4 +67,4 @@ An agent's world view panel has **Backup models**: an ordered queue of profiles 
 
 ## World view and the model page
 
-Cards on the world view can be dragged; connections follow and the arrangement is saved in the browser. The model page shows CPU use in percent since the previous reading and, per local model, tokens per second of finished runs. The top bar names the working agent and opens its chat.
+Cards on the world view can be dragged; connections follow and the arrangement is saved in the browser. Departments are drawn as folders; agents without a department stand on the canvas itself. The model page shows CPU use in percent since the previous reading and, per local model, tokens per second of finished runs. The top bar names the working agent and opens its chat.

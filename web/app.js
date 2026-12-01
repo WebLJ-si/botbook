@@ -2089,7 +2089,8 @@ try {
       return { id: d.id, name: d.name, agents };
     });
     const loose = state.agents.filter((a) => !grouped.has(a.id));
-    if (loose.length || !groups.length) groups.push({ id: null, name: groups.length ? "Brez oddelka" : "Agenti", agents: loose });
+    // Agents without a department stand on the canvas itself, with no folder around them.
+    if (loose.length || !groups.length) groups.push({ id: null, agents: loose });
     const rooms = state.rooms.filter((r) => r.kind !== "organization");
     const orgX = 24, orgY = 24;
     const chipsPerRow = 3;
@@ -2295,7 +2296,7 @@ try {
     const card = (b) => ({ x: b.x, y: b.y, w: W.cardW, h: W.cardH });
     const line = (from, to, cls, live, id) => `<path id="${id}" class="${cls}" d="${worldLink(from, to)}"/>${live && !state.noAnim ? `<circle r="4.5" class="comm-pkt"><animateMotion dur="2.2s" repeatCount="indefinite"><mpath href="#${id}"/></animateMotion></circle>` : ""}`;
     const roomLines = layout.chips.flatMap((chip, i) => chip.members.map((b, j) => line({ x: chip.x - 50, y: chip.y, w: 100, h: 28 }, card(b), sel === `room:${chip.room.id}` || sel === `agent:${b.agent.id}` ? "w-line sel" : "w-line", busy.has(b.agent.id), `w-room-${i}-${j}`))).join("");
-    const bridgeLines = layout.bridges.map((b, i) => line({ x: layout.org.x, y: layout.org.y, w: layout.org.w, h: 80 + i * 192 }, { x: b.x, y: b.y, w: W.cardW, h: 72 }, "w-line bridge", false, `w-bridge-${i}`)).join("");
+    const bridgeLines = layout.bridges.map((b, i) => line({ x: layout.org.x + 10, y: layout.org.y + 8, w: 232, h: 44 }, { x: b.x, y: b.y, w: W.cardW, h: 72 }, "w-line bridge", false, `w-bridge-${i}`)).join("");
     const entryLines = layout.entries.flatMap((e, i) => e.automation.list().filter((x) => x.enabled && x.agent_id).map((x, j) => {
       const bot = layout.bots.find((b) => b.agent.id === x.agent_id);
       return bot ? line(card(e), card(bot), "w-line trigger", false, `w-entry-${i}-${j}`) : "";
@@ -2306,11 +2307,10 @@ try {
     const chipButton = (node, style, icon, label, extra = "", drag = "") => `<button class="w-chip ${sel === node ? "sel" : ""}" data-world-node="${esc(node)}" ${drag ? `data-drag="${esc(drag)}"` : ""} type="button" style="${style}">${svgIcon(icon, 14)}<span>${esc(label)}</span>${extra}</button>`;
     const count = (id) => { const n = ((state.worldFeed || {})[id] || []).length; return n ? `<span class="chip t-info" style="padding:0 7px">${n}</span>` : ""; };
     return `
-              <div class="w-org ${sel === "org:main" ? "sel" : ""}" style="${at(layout.org.x, layout.org.y, layout.org.w, layout.org.h)}"></div>
-              ${layout.folders.map((f) => `<div class="w-folder" style="${at(f.x, f.y, f.w, f.h)}"></div>
-                <button class="w-folder-name" ${f.id ? `data-world-node="dept:${esc(f.id)}"` : ""} data-drag="${esc(f.key)}" type="button" style="${at(f.x + 10, f.y + 4)}">${esc(f.name)} <span class="muted">${f.bots.length}</span></button>`).join("")}
+              ${layout.folders.filter((f) => f.id).map((f) => `<div class="w-folder" style="${at(f.x, f.y, f.w, f.h)}"></div>
+                <button class="w-folder-name" data-world-node="dept:${esc(f.id)}" data-drag="${esc(f.key)}" type="button" style="${at(f.x + 10, f.y + 4)}">${esc(f.name)} <span class="muted">${f.bots.length}</span></button>`).join("")}
               <svg class="w-lines" width="${layout.width}" height="${layout.height}" aria-hidden="true">${roomLines}${bridgeLines}${entryLines}</svg>
-              <button class="w-org-name" data-world-node="org:main" type="button" style="${at(layout.org.x + 10, layout.org.y + 8)}"><span class="org-dot"></span><span><b>${esc(state.orgName)}</b><span class="muted small" style="display:block">${state.agents.length} agentov · ${state.departments.length} oddelkov</span></span></button>
+              <button class="w-org-name ${sel === "org:main" ? "sel" : ""}" data-world-node="org:main" type="button" style="${at(layout.org.x + 10, layout.org.y + 8)}"><span class="org-dot"></span><span><b>${esc(state.orgName)}</b><span class="muted small" style="display:block">${state.agents.length} agentov · ${state.departments.length} oddelkov</span></span></button>
               <div class="w-org-chips" style="left:${layout.org.x + 250}px;top:${layout.org.y + 16}px;width:${layout.org.w - 262}px">
                 ${orgRoom ? chipButton(`room:${orgRoom.id}`, "", "chat", "Soba organizacije", count(orgRoom.id)) : ""}
                 ${chipButton("policy", "", "net", `Zanka: ${policy ? (policy.enabled ? "vključena" : "izključena") : "—"}`)}
