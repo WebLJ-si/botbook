@@ -36,7 +36,8 @@ const server=http.createServer((req,res)=>{
       const checks={
         authorization:req.headers.authorization==='Bearer endpoint-docker-fixture-bearer',
         model:body.model==='docker fixture model',
-        streaming_requested:body.stream===true,
+        // Only a plain local reply is streamed; a room task carries tools and is answered whole.
+        streaming:body.stream===!outside,
         single_choice:body.n===1,
         one_user_message:body.messages.map(m=>m.role).join()===(outside?'user':'system,user'),
         tool_contract:turn.organization.collaboration
