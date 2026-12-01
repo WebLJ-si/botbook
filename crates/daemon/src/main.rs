@@ -326,8 +326,11 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                     );
                     let task_started_ms = now_unix_ms();
                     let task_started_instant = std::time::Instant::now();
+                    // An agent's own model name belongs to its primary profile only.
+                    let mut on_backup = false;
                     if matches!(task.execution, Execution::Mock | Execution::Agent) {
                         let (frozen_route, current_index) = org.route_for_running_task(task.id)?;
+                        on_backup = current_index > 0;
                         let mut policy_route = frozen_route.clone();
                         if policy_route.links.is_empty() {
                             policy_route
@@ -513,7 +516,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                         store.root(),
                                         organization_id,
                                         task.agent_id,
-                                    );
+                                    )
+                                    .filter(|_| !on_backup);
                                     let model = custom_model.unwrap_or(configuration.model);
                                     if matches!(
                                         configuration.source,
@@ -564,7 +568,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                         store.root(),
                                         organization_id,
                                         task.agent_id,
-                                    );
+                                    )
+                                    .filter(|_| !on_backup);
                                     if !runtime.sandbox_available()
                                         && botbook_drivers::k3s_cli_sandbox::is_available()
                                         && matches!(
@@ -797,6 +802,26 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                             org.advance_route_after_quota(task.id)?;
                         }
                         Err(Error::ProfileBusy) => org.defer_busy_profile(task.id)?,
+                        // The agent's backup queue takes over when its profile cannot be reached.
+                        Err(
+                            error @ (Error::DriverUnavailable
+                            | Error::ProviderLoginRequired
+                            | Error::SandboxUnavailable
+                            | Error::SubscriptionRequired),
+                        ) if org.advance_route_to_backup(task.id)? => {
+                            log(
+                                Level::Warn,
+                                "task_fell_back_to_backup",
+                                serde_json::json!({"task_id": task.id, "error": error.to_string()}),
+                            );
+                            store.diagnostics().record(
+                                DiagnosticKind::TaskFailure,
+                                Severity::Warning,
+                                Some(&error),
+                                Some(organization_id),
+                                Some(task.id),
+                            );
+                        }
                         Err(error) => {
                             let hint = cli_error_hint.unwrap_or_else(|| match error {
                                 Error::SubscriptionRequired => {

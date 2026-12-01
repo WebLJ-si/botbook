@@ -78,6 +78,54 @@ pub(super) fn current_candidate(
     Ok((candidate, index, config))
 }
 
+/// The first usable link after the active one.
+fn next_link(config: &AgentRouteConfig, current: i64) -> Option<usize> {
+    config
+        .links
+        .iter()
+        .enumerate()
+        .skip(usize::try_from(current).ok()?.checked_add(1)?)
+        .find(|(_, link)| link.mode != LinkMode::Never)
+        .map(|(position, _)| position)
+}
+
+/// Ends the running attempt as failed and queues the task for the link at `next_index`.
+fn fail_over(
+    tx: &Transaction<'_>,
+    task: Uuid,
+    config: &AgentRouteConfig,
+    next_index: usize,
+    action: &str,
+    reason: &str,
+) -> Result<()> {
+    let next_state = if config.links[next_index].mode == LinkMode::Ask {
+        "awaiting_approval"
+    } else {
+        "queued"
+    };
+    let changed = tx
+        .execute(
+            "UPDATE tasks SET state=?1,route_index=?2,not_before=0 WHERE id=?3 AND state='running'",
+            params![next_state, next_index as i64, task.to_string()],
+        )
+        .map_err(storage)?;
+    if changed != 1 {
+        return Err(Error::Conflict);
+    }
+    super::usage::finish(tx, task, "failed")?;
+    audit(tx, "daemon", action, &task.to_string())?;
+    super::event(
+        tx,
+        task,
+        if next_state == "awaiting_approval" {
+            "awaiting_approval"
+        } else {
+            "waiting"
+        },
+        reason,
+    )
+}
+
 /// Returns the frozen route link with the fewest provider-attempt records in the preceding
 /// seven days. The original link order breaks ties; `never` links are never candidates.
 pub(super) fn least_used_route_index(
@@ -292,31 +340,15 @@ impl OrgStore {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage)?;
         let (_, index, config) = current_candidate(&tx, task)?;
-        let next_index = config
-            .links
-            .iter()
-            .enumerate()
-            .skip(index as usize + 1)
-            .find(|(_, link)| link.mode != LinkMode::Never)
-            .map(|(position, _)| position);
+        let next_index = next_link(&config, index);
         let next = next_index.is_some();
         if let Some(next_index) = next_index {
-            let next_state = if config.links[next_index].mode == LinkMode::Ask {
-                "awaiting_approval"
-            } else {
-                "queued"
-            };
-            tx.execute("UPDATE tasks SET state=?1,route_index=?2,not_before=0 WHERE id=?3 AND state='running'", params![next_state, next_index as i64, task.to_string()]).map_err(storage)?;
-            super::usage::finish(&tx, task, "failed")?;
-            audit(&tx, "daemon", "task.quota_fallback", &task.to_string())?;
-            super::event(
+            fail_over(
                 &tx,
                 task,
-                if next_state == "awaiting_approval" {
-                    "awaiting_approval"
-                } else {
-                    "waiting"
-                },
+                &config,
+                next_index,
+                "task.quota_fallback",
                 "quota_exhausted",
             )?;
         } else {
@@ -328,6 +360,29 @@ impl OrgStore {
         }
         tx.commit().map_err(storage)?;
         Ok(next)
+    }
+
+    /// Moves a task whose profile could not be reached to the next backup. Without a backup the
+    /// task is left untouched, so the caller records the original failure.
+    pub fn advance_route_to_backup(&mut self, task: Uuid) -> Result<bool> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        let (_, index, config) = current_candidate(&tx, task)?;
+        let Some(next_index) = next_link(&config, index) else {
+            return Ok(false);
+        };
+        fail_over(
+            &tx,
+            task,
+            &config,
+            next_index,
+            "task.backup_fallback",
+            "profile_unreachable",
+        )?;
+        tx.commit().map_err(storage)?;
+        Ok(true)
     }
 
     /// Move a running task to a later route link selected by the daemon policy.
@@ -610,6 +665,55 @@ mod tests {
             org.route_snapshot_for_task(first.id).unwrap().selection,
             RouteSelection::CostAware
         );
+    }
+
+    #[test]
+    fn an_unreachable_profile_hands_the_task_down_the_backup_queue() {
+        let (_dir, store, org_id, token) = crate::tests::fixture();
+        let mut org = store.open(org_id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let agent = org.agents(&actor).unwrap()[0].id;
+        let primary = org.agents(&actor).unwrap()[0].profile_id;
+        let backups = ["second", "third"].map(|name| {
+            org.create_profile(&actor, name, DriverKind::Mock, false)
+                .unwrap()
+                .id
+        });
+        let links = [primary, backups[0], backups[1]]
+            .map(|profile| ChainLink::new(profile, LinkMode::Auto))
+            .to_vec();
+        org.set_agent_route(&actor, agent, links, BotPolicy::default(), 0)
+            .unwrap();
+        let session = org
+            .create_session(&actor, Some(agent), "Backups", false)
+            .unwrap();
+        let task = org
+            .enqueue_request(
+                &actor,
+                &EnqueueRequest {
+                    input: "answer from whoever is up",
+                    shared: false,
+                    approval: false,
+                    key: "backup-queue",
+                    execution: &Execution::Mock,
+                    agent_id: Some(agent),
+                    session_id: Some(session.id),
+                    channel_id: None,
+                },
+            )
+            .unwrap();
+        for expected in [primary, backups[0]] {
+            org.claim().unwrap().unwrap();
+            assert_eq!(org.profile_for_task(task.id).unwrap().id, expected);
+            assert!(org.advance_route_to_backup(task.id).unwrap());
+        }
+        org.claim().unwrap().unwrap();
+        assert_eq!(org.profile_for_task(task.id).unwrap().id, backups[1]);
+        assert!(!org.advance_route_to_backup(task.id).unwrap());
+        // The last link keeps running so its own error can be recorded.
+        assert_eq!(org.task(&actor, task.id).unwrap().state, "running");
+        assert_eq!(org.messages(&actor, session.id, None).unwrap().len(), 1);
+        assert!(org.verify_audit().unwrap() > 0);
     }
 
     #[test]
