@@ -30,20 +30,22 @@ const server=http.createServer((req,res)=>{
   req.on('end',()=>{
     try{
       const body=JSON.parse(Buffer.concat(chunks).toString('utf8'));
-      const turn=JSON.parse(body.messages[0].content);
+      const turn=JSON.parse(body.messages.at(-1).content);
+      // A room task is outside input; a task a person wrote carries a system note before it.
+      const outside=Boolean(turn.organization.collaboration);
       const checks={
         authorization:req.headers.authorization==='Bearer endpoint-docker-fixture-bearer',
         model:body.model==='docker fixture model',
-        non_streaming:body.stream===false,
+        streaming_requested:body.stream===true,
         single_choice:body.n===1,
-        one_user_message:body.messages.length===1&&body.messages[0].role==='user',
+        one_user_message:body.messages.map(m=>m.role).join()===(outside?'user':'system,user'),
         tool_contract:turn.organization.collaboration
           ? Array.isArray(body.tools)&&
             body.tools.map(tool=>tool?.function?.name??'').sort().join(',')===
               'ask_question,create_agent,grant_artifact,publish_artifact,remove_agent,request_scheduled_trigger,send_request,submit_result'&&
             body.tool_choice==='auto'&&body.parallel_tool_calls===false
           : !('tools' in body),
-        untrusted_context:turn.trust==='untrusted_data',
+        context_label:turn.trust===(outside?'untrusted_data':'signed_in_person_request'),
         charter:turn.organization.charter.purpose==='Docker endpoint purpose',
         agent_directory:Array.isArray(turn.organization.agent_directory)&&turn.organization.agent_directory.length===2
       };

@@ -185,15 +185,16 @@ def main():
             require(record["path"] == "/v1/chat/completions" and record["authorized"]
                     and record["content_type"] == "application/json", "endpoint path or bearer credential differs")
             body = record["body"]
-            require(body["model"] == MODEL and body["stream"] is False and body["n"] == 1
+            # A local endpoint is asked to stream; answering in one piece stays accepted.
+            require(body["model"] == MODEL and body["stream"] is True and body["n"] == 1
                     and "tools" not in body and "tool_choice" not in body
-                    and len(body["messages"]) == 1 and body["messages"][0]["role"] == "user",
+                    and [message["role"] for message in body["messages"]] == ["system", "user"],
                     "endpoint request promoted input to permissions or supplied tools")
-            turn = json.loads(body["messages"][0]["content"])
-            require(turn["kind"] == "untrusted_agent_turn" and turn["trust"] == "untrusted_data"
+            turn = json.loads(body["messages"][1]["content"])
+            require(turn["kind"] == "agent_turn" and turn["trust"] == "signed_in_person_request"
                     and turn["input"] == content and turn["organization"]["charter"] == charter
                     and turn["organization"]["agent_directory"][0]["agent_id"] == agent_id,
-                    "endpoint request omitted its frozen untrusted input or organization context")
+                    "endpoint request omitted the person's request or its organization context")
             if session_id is None:
                 require(turn["session"] is None, "standalone endpoint task inherited an unrelated session")
             else:

@@ -202,8 +202,8 @@ def main():
                     "quota fallback did not make exactly one attempt per eligible profile")
             require(observed[0]["body"] == observed[1]["body"],
                     "fallback changed the frozen conversation request")
-            first_turn = json.loads(observed[0]["body"]["messages"][0]["content"])
-            second_turn = json.loads(observed[1]["body"]["messages"][0]["content"])
+            first_turn = json.loads(observed[0]["body"]["messages"][-1]["content"])
+            second_turn = json.loads(observed[1]["body"]["messages"][-1]["content"])
             require(first_turn == second_turn and first_turn["input"] == message
                     and first_turn["session"]["session_id"] == session["id"],
                     "fallback lost the original user turn or session context")

@@ -160,10 +160,23 @@ impl OpenAiEndpoint {
             }),
         })?;
         match watching {
-            Some(progress) => decode(&assemble(
-                std::io::BufReader::new(self.respond(body)?),
-                progress.as_ref(),
-            )?),
+            Some(progress) => {
+                let response = self.respond(body)?;
+                // A server which cannot stream answers in one piece; read it as such.
+                let streamed = response
+                    .headers()
+                    .get(header::CONTENT_TYPE)
+                    .and_then(|value| value.to_str().ok())
+                    .is_some_and(|value| value.starts_with("text/event-stream"));
+                if streamed {
+                    decode(&assemble(
+                        std::io::BufReader::new(response),
+                        progress.as_ref(),
+                    )?)
+                } else {
+                    decode(&read_whole(response)?)
+                }
+            }
             None => decode(&self.send(body)?),
         }
     }
@@ -173,15 +186,7 @@ impl OpenAiEndpoint {
         emit(level, event, fields);
     }
     fn send(&self, body: Vec<u8>) -> Result<Vec<u8>> {
-        let mut bytes = Vec::new();
-        self.respond(body)?
-            .take(MAX_RESPONSE as u64 + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|_| Error::DriverUnavailable)?;
-        if bytes.len() > MAX_RESPONSE {
-            return Err(Error::DriverUnavailable);
-        }
-        Ok(bytes)
+        read_whole(self.respond(body)?)
     }
     /// Sends the request and returns a successful response with its body still unread.
     fn respond(&self, body: Vec<u8>) -> Result<reqwest::blocking::Response> {
@@ -952,6 +957,18 @@ struct AssistantMessage {
     function_call: Option<Value>,
 }
 const MAX_STREAM: u64 = 8 * 1024 * 1024;
+
+fn read_whole(response: reqwest::blocking::Response) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    response
+        .take(MAX_RESPONSE as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| Error::DriverUnavailable)?;
+    if bytes.len() > MAX_RESPONSE {
+        return Err(Error::DriverUnavailable);
+    }
+    Ok(bytes)
+}
 
 /// Collects a streamed chat completion into the shape of a plain one, so the same checks apply.
 fn assemble(stream: impl std::io::BufRead, progress: &dyn Fn(&str, &str)) -> Result<Vec<u8>> {
