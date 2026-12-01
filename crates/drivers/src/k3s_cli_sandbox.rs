@@ -7,7 +7,7 @@
 //! (see `warm`) or in a one-shot pod; sign-ins and limit reads always use one-shot pods.
 //! Secrets are never placed in Pod specs or environment literals.
 mod warm;
-pub use warm::{keep_warm, stop_warm};
+pub use warm::{keep_warm, stop_sandboxes};
 
 use crate::DriverResponse;
 use crate::limits::{self, LimitsReport, LimitsState};
@@ -25,6 +25,9 @@ const K8S_CA_PATH: &str = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
 const K8S_NS_PATH: &str = "/var/run/secrets/kubernetes.io/serviceaccount/namespace";
 const DEFAULT_IMAGE: &str = "ghcr.io/weblj-si/botbook:latest";
 const MAX_OUTPUT_BYTES: usize = 256 * 1024;
+/// The longest one-shot pod is a sign-in (10 minutes). `claude auth login` can outlive its input,
+/// and a pod which never ends keeps TrueNAS waiting to stop the app, so the cluster enforces this.
+const ONE_SHOT_SECONDS: u64 = 660;
 
 pub fn is_available() -> bool {
     crate::desktop_containers::is_enabled()
@@ -92,7 +95,14 @@ fn spawn_profile_pod(
     script: &str,
     extra_env: Vec<Value>,
 ) -> Result<()> {
-    spawn_pod(pod_name, org_id, profile_id, script, extra_env, "Never")
+    spawn_pod(
+        pod_name,
+        org_id,
+        profile_id,
+        script,
+        extra_env,
+        Some(ONE_SHOT_SECONDS),
+    )
 }
 
 fn spawn_pod(
@@ -101,7 +111,7 @@ fn spawn_pod(
     profile_id: Uuid,
     script: &str,
     extra_env: Vec<Value>,
-    restart_policy: &str,
+    deadline_seconds: Option<u64>,
 ) -> Result<()> {
     let (http, base, ns, token) = k8s_client().ok_or(Error::DriverUnavailable)?;
     let host_dir = host_profile_dir(org_id, profile_id)?;
@@ -132,7 +142,7 @@ fn spawn_pod(
     ];
     env.extend(extra_env);
 
-    let pod = json!({
+    let mut pod = json!({
         "apiVersion": "v1",
         "kind": "Pod",
         "metadata": {
@@ -143,7 +153,7 @@ fn spawn_pod(
             }
         },
         "spec": {
-            "restartPolicy": restart_policy,
+            "restartPolicy": "Never",
             "automountServiceAccountToken": false,
             "securityContext": {
                 "runAsUser": puid,
@@ -184,6 +194,9 @@ fn spawn_pod(
             }]
         }
     });
+    if let Some(seconds) = deadline_seconds {
+        pod["spec"]["activeDeadlineSeconds"] = json!(seconds);
+    }
     let resp = http
         .post(format!("{base}/api/v1/namespaces/{ns}/pods"))
         .bearer_auth(&token)
@@ -256,6 +269,44 @@ fn pod_phase_and_reason(pod_name: &str) -> (Option<String>, Option<String>) {
             .map(redact_error_preview);
     }
     (phase, reason)
+}
+
+fn pod_names(list: &Value) -> Vec<String> {
+    list["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|pod| pod["metadata"]["name"].as_str().map(str::to_owned))
+        .collect()
+}
+
+/// Removes every CLI sandbox pod. None of them can be reached once their server has gone.
+fn delete_sandbox_pods() {
+    let Some((http, base, ns, token)) = k8s_client() else {
+        return;
+    };
+    let list = http
+        .get(format!(
+            "{base}/api/v1/namespaces/{ns}/pods?labelSelector=app.botbook.io%2Fcli-sandbox%3Dtrue"
+        ))
+        .bearer_auth(&token)
+        .send()
+        .ok()
+        .filter(|response| response.status().is_success())
+        .and_then(|response| response.json::<Value>().ok());
+    let Some(list) = list else {
+        emit(Level::Warn, "cli_sandbox_cleanup_failed", json!({}));
+        return;
+    };
+    let names = pod_names(&list);
+    for name in &names {
+        delete_pod(name);
+    }
+    emit(
+        Level::Info,
+        "cli_sandbox_cleanup",
+        json!({ "pods": names.len() }),
+    );
 }
 
 pub fn delete_pod(pod_name: &str) {
@@ -1296,6 +1347,13 @@ mod tests {
             assert_eq!(status.success(), succeeds);
             assert_eq!(config.join(".claude_token").exists(), !succeeds);
         }
+    }
+
+    #[test]
+    fn pod_names_come_from_the_cluster_list() {
+        let list = json!({ "items": [ { "metadata": { "name": "botbook-login-a" } }, {} ] });
+        assert_eq!(pod_names(&list), ["botbook-login-a"]);
+        assert!(pod_names(&json!({})).is_empty());
     }
 
     #[test]

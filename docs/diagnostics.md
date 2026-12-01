@@ -70,3 +70,4 @@ Credentials, headers, query strings, prompts and answers are never logged.
 - `cli_task_sandbox`: a CLI task started; `warm` says whether the warm pod took it.
 - `provider_login_finished`: a Claude sign-in ended (`signed_in`, pod `phase`, redacted `detail`).
 - `desktop_create_refused`: the cluster refused a desktop `deployment` or `service`.
+- `cli_sandbox_cleanup` / `cli_sandbox_cleanup_failed`: sandbox pods removed at start or shutdown (`pods`).

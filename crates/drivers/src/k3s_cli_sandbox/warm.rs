@@ -5,18 +5,14 @@
 //! (`--tools ""`, Codex read-only without a shell), so a model cannot queue jobs itself.
 //! A task falls back to its own one-shot pod whenever the warm pod does not take the job.
 
-use super::{delete_pod, is_available, pod_phase_and_reason, spawn_pod};
+use super::{delete_pod, delete_sandbox_pods, is_available, pod_phase_and_reason, spawn_pod};
 use botbook_core::log::{Level, emit};
 use botbook_core::{Error, Result, Uuid};
 use serde_json::json;
 use std::{
-    collections::HashSet,
     fs,
     path::{Path, PathBuf},
-    sync::{
-        Mutex, OnceLock,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
 
@@ -183,22 +179,13 @@ fn connected_profiles(data_dir: &Path) -> Vec<(Uuid, Uuid, PathBuf)> {
 
 fn check(org: Uuid, profile: Uuid, workspace: &Path) {
     server_beat(workspace);
-    static SEEN: OnceLock<Mutex<HashSet<Uuid>>> = OnceLock::new();
-    let first = SEEN
-        .get_or_init(Default::default)
-        .lock()
-        .is_ok_and(|mut seen| seen.insert(profile));
     let name = pod_name(profile);
-    if first {
-        // A pod left from before this start may run an older image.
-        delete_pod(&name);
-        let _ = fs::remove_file(workspace.join(JOBS_DIR).join(HEARTBEAT));
-    } else if alive(workspace) {
+    if alive(workspace) {
         return;
     }
     match pod_phase_and_reason(&name).0.as_deref() {
         None => {
-            let started = spawn_pod(&name, org, profile, &runner_script(), Vec::new(), "Never");
+            let started = spawn_pod(&name, org, profile, &runner_script(), Vec::new(), None);
             emit(
                 if started.is_ok() {
                     Level::Info
@@ -215,15 +202,17 @@ fn check(org: Uuid, profile: Uuid, workspace: &Path) {
     }
 }
 
-/// Keeps one sandbox online for every connected profile, until the process ends.
+/// Clears pods left by an earlier run, then keeps one sandbox online for every connected profile
+/// until the process ends.
 pub fn keep_warm(data_dir: PathBuf) -> Result<()> {
-    if !enabled() || !is_available() {
+    if !is_available() {
         return Ok(());
     }
     std::thread::Builder::new()
         .name("cli-warm-pods".to_owned())
         .spawn(move || {
-            loop {
+            delete_sandbox_pods();
+            while enabled() {
                 for (org, profile, workspace) in connected_profiles(&data_dir) {
                     if STOPPING.load(Ordering::Acquire) {
                         return;
@@ -237,14 +226,11 @@ pub fn keep_warm(data_dir: PathBuf) -> Result<()> {
         .map_err(|_| Error::DriverUnavailable)
 }
 
-/// Removes the warm pods on shutdown, so stopping the app does not wait for them to expire.
-pub fn stop_warm(data_dir: &Path) {
+/// Removes every sandbox on shutdown, so stopping the app does not wait for them to end.
+pub fn stop_sandboxes() {
     STOPPING.store(true, Ordering::Release);
-    if !is_available() {
-        return;
-    }
-    for (_, profile, _) in connected_profiles(data_dir) {
-        delete_pod(&pod_name(profile));
+    if is_available() {
+        delete_sandbox_pods();
     }
 }
 
