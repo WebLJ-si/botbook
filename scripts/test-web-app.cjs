@@ -27,7 +27,7 @@ function fixture() {
   };
   vm.createContext(context);
   vm.runInContext(source.slice(0, source.indexOf('  // Restore persisted session')) + `
-    globalThis.test = { state, worldLayout, worldLink, worldLayerHtml, zoomWorld, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, renderProviderQuotaPills,
+    globalThis.test = { state, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, accessRulesFrom, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, renderProviderQuotaPills,
       replaceRefresh(fn) { refreshFromApi = fn; },
       replaceRender(fn) { render = fn; }, viewSecurity };
   })();`, context);
@@ -129,6 +129,19 @@ function fixture() {
       assert.ok(Math.abs(one.y - other.y) >= 28 || Math.abs(one.x - other.x) >= (one.room.name.length + other.room.name.length) * 4 + 72, 'rooms with the same members do not cover each other');
     }
   }
+
+  const rights = fixture();
+  Object.assign(rights.state, { agents: [{ id: 'a', name: 'Pisec' }], profiles: [{ id: 'p', name: 'Claude', kind: 'claude_cli' }, { id: 'l', name: 'Lokalni', kind: 'openai_endpoint' }] });
+  rights.state.access = { users: [], accounts: [{ agent_id: 'a', profile_id: 'p', allowed: true, weekly_tokens: 100, max_account_percent: 70, used_tokens: 150, account_percent: 20, percent_observed_at: 1, blocked: 'token_limit' }] };
+  assert.match(rights.context.test.agentAccessHtml('a'), /meja žetonov dosežena[\s\S]*150 \/ 100 žetonov[\s\S]*20 % \/ 70 %/);
+  assert.match(rights.context.test.accessOverviewHtml(), /Pisec · Claude[\s\S]*class="full" style="width:100%"/);
+  const modal = rights.context.test.agentAccessModalHtml('a');
+  assert.equal(modal.match(/name="percent"[^>]*disabled/g).length, 1, 'only an account which reports percent takes a percent limit');
+  assert.deepEqual(JSON.parse(JSON.stringify(rights.context.test.accessRulesFrom([{ profile: 'p', allowed: true, tokens: '500', percent: '' }, { profile: 'l', allowed: false, tokens: '9', percent: '' }]))), [
+    { profile_id: 'p', allowed: true, weekly_tokens: 500, max_account_percent: null },
+    { profile_id: 'l', allowed: false, weekly_tokens: null, max_account_percent: null }]);
+  rights.state.access = null;
+  assert.equal(rights.context.test.agentAccessHtml('a'), '', 'people who may not read rules see no panel');
 
   const queue = fixture();
   const link = (profile_id) => ({ profile_id, mode: 'auto', api_key_opt_in: null, hours: null, usage: null });

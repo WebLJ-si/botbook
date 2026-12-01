@@ -63,7 +63,7 @@
       worldTitle: "Agenti & Svet",
       worldSub: "Organiziraj agente, oddelke, vloge, modele in dodeljena namizja na enem mestu.",
       newAgent: "Nov agent",
-      loginStarting: "Zaganjam prijavno okolje", loginReady: "Povezava je pripravljena, čakam na prijavo", loginChecking: "Preverjam prijavo pri ponudniku", loginSlow: "traja dlje kot običajno", copyLink: "Kopiraj povezavo", copied: "Kopirano v odložišče", copyFailed: "Kopiranje ni uspelo", worldResetLayout: "Ponastavi razpored", worldDragHint: "Kartice povleci, kamor želiš. Razpored se shrani v tem brskalniku.", backupTitle: "Rezervni modeli", backupHelp: "Rezerva prevzame nalogo samo, če profil pred njo ni dosegljiv: ni prijavljen, strežnik ne odgovarja ali je kvota porabljena. Rezerve uporabljajo privzeti model svojega profila.", backupPrimary: "Glavni", backupNone: "Brez rezerve: če glavni profil ne dela, naloga ne uspe.", backupUp: "Premakni gor", backupUpShort: "Gor", backupDownShort: "Dol", backupDown: "Premakni dol", backupRemove: "Odstrani", backupPaid: "Dovoli rezerve s plačljivim API ključem", backupSaved: "Rezervni modeli so shranjeni", backupNeedsProfile: "Za rezervo potrebuješ še en AI profil.", agentWorking: "dela…", localSpeed: "Hitrost lokalnih modelov", speedLast: "Zadnji odgovor", speedAvg: "Povprečje", lastDuration: "Trajanje zadnjega", tokensInOut: "Žetoni vhod / izhod", runsCount: "Izvedbe", noRuns: "Še ni izmerjenih izvedb.", speedNote: "Hitrost je izhodni žetoni na sekundo celotne izvedbe, skupaj z nalaganjem modela.", vaultSection: "Obsidian vaulti", vaultAdd: "Dodaj Obsidian vault", vaultNone: "še ni dodanega", vaultRead: "samo branje", vaultWrite: "branje in pisanje", vaultWho: "Kdo ima dostop", vaultNobody: "Nihče še nima dostopa.", vaultEdit: "Uredi dostope", vaultOpen: "Odpri vaulte in skille", vaultLine: "Dostop do vaulta", vaultWithAccess: "z dostopom", autoBackupNote: "Vsak teden se samodejno naredi kopija; hrani se zadnjih 8. Ročne kopije ostanejo.", autoBackupNext: "Naslednja samodejna", autoBackupTag: "samodejna", manualBackupTag: "ročna", desktopRepair: "Obnovi povezavo", desktopRepairing: "Obnavljam...", desktopRepaired: "Povezava je obnovljena", desktopNoAddress: "Namizje teče, a nima omrežnega naslova.", desktopNoCapacity: "Strežnik nima dovolj prostega procesorja ali pomnilnika za to namizje. Ustavi ali izbriši drugo namizje, ali pa izberi manj jeder.",
+      loginStarting: "Zaganjam prijavno okolje", loginReady: "Povezava je pripravljena, čakam na prijavo", loginChecking: "Preverjam prijavo pri ponudniku", loginSlow: "traja dlje kot običajno", copyLink: "Kopiraj povezavo", copied: "Kopirano v odložišče", copyFailed: "Kopiranje ni uspelo", worldResetLayout: "Ponastavi razpored", worldDragHint: "Kartice povleci, kamor želiš. Razpored se shrani v tem brskalniku.", backupTitle: "Rezervni modeli", backupHelp: "Rezerva prevzame nalogo samo, če profil pred njo ni dosegljiv: ni prijavljen, strežnik ne odgovarja ali je kvota porabljena. Rezerve uporabljajo privzeti model svojega profila.", backupPrimary: "Glavni", backupNone: "Brez rezerve: če glavni profil ne dela, naloga ne uspe.", backupUp: "Premakni gor", backupUpShort: "Gor", backupDownShort: "Dol", backupDown: "Premakni dol", backupRemove: "Odstrani", backupPaid: "Dovoli rezerve s plačljivim API ključem", backupSaved: "Rezervni modeli so shranjeni", backupNeedsProfile: "Za rezervo potrebuješ še en AI profil.", agentWorking: "dela…", localSpeed: "Hitrost lokalnih modelov", speedLast: "Zadnji odgovor", speedAvg: "Povprečje", lastDuration: "Trajanje zadnjega", tokensInOut: "Žetoni vhod / izhod", runsCount: "Izvedbe", noRuns: "Še ni izmerjenih izvedb.", speedNote: "Hitrost je izhodni žetoni na sekundo celotne izvedbe, skupaj z nalaganjem modela.", vaultSection: "Obsidian vaulti", vaultAdd: "Dodaj Obsidian vault", vaultNone: "še ni dodanega", vaultRead: "samo branje", vaultWrite: "branje in pisanje", vaultWho: "Kdo ima dostop", vaultNobody: "Nihče še nima dostopa.", vaultEdit: "Uredi dostope", vaultOpen: "Odpri vaulte in skille", vaultLine: "Dostop do vaulta", vaultWithAccess: "z dostopom", autoBackupNote: "Vsak teden se samodejno naredi kopija; hrani se zadnjih 8. Ročne kopije ostanejo.", autoBackupNext: "Naslednja samodejna", autoBackupTag: "samodejna", manualBackupTag: "ročna", accessTitle: "Računi in omejitve", accessEdit: "Uredi omejitve", accessHelp: "Brez nastavitev ni omejitev. Ko je meja dosežena, nalogo prevzame naslednji rezervni račun; če ga ni, počaka.", accessAllowed: "Sme uporabljati ta račun", accessWeekly: "Žetonov na teden", accessPercent: "Meja računa v %", accessNoLimit: "brez omejitve", accessPercentNote: "Odstotek javi ponudnik za cel račun; Botbook ga bere vsakih 10 minut.", accessNoPercent: "Ta račun odstotkov ne javi.", accessSaved: "Omejitve so shranjene", accessNone: "Za tega agenta ni omejitev.", accessOverview: "Omejitve po agentih in računih", accessOverviewHelp: "Poraba zadnjih 7 dni glede na nastavljene meje. Štejejo le žetoni, ki jih javi ponudnik.", accessEmpty: "Ni nastavljenih omejitev. Nastaviš jih v Svetu: klikni agenta in Uredi omejitve.", accessOpen: "v uporabi", accessNotAllowed: "ni dovoljen", accessTokenLimit: "meja žetonov dosežena", accessAccountPercent: "račun je nad mejo", accessPercentUnknown: "odstotek ni znan, račun miruje", accessTokens: "žetonov", accessAccount: "Račun", accessUsed: "porabljeno", userRights: "Pravice", userAllAgents: "Sme uporabljati vse agente", userSomeAgents: "Dovoljeni agenti", userWeekly: "Žetonov na teden za njegove naloge", userSaved: "Pravice so shranjene", userUnrestricted: "Lastnik in skrbniki nimajo omejitev.", userAll: "vsi agenti", userCount: "Dovoljeni agenti", errorAccess: "Pravila ne dovolijo te naloge (agent ali račun ni dovoljen).", desktopRepair: "Obnovi povezavo", desktopRepairing: "Obnavljam...", desktopRepaired: "Povezava je obnovljena", desktopNoAddress: "Namizje teče, a nima omrežnega naslova.", desktopNoCapacity: "Strežnik nima dovolj prostega procesorja ali pomnilnika za to namizje. Ustavi ali izbriši drugo namizje, ali pa izberi manj jeder.",
       waitingQuestion: "Čaka odgovor človeka",
       waitingBus: "Čaka drugega agenta",
       roomQuestionsTitle: "Vprašanja v sobi",
@@ -161,7 +161,7 @@
       worldTitle: "World & agents",
       worldSub: "Active agents, profile bindings, routes, and schedules. Tap any agent to manage.",
       newAgent: "New agent",
-      loginStarting: "Starting the sign-in environment", loginReady: "The link is ready, waiting for your sign-in", loginChecking: "Checking the sign-in with the provider", loginSlow: "taking longer than usual", copyLink: "Copy link", copied: "Copied to the clipboard", copyFailed: "Copying failed", worldResetLayout: "Reset arrangement", worldDragHint: "Drag cards anywhere. The arrangement is saved in this browser.", backupTitle: "Backup models", backupHelp: "A backup takes over only when the profile before it cannot be reached: signed out, server not answering, or quota used up. Backups use the default model of their own profile.", backupPrimary: "Primary", backupNone: "No backup: if the primary profile fails, the task fails.", backupUp: "Move up", backupUpShort: "Up", backupDownShort: "Down", backupDown: "Move down", backupRemove: "Remove", backupPaid: "Allow backups with a paid API key", backupSaved: "Backup models saved", backupNeedsProfile: "A backup needs another AI profile.", agentWorking: "is working…", localSpeed: "Local model speed", speedLast: "Last answer", speedAvg: "Average", lastDuration: "Last duration", tokensInOut: "Tokens in / out", runsCount: "Runs", noRuns: "No measured runs yet.", speedNote: "Speed is output tokens per second of the whole run, including model loading.", vaultSection: "Obsidian vaults", vaultAdd: "Add an Obsidian vault", vaultNone: "none added yet", vaultRead: "read only", vaultWrite: "read and write", vaultWho: "Who has access", vaultNobody: "Nobody has access yet.", vaultEdit: "Edit access", vaultOpen: "Open vaults and skills", vaultLine: "Vault access", vaultWithAccess: "with access", autoBackupNote: "A backup is made automatically every week and the last 8 are kept. Manual backups stay.", autoBackupNext: "Next automatic one", autoBackupTag: "automatic", manualBackupTag: "manual", desktopRepair: "Restore connection", desktopRepairing: "Restoring...", desktopRepaired: "The connection is restored", desktopNoAddress: "The desktop is running but has no network address.", desktopNoCapacity: "The server has no free CPU or memory for this desktop. Stop or delete another desktop, or choose fewer cores.",
+      loginStarting: "Starting the sign-in environment", loginReady: "The link is ready, waiting for your sign-in", loginChecking: "Checking the sign-in with the provider", loginSlow: "taking longer than usual", copyLink: "Copy link", copied: "Copied to the clipboard", copyFailed: "Copying failed", worldResetLayout: "Reset arrangement", worldDragHint: "Drag cards anywhere. The arrangement is saved in this browser.", backupTitle: "Backup models", backupHelp: "A backup takes over only when the profile before it cannot be reached: signed out, server not answering, or quota used up. Backups use the default model of their own profile.", backupPrimary: "Primary", backupNone: "No backup: if the primary profile fails, the task fails.", backupUp: "Move up", backupUpShort: "Up", backupDownShort: "Down", backupDown: "Move down", backupRemove: "Remove", backupPaid: "Allow backups with a paid API key", backupSaved: "Backup models saved", backupNeedsProfile: "A backup needs another AI profile.", agentWorking: "is working…", localSpeed: "Local model speed", speedLast: "Last answer", speedAvg: "Average", lastDuration: "Last duration", tokensInOut: "Tokens in / out", runsCount: "Runs", noRuns: "No measured runs yet.", speedNote: "Speed is output tokens per second of the whole run, including model loading.", vaultSection: "Obsidian vaults", vaultAdd: "Add an Obsidian vault", vaultNone: "none added yet", vaultRead: "read only", vaultWrite: "read and write", vaultWho: "Who has access", vaultNobody: "Nobody has access yet.", vaultEdit: "Edit access", vaultOpen: "Open vaults and skills", vaultLine: "Vault access", vaultWithAccess: "with access", autoBackupNote: "A backup is made automatically every week and the last 8 are kept. Manual backups stay.", autoBackupNext: "Next automatic one", autoBackupTag: "automatic", manualBackupTag: "manual", accessTitle: "Accounts and limits", accessEdit: "Edit limits", accessHelp: "Nothing is limited until you set it. At a limit the next backup account takes the task; without one it waits.", accessAllowed: "May use this account", accessWeekly: "Tokens per week", accessPercent: "Account limit in %", accessNoLimit: "no limit", accessPercentNote: "The provider reports the percent for the whole account; Botbook reads it every 10 minutes.", accessNoPercent: "This account reports no percent.", accessSaved: "Limits saved", accessNone: "This agent has no limits.", accessOverview: "Limits per agent and account", accessOverviewHelp: "Use over the last 7 days against the configured limits. Only provider-reported tokens count.", accessEmpty: "No limits are set. Set them in the world view: pick an agent and Edit limits.", accessOpen: "in use", accessNotAllowed: "not allowed", accessTokenLimit: "token limit reached", accessAccountPercent: "account above its limit", accessPercentUnknown: "percent unknown, account paused", accessTokens: "tokens", accessAccount: "Account", accessUsed: "used", userRights: "Rights", userAllAgents: "May use every agent", userSomeAgents: "Allowed agents", userWeekly: "Tokens per week for their tasks", userSaved: "Rights saved", userUnrestricted: "The owner and administrators are never limited.", userAll: "every agent", userCount: "Agents allowed", errorAccess: "The rules do not allow this task (agent or account not allowed).", desktopRepair: "Restore connection", desktopRepairing: "Restoring...", desktopRepaired: "The connection is restored", desktopNoAddress: "The desktop is running but has no network address.", desktopNoCapacity: "The server has no free CPU or memory for this desktop. Stop or delete another desktop, or choose fewer cores.",
       waitingQuestion: "Awaiting human answer",
       waitingBus: "Waiting for another agent",
       roomQuestionsTitle: "Room questions",
@@ -1214,7 +1214,7 @@ try {
         me, profs, agents, taskPage, sessions, presets,
         runtimeCaps, charter, node, depts, rooms, scheds,
         bridges, tg, mail, hooks, rdNodes,
-        tokens, diags, prefs, budget, budgetUsage, planner, ineff, localModStatus, usersList, backupsList, sandboxBindings, desktopStatus, passkeysList, ollamaRt, vaultsData, catalogData, effortsData, dirData
+        tokens, diags, prefs, budget, budgetUsage, planner, ineff, localModStatus, usersList, backupsList, sandboxBindings, desktopStatus, passkeysList, ollamaRt, vaultsData, catalogData, effortsData, dirData, accessData
       ] = await Promise.all([
         apiFetch(`/v1/orgs/${o}/auth/me`).then((r) => r.data),
         safeGet(`/v1/orgs/${o}/profiles`, []),
@@ -1250,7 +1250,8 @@ try {
         safeGet(`/v1/orgs/${o}/vaults`, { vaults: [], universal_skill: null }),
         safeGet(`/v1/orgs/${o}/catalog`, []),
         safeGet(`/v1/orgs/${o}/agents/efforts`, { efforts: {}, models: {} }),
-        safeGet(`/v1/orgs/${o}/agent-directory`, { agents: [] })
+        safeGet(`/v1/orgs/${o}/agent-directory`, { agents: [] }),
+        safeGet(`/v1/orgs/${o}/access`, null)
       ]);
 
       if (!current()) return;
@@ -1302,6 +1303,7 @@ try {
       state.tokens = Array.isArray(tokens) ? tokens : [];
       state.diagnostics = Array.isArray(diags) ? diags : [];
       if (prefs) state.preferences = prefs;
+      state.access = accessData && Array.isArray(accessData.accounts) ? accessData : null;
       state.orgBudget = budget;
       state.orgBudgetUsage = budgetUsage;
       state.planner = planner;
@@ -2427,6 +2429,7 @@ try {
               <button class="btn primary sm" type="submit">Shrani nastavitve agenta</button>
             </form>
             <button class="btn sm" data-agent-backups="${esc(ag.id)}" type="button">${svgIcon("link", 14)} ${esc(tr("backupTitle"))}</button>
+            ${agentAccessHtml(ag.id)}
           ` : ""}
           ${((state.vaultsState.vaults || []).length || (state.catalogItems || []).length) ? `
             <form id="agent-resources-form" data-agent-id="${esc(ag.id)}" style="display:flex;flex-direction:column;gap:8px;padding-top:8px;border-top:1px solid var(--border-soft)">
@@ -2676,7 +2679,7 @@ try {
             <div class="card rise" style="padding:15px 18px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
               <div style="min-width:0;flex:1">
                 <div style="font-weight:600">${esc(t.title)}</div>
-                <div class="muted small">${esc(t.agent)} · <span class="mono">${esc(t.model)}</span> · ${esc(t.updated)}${t.error ? ` · <span style="color:var(--bad-ink)">${esc(t.error)}</span>` : ""}</div>
+                <div class="muted small">${esc(t.agent)} · <span class="mono">${esc(t.model)}</span> · ${esc(t.updated)}${t.error ? ` · <span style="color:var(--bad-ink)">${esc(errorText(t.error))}</span>` : ""}</div>
               </div>
               <div style="display:flex;align-items:center;gap:8px">
                 <span class="chip ${ts.tone}">${esc(ts.label)}</span>
@@ -3019,6 +3022,8 @@ try {
           </div>
           <div class="model-grid">${renderLimitCards()}</div>
         </section>
+
+        ${accessOverviewHtml()}
 
         <details class="card" style="padding:14px 18px">
           <summary>Lastni tedenski proračun v žetonih (neobvezno)</summary>
@@ -3689,12 +3694,19 @@ try {
           <div class="two-col">
             <section class="card section-card">
               <h2>Uporabniki in pravice</h2>
-              ${state.users.length ? state.users.map((u) => `
+              ${state.users.length ? state.users.map((u) => {
+                const elevated = u.role === "owner" || u.role === "admin";
+                const rights = state.access && state.access.users.find((r) => r.username === (u.username || u.name));
+                return `
                 <div class="kv">
-                  <b>${esc(u.username)}</b>
-                  <span class="chip ${u.role === "owner" || u.role === "admin" ? "t-info" : "t-mute"}">${esc(u.role)}</span>
+                  <b style="overflow-wrap:anywhere">${esc(u.username || u.name)}</b>
+                  <span style="display:flex;gap:6px;align-items:center">
+                    <span class="chip ${elevated ? "t-info" : "t-mute"}">${esc(u.role)}</span>
+                    ${rights && !elevated ? `<button class="btn sm" data-user-access="${esc(rights.user_id)}" type="button">${esc(tr("userRights"))}</button>` : ""}
+                  </span>
                 </div>
-              `).join("") : `<p class="muted small">Seznam uporabnikov ni na voljo.</p>`}
+              `; }).join("") : `<p class="muted small">Seznam uporabnikov ni na voljo.</p>`}
+              <p class="muted small" style="margin:0">${esc(tr("userUnrestricted"))}</p>
               <form id="add-user-form" style="display:flex;flex-direction:column;gap:8px;padding-top:8px;border-top:1px solid var(--border-soft)">
                 <span class="eyebrow">Dodaj novega uporabnika</span>
                 <input id="nu-name" class="input" required placeholder="Uporabniško ime (npr. ana)">
@@ -3820,6 +3832,121 @@ try {
       if (to >= 0 && to < editor.queue.length) [editor.queue[from], editor.queue[to]] = [editor.queue[to], editor.queue[from]];
     }
     openModal(backupModalHtml());
+  }
+
+  // ACCESS AND LIMITS: per agent and account, and per person.
+  const BLOCK_TEXT = { not_allowed: "accessNotAllowed", token_limit: "accessTokenLimit", account_percent: "accessAccountPercent", percent_unknown: "accessPercentUnknown" };
+  const errorText = (code) => (code === "access_not_allowed" ? tr("errorAccess") : code);
+  const accountRules = (agentId) => ((state.access && state.access.accounts) || []).filter((r) => r.agent_id === agentId);
+  const reportsPercent = (profile) => Boolean(profile) && ["claude_cli", "codex_cli"].includes(profile.kind);
+  const positive = (value) => (String(value || "").trim() === "" ? null : Math.floor(Number(value)));
+
+  function limitMeter(used, limit, text) {
+    const share = limit ? Math.min(100, Math.round((used / limit) * 100)) : 0;
+    return `<div style="display:flex;flex-direction:column;gap:3px">
+      <span class="small muted">${esc(text)}</span>
+      ${limit ? `<span class="meter" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${share}"><span class="${share >= 100 ? "full" : ""}" style="width:${share}%"></span></span>` : ""}
+    </div>`;
+  }
+
+  function accountRuleHtml(rule, title) {
+    const tokens = rule.weekly_tokens ? `${fmtNum(rule.used_tokens)} / ${fmtNum(rule.weekly_tokens)} ${tr("accessTokens")}` : `${fmtNum(rule.used_tokens)} ${tr("accessTokens")} · ${tr("accessNoLimit")}`;
+    const percent = rule.max_account_percent
+      ? limitMeter(rule.account_percent || 0, rule.max_account_percent, `${tr("accessAccount")}: ${rule.account_percent == null ? "—" : `${rule.account_percent} %`} / ${rule.max_account_percent} %`)
+      : "";
+    return `<div class="limit-row">
+      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center"><b style="overflow-wrap:anywhere">${esc(title)}</b><span class="chip ${rule.blocked ? "t-bad" : "t-ok"}">${esc(tr(rule.blocked ? BLOCK_TEXT[rule.blocked] || "accessNotAllowed" : "accessOpen"))}</span></div>
+      ${rule.allowed ? limitMeter(rule.used_tokens, rule.weekly_tokens, tokens) + percent : ""}
+    </div>`;
+  }
+
+  function agentAccessHtml(agentId) {
+    if (!state.access) return "";
+    const rules = accountRules(agentId);
+    return `<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:8px">
+      <span class="eyebrow">${esc(tr("accessTitle"))}</span>
+      ${rules.length ? rules.map((r) => accountRuleHtml(r, profileName(r.profile_id))).join("") : `<p class="muted small" style="margin:0">${esc(tr("accessNone"))}</p>`}
+      <button class="btn sm" data-agent-access="${esc(agentId)}" type="button">${svgIcon("shield", 14)} ${esc(tr("accessEdit"))}</button>
+    </div>`;
+  }
+
+  function accessOverviewHtml() {
+    if (!state.access) return "";
+    const limited = state.access.users.filter((u) => u.weekly_tokens || !u.all_agents);
+    return `<section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px">
+      <div><h2>${esc(tr("accessOverview"))}</h2><p class="muted small">${esc(tr("accessOverviewHelp"))}</p></div>
+      ${state.access.accounts.length || limited.length ? `<div class="model-grid">
+        ${state.access.accounts.map((r) => accountRuleHtml(r, `${agentName(r.agent_id)} · ${profileName(r.profile_id)}`)).join("")}
+        ${limited.map((u) => `<div class="limit-row"><b>${esc(u.username)}</b><span class="small muted">${esc(u.all_agents ? tr("userAll") : `${tr("userCount")}: ${u.agent_ids.length}`)}</span>${limitMeter(u.used_tokens, u.weekly_tokens, u.weekly_tokens ? `${fmtNum(u.used_tokens)} / ${fmtNum(u.weekly_tokens)} ${tr("accessTokens")}` : `${fmtNum(u.used_tokens)} ${tr("accessTokens")}`)}</div>`).join("")}
+      </div>` : `<p class="muted small">${esc(tr("accessEmpty"))}</p>`}
+    </section>`;
+  }
+
+  const modalFoot = () => `<div class="modal-foot" style="padding:10px 0 0;border-top:0"><button class="btn ghost" data-close-modal type="button">${esc(tr("close"))}</button><button class="btn primary" type="submit">${esc(tr("save"))}</button></div>`;
+  const numberField = (name, label, value, max, off = false) => `<label class="small" style="display:flex;flex-direction:column;gap:4px;flex:1;min-width:130px">${esc(label)}<input class="input num" name="${name}" type="number" inputmode="numeric" min="1" ${max ? `max="${max}"` : ""} step="1" value="${esc(value ?? "")}" placeholder="${esc(tr("accessNoLimit"))}" ${off ? "disabled" : ""}></label>`;
+
+  function agentAccessModalHtml(agentId) {
+    const rules = new Map(accountRules(agentId).map((r) => [r.profile_id, r]));
+    return `
+      <div class="modal-head"><h2>${esc(tr("accessTitle"))} · ${esc(agentName(agentId))}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+      <form id="agent-access-form" data-agent-id="${esc(agentId)}" class="modal-body">
+        <p class="muted small" style="margin:0">${esc(tr("accessHelp"))}</p>
+        ${state.profiles.map((p) => {
+          const rule = rules.get(p.id);
+          return `<fieldset class="limit-row" data-access-profile="${esc(p.id)}">
+            <legend style="font-weight:700">${esc(p.name)}</legend>
+            <label class="w-toggle"><input type="checkbox" name="allowed" ${!rule || rule.allowed ? "checked" : ""}> ${esc(tr("accessAllowed"))}</label>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">${numberField("tokens", tr("accessWeekly"), rule && rule.weekly_tokens)}${numberField("percent", tr("accessPercent"), rule && rule.max_account_percent, 100, !reportsPercent(p))}</div>
+            <span class="muted small">${esc(tr(reportsPercent(p) ? "accessPercentNote" : "accessNoPercent"))}</span>
+          </fieldset>`;
+        }).join("")}
+        ${modalFoot()}
+      </form>`;
+  }
+
+  function userAccessModalHtml(userId) {
+    const user = state.access && state.access.users.find((u) => u.user_id === userId);
+    if (!user) return "";
+    return `
+      <div class="modal-head"><h2>${esc(tr("userRights"))} · ${esc(user.username)}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+      <form id="user-access-form" data-user-id="${esc(userId)}" class="modal-body">
+        <label class="w-toggle"><input type="checkbox" name="all" ${user.all_agents ? "checked" : ""}> ${esc(tr("userAllAgents"))}</label>
+        <fieldset class="limit-row"><legend style="font-weight:700">${esc(tr("userSomeAgents"))}</legend>
+          ${state.agents.map((a) => `<label class="w-toggle"><input type="checkbox" name="agent" value="${esc(a.id)}" ${user.agent_ids.includes(a.id) ? "checked" : ""}> ${esc(a.name)}</label>`).join("")}
+        </fieldset>
+        <div style="display:flex">${numberField("tokens", tr("userWeekly"), user.weekly_tokens)}</div>
+        ${modalFoot()}
+      </form>`;
+  }
+
+  function accessRulesFrom(rows) {
+    return rows.map((row) => ({
+      profile_id: row.profile, allowed: row.allowed,
+      weekly_tokens: row.allowed ? positive(row.tokens) : null,
+      max_account_percent: row.allowed ? positive(row.percent) : null
+    }));
+  }
+
+  async function submitAccessForm(form) {
+    const field = (scope, name) => scope.querySelector(`[name="${name}"]`);
+    let path, body, done;
+    if (form.id === "agent-access-form") {
+      path = `/v1/orgs/${state.orgId}/agents/${form.getAttribute("data-agent-id")}/access-rules`;
+      body = { rules: accessRulesFrom([...form.querySelectorAll("[data-access-profile]")].map((row) => ({
+        profile: row.getAttribute("data-access-profile"), allowed: field(row, "allowed").checked,
+        tokens: field(row, "tokens").value, percent: field(row, "percent").value
+      }))) };
+      done = tr("accessSaved");
+    } else {
+      path = `/v1/orgs/${state.orgId}/users/${form.getAttribute("data-user-id")}/access-rule`;
+      const all = field(form, "all").checked;
+      body = { all_agents: all, agent_ids: all ? [] : [...form.querySelectorAll('[name="agent"]:checked')].map((el) => el.value), weekly_tokens: positive(field(form, "tokens").value) };
+      done = tr("userSaved");
+    }
+    try {
+      await apiFetch(path, { method: "PUT", body });
+      closeModal(); showToast(done, "ok"); await refreshFromApi();
+    } catch (err) { showToast(err.message, "bad"); }
   }
 
   function openMoreSheet() {
@@ -4506,6 +4633,10 @@ try {
       render();
       return;
     }
+    const agentAccessBtn = e.target.closest("[data-agent-access]");
+    if (agentAccessBtn && state.token) { openModal(agentAccessModalHtml(agentAccessBtn.getAttribute("data-agent-access"))); return; }
+    const userAccessBtn = e.target.closest("[data-user-access]");
+    if (userAccessBtn && state.token) { openModal(userAccessModalHtml(userAccessBtn.getAttribute("data-user-access"))); return; }
     const backupBtn = e.target.closest("[data-agent-backups], [data-backup-add], [data-backup-remove], [data-backup-move], [data-backup-save]");
     if (backupBtn && state.token && state.orgId) { await handleBackupClick(backupBtn); return; }
     if (e.target.closest("[data-backup-paid]")) { if (state.fallbackEditor) state.fallbackEditor.paid = Boolean(e.target.checked); return; }
@@ -5376,6 +5507,12 @@ try {
         showToast(`Namizje "${label}" se zaganja v ozadju — gumb Upravljaj se pojavi samodejno!`, "ok");
         refreshFromApi();
       } catch (err) { restore(); showToast(err.message, "bad"); }
+      return;
+    }
+
+    if ((e.target.id === "agent-access-form" || e.target.id === "user-access-form") && state.token && state.orgId) {
+      e.preventDefault();
+      await submitAccessForm(e.target);
       return;
     }
 

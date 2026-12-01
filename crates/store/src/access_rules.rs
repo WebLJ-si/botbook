@@ -316,15 +316,20 @@ impl OrgStore {
             if rule.allowed && rule.weekly_tokens.is_none() && rule.max_account_percent.is_none() {
                 continue;
             }
-            let known: bool = tx
+            let kind: String = tx
                 .query_row(
-                    "SELECT EXISTS(SELECT 1 FROM profiles WHERE id=?1)",
+                    "SELECT kind FROM profiles WHERE id=?1",
                     [rule.profile_id.to_string()],
                     |r| r.get(0),
                 )
-                .map_err(storage)?;
-            if !known {
-                return Err(Error::NotFound);
+                .optional()
+                .map_err(storage)?
+                .ok_or(Error::NotFound)?;
+            // Only these providers report a percent; elsewhere the limit could never be met.
+            if rule.max_account_percent.is_some()
+                && !matches!(kind.as_str(), "claude_cli" | "codex_cli")
+            {
+                return Err(Error::InvalidInput);
             }
             tx.execute(
                 "INSERT INTO agent_account_rules(agent_id,profile_id,allowed,weekly_tokens,max_account_percent) VALUES(?1,?2,?3,?4,?5)",
@@ -487,6 +492,16 @@ mod tests {
             .id)
     }
 
+    fn blocked(org: &OrgStore, actor: &Principal, agent: Uuid) -> Option<AccountBlock> {
+        let overview = org.access_overview(actor).unwrap();
+        overview
+            .accounts
+            .iter()
+            .find(|a| a.agent_id == agent)
+            .unwrap()
+            .blocked
+    }
+
     fn spend(org: &OrgStore, task: Uuid, input: i64, output: i64) {
         org.conn
             .execute(
@@ -565,6 +580,21 @@ mod tests {
         let first = org.agents(&owner).unwrap()[0].clone();
         let (agent, primary) = (first.id, first.profile_id);
 
+        let codex = org
+            .create_profile(&owner, "codex", DriverKind::CodexCli, false)
+            .unwrap()
+            .id;
+        assert!(matches!(
+            org.set_agent_account_rules(
+                &owner,
+                agent,
+                &[AccountRule {
+                    max_account_percent: Some(70),
+                    ..rule(primary)
+                }]
+            ),
+            Err(Error::InvalidInput)
+        ));
         let denied = AccountRule {
             allowed: false,
             ..rule(primary)
@@ -577,24 +607,25 @@ mod tests {
         assert_eq!(failed.state, "failed");
         assert_eq!(failed.error.as_deref(), Some("access_not_allowed"));
 
+        let agent = org.create_agent(&owner, "coder", codex).unwrap().id;
         let percent = AccountRule {
             max_account_percent: Some(70),
-            ..rule(primary)
+            ..rule(codex)
         };
         org.set_agent_account_rules(&owner, agent, &[percent])
             .unwrap();
         ask(&mut org, &owner, agent, "percent").unwrap();
         assert!(org.claim().unwrap().is_none(), "no reading, no proof");
         assert_eq!(
-            org.access_overview(&owner).unwrap().accounts[0].blocked,
+            blocked(&org, &owner, agent),
             Some(AccountBlock::PercentUnknown)
         );
-        org.record_account_percent(primary, 70).unwrap();
+        org.record_account_percent(codex, 70).unwrap();
         assert_eq!(
-            org.access_overview(&owner).unwrap().accounts[0].blocked,
+            blocked(&org, &owner, agent),
             Some(AccountBlock::AccountPercent)
         );
-        org.record_account_percent(primary, 69).unwrap();
+        org.record_account_percent(codex, 69).unwrap();
         org.set_agent_account_rules(&owner, agent, &[percent])
             .unwrap();
         org.claim().unwrap().unwrap();
@@ -603,7 +634,7 @@ mod tests {
         for bad in [0, 101] {
             let broken = AccountRule {
                 max_account_percent: Some(bad),
-                ..rule(primary)
+                ..rule(codex)
             };
             assert!(matches!(
                 org.set_agent_account_rules(&owner, agent, &[broken]),

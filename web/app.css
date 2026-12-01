@@ -665,6 +665,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 input[type="file"].input { padding: 6px; cursor: pointer; }
 input[type="file"].input::file-selector-button { min-height: 30px; margin-right: 10px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); font: inherit; font-weight: 600; cursor: pointer; }
 input[type="file"].input::file-selector-button:hover { border-color: var(--primary); color: var(--primary-ink); }
+.limit-row { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 10px 12px; border: 1px solid var(--border-soft); border-radius: 12px; min-width: 0; }
+.meter { display: block; height: 6px; border-radius: 999px; background: var(--border-soft); overflow: hidden; }
+.meter > span { display: block; height: 100%; background: var(--primary); }
+.meter > span.full { background: var(--bad-ink); }
 .scroll-list { max-height: 320px; overflow-y: auto; overscroll-behavior: contain; padding-right: 6px; }
 
 /* INTERACTIVE PAN/ZOOM WORLD CANVAS */
