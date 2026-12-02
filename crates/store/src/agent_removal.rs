@@ -79,6 +79,85 @@ impl OrgStore {
         audit(&tx, &actor.user_id.to_string(), "agent.removed", &id)?;
         tx.commit().map_err(storage)
     }
+
+    /// The bin: removed agents, newest first, under the name they had.
+    pub fn removed_agents(&self, actor: &Principal) -> Result<Vec<RemovedAgent>> {
+        actor.admin()?;
+        let mut statement = self
+            .conn
+            .prepare("SELECT a.id,a.name,r.removed_at FROM removed_agents r JOIN agents a ON a.id=r.agent_id ORDER BY r.removed_at DESC,a.id LIMIT 200")
+            .map_err(storage)?;
+        let rows = statement
+            .query_map([], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get(2)?))
+            })
+            .map_err(storage)?
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(storage)?;
+        rows.into_iter()
+            .map(|(id, name, removed_at)| {
+                Ok(RemovedAgent {
+                    id: super::uuid(id.clone())?,
+                    name: original_name(&name, &id).to_owned(),
+                    removed_at,
+                })
+            })
+            .collect()
+    }
+
+    /// Brings a removed agent back with its history. Department membership, user access and account
+    /// rules were dropped on removal and are set again by hand. The old name returns if it is free.
+    pub fn restore_agent(&mut self, actor: &Principal, agent: Uuid) -> Result<()> {
+        actor.write()?;
+        actor.admin()?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        validate_actor(&tx, actor)?;
+        let id = agent.to_string();
+        let name: String = tx
+            .query_row(
+                "SELECT a.name FROM agents a JOIN removed_agents r ON r.agent_id=a.id WHERE a.id=?1",
+                [&id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(storage)?
+            .ok_or(Error::NotFound)?;
+        let original = original_name(&name, &id).to_owned();
+        let taken: bool = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM agents WHERE name=?1 AND id!=?2)",
+                params![original, id],
+                |r| r.get(0),
+            )
+            .map_err(storage)?;
+        if !taken {
+            tx.execute(
+                "UPDATE agents SET name=?2 WHERE id=?1",
+                params![id, original],
+            )
+            .map_err(storage)?;
+        }
+        tx.execute("DELETE FROM removed_agents WHERE agent_id=?1", [&id])
+            .map_err(storage)?;
+        audit(&tx, &actor.user_id.to_string(), "agent.restored", &id)?;
+        tx.commit().map_err(storage)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct RemovedAgent {
+    pub id: Uuid,
+    pub name: String,
+    pub removed_at: i64,
+}
+
+/// Removal appends ` ~` and the first eight characters of the id to free the name.
+fn original_name<'a>(name: &'a str, id: &str) -> &'a str {
+    let suffix = format!(" ~{}", id.get(..8).unwrap_or(id));
+    name.strip_suffix(suffix.as_str()).unwrap_or(name)
 }
 
 #[cfg(test)]
@@ -123,5 +202,52 @@ mod tests {
         ));
         org.create_agent(&owner, "helper", lead.profile_id).unwrap();
         assert!(org.verify_audit().unwrap() > 0);
+    }
+
+    #[test]
+    fn a_removed_agent_waits_in_the_bin_and_comes_back() {
+        let (_dir, store, org_id, token) = crate::tests::fixture();
+        let mut org = store.open(org_id).unwrap();
+        let owner = org.authenticate(&token).unwrap();
+        let lead = org.agents(&owner).unwrap()[0].clone();
+        let first = org
+            .create_agent(&owner, "writer", lead.profile_id)
+            .unwrap()
+            .id;
+        org.remove_agent(&owner, first, "writer").unwrap();
+        let bin = org.removed_agents(&owner).unwrap();
+        assert_eq!((bin.len(), bin[0].name.as_str()), (1, "writer"));
+        // The name was taken again meanwhile, so the agent returns under its marked name.
+        let second = org
+            .create_agent(&owner, "writer", lead.profile_id)
+            .unwrap()
+            .id;
+        org.restore_agent(&owner, first).unwrap();
+        let names: Vec<_> = org
+            .agents(&owner)
+            .unwrap()
+            .into_iter()
+            .map(|a| (a.id, a.name))
+            .collect();
+        assert!(names.contains(&(second, "writer".to_owned())));
+        assert!(
+            names
+                .iter()
+                .any(|(id, name)| *id == first && name.starts_with("writer ~"))
+        );
+        assert!(org.removed_agents(&owner).unwrap().is_empty());
+        assert!(matches!(
+            org.restore_agent(&owner, first),
+            Err(Error::NotFound)
+        ));
+        org.remove_agent(&owner, second, "writer").unwrap();
+        let third = org.removed_agents(&owner).unwrap()[0].id;
+        org.restore_agent(&owner, third).unwrap();
+        assert!(
+            org.agents(&owner)
+                .unwrap()
+                .iter()
+                .any(|a| a.id == second && a.name == "writer")
+        );
     }
 }
