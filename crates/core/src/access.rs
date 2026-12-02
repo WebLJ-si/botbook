@@ -46,6 +46,19 @@ pub struct UserRule {
     /// Only read while `all_agents` is false.
     pub agent_ids: Vec<Uuid>,
     pub weekly_tokens: Option<u64>,
+    /// Absent means every AI account.
+    #[serde(default = "every_account")]
+    pub all_profiles: bool,
+    /// Only read while `all_profiles` is false.
+    #[serde(default)]
+    pub profile_ids: Vec<Uuid>,
+    /// The person waits once the provider reports this percent of an account used.
+    #[serde(default)]
+    pub max_account_percent: Option<u8>,
+}
+
+fn every_account() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
@@ -56,6 +69,9 @@ pub struct UserRuleStatus {
     pub all_agents: bool,
     pub agent_ids: Vec<Uuid>,
     pub weekly_tokens: Option<u64>,
+    pub all_profiles: bool,
+    pub profile_ids: Vec<Uuid>,
+    pub max_account_percent: Option<u8>,
     pub used_tokens: u64,
 }
 

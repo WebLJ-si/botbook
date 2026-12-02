@@ -194,7 +194,7 @@ function fixture() {
   }
   shelf.context.test.newProject();
   assert.equal(shelf.state.coding.name, '');
-  assert.match(shelf.context.test.viewCoding(), /Moji projekti[\s\S]*Drugi[\s\S]*Prvi[\s\S]*2× Sonnet 5\.5/);
+  assert.match(shelf.context.test.viewCoding(), /Projekti[\s\S]*Drugi[\s\S]*Prvi[\s\S]*2× Sonnet 5\.5/);
   assert.ok(shelf.context.test.openProject('prvi'));
   assert.equal(shelf.state.coding.prompt, 'naloga Prvi');
   const again = shelf.context.test.codingScript({ ...shelf.state.coding, prompt: '' }, 'continue');

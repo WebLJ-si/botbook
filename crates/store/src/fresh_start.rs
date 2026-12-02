@@ -67,6 +67,7 @@ const CLEARED: &[&str] = &[
     "telegram_deliveries",
     "telegram_inbox",
     "user_agent_access",
+    "user_profile_access",
 ];
 
 /// Left as they are. Every table belongs to one of the two lists, which a test checks.

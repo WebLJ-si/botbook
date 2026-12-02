@@ -63,7 +63,7 @@ pub use skills::AgentSkillInput;
 pub use tools::TaskToolCheckpoint;
 pub use webhooks::{InboundWebhook, InboundWebhookSetup, WebhookAccepted};
 
-const SCHEMA_VERSION: i64 = 62;
+const SCHEMA_VERSION: i64 = 63;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -83,7 +83,7 @@ fn uuid(value: String) -> Result<Uuid> {
 fn validate_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
     if !(36..=38).contains(&version)
         && !(40..=43).contains(&version)
-        && !(47..=62).contains(&version)
+        && !(47..=63).contains(&version)
     {
         return Ok(());
     }
@@ -764,7 +764,7 @@ fn validate_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
                 && node_cert_tables
                 && !remote_artifact_tables
         }
-        54..=62 => {
+        54..=63 => {
             result
                 && chat
                 && delegation
@@ -814,6 +814,7 @@ fn validate_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
                         "trusted_devices",
                         &["hash", "user_id", "created_at", "last_used_at"],
                     )?)
+                && (version < 63 || table(conn, "user_profile_access", &["user_id", "profile_id"])?)
         }
         _ => true,
     };
@@ -1357,6 +1358,10 @@ impl OrgStore {
             }
             if current < 62 {
                 tx.execute_batch(include_str!("../migrations/062-trusted-devices.sql"))
+                    .map_err(storage)?;
+            }
+            if current < 63 {
+                tx.execute_batch(include_str!("../migrations/063-user-profile-access.sql"))
                     .map_err(storage)?;
             }
             tx.commit().map_err(storage)?;

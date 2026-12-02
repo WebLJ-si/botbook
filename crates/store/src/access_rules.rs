@@ -149,6 +149,72 @@ pub(super) fn require_agent(tx: &Transaction<'_>, user: Uuid, agent: Uuid) -> Re
     Ok(())
 }
 
+/// Why a restricted person may not use this account now: a profile they were not given, or an
+/// account the provider reports as used up to their share.
+fn user_account_block(
+    tx: &Transaction<'_>,
+    user: &str,
+    profile: Uuid,
+    now: i64,
+) -> Result<Option<AccountBlock>> {
+    let row: Option<(bool, Option<u8>)> = tx
+        .query_row(
+            "SELECT r.all_profiles,r.max_account_percent FROM user_access_rules r JOIN users u ON u.id=r.user_id WHERE r.user_id=?1 AND u.role NOT IN ('owner','admin')",
+            [user],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .map_err(storage)?;
+    let Some((all_profiles, percent)) = row else {
+        return Ok(None);
+    };
+    let profile = profile.to_string();
+    if !all_profiles {
+        let granted: bool = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM user_profile_access WHERE user_id=?1 AND profile_id=?2)",
+                params![user, profile],
+                |r| r.get(0),
+            )
+            .map_err(storage)?;
+        if !granted {
+            return Ok(Some(AccountBlock::NotAllowed));
+        }
+    }
+    let Some(limit) = percent else {
+        return Ok(None);
+    };
+    let observed: Option<(u8, i64)> = tx
+        .query_row(
+            "SELECT used_percent,observed_at FROM account_usage_observations WHERE profile_id=?1",
+            [&profile],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .map_err(storage)?;
+    Ok(
+        match observed.filter(|(_, at)| now.saturating_sub(*at) <= PERCENT_FRESH_SECONDS) {
+            None => Some(AccountBlock::PercentUnknown),
+            Some((used, _)) if used >= limit => Some(AccountBlock::AccountPercent),
+            Some(_) => None,
+        },
+    )
+}
+
+/// The person's own restriction first, then the agent's rule for this account.
+fn link_block(
+    tx: &Transaction<'_>,
+    user: &str,
+    agent: Uuid,
+    profile: Uuid,
+    now: i64,
+) -> Result<Option<AccountBlock>> {
+    match user_account_block(tx, user, profile, now)? {
+        Some(block) => Ok(Some(block)),
+        None => account_block(tx, agent, profile, now),
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Gate {
     /// Run on the current link.
@@ -189,7 +255,7 @@ pub(super) fn gate(
         return Ok(Gate::Wait);
     }
     if route.links.is_empty() {
-        return Ok(match account_block(tx, agent, primary, clock)? {
+        return Ok(match link_block(tx, &user, agent, primary, clock)? {
             None => Gate::Run,
             Some(AccountBlock::NotAllowed) => Gate::Forbidden,
             Some(_) => Gate::Wait,
@@ -200,7 +266,7 @@ pub(super) fn gate(
         if link.mode == LinkMode::Never {
             continue;
         }
-        match account_block(tx, agent, link.profile_id, clock)? {
+        match link_block(tx, &user, agent, link.profile_id, clock)? {
             None if index == current => return Ok(Gate::Run),
             None => return Ok(Gate::Switch(index, link.mode == LinkMode::Ask)),
             Some(AccountBlock::NotAllowed) => {}
@@ -241,7 +307,7 @@ impl OrgStore {
         }
         let mut users = Vec::new();
         let mut statement = tx
-            .prepare("SELECT u.id,u.name,u.role,COALESCE(r.all_agents,1),r.weekly_tokens FROM users u LEFT JOIN user_access_rules r ON r.user_id=u.id ORDER BY u.name LIMIT 200")
+            .prepare("SELECT u.id,u.name,u.role,COALESCE(r.all_agents,1),r.weekly_tokens,COALESCE(r.all_profiles,1),r.max_account_percent FROM users u LEFT JOIN user_access_rules r ON r.user_id=u.id ORDER BY u.name LIMIT 200")
             .map_err(storage)?;
         let rows = statement
             .query_map([], |r| {
@@ -251,12 +317,24 @@ impl OrgStore {
                     r.get::<_, String>(2)?,
                     r.get::<_, bool>(3)?,
                     r.get::<_, Option<i64>>(4)?,
+                    r.get::<_, bool>(5)?,
+                    r.get::<_, Option<u8>>(6)?,
                 ))
             })
             .map_err(storage)?
             .collect::<std::result::Result<Vec<_>, _>>()
             .map_err(storage)?;
-        for (id, username, role, all_agents, tokens) in rows {
+        for (id, username, role, all_agents, tokens, all_profiles, max_percent) in rows {
+            let mut granted_profiles = tx
+                .prepare(
+                    "SELECT profile_id FROM user_profile_access WHERE user_id=?1 ORDER BY profile_id",
+                )
+                .map_err(storage)?;
+            let profile_ids = granted_profiles
+                .query_map([&id], |r| r.get::<_, String>(0))
+                .map_err(storage)?
+                .map(|value| uuid(value.map_err(storage)?))
+                .collect::<Result<Vec<_>>>()?;
             let mut granted = tx
                 .prepare(
                     "SELECT agent_id FROM user_agent_access WHERE user_id=?1 ORDER BY agent_id",
@@ -275,6 +353,9 @@ impl OrgStore {
                 all_agents,
                 agent_ids,
                 weekly_tokens: tokens.map(u64::try_from).transpose().map_err(storage)?,
+                all_profiles,
+                profile_ids,
+                max_account_percent: max_percent,
             });
         }
         Ok(AccessOverview { accounts, users })
@@ -362,7 +443,13 @@ impl OrgStore {
     pub fn set_user_rule(&mut self, actor: &Principal, user: Uuid, rule: &UserRule) -> Result<()> {
         actor.write()?;
         actor.admin()?;
-        if rule.agent_ids.len() > MAX_RULES || !valid_limit(rule.weekly_tokens) {
+        if rule.agent_ids.len() > MAX_RULES
+            || rule.profile_ids.len() > MAX_RULES
+            || !valid_limit(rule.weekly_tokens)
+            || rule
+                .max_account_percent
+                .is_some_and(|p| !(1..=100).contains(&p))
+        {
             return Err(Error::InvalidInput);
         }
         let tx = self
@@ -382,23 +469,52 @@ impl OrgStore {
         if matches!(role.as_str(), "owner" | "admin") {
             return Err(Error::InvalidInput);
         }
-        for table in ["user_agent_access", "user_access_rules"] {
+        for table in [
+            "user_agent_access",
+            "user_profile_access",
+            "user_access_rules",
+        ] {
             tx.execute(
                 &format!("DELETE FROM {table} WHERE user_id=?1"),
                 [user.to_string()],
             )
             .map_err(storage)?;
         }
-        if !rule.all_agents || rule.weekly_tokens.is_some() {
+        if !rule.all_agents
+            || rule.weekly_tokens.is_some()
+            || !rule.all_profiles
+            || rule.max_account_percent.is_some()
+        {
             tx.execute(
-                "INSERT INTO user_access_rules(user_id,all_agents,weekly_tokens) VALUES(?1,?2,?3)",
+                "INSERT INTO user_access_rules(user_id,all_agents,weekly_tokens,all_profiles,max_account_percent) VALUES(?1,?2,?3,?4,?5)",
                 params![
                     user.to_string(),
                     rule.all_agents,
-                    rule.weekly_tokens.map(|v| v as i64)
+                    rule.weekly_tokens.map(|v| v as i64),
+                    rule.all_profiles,
+                    rule.max_account_percent
                 ],
             )
             .map_err(storage)?;
+            if !rule.all_profiles {
+                for profile in &rule.profile_ids {
+                    let known: bool = tx
+                        .query_row(
+                            "SELECT EXISTS(SELECT 1 FROM profiles WHERE id=?1)",
+                            [profile.to_string()],
+                            |r| r.get(0),
+                        )
+                        .map_err(storage)?;
+                    if !known {
+                        return Err(Error::NotFound);
+                    }
+                    tx.execute(
+                        "INSERT OR IGNORE INTO user_profile_access(user_id,profile_id) VALUES(?1,?2)",
+                        params![user.to_string(), profile.to_string()],
+                    )
+                    .map_err(storage)?;
+                }
+            }
             if !rule.all_agents {
                 for agent in &rule.agent_ids {
                     profiles::resolve_agent(&tx, Some(*agent))?;
@@ -665,6 +781,9 @@ mod tests {
             all_agents: false,
             agent_ids: vec![other],
             weekly_tokens: Some(50),
+            all_profiles: true,
+            profile_ids: vec![],
+            max_account_percent: None,
         };
         assert!(matches!(
             org.set_user_rule(&ana, ana.user_id, &only_other),
@@ -703,6 +822,68 @@ mod tests {
             .find(|u| u.user_id == ana.user_id)
             .unwrap();
         assert_eq!((status.used_tokens, status.all_agents), (50, false));
+    }
+
+    #[test]
+    fn a_person_uses_only_granted_accounts_and_waits_at_their_share() {
+        let (_dir, store, org_id, token) = crate::tests::fixture();
+        let mut org = store.open(org_id).unwrap();
+        let owner = org.authenticate(&token).unwrap();
+        let first = org.agents(&owner).unwrap()[0].clone();
+        let (agent, profile) = (first.id, first.profile_id);
+        let secret = org
+            .create_user(
+                &owner,
+                "ana",
+                &Secret::new("member password 123".into()),
+                Role::Member,
+                Scope::Write,
+            )
+            .unwrap();
+        let ana = org.authenticate(&secret).unwrap();
+        let mut rule = UserRule {
+            all_agents: true,
+            agent_ids: vec![],
+            weekly_tokens: None,
+            all_profiles: false,
+            profile_ids: vec![],
+            max_account_percent: None,
+        };
+        org.set_user_rule(&owner, ana.user_id, &rule).unwrap();
+        let refused = ask(&mut org, &ana, agent, "no account").unwrap();
+        assert!(org.claim().unwrap().is_none());
+        assert_eq!(org.task(&owner, refused).unwrap().state, "failed");
+        // The owner is never limited to accounts.
+        let mine = ask(&mut org, &owner, agent, "owner").unwrap();
+        org.claim().unwrap().unwrap();
+        org.complete(mine, "done").unwrap();
+
+        rule.profile_ids = vec![profile];
+        rule.max_account_percent = Some(50);
+        org.set_user_rule(&owner, ana.user_id, &rule).unwrap();
+        let waiting = ask(&mut org, &ana, agent, "no reading").unwrap();
+        assert!(org.claim().unwrap().is_none());
+        assert_eq!(org.task(&owner, waiting).unwrap().state, "queued");
+        org.record_account_percent(profile, 80).unwrap();
+        assert!(org.claim().unwrap().is_none());
+        org.record_account_percent(profile, 20).unwrap();
+        org.set_user_rule(&owner, ana.user_id, &rule).unwrap();
+        assert!(org.claim().unwrap().is_some());
+        let status = org
+            .access_overview(&owner)
+            .unwrap()
+            .users
+            .into_iter()
+            .find(|u| u.user_id == ana.user_id)
+            .unwrap();
+        assert_eq!(
+            (
+                status.all_profiles,
+                status.profile_ids,
+                status.max_account_percent
+            ),
+            (false, vec![profile], Some(50))
+        );
     }
 }
 
