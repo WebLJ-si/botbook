@@ -93,7 +93,16 @@ pub mod mcp_stdio;
 /// Install in executable entry points only. Never format a panic's untrusted payload.
 pub fn install_panic_diagnostics(store: &Store) {
     let diagnostics = store.diagnostics();
-    std::panic::set_hook(Box::new(move |_| {
+    std::panic::set_hook(Box::new(move |info| {
+        // Place only, never the message: a panic message can carry user data.
+        botbook_core::log::emit(
+            botbook_core::log::Level::Error,
+            "panic",
+            serde_json::json!({
+                "location": info.location().map(|l| format!("{}:{}", l.file(), l.line())),
+                "thread": std::thread::current().name().unwrap_or("unnamed"),
+            }),
+        );
         diagnostics.record(
             botbook_core::diagnostics::DiagnosticKind::Panic,
             botbook_core::diagnostics::Severity::Error,

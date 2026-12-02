@@ -51,7 +51,7 @@ impl Event {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
     Ok,
     Error,
@@ -99,6 +99,9 @@ pub fn emit(component: Component, event: Event, outcome: Outcome, duration: Opti
         .as_millis();
     let line = encode(component, event, outcome, duration, timestamp_unix_ms);
     let _ = writeln!(std::io::stderr().lock(), "{line}");
+    if outcome != Outcome::Ok {
+        botbook_core::log::keep(&line);
+    }
 }
 
 #[cfg(test)]

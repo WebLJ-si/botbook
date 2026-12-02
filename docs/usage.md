@@ -118,3 +118,16 @@ The **Koda** page, near the top of the menu, keeps a list of projects in this br
 ## What an agent treats as a request
 
 A task typed by a signed-in person (chat or new task) reaches the model as that person's request. Session history and the organization charter go with it as background. Input from every other path (mail, webhooks, chat channels, schedules, other agents) stays marked as untrusted data. The server records the origin when the task is created; text inside a message cannot change it.
+
+## Sign-in and errors
+
+A sign-in lasts 30 days. A browser which signed in once with password and passkey together is remembered (the key lives in that browser only); next time the passkey alone is enough there. Removing the passkey ends it. A new browser always needs password and passkey first.
+
+Warnings and errors are kept in `DATA_DIR/logs/errors.jsonl` (about 2 MB, newest kept; wrong tokens and missing pages are not kept). To collect them for a bug report, run this inside the container and paste the output:
+
+```bash
+docker exec <container> serverctl errors        # summary and the last 20 events
+docker exec <container> serverctl errors 100    # the last 100 events
+```
+
+The lines hold routes, statuses, error kinds, request ids and, for a panic, the file and line. No tokens, passwords or message text.

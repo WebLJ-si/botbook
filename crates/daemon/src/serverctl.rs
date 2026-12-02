@@ -35,6 +35,81 @@ fn secret_line() -> Result<Secret, Error> {
     Ok(Secret::new(line.trim_end_matches(['\r', '\n']).to_owned()))
 }
 
+/// UTC date and time from unix milliseconds, so the output needs no time library.
+fn utc(ms: u64) -> String {
+    let (days, secs) = ((ms / 1000 / 86400) as i64, ms / 1000 % 86400);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02} {:02}:{:02}:{:02}Z",
+        secs / 3600,
+        secs / 60 % 60,
+        secs % 60
+    )
+}
+
+/// What to paste into a bug report: a count per kind of problem, then the newest raw lines.
+/// The journal holds identifiers, routes and statuses only, never credentials or message text.
+fn print_errors(store: &botbook_store::Store, count: usize) {
+    let lines = botbook_core::log::read_journal(store.root(), 2000);
+    let mut groups: std::collections::BTreeMap<String, (u64, u64)> = Default::default();
+    for line in &lines {
+        let Ok(record) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        let field = |name: &str| match &record[name] {
+            serde_json::Value::Null => String::new(),
+            serde_json::Value::String(text) => text.clone(),
+            other => other.to_string(),
+        };
+        let what = [
+            "event",
+            "component",
+            "method",
+            "route",
+            "status",
+            "error",
+            "outcome",
+            "location",
+        ]
+        .iter()
+        .map(|name| field(name))
+        .filter(|text| !text.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+        let at = record["timestamp_unix_ms"].as_u64().unwrap_or(0);
+        let entry = groups.entry(what).or_default();
+        entry.0 += 1;
+        entry.1 = entry.1.max(at);
+    }
+    println!(
+        "botbook errors: {} kept, newest last (file: {})",
+        lines.len(),
+        botbook_core::log::journal_path(store.root()).display()
+    );
+    if lines.is_empty() {
+        println!("nothing to report");
+        return;
+    }
+    let mut ranked: Vec<_> = groups.into_iter().collect();
+    ranked.sort_by_key(|(_, (_, last))| std::cmp::Reverse(*last));
+    println!("\nsummary (count, last seen, what):");
+    for (what, (times, last)) in ranked.iter().take(15) {
+        println!("{times:>5}  {}  {what}", utc(*last));
+    }
+    println!("\nlast {count} events:");
+    for line in lines.iter().skip(lines.len().saturating_sub(count)) {
+        println!("{line}");
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 struct TaskListOptions {
     before: Option<i64>,
@@ -221,6 +296,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 serde_json::json!({"home":paths.home,"config":paths.config,"workspace":paths.workspace})
             );
         }
+        ["errors"] => print_errors(&store, 20),
+        ["errors", count] => print_errors(&store, count.parse().map_err(|_| Error::InvalidInput)?),
         ["verify-audit"] => {
             let org = store.open(primary_org(&store)?)?;
             println!("audit_ok records={}", org.verify_audit()?);
@@ -256,6 +333,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod script_cli_tests {
     use super::*;
+
+    #[test]
+    fn unix_milliseconds_become_utc_text() {
+        assert_eq!(utc(0), "1970-01-01 00:00:00Z");
+        assert_eq!(utc(1_796_223_997_836), "2026-12-02 15:06:37Z");
+    }
     const MAX_SCRIPT_EVENT_DATA_BYTES: usize = botbook_daemon::mcp_stdio::MAX_MCP_EVENT_DATA_BYTES;
 
     #[test]

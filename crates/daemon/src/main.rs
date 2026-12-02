@@ -284,6 +284,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let startup_started = std::time::Instant::now();
     let store = store()?;
     let _lock = lock(&store)?;
+    botbook_core::log::keep_errors_in(store.root());
     botbook_daemon::install_panic_diagnostics(&store);
     let initial_org = if store.root().join("organization.json").exists() {
         let org = primary_org(&store)?;
