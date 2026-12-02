@@ -4,6 +4,9 @@ use botbook_auth::{digest, new_token, verify_password};
 use botbook_core::{Error, Principal, Result, Role, Scope, Secret, TokenGrant, TokenInfo, Uuid};
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 
+/// Sign-ins last a month, so the owner is not asked again every hour.
+pub(super) const SESSION_SECONDS: i64 = 30 * 86400;
+
 pub(super) fn issue_until(
     tx: &Transaction<'_>,
     user: Uuid,
@@ -101,7 +104,7 @@ impl OrgStore {
             tx.commit().map_err(storage)?;
             return Err(error);
         }
-        let grant = issue_until(&tx, user, role.max_scope(), time + 3600)?;
+        let grant = issue_until(&tx, user, role.max_scope(), time + SESSION_SECONDS)?;
         audit(
             &tx,
             &user.to_string(),
@@ -185,7 +188,7 @@ impl OrgStore {
         if !current {
             return Err(Error::Unauthorized);
         }
-        let grant = issue_until(&tx, user, role.max_scope(), time + 86400)?;
+        let grant = issue_until(&tx, user, role.max_scope(), time + SESSION_SECONDS)?;
         audit(
             &tx,
             &user.to_string(),

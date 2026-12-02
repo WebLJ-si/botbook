@@ -48,6 +48,7 @@ mod task_list;
 mod telegram;
 mod telegram_delivery;
 mod tools;
+mod trusted_devices;
 pub mod ui_documents;
 mod usage;
 mod webhooks;
@@ -62,7 +63,7 @@ pub use skills::AgentSkillInput;
 pub use tools::TaskToolCheckpoint;
 pub use webhooks::{InboundWebhook, InboundWebhookSetup, WebhookAccepted};
 
-const SCHEMA_VERSION: i64 = 61;
+const SCHEMA_VERSION: i64 = 62;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -82,7 +83,7 @@ fn uuid(value: String) -> Result<Uuid> {
 fn validate_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
     if !(36..=38).contains(&version)
         && !(40..=43).contains(&version)
-        && !(47..=61).contains(&version)
+        && !(47..=62).contains(&version)
     {
         return Ok(());
     }
@@ -763,7 +764,7 @@ fn validate_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
                 && node_cert_tables
                 && !remote_artifact_tables
         }
-        54..=61 => {
+        54..=62 => {
             result
                 && chat
                 && delegation
@@ -806,6 +807,12 @@ fn validate_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
                         conn,
                         "removed_agents",
                         &["agent_id", "removed_at", "removed_by"],
+                    )?)
+                && (version < 62
+                    || table(
+                        conn,
+                        "trusted_devices",
+                        &["hash", "user_id", "created_at", "last_used_at"],
                     )?)
         }
         _ => true,
@@ -1346,6 +1353,10 @@ impl OrgStore {
             }
             if current < 61 {
                 tx.execute_batch(include_str!("../migrations/061-removed-agents.sql"))
+                    .map_err(storage)?;
+            }
+            if current < 62 {
+                tx.execute_batch(include_str!("../migrations/062-trusted-devices.sql"))
                     .map_err(storage)?;
             }
             tx.commit().map_err(storage)?;

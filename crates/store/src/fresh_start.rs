@@ -90,6 +90,7 @@ const KEPT: &[&str] = &[
     "task_result_schemas",
     "token_budget_policies",
     "tokens",
+    "trusted_devices",
     "ui_documents",
     "user_access_rules",
     "user_mfa",

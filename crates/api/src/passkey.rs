@@ -205,8 +205,14 @@ pub struct PasskeyAuthBeginResponse {
 #[serde(deny_unknown_fields)]
 pub struct PasskeyAuthFinishRequest {
     pub username: String,
-    #[schema(value_type=String,format=Password,write_only)]
-    pub password: Secret,
+    /// Required on a device that is not trusted yet.
+    #[serde(default)]
+    #[schema(value_type=Option<String>,format=Password,write_only)]
+    pub password: Option<Secret>,
+    /// Secret from an earlier password and passkey sign-in on this browser.
+    #[serde(default)]
+    #[schema(value_type=Option<String>,write_only)]
+    pub device: Option<Secret>,
     pub credential_id: String,
     pub authenticator_data_b64: String,
     pub client_data_json_b64: String,
@@ -540,8 +546,8 @@ pub(super) async fn auth_finish(
         .map_err(|_| Error::RateLimited)?;
     let store = state.store.clone();
     let root = store.root().to_path_buf();
-    let (org, grant) =
-        tokio::task::spawn_blocking(move || -> Result<(Uuid, botbook_core::TokenGrant), Error> {
+    let (org, grant, device) = tokio::task::spawn_blocking(
+        move || -> Result<(Uuid, botbook_core::TokenGrant, Option<Secret>), Error> {
             let _permit = permit;
             let org = primary_org_from_root(&root)?;
             let mut db = store.open(org)?;
@@ -571,17 +577,37 @@ pub(super) async fn auth_finish(
             let pubkey_bytes = b64url_decode(&stored.public_key_b64)?;
             let sig_bytes = b64url_decode(&body.signature_b64)?;
             verify_assertion(&pubkey_bytes, &auth_data, &client_bytes, &sig_bytes)?;
-            let grant = db.login_with_verified_passkey(
-                body.username.trim(),
-                &body.password,
-                &stored.id,
-                &origin,
-                &stored.public_key_b64,
-            )?;
-            Ok((org, grant))
-        })
-        .await
-        .map_err(|_| Error::Storage)??;
+            let username = body.username.trim();
+            let password = body.password.as_ref().filter(|p| !p.expose().is_empty());
+            let (grant, device) = match (password, &body.device) {
+                (Some(password), _) => {
+                    let grant = db.login_with_verified_passkey(
+                        username,
+                        password,
+                        &stored.id,
+                        &origin,
+                        &stored.public_key_b64,
+                    )?;
+                    let device = db.trust_device(grant.info.user_id)?;
+                    (grant, Some(device))
+                }
+                (None, Some(device)) => (
+                    db.login_with_trusted_passkey(
+                        username,
+                        device,
+                        &stored.id,
+                        &origin,
+                        &stored.public_key_b64,
+                    )?,
+                    None,
+                ),
+                (None, None) => return Err(Error::Unauthorized),
+            };
+            Ok((org, grant, device))
+        },
+    )
+    .await
+    .map_err(|_| Error::Storage)??;
 
     let mut response = (
         StatusCode::OK,
@@ -596,6 +622,13 @@ pub(super) async fn auth_finish(
         HeaderName::from_static("x-organization-id"),
         HeaderValue::from_str(&org.to_string()).map_err(|_| Error::Storage)?,
     );
+    // Shown once; the browser keeps it to sign in with the passkey alone next time.
+    if let Some(device) = device {
+        response.headers_mut().insert(
+            HeaderName::from_static("x-trusted-device"),
+            HeaderValue::from_str(device.expose()).map_err(|_| Error::Storage)?,
+        );
+    }
     Ok(response)
 }
 
@@ -850,6 +883,7 @@ mod tests {
         );
 
         let auth_finish = app
+            .clone()
             .oneshot(
                 Request::builder()
                     .method("POST")
@@ -876,5 +910,94 @@ mod tests {
             auth_finish.headers().get("x-organization-id").unwrap(),
             &org.to_string()
         );
+        let device = auth_finish
+            .headers()
+            .get("x-trusted-device")
+            .expect("a full sign-in trusts the device")
+            .to_str()
+            .unwrap()
+            .to_owned();
+
+        // 5. The passkey alone is enough on that device, and only on that device.
+        let alone = |extra: serde_json::Value| passkey_login(&app, &keypair, &rng, extra);
+        let (status, header) = alone(json!({"device": device})).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(header.is_none(), "a trusted device is not issued twice");
+        assert_eq!(alone(json!({})).await.0, StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            alone(json!({"device": "bb_not_a_known_device"})).await.0,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            alone(json!({"password": "wrong password 123", "device": device}))
+                .await
+                .0,
+            StatusCode::UNAUTHORIZED
+        );
+    }
+
+    /// One passkey sign-in with extra body fields; returns the status and any new device secret.
+    async fn passkey_login(
+        app: &axum::Router,
+        keypair: &EcdsaKeyPair,
+        rng: &SystemRandom,
+        extra: serde_json::Value,
+    ) -> (StatusCode, Option<String>) {
+        let begin = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .header("host", "botbook.local")
+                    .uri("/v1/auth/passkey/begin")
+                    .header("content-type", "application/json")
+                    .body(Body::from(json!({"username": "owner"}).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let begin: serde_json::Value =
+            serde_json::from_slice(&to_bytes(begin.into_body(), 65536).await.unwrap()).unwrap();
+        let client = serde_json::to_vec(&json!({
+            "type": "webauthn.get",
+            "challenge": begin["challenge"],
+            "origin": "https://botbook.local"
+        }))
+        .unwrap();
+        let mut data = Vec::with_capacity(37);
+        data.extend_from_slice(digest(&SHA256, b"botbook.local").as_ref());
+        data.push(0x05);
+        data.extend_from_slice(&1u32.to_be_bytes());
+        let mut signed = data.clone();
+        signed.extend_from_slice(digest(&SHA256, &client).as_ref());
+        let signature = keypair.sign(rng, &signed).unwrap();
+        let mut body = json!({
+            "username": "owner",
+            "credential_id": "cred-123",
+            "authenticator_data_b64": b64url_encode(&data),
+            "client_data_json_b64": b64url_encode(&client),
+            "signature_b64": b64url_encode(signature.as_ref())
+        });
+        body.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .header("host", "botbook.local")
+                    .uri("/v1/auth/passkey/finish")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let device = response
+            .headers()
+            .get("x-trusted-device")
+            .map(|v| v.to_str().unwrap().to_owned());
+        (response.status(), device)
     }
 }

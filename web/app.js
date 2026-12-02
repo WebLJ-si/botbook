@@ -195,7 +195,7 @@
       integrationsTitle: "Integrations, bridges & desktops",
       integrationsSub: "All optional modules are off by default and administrator-controlled.",
       securityTitle: "Security, tokens & preferences",
-      securitySub: "The session is saved in this browser until sign-out or token expiry.",
+      securitySub: "Sign-in lasts 30 days. On a trusted device the passkey is enough.",
       username: "Username",
       password: "Password",
       mfaCode: "MFA code (optional)",
@@ -356,6 +356,17 @@
   let questionGeneration = 0;
 
   const SESSION_KEY = "botbook_session_v1";
+
+  // Secrets from a password and passkey sign-in; with one, this browser may sign in with the passkey alone.
+  const DEVICES_KEY = "botbook_trusted_devices";
+  function trustedDevices() {
+    try { const v = JSON.parse(localStorage.getItem(DEVICES_KEY) || "{}"); return v && typeof v === "object" ? v : {}; } catch (_) { return {}; }
+  }
+  function rememberDevice(username, secret) {
+    const all = trustedDevices();
+    if (secret) all[username] = secret; else delete all[username];
+    try { localStorage.setItem(DEVICES_KEY, JSON.stringify(all)); } catch (_) {}
+  }
 
   function saveSession() {
     try {
@@ -4991,7 +5002,7 @@ ${prompt}`;
     setTxt("lbl-lg-pass", tr("password"));
     setTxt("lbl-lg-mfa-toggle", sl ? "Imam dvostopenjsko kodo (MFA / TOTP)" : "I have a 2FA code (MFA / TOTP)");
     setTxt("btn-lg-submit", sl ? "Prijava v Botbook" : "Sign in to Botbook");
-    setTxt("login-sec-note", sl ? "Seja je shranjena v tem brskalniku do odjave ali poteka žetona." : "The session is saved in this browser until sign-out or token expiry.");
+    setTxt("login-sec-note", sl ? "Prijava velja 30 dni. Na zaupani napravi zadošča Passkey." : "The session is saved in this browser until sign-out or token expiry.");
   }
 
   // Background refreshes rebuild <main>; carry unsent edits, open sections and scroll across them.
@@ -5460,13 +5471,17 @@ ${prompt}`;
       const username = (document.getElementById("lg-user")?.value || "").trim();
       const password = document.getElementById("lg-pass")?.value || "";
       const errBox = document.getElementById("login-error");
+      const fail = (text) => { if (errBox) { errBox.textContent = text; errBox.hidden = false; } };
       if (errBox) { errBox.hidden = true; errBox.textContent = ""; }
-      if (!username || !password) {
-        if (errBox) { errBox.textContent = "Za 2FA prijavo s Passkey najprej vnesi uporabniško ime in geslo."; errBox.hidden = false; }
+      const devices = trustedDevices();
+      const device = password ? "" : (devices[username] || "");
+      if (!username) { fail("Vnesi uporabniško ime."); return; }
+      if (!password && !device) {
+        fail("Na tej napravi se prvič prijavi z geslom in Passkey. Vnesi geslo in klikni znova.");
         return;
       }
       if (!window.isSecureContext || !navigator.credentials || !navigator.credentials.get) {
-        if (errBox) { errBox.textContent = "Passkey zahteva HTTPS (ali localhost)."; errBox.hidden = false; }
+        fail("Passkey zahteva HTTPS (ali localhost).");
         return;
       }
       try {
@@ -5485,25 +5500,32 @@ ${prompt}`;
           method: "POST",
           body: {
             username,
-            password,
+            ...(password ? { password } : { device }),
             credential_id: bytesToB64u(assertion.rawId),
             authenticator_data_b64: bytesToB64u(assertion.response.authenticatorData),
             client_data_json_b64: bytesToB64u(assertion.response.clientDataJSON),
             signature_b64: bytesToB64u(assertion.response.signature)
           }
         });
+        const issued = res.headers.get("x-trusted-device");
+        if (issued) rememberDevice(username, issued);
         state.token = res.data.token;
         state.orgId = res.headers.get("x-organization-id");
         state.userName = username;
         state.previewMode = false;
         document.getElementById("lg-pass").value = "";
-        showToast("Uspešna 2FA prijava s Passkey!");
+        showToast(password ? "Prijava s Passkey uspela. Ta naprava je zdaj zaupanja vredna." : "Prijava s Passkey uspela.");
         state.view = "main_chat";
         saveSession();
         await refreshFromApi();
         startSse();
       } catch (err) {
-        if (errBox) { errBox.textContent = `Passkey prijava ni uspela: ${err.message}`; errBox.hidden = false; }
+        if (device && err.status === 401) {
+          rememberDevice(username, "");
+          fail("Ta naprava ni več zaupanja vredna. Vnesi še geslo in poskusi znova.");
+        } else {
+          fail(`Passkey prijava ni uspela: ${err.message}`);
+        }
       }
       return;
     }
