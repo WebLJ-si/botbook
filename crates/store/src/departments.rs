@@ -299,6 +299,16 @@ impl OrgStore {
         {
             return Err(Error::Conflict);
         }
+        tx.execute(
+            "DELETE FROM letta_links WHERE subject_kind='department' AND subject_id=?1",
+            [id.to_string()],
+        )
+        .map_err(storage)?;
+        tx.execute(
+            "DELETE FROM plugin_links WHERE subject_kind='department' AND subject_id=?1",
+            [id.to_string()],
+        )
+        .map_err(storage)?;
         audit(
             &tx,
             &actor.user_id.to_string(),

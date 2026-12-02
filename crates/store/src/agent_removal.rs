@@ -76,6 +76,16 @@ impl OrgStore {
             tx.execute(&format!("DELETE FROM {table} WHERE agent_id=?1"), [&id])
                 .map_err(storage)?;
         }
+        tx.execute(
+            "DELETE FROM letta_links WHERE subject_kind='agent' AND subject_id=?1",
+            [&id],
+        )
+        .map_err(storage)?;
+        tx.execute(
+            "DELETE FROM plugin_links WHERE subject_kind='agent' AND subject_id=?1",
+            [&id],
+        )
+        .map_err(storage)?;
         audit(&tx, &actor.user_id.to_string(), "agent.removed", &id)?;
         tx.commit().map_err(storage)
     }

@@ -63,7 +63,7 @@
       worldTitle: "Agenti & Svet",
       worldSub: "Organiziraj agente, oddelke, vloge, modele in dodeljena namizja na enem mestu.",
       newAgent: "Nov agent",
-      loginStarting: "Zaganjam prijavno okolje", loginReady: "Povezava je pripravljena, čakam na prijavo", loginChecking: "Preverjam prijavo pri ponudniku", loginSlow: "traja dlje kot običajno", copyLink: "Kopiraj povezavo", copied: "Kopirano v odložišče", copyFailed: "Kopiranje ni uspelo", worldResetLayout: "Ponastavi razpored", worldDragHint: "Kartice povleci, kamor želiš. Razpored se shrani v tem brskalniku.", backupTitle: "Rezervni modeli", backupHelp: "Rezerva prevzame nalogo samo, če profil pred njo ni dosegljiv: ni prijavljen, strežnik ne odgovarja ali je kvota porabljena. Za vsako rezervo izbereš profil in model.", backupPrimary: "Glavni", backupNone: "Brez rezerve: če glavni profil ne dela, naloga ne uspe.", backupUp: "Premakni gor", backupUpShort: "Gor", backupDownShort: "Dol", backupDown: "Premakni dol", backupRemove: "Odstrani", backupPaid: "Dovoli rezerve s plačljivim API ključem", backupSaved: "Rezervni modeli so shranjeni", backupNeedsProfile: "Za rezervo potrebuješ še en AI profil.", agentWorking: "dela…", localSpeed: "Hitrost lokalnih modelov", speedLast: "Zadnji odgovor", speedAvg: "Povprečje", lastDuration: "Trajanje zadnjega", tokensInOut: "Žetoni vhod / izhod", runsCount: "Izvedbe", noRuns: "Še ni izmerjenih izvedb.", speedNote: "Hitrost je izhodni žetoni na sekundo celotne izvedbe, skupaj z nalaganjem modela.", vaultSection: "Obsidian vaulti", vaultAdd: "Dodaj Obsidian vault", vaultNone: "še ni dodanega", vaultRead: "samo branje", vaultWrite: "branje in pisanje", vaultWho: "Kdo ima dostop", vaultNobody: "Nihče še nima dostopa.", vaultEdit: "Uredi dostope", vaultOpen: "Odpri vaulte in skille", vaultLine: "Dostop do vaulta", vaultWithAccess: "z dostopom", autoBackupNote: "Vsak teden se samodejno naredi kopija; hrani se zadnjih 8. Ročne kopije ostanejo.", autoBackupNext: "Naslednja samodejna", autoBackupTag: "samodejna", manualBackupTag: "ročna", accessTitle: "Računi in omejitve", accessEdit: "Uredi omejitve", accessHelp: "Brez nastavitev ni omejitev. Ko je meja dosežena, nalogo prevzame naslednji rezervni račun; če ga ni, počaka.", accessAllowed: "Sme uporabljati ta račun", accessWeekly: "Žetonov na teden", accessPercent: "Meja računa v %", accessNoLimit: "brez omejitve", accessPercentNote: "Odstotek javi ponudnik za cel račun; Botbook ga bere vsakih 10 minut.", accessNoPercent: "Ta račun odstotkov ne javi.", accessSaved: "Omejitve so shranjene", accessNone: "Za tega agenta ni omejitev.", accessOverview: "Omejitve po agentih in računih", accessOverviewHelp: "Poraba zadnjih 7 dni glede na nastavljene meje. Štejejo le žetoni, ki jih javi ponudnik.", accessEmpty: "Ni nastavljenih omejitev. Nastaviš jih v Svetu: klikni agenta in Uredi omejitve.", accessOpen: "v uporabi", accessNotAllowed: "ni dovoljen", accessTokenLimit: "meja žetonov dosežena", accessAccountPercent: "račun je nad mejo", accessPercentUnknown: "odstotek ni znan, račun miruje", accessTokens: "žetonov", accessAccount: "Račun", accessUsed: "porabljeno", userRights: "Pravice", userAllProfiles: "Sme uporabljati vse AI profile", userSomeProfiles: "Dovoljeni AI profili", userPercent: "Najvišji delež računa v % (potem čaka)", userPercentNote: "Velja za profile, ki javijo odstotek. Brez svežega odčitka oseba čaka.", userProfileCount: "Profili", userAllAgents: "Sme uporabljati vse agente", userSomeAgents: "Dovoljeni agenti", userWeekly: "Žetonov na teden za njegove naloge", userSaved: "Pravice so shranjene", userUnrestricted: "Lastnik in skrbniki nimajo omejitev.", userAll: "vsi agenti", userCount: "Dovoljeni agenti", errorAccess: "Pravila ne dovolijo te naloge (agent ali račun ni dovoljen).", newTaskMode: "Nova naloga", continueMode: "Nadaljuj pogovor", newTaskHint: "Naslednje sporočilo začne novo sejo brez prejšnjega konteksta.", continueHint: "Agent dobi tudi dosedanji pogovor te seje.", sessionPick: "Seja", historyDownload: "Prenesi zgodovino (.md)", historyFailed: "Zgodovine ni bilo mogoče prenesti.", liveThinking: "Razmišljanje", liveSteps: "Potek dela", liveAnswer: "Odgovor nastaja", showProcess: "Prikaži potek dela in razmišljanje", liveChars: "znakov", buildMode: "Zgradi setup", buildHint: "Agent pripravi načrt (agenti, oddelki, modeli, skilli, vaulti). Nič se ne spremeni, dokler ne klikneš Izvedi.", buildChip: "Gradnja setupa", planTitle: "Načrt sprememb", planApply: "Izvedi načrt", planApplied: "Načrt je izveden", planAdminOnly: "Načrt lahko izvede samo skrbnik.", planInvalid: "Načrta ni mogoče uporabiti:", planEmpty: "Načrt ne vsebuje sprememb.", planDeletes: "Trajne odstranitve", planTypeWord: "Za več kot tri odstranitve vpiši", planWord: "IZBRIŠI", planConfirm: "Potrdi in izvedi", planRunning: "Izvajam…", planDone: "narejeno", planFailed: "ni uspelo", planNewAgent: "Nov agent", planNewDept: "Nov oddelek", planNewSkill: "Nov skill", planNewVault: "Nov vault", planRemoveAgent: "Odstrani agenta", planRemoveDept: "Odstrani oddelek", planBackups: "rezerve", planFirst: "prvo sporočilo", removeAgent: "Odstrani agenta", removeAgentHelp: "Agent ne more več delati in izgine iz seznamov; pretekle naloge ostanejo. Za potrditev vpiši njegovo ime.", removeAgentDone: "Agent je odstranjen", codeNav: "Koda", codeTitle: "Koda v namizju", codeSub: "Sestavi ekipo za git projekt. Botbook pripravi skripto, ki jo zaženeš v terminalu virtualnega namizja; tam se prijaviš v Claude Code.", codeName: "Ime projekta", codeRepo: "Git repozitorij", codeRepoHint: "https://… ali git@… brez gesla v naslovu", codePrompt: "Kaj naj ekipa naredi", codeLead: "Glavni agent (koordinator)", codeLeadHint: "Najprej oceni tvoj načrt in ekipo, predlaga boljše in počaka na tvojo potrditev.", codeProfile: "Profil", codeProfileDefault: "Privzeta prijava v namizju", codeProfileHint: "Vsak profil ima v namizju svojo prijavo v Claude Code, zato se ob prvem zagonu prijaviš zanj posebej.", codeModel: "Model", codeEffort: "Razmišljanje", codeTeam: "Sestavljalec agentov", codeCount: "Količina", codeRole: "Vloga (neobvezno)", codeAdd: "Dodaj agente", codeRemove: "Odstrani", codeNoTeam: "Ekipa je prazna: glavni agent bo delal sam.", codeCustom: "Drug model…", codeMake: "Pripravi skripto", codeScript: "Skripta za terminal v namizju", codeSteps: "Odpri namizje, v njem odpri terminal, prilepi skripto in pritisni Enter. Ob prvem zagonu se v Claude Code prijavi sam.", codeCopy: "Kopiraj skripto", codeDownload: "Prenesi .sh", codeOpenDesk: "Odpri namizje", codeNoDesk: "Ni zagnanega namizja. Ustvari ali zaženi ga na strani Namizja.", codeBadName: "Vpiši ime projekta.", codeBadRepo: "Naslov repozitorija ni veljaven (https://… ali git@…, brez gesla v naslovu).", codeBadPrompt: "Opiši, kaj naj ekipa naredi.", codeBadModel: "Ime modela vsebuje nedovoljene znake.", codeTooMany: "Največ 20 agentov.", codeProjects: "Projekti", codeMine: "Moji", codeAll: "Vsi", codeSearch: "Išči projekte", codeOthers: "tuj projekt", codeNoMatch: "Ni projektov.", codeOpen: "Odpri", codeResume: "Nadaljuj zadnjo sejo", codePick: "Izberi sejo", codeForget: "Odstrani s seznama", codeNewProject: "Nov projekt", codeContinueSteps: "Prilepi v terminal namizja. Odpre se Claude Code v tem projektu z ekipo, ki je shranjena zdaj.", codeNeedsRun: "Projekt prvič zaženi s pripravljeno skripto.", backupModel: "Model rezerve", backupAdd: "Dodaj rezervo", backupProfile: "Profil rezerve", backupOptional: "Rezervni model (neobvezno)", backupNoneChoice: "Brez rezerve", desktopExpose: "Omogoči prek domene", desktopExposeHelp: "Za odpiranje prek domene (HTTPS) mora namizje enkrat znova zagnati. Odprta seja se prekine, podatki ostanejo.", desktopExposed: "Namizje se znova zaganja", desktopOpenFailed: "Namizja ni bilo mogoče odpreti.", freshStart: "Svež začetek", freshStartHelp: "Trajno izbriše vse agente, AI profile (tudi lokalne in prijave Claude/Codex), oddelke, sobe, klepete, naloge, urnike in povezave (Telegram, e-pošta, webhooki). Ostanejo uporabniki in prijave, namizja, vaulti, skilli, preneseni modeli in varnostne kopije. Ostane en nov agent lead na preizkusnem profilu.", freshStartBackup: "Pred brisanjem se naredi varnostna kopija baze. Prijave pri ponudnikih niso v kopiji, zato se bo treba prijaviti znova.", freshStartType: "Za potrditev vpiši ime organizacije", freshStartDo: "Izbriši in začni znova", freshStartDone: "Svež začetek je opravljen. Varnostna kopija", freshStartFolders: "Map profilov, ki jih ni bilo mogoče izbrisati", freshStartBusy: "Neka naloga še teče. Počakaj, da konča, in poskusi znova.", freshStartName: "Ime organizacije se ne ujema.", trashTitle: "Koš", trashHelp: "Odstranjeni agenti čakajo tukaj. Obnovljen agent dobi nazaj zgodovino in profil; članstvo v oddelkih, dostope uporabnikov in omejitve računov nastaviš znova.", trashEmpty: "Koš je prazen.", trashRestore: "Obnovi", trashRestored: "Agent je obnovljen", trashGroup: "Odstrani skupino agentov", trashGroupHelp: "Označi agente, ki gredo v koš. Naloge v čakalni vrsti propadejo, agent lead ostane. Iz koša jih lahko obnoviš.", trashGroupNone: "Ni agentov za odstranitev.", trashGroupWord: "Za potrditev vpiši IZBRIŠI", trashGroupDo: "Premakni v koš", trashGroupDone: "V koš premaknjenih", trashGroupFailed: "ni uspelo", trashFreshNote: "Svež začetek ni v košu: pred njim se naredi samo varnostna kopija baze.", desktopRepair: "Obnovi povezavo", desktopRepairing: "Obnavljam...", desktopRepaired: "Povezava je obnovljena", desktopNoAddress: "Namizje teče, a nima omrežnega naslova.", desktopNoCapacity: "Strežnik nima dovolj prostega procesorja ali pomnilnika za to namizje. Ustavi ali izbriši drugo namizje, ali pa izberi manj jeder.",
+      loginStarting: "Zaganjam prijavno okolje", loginReady: "Povezava je pripravljena, čakam na prijavo", loginChecking: "Preverjam prijavo pri ponudniku", loginSlow: "traja dlje kot običajno", copyLink: "Kopiraj povezavo", copied: "Kopirano v odložišče", copyFailed: "Kopiranje ni uspelo", worldResetLayout: "Ponastavi razpored", worldDragHint: "Kartice povleci, kamor želiš. Razpored se shrani v tem brskalniku.", backupTitle: "Rezervni modeli", backupHelp: "Rezerva prevzame nalogo samo, če profil pred njo ni dosegljiv: ni prijavljen, strežnik ne odgovarja ali je kvota porabljena. Za vsako rezervo izbereš profil in model.", backupPrimary: "Glavni", backupNone: "Brez rezerve: če glavni profil ne dela, naloga ne uspe.", backupUp: "Premakni gor", backupUpShort: "Gor", backupDownShort: "Dol", backupDown: "Premakni dol", backupRemove: "Odstrani", backupPaid: "Dovoli rezerve s plačljivim API ključem", backupSaved: "Rezervni modeli so shranjeni", backupNeedsProfile: "Za rezervo potrebuješ še en AI profil.", agentWorking: "dela…", localSpeed: "Hitrost lokalnih modelov", speedLast: "Zadnji odgovor", speedAvg: "Povprečje", lastDuration: "Trajanje zadnjega", tokensInOut: "Žetoni vhod / izhod", runsCount: "Izvedbe", noRuns: "Še ni izmerjenih izvedb.", speedNote: "Hitrost je izhodni žetoni na sekundo celotne izvedbe, skupaj z nalaganjem modela.", vaultSection: "Obsidian vaulti", vaultAdd: "Dodaj Obsidian vault", vaultNone: "še ni dodanega", vaultRead: "samo branje", vaultWrite: "branje in pisanje", vaultWho: "Kdo ima dostop", vaultNobody: "Nihče še nima dostopa.", vaultEdit: "Uredi dostope", vaultOpen: "Odpri vaulte in skille", vaultLine: "Dostop do vaulta", vaultWithAccess: "z dostopom", lettaSection: "Letta pomnilnik", lettaIntro: "Letta je strežnik za pomnilnik agentov. Strežnik povežeš z agenti ali z vsemi agenti oddelka. Klici pomnilnika iz agentov še niso vgrajeni: zaenkrat se shrani samo, kdo bi imel dostop.", lettaNone: "Še ni dodanega Letta strežnika.", lettaAdd: "Dodaj Letta strežnik", lettaName: "Ime strežnika", lettaUrl: "Naslov (https://…, http samo v lokalnem omrežju)", lettaKeyNew: "API ključ (neobvezno)", lettaKeyReplace: "Nov API ključ (prazno: ohrani obstoječega)", lettaKeySet: "ključ shranjen", lettaKeyNone: "brez ključa", lettaKeyClear: "Izbriši shranjeni ključ", lettaCreate: "Dodaj strežnik", lettaEdit: "Uredi strežnik", lettaLinks: "Dostopi", lettaRemove: "Odstrani", lettaAdded: "Letta strežnik dodan", lettaSaved: "Letta strežnik shranjen", lettaRemoved: "Letta strežnik odstranjen", lettaLinksSaved: "Letta dostopi shranjeni", pluginSection: "Vtičniki za Claude Code in Codex", pluginIntro: "Vtičnik je samo zapis: ime, ponudnik in sklic (ID v tržnici ali git naslov). Strežnik ga ne prenaša in ne zaganja, namestitev v ukazni program ponudnika ni samodejna. Vtičnik povežeš z agenti ali z vsemi agenti oddelka; agent dobi vtičnike svojih povezav in oddelkov, ki so vklopljeni in ustrezajo ponudniku njegovega profila.", pluginNone: "Še ni dodanega vtičnika.", pluginAdd: "Dodaj vtičnik", pluginName: "Ime", pluginProvider: "Ponudnik", pluginSource: "Sklic (npr. ime@tržnica, lastnik/ime ali https://github.com/lastnik/repo.git)", pluginNote: "Opomba (neobvezno)", pluginCreate: "Dodaj", pluginEdit: "Uredi", pluginRemove: "Odstrani", pluginLinks: "Povezave", pluginAgents: "Agenti", pluginDepartments: "Oddelki", pluginOn: "vklopljen", pluginOff: "izklopljen", pluginTurnOn: "Vklopi", pluginTurnOff: "Izklopi", pluginEnabled: "Vklopljen", pluginNobody: "Ni povezan z nikomer.", pluginReach: "agentov ga dobi", pluginAdded: "Vtičnik je dodan", pluginSaved: "Vtičnik je shranjen", pluginRemoved: "Vtičnik je odstranjen", pluginLinksSaved: "Povezave vtičnika shranjene", lettaAgents: "Agenti", lettaDepartments: "Oddelki", lettaRead: "branje", lettaWrite: "branje in pisanje", lettaNoAccess: "brez dostopa", lettaNobody: "Nihče še nima dostopa.", lettaReach: "agentov z dostopom (tudi prek oddelkov)", lettaStrongest: "Pri agentu in njegovem oddelku velja močnejši dostop.", autoBackupNote: "Vsak teden se samodejno naredi kopija; hrani se zadnjih 8. Ročne kopije ostanejo.", autoBackupNext: "Naslednja samodejna", autoBackupTag: "samodejna", manualBackupTag: "ročna", accessTitle: "Računi in omejitve", accessEdit: "Uredi omejitve", accessHelp: "Brez nastavitev ni omejitev. Ko je meja dosežena, nalogo prevzame naslednji rezervni račun; če ga ni, počaka.", accessAllowed: "Sme uporabljati ta račun", accessWeekly: "Žetonov na teden", accessPercent: "Meja računa v %", accessNoLimit: "brez omejitve", accessPercentNote: "Odstotek javi ponudnik za cel račun; Botbook ga bere vsakih 10 minut.", accessNoPercent: "Ta račun odstotkov ne javi.", accessSaved: "Omejitve so shranjene", accessNone: "Za tega agenta ni omejitev.", accessOverview: "Omejitve po agentih in računih", accessOverviewHelp: "Poraba zadnjih 7 dni glede na nastavljene meje. Štejejo le žetoni, ki jih javi ponudnik.", accessEmpty: "Ni nastavljenih omejitev. Nastaviš jih v Svetu: klikni agenta in Uredi omejitve.", accessOpen: "v uporabi", accessNotAllowed: "ni dovoljen", accessTokenLimit: "meja žetonov dosežena", accessAccountPercent: "račun je nad mejo", accessPercentUnknown: "odstotek ni znan, račun miruje", accessTokens: "žetonov", accessAccount: "Račun", accessUsed: "porabljeno", userRights: "Pravice", userAllProfiles: "Sme uporabljati vse AI profile", userSomeProfiles: "Dovoljeni AI profili", userPercent: "Najvišji delež računa v % (potem čaka)", userPercentNote: "Velja za profile, ki javijo odstotek. Brez svežega odčitka oseba čaka.", userProfileCount: "Profili", userAllAgents: "Sme uporabljati vse agente", userSomeAgents: "Dovoljeni agenti", userWeekly: "Žetonov na teden za njegove naloge", userSaved: "Pravice so shranjene", userUnrestricted: "Lastnik in skrbniki nimajo omejitev.", userAll: "vsi agenti", userCount: "Dovoljeni agenti", errorAccess: "Pravila ne dovolijo te naloge (agent ali račun ni dovoljen).", newTaskMode: "Nova naloga", continueMode: "Nadaljuj pogovor", newTaskHint: "Naslednje sporočilo začne novo sejo brez prejšnjega konteksta.", continueHint: "Agent dobi tudi dosedanji pogovor te seje.", sessionPick: "Seja", historyDownload: "Prenesi zgodovino (.md)", historyFailed: "Zgodovine ni bilo mogoče prenesti.", liveThinking: "Razmišljanje", liveSteps: "Potek dela", liveAnswer: "Odgovor nastaja", showProcess: "Prikaži potek dela in razmišljanje", liveChars: "znakov", buildMode: "Zgradi setup", buildHint: "Agent pripravi načrt (agenti, oddelki, modeli, skilli, vaulti). Nič se ne spremeni, dokler ne klikneš Izvedi.", buildChip: "Gradnja setupa", planTitle: "Načrt sprememb", planApply: "Izvedi načrt", planApplied: "Načrt je izveden", planAdminOnly: "Načrt lahko izvede samo skrbnik.", planInvalid: "Načrta ni mogoče uporabiti:", planEmpty: "Načrt ne vsebuje sprememb.", planDeletes: "Trajne odstranitve", planTypeWord: "Za več kot tri odstranitve vpiši", planWord: "IZBRIŠI", planConfirm: "Potrdi in izvedi", planRunning: "Izvajam…", planDone: "narejeno", planFailed: "ni uspelo", planNewAgent: "Nov agent", planNewDept: "Nov oddelek", planNewSkill: "Nov skill", planNewVault: "Nov vault", planRemoveAgent: "Odstrani agenta", planRemoveDept: "Odstrani oddelek", planBackups: "rezerve", planFirst: "prvo sporočilo", removeAgent: "Odstrani agenta", removeAgentHelp: "Agent ne more več delati in izgine iz seznamov; pretekle naloge ostanejo. Za potrditev vpiši njegovo ime.", removeAgentDone: "Agent je odstranjen", codeNav: "Koda", codeTitle: "Koda v namizju", codeSub: "Sestavi ekipo za git projekt. Botbook pripravi skripto, ki jo zaženeš v terminalu virtualnega namizja; tam se prijaviš v Claude Code.", codeName: "Ime projekta", codeRepo: "Git repozitorij", codeRepoHint: "https://… ali git@… brez gesla v naslovu", codePrompt: "Kaj naj ekipa naredi", codeLead: "Glavni agent (koordinator)", codeLeadHint: "Najprej oceni tvoj načrt in ekipo, predlaga boljše in počaka na tvojo potrditev.", codeProfile: "Profil", codeProfileDefault: "Privzeta prijava v namizju", codeProfileHint: "Vsak profil ima v namizju svojo prijavo v Claude Code, zato se ob prvem zagonu prijaviš zanj posebej.", codeModel: "Model", codeEffort: "Razmišljanje", codeTeam: "Sestavljalec agentov", codeCount: "Količina", codeRole: "Vloga (neobvezno)", codeAdd: "Dodaj agente", codeRemove: "Odstrani", codeNoTeam: "Ekipa je prazna: glavni agent bo delal sam.", codeCustom: "Drug model…", codeMake: "Pripravi skripto", codeScript: "Skripta za terminal v namizju", codeSteps: "Odpri namizje, v njem odpri terminal, prilepi skripto in pritisni Enter. Ob prvem zagonu se v Claude Code prijavi sam.", codeCopy: "Kopiraj skripto", codeDownload: "Prenesi .sh", codeOpenDesk: "Odpri namizje", codeNoDesk: "Ni zagnanega namizja. Ustvari ali zaženi ga na strani Namizja.", codeBadName: "Vpiši ime projekta.", codeBadRepo: "Naslov repozitorija ni veljaven (https://… ali git@…, brez gesla v naslovu).", codeBadPrompt: "Opiši, kaj naj ekipa naredi.", codeBadModel: "Ime modela vsebuje nedovoljene znake.", codeTooMany: "Največ 20 agentov.", codeProjects: "Projekti", codeMine: "Moji", codeAll: "Vsi", codeSearch: "Išči projekte", codeOthers: "tuj projekt", codeNoMatch: "Ni projektov.", codeOpen: "Odpri", codeResume: "Nadaljuj zadnjo sejo", codePick: "Izberi sejo", codeForget: "Odstrani s seznama", codeNewProject: "Nov projekt", codeContinueSteps: "Prilepi v terminal namizja. Odpre se Claude Code v tem projektu z ekipo, ki je shranjena zdaj.", codeNeedsRun: "Projekt prvič zaženi s pripravljeno skripto.", backupModel: "Model rezerve", backupAdd: "Dodaj rezervo", backupProfile: "Profil rezerve", backupOptional: "Rezervni model (neobvezno)", backupNoneChoice: "Brez rezerve", desktopExpose: "Omogoči prek domene", desktopExposeHelp: "Za odpiranje prek domene (HTTPS) mora namizje enkrat znova zagnati. Odprta seja se prekine, podatki ostanejo.", desktopExposed: "Namizje se znova zaganja", desktopOpenFailed: "Namizja ni bilo mogoče odpreti.", freshStart: "Svež začetek", freshStartHelp: "Trajno izbriše vse agente, AI profile (tudi lokalne in prijave Claude/Codex), oddelke, sobe, klepete, naloge, urnike in povezave (Telegram, e-pošta, webhooki). Ostanejo uporabniki in prijave, namizja, vaulti, skilli, preneseni modeli in varnostne kopije. Ostane en nov agent lead na preizkusnem profilu.", freshStartBackup: "Pred brisanjem se naredi varnostna kopija baze. Prijave pri ponudnikih niso v kopiji, zato se bo treba prijaviti znova.", freshStartType: "Za potrditev vpiši ime organizacije", freshStartDo: "Izbriši in začni znova", freshStartDone: "Svež začetek je opravljen. Varnostna kopija", freshStartFolders: "Map profilov, ki jih ni bilo mogoče izbrisati", freshStartBusy: "Neka naloga še teče. Počakaj, da konča, in poskusi znova.", freshStartName: "Ime organizacije se ne ujema.", trashTitle: "Koš", trashHelp: "Odstranjeni agenti čakajo tukaj. Obnovljen agent dobi nazaj zgodovino in profil; članstvo v oddelkih, dostope uporabnikov in omejitve računov nastaviš znova.", trashEmpty: "Koš je prazen.", trashRestore: "Obnovi", trashRestored: "Agent je obnovljen", trashGroup: "Odstrani skupino agentov", trashGroupHelp: "Označi agente, ki gredo v koš. Naloge v čakalni vrsti propadejo, agent lead ostane. Iz koša jih lahko obnoviš.", trashGroupNone: "Ni agentov za odstranitev.", trashGroupWord: "Za potrditev vpiši IZBRIŠI", trashGroupDo: "Premakni v koš", trashGroupDone: "V koš premaknjenih", trashGroupFailed: "ni uspelo", trashFreshNote: "Svež začetek ni v košu: pred njim se naredi samo varnostna kopija baze.", desktopRepair: "Obnovi povezavo", desktopRepairing: "Obnavljam...", desktopRepaired: "Povezava je obnovljena", desktopNoAddress: "Namizje teče, a nima omrežnega naslova.", desktopNoCapacity: "Strežnik nima dovolj prostega procesorja ali pomnilnika za to namizje. Ustavi ali izbriši drugo namizje, ali pa izberi manj jeder.",
       waitingQuestion: "Čaka odgovor človeka",
       waitingBus: "Čaka drugega agenta",
       roomQuestionsTitle: "Vprašanja v sobi",
@@ -161,7 +161,7 @@
       worldTitle: "World & agents",
       worldSub: "Active agents, profile bindings, routes, and schedules. Tap any agent to manage.",
       newAgent: "New agent",
-      loginStarting: "Starting the sign-in environment", loginReady: "The link is ready, waiting for your sign-in", loginChecking: "Checking the sign-in with the provider", loginSlow: "taking longer than usual", copyLink: "Copy link", copied: "Copied to the clipboard", copyFailed: "Copying failed", worldResetLayout: "Reset arrangement", worldDragHint: "Drag cards anywhere. The arrangement is saved in this browser.", backupTitle: "Backup models", backupHelp: "A backup takes over only when the profile before it cannot be reached: signed out, server not answering, or quota used up. For each backup you choose the profile and the model.", backupPrimary: "Primary", backupNone: "No backup: if the primary profile fails, the task fails.", backupUp: "Move up", backupUpShort: "Up", backupDownShort: "Down", backupDown: "Move down", backupRemove: "Remove", backupPaid: "Allow backups with a paid API key", backupSaved: "Backup models saved", backupNeedsProfile: "A backup needs another AI profile.", agentWorking: "is working…", localSpeed: "Local model speed", speedLast: "Last answer", speedAvg: "Average", lastDuration: "Last duration", tokensInOut: "Tokens in / out", runsCount: "Runs", noRuns: "No measured runs yet.", speedNote: "Speed is output tokens per second of the whole run, including model loading.", vaultSection: "Obsidian vaults", vaultAdd: "Add an Obsidian vault", vaultNone: "none added yet", vaultRead: "read only", vaultWrite: "read and write", vaultWho: "Who has access", vaultNobody: "Nobody has access yet.", vaultEdit: "Edit access", vaultOpen: "Open vaults and skills", vaultLine: "Vault access", vaultWithAccess: "with access", autoBackupNote: "A backup is made automatically every week and the last 8 are kept. Manual backups stay.", autoBackupNext: "Next automatic one", autoBackupTag: "automatic", manualBackupTag: "manual", accessTitle: "Accounts and limits", accessEdit: "Edit limits", accessHelp: "Nothing is limited until you set it. At a limit the next backup account takes the task; without one it waits.", accessAllowed: "May use this account", accessWeekly: "Tokens per week", accessPercent: "Account limit in %", accessNoLimit: "no limit", accessPercentNote: "The provider reports the percent for the whole account; Botbook reads it every 10 minutes.", accessNoPercent: "This account reports no percent.", accessSaved: "Limits saved", accessNone: "This agent has no limits.", accessOverview: "Limits per agent and account", accessOverviewHelp: "Use over the last 7 days against the configured limits. Only provider-reported tokens count.", accessEmpty: "No limits are set. Set them in the world view: pick an agent and Edit limits.", accessOpen: "in use", accessNotAllowed: "not allowed", accessTokenLimit: "token limit reached", accessAccountPercent: "account above its limit", accessPercentUnknown: "percent unknown, account paused", accessTokens: "tokens", accessAccount: "Account", accessUsed: "used", userRights: "Rights", userAllProfiles: "May use every AI profile", userSomeProfiles: "Allowed AI profiles", userPercent: "Highest share of an account in % (then waits)", userPercentNote: "Applies to profiles which report a percent. Without a fresh reading the person waits.", userProfileCount: "Profiles", userAllAgents: "May use every agent", userSomeAgents: "Allowed agents", userWeekly: "Tokens per week for their tasks", userSaved: "Rights saved", userUnrestricted: "The owner and administrators are never limited.", userAll: "every agent", userCount: "Agents allowed", errorAccess: "The rules do not allow this task (agent or account not allowed).", newTaskMode: "New task", continueMode: "Continue conversation", newTaskHint: "The next message starts a new session without earlier context.", continueHint: "The agent also receives this session's conversation.", sessionPick: "Session", historyDownload: "Download history (.md)", historyFailed: "The history could not be downloaded.", liveThinking: "Thinking", liveSteps: "Work so far", liveAnswer: "Answer in progress", showProcess: "Show the work and thinking", liveChars: "characters", buildMode: "Build setup", buildHint: "The agent prepares a plan (agents, departments, models, skills, vaults). Nothing changes until you click Apply.", buildChip: "Setup builder", planTitle: "Planned changes", planApply: "Apply plan", planApplied: "The plan is applied", planAdminOnly: "Only an administrator can apply a plan.", planInvalid: "The plan cannot be used:", planEmpty: "The plan changes nothing.", planDeletes: "Permanent removals", planTypeWord: "For more than three removals type", planWord: "DELETE", planConfirm: "Confirm and apply", planRunning: "Applying…", planDone: "done", planFailed: "failed", planNewAgent: "New agent", planNewDept: "New department", planNewSkill: "New skill", planNewVault: "New vault", planRemoveAgent: "Remove agent", planRemoveDept: "Remove department", planBackups: "backups", planFirst: "first message", removeAgent: "Remove agent", removeAgentHelp: "The agent can no longer work and leaves the lists; past tasks stay. Type its name to confirm.", removeAgentDone: "Agent removed", codeNav: "Code", codeTitle: "Code in a desktop", codeSub: "Assemble a team for a git project. Botbook prepares a script you run in the virtual desktop's terminal; you sign in to Claude Code there.", codeName: "Project name", codeRepo: "Git repository", codeRepoHint: "https://… or git@… without a password in the address", codePrompt: "What the team should do", codeLead: "Main agent (coordinator)", codeLeadHint: "It first judges your plan and team, proposes better ones and waits for your approval.", codeProfile: "Profile", codeProfileDefault: "Desktop default sign-in", codeProfileHint: "Each profile keeps its own Claude Code sign-in in the desktop, so you sign in once per profile on its first run.", codeModel: "Model", codeEffort: "Effort", codeTeam: "Agent builder", codeCount: "Count", codeRole: "Role (optional)", codeAdd: "Add agents", codeRemove: "Remove", codeNoTeam: "The team is empty: the main agent works alone.", codeCustom: "Another model…", codeMake: "Prepare script", codeScript: "Script for the desktop terminal", codeSteps: "Open the desktop, open a terminal in it, paste the script and press Enter. On the first run sign in to Claude Code yourself.", codeCopy: "Copy script", codeDownload: "Download .sh", codeOpenDesk: "Open desktop", codeNoDesk: "No desktop is running. Create or start one on the Desktops page.", codeBadName: "Enter a project name.", codeBadRepo: "The repository address is not valid (https://… or git@…, no password in it).", codeBadPrompt: "Describe what the team should do.", codeBadModel: "The model name contains characters which are not allowed.", codeTooMany: "At most 20 agents.", codeProjects: "Projects", codeMine: "Mine", codeAll: "All", codeSearch: "Search projects", codeOthers: "someone else's", codeNoMatch: "No projects.", codeOpen: "Open", codeResume: "Continue last session", codePick: "Choose a session", codeForget: "Remove from the list", codeNewProject: "New project", codeContinueSteps: "Paste into the desktop terminal. Claude Code opens in this project with the team as it is saved now.", codeNeedsRun: "Run the project once with the prepared script first.", backupModel: "Backup model", backupAdd: "Add backup", backupProfile: "Backup profile", backupOptional: "Backup model (optional)", backupNoneChoice: "No backup", desktopExpose: "Enable through the domain", desktopExposeHelp: "To open it through the domain (HTTPS) the desktop restarts once. The open session ends, data stays.", desktopExposed: "The desktop is restarting", desktopOpenFailed: "The desktop could not be opened.", freshStart: "Fresh start", freshStartHelp: "Permanently deletes every agent, AI profile (local ones and Claude/Codex sign-ins too), department, room, chat, task, schedule and connection (Telegram, mail, webhooks). Users and sign-in, desktops, vaults, skills, downloaded models and backups stay. One new agent, lead, remains on the test profile.", freshStartBackup: "A database backup is made first. Provider sign-ins are not part of it, so you will have to sign in again.", freshStartType: "Type the organization name to confirm", freshStartDo: "Delete and start over", freshStartDone: "The fresh start is done. Backup", freshStartFolders: "Profile folders which could not be deleted", freshStartBusy: "A task is still running. Wait for it to finish and try again.", freshStartName: "The organization name does not match.", trashTitle: "Bin", trashHelp: "Removed agents wait here. A restored agent gets its history and profile back; department membership, user access and account limits are set again by hand.", trashEmpty: "The bin is empty.", trashRestore: "Restore", trashRestored: "Agent restored", trashGroup: "Remove a group of agents", trashGroupHelp: "Tick the agents which go to the bin. Queued tasks fail and the agent lead stays. You can restore them from the bin.", trashGroupNone: "No agents to remove.", trashGroupWord: "Type DELETE to confirm", trashGroupDo: "Move to the bin", trashGroupDone: "Moved to the bin", trashGroupFailed: "failed", trashFreshNote: "A fresh start does not use the bin: it only makes a database backup first.", desktopRepair: "Restore connection", desktopRepairing: "Restoring...", desktopRepaired: "The connection is restored", desktopNoAddress: "The desktop is running but has no network address.", desktopNoCapacity: "The server has no free CPU or memory for this desktop. Stop or delete another desktop, or choose fewer cores.",
+      loginStarting: "Starting the sign-in environment", loginReady: "The link is ready, waiting for your sign-in", loginChecking: "Checking the sign-in with the provider", loginSlow: "taking longer than usual", copyLink: "Copy link", copied: "Copied to the clipboard", copyFailed: "Copying failed", worldResetLayout: "Reset arrangement", worldDragHint: "Drag cards anywhere. The arrangement is saved in this browser.", backupTitle: "Backup models", backupHelp: "A backup takes over only when the profile before it cannot be reached: signed out, server not answering, or quota used up. For each backup you choose the profile and the model.", backupPrimary: "Primary", backupNone: "No backup: if the primary profile fails, the task fails.", backupUp: "Move up", backupUpShort: "Up", backupDownShort: "Down", backupDown: "Move down", backupRemove: "Remove", backupPaid: "Allow backups with a paid API key", backupSaved: "Backup models saved", backupNeedsProfile: "A backup needs another AI profile.", agentWorking: "is working…", localSpeed: "Local model speed", speedLast: "Last answer", speedAvg: "Average", lastDuration: "Last duration", tokensInOut: "Tokens in / out", runsCount: "Runs", noRuns: "No measured runs yet.", speedNote: "Speed is output tokens per second of the whole run, including model loading.", vaultSection: "Obsidian vaults", vaultAdd: "Add an Obsidian vault", vaultNone: "none added yet", vaultRead: "read only", vaultWrite: "read and write", vaultWho: "Who has access", vaultNobody: "Nobody has access yet.", vaultEdit: "Edit access", vaultOpen: "Open vaults and skills", vaultLine: "Vault access", vaultWithAccess: "with access", lettaSection: "Letta memory", lettaIntro: "Letta is an agent memory server. Link a server to agents or to every agent of a department. Memory calls from agents are not built yet: for now only who would have access is stored.", lettaNone: "No Letta server added yet.", lettaAdd: "Add a Letta server", lettaName: "Server name", lettaUrl: "Address (https://…, http only on a local network)", lettaKeyNew: "API key (optional)", lettaKeyReplace: "New API key (empty: keep the current one)", lettaKeySet: "key stored", lettaKeyNone: "no key", lettaKeyClear: "Delete the stored key", lettaCreate: "Add server", lettaEdit: "Edit server", lettaLinks: "Access", lettaRemove: "Remove", lettaAdded: "Letta server added", lettaSaved: "Letta server saved", lettaRemoved: "Letta server removed", lettaLinksSaved: "Letta access saved", pluginSection: "Claude Code and Codex plugins", pluginIntro: "A plugin is only a record: a name, a provider and a reference (a marketplace ID or a git address). The server does not download or run it, and installing it in the provider's command line tool is not automated. Link a plugin to agents or to every agent of a department; an agent gets the plugins of its own links and of its departments that are switched on and match the provider of its profile.", pluginNone: "No plugin added yet.", pluginAdd: "Add a plugin", pluginName: "Name", pluginProvider: "Provider", pluginSource: "Reference (e.g. name@marketplace, owner/name or https://github.com/owner/repo.git)", pluginNote: "Note (optional)", pluginCreate: "Add", pluginEdit: "Edit", pluginRemove: "Remove", pluginLinks: "Links", pluginAgents: "Agents", pluginDepartments: "Departments", pluginOn: "on", pluginOff: "off", pluginTurnOn: "Switch on", pluginTurnOff: "Switch off", pluginEnabled: "Switched on", pluginNobody: "Not linked to anyone.", pluginReach: "agents get it", pluginAdded: "Plugin added", pluginSaved: "Plugin saved", pluginRemoved: "Plugin removed", pluginLinksSaved: "Plugin links saved", lettaAgents: "Agents", lettaDepartments: "Departments", lettaRead: "read", lettaWrite: "read and write", lettaNoAccess: "no access", lettaNobody: "Nobody has access yet.", lettaReach: "agents with access (including through departments)", lettaStrongest: "An agent and its department both linked: the stronger access applies.", autoBackupNote: "A backup is made automatically every week and the last 8 are kept. Manual backups stay.", autoBackupNext: "Next automatic one", autoBackupTag: "automatic", manualBackupTag: "manual", accessTitle: "Accounts and limits", accessEdit: "Edit limits", accessHelp: "Nothing is limited until you set it. At a limit the next backup account takes the task; without one it waits.", accessAllowed: "May use this account", accessWeekly: "Tokens per week", accessPercent: "Account limit in %", accessNoLimit: "no limit", accessPercentNote: "The provider reports the percent for the whole account; Botbook reads it every 10 minutes.", accessNoPercent: "This account reports no percent.", accessSaved: "Limits saved", accessNone: "This agent has no limits.", accessOverview: "Limits per agent and account", accessOverviewHelp: "Use over the last 7 days against the configured limits. Only provider-reported tokens count.", accessEmpty: "No limits are set. Set them in the world view: pick an agent and Edit limits.", accessOpen: "in use", accessNotAllowed: "not allowed", accessTokenLimit: "token limit reached", accessAccountPercent: "account above its limit", accessPercentUnknown: "percent unknown, account paused", accessTokens: "tokens", accessAccount: "Account", accessUsed: "used", userRights: "Rights", userAllProfiles: "May use every AI profile", userSomeProfiles: "Allowed AI profiles", userPercent: "Highest share of an account in % (then waits)", userPercentNote: "Applies to profiles which report a percent. Without a fresh reading the person waits.", userProfileCount: "Profiles", userAllAgents: "May use every agent", userSomeAgents: "Allowed agents", userWeekly: "Tokens per week for their tasks", userSaved: "Rights saved", userUnrestricted: "The owner and administrators are never limited.", userAll: "every agent", userCount: "Agents allowed", errorAccess: "The rules do not allow this task (agent or account not allowed).", newTaskMode: "New task", continueMode: "Continue conversation", newTaskHint: "The next message starts a new session without earlier context.", continueHint: "The agent also receives this session's conversation.", sessionPick: "Session", historyDownload: "Download history (.md)", historyFailed: "The history could not be downloaded.", liveThinking: "Thinking", liveSteps: "Work so far", liveAnswer: "Answer in progress", showProcess: "Show the work and thinking", liveChars: "characters", buildMode: "Build setup", buildHint: "The agent prepares a plan (agents, departments, models, skills, vaults). Nothing changes until you click Apply.", buildChip: "Setup builder", planTitle: "Planned changes", planApply: "Apply plan", planApplied: "The plan is applied", planAdminOnly: "Only an administrator can apply a plan.", planInvalid: "The plan cannot be used:", planEmpty: "The plan changes nothing.", planDeletes: "Permanent removals", planTypeWord: "For more than three removals type", planWord: "DELETE", planConfirm: "Confirm and apply", planRunning: "Applying…", planDone: "done", planFailed: "failed", planNewAgent: "New agent", planNewDept: "New department", planNewSkill: "New skill", planNewVault: "New vault", planRemoveAgent: "Remove agent", planRemoveDept: "Remove department", planBackups: "backups", planFirst: "first message", removeAgent: "Remove agent", removeAgentHelp: "The agent can no longer work and leaves the lists; past tasks stay. Type its name to confirm.", removeAgentDone: "Agent removed", codeNav: "Code", codeTitle: "Code in a desktop", codeSub: "Assemble a team for a git project. Botbook prepares a script you run in the virtual desktop's terminal; you sign in to Claude Code there.", codeName: "Project name", codeRepo: "Git repository", codeRepoHint: "https://… or git@… without a password in the address", codePrompt: "What the team should do", codeLead: "Main agent (coordinator)", codeLeadHint: "It first judges your plan and team, proposes better ones and waits for your approval.", codeProfile: "Profile", codeProfileDefault: "Desktop default sign-in", codeProfileHint: "Each profile keeps its own Claude Code sign-in in the desktop, so you sign in once per profile on its first run.", codeModel: "Model", codeEffort: "Effort", codeTeam: "Agent builder", codeCount: "Count", codeRole: "Role (optional)", codeAdd: "Add agents", codeRemove: "Remove", codeNoTeam: "The team is empty: the main agent works alone.", codeCustom: "Another model…", codeMake: "Prepare script", codeScript: "Script for the desktop terminal", codeSteps: "Open the desktop, open a terminal in it, paste the script and press Enter. On the first run sign in to Claude Code yourself.", codeCopy: "Copy script", codeDownload: "Download .sh", codeOpenDesk: "Open desktop", codeNoDesk: "No desktop is running. Create or start one on the Desktops page.", codeBadName: "Enter a project name.", codeBadRepo: "The repository address is not valid (https://… or git@…, no password in it).", codeBadPrompt: "Describe what the team should do.", codeBadModel: "The model name contains characters which are not allowed.", codeTooMany: "At most 20 agents.", codeProjects: "Projects", codeMine: "Mine", codeAll: "All", codeSearch: "Search projects", codeOthers: "someone else's", codeNoMatch: "No projects.", codeOpen: "Open", codeResume: "Continue last session", codePick: "Choose a session", codeForget: "Remove from the list", codeNewProject: "New project", codeContinueSteps: "Paste into the desktop terminal. Claude Code opens in this project with the team as it is saved now.", codeNeedsRun: "Run the project once with the prepared script first.", backupModel: "Backup model", backupAdd: "Add backup", backupProfile: "Backup profile", backupOptional: "Backup model (optional)", backupNoneChoice: "No backup", desktopExpose: "Enable through the domain", desktopExposeHelp: "To open it through the domain (HTTPS) the desktop restarts once. The open session ends, data stays.", desktopExposed: "The desktop is restarting", desktopOpenFailed: "The desktop could not be opened.", freshStart: "Fresh start", freshStartHelp: "Permanently deletes every agent, AI profile (local ones and Claude/Codex sign-ins too), department, room, chat, task, schedule and connection (Telegram, mail, webhooks). Users and sign-in, desktops, vaults, skills, downloaded models and backups stay. One new agent, lead, remains on the test profile.", freshStartBackup: "A database backup is made first. Provider sign-ins are not part of it, so you will have to sign in again.", freshStartType: "Type the organization name to confirm", freshStartDo: "Delete and start over", freshStartDone: "The fresh start is done. Backup", freshStartFolders: "Profile folders which could not be deleted", freshStartBusy: "A task is still running. Wait for it to finish and try again.", freshStartName: "The organization name does not match.", trashTitle: "Bin", trashHelp: "Removed agents wait here. A restored agent gets its history and profile back; department membership, user access and account limits are set again by hand.", trashEmpty: "The bin is empty.", trashRestore: "Restore", trashRestored: "Agent restored", trashGroup: "Remove a group of agents", trashGroupHelp: "Tick the agents which go to the bin. Queued tasks fail and the agent lead stays. You can restore them from the bin.", trashGroupNone: "No agents to remove.", trashGroupWord: "Type DELETE to confirm", trashGroupDo: "Move to the bin", trashGroupDone: "Moved to the bin", trashGroupFailed: "failed", trashFreshNote: "A fresh start does not use the bin: it only makes a database backup first.", desktopRepair: "Restore connection", desktopRepairing: "Restoring...", desktopRepaired: "The connection is restored", desktopNoAddress: "The desktop is running but has no network address.", desktopNoCapacity: "The server has no free CPU or memory for this desktop. Stop or delete another desktop, or choose fewer cores.",
       waitingQuestion: "Awaiting human answer",
       waitingBus: "Waiting for another agent",
       roomQuestionsTitle: "Room questions",
@@ -313,6 +313,8 @@
     useGpu: false,
     gpuVendor: "nvidia",
     vaultsState: { vaults: [], universal_skill: null },
+    letta: null,
+    plugins: null,
     catalogItems: [],
     agentEfforts: {},
     agentModels: {},
@@ -1318,7 +1320,7 @@ try {
         me, profs, agents, taskPage, sessions, presets,
         runtimeCaps, charter, node, depts, rooms, scheds,
         bridges, tg, mail, hooks, rdNodes,
-        tokens, diags, prefs, budget, budgetUsage, planner, ineff, localModStatus, usersList, backupsList, sandboxBindings, desktopStatus, passkeysList, ollamaRt, vaultsData, catalogData, effortsData, dirData, accessData
+        tokens, diags, prefs, budget, budgetUsage, planner, ineff, localModStatus, usersList, backupsList, sandboxBindings, desktopStatus, passkeysList, ollamaRt, vaultsData, catalogData, effortsData, dirData, accessData, lettaData, pluginsData
       ] = await Promise.all([
         apiFetch(`/v1/orgs/${o}/auth/me`).then((r) => r.data),
         safeGet(`/v1/orgs/${o}/profiles`, []),
@@ -1355,7 +1357,9 @@ try {
         safeGet(`/v1/orgs/${o}/catalog`, []),
         safeGet(`/v1/orgs/${o}/agents/efforts`, { efforts: {}, models: {} }),
         safeGet(`/v1/orgs/${o}/agent-directory`, { agents: [] }),
-        safeGet(`/v1/orgs/${o}/access`, null)
+        safeGet(`/v1/orgs/${o}/access`, null),
+        safeGet(`/v1/orgs/${o}/letta`, null),
+        safeGet(`/v1/orgs/${o}/plugins`, null)
       ]);
 
       if (!current()) return;
@@ -1394,6 +1398,9 @@ try {
       }
       state.localModelsStatus = localModStatus;
       state.vaultsState = vaultsData && Array.isArray(vaultsData.vaults) ? vaultsData : { vaults: [], universal_skill: null };
+      // Only administrators can read it; for everyone else the card stays hidden.
+      state.letta = lettaData && Array.isArray(lettaData.servers) ? lettaData : null;
+      state.plugins = pluginsData && Array.isArray(pluginsData.plugins) ? pluginsData : null;
       state.catalogItems = Array.isArray(catalogData) ? catalogData : [];
       state.agentEfforts = (effortsData && effortsData.efforts) || {};
       state.agentModels = (effortsData && effortsData.models) || {};
@@ -3626,6 +3633,187 @@ try {
     `;
   }
 
+  // Letta memory servers: who is linked, directly or through a department, and how strongly.
+  const LETTA_RANK = { read: 1, read_write: 2 };
+  function lettaReach(serverId) {
+    const reach = new Map();
+    const links = ((state.letta && state.letta.links) || []).filter((l) => l.server_id === serverId);
+    const give = (id, access) => { if (!reach.has(id) || LETTA_RANK[access] > LETTA_RANK[reach.get(id)]) reach.set(id, access); };
+    for (const l of links) {
+      if (l.subject === "agent") give(l.subject_id, l.access);
+      else for (const id of ((state.departments.find((d) => d.id === l.subject_id) || {}).agents || [])) give(id, l.access);
+    }
+    return reach;
+  }
+  function lettaAccessLabel(access) { return tr(access === "read_write" ? "lettaWrite" : "lettaRead"); }
+  function lettaSectionHtml() {
+    if (!state.letta) return "";
+    const agentName = (id) => (state.agents.find((a) => a.id === id) || {}).name || String(id).slice(0, 8);
+    const deptName = (id) => (state.departments.find((d) => d.id === id) || {}).name || String(id).slice(0, 8);
+    const servers = state.letta.servers;
+    return `
+        <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px">
+          <h2>${esc(tr("lettaSection"))} (${servers.length})</h2>
+          <p class="muted small">${esc(tr("lettaIntro"))}</p>
+          ${servers.length ? servers.map((s) => {
+            const direct = state.letta.links.filter((l) => l.server_id === s.id);
+            return `
+              <div class="card" style="padding:12px;background:#F9FAFF;display:flex;flex-direction:column;gap:6px">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                  <b class="icon-line">${svgIcon("book", 16)} ${esc(s.name)}</b>
+                  <span class="chip ${s.has_key ? "t-ok" : "t-mute"}">${esc(tr(s.has_key ? "lettaKeySet" : "lettaKeyNone"))}</span>
+                </div>
+                <div class="mono small muted" style="overflow-wrap:anywhere">${esc(s.base_url)}</div>
+                <div style="display:flex;gap:4px;flex-wrap:wrap">
+                  ${direct.map((l) => `<span class="chip ${l.subject === "agent" ? "t-info" : "t-mute"}">${esc(l.subject === "agent" ? agentName(l.subject_id) : deptName(l.subject_id))} · ${esc(lettaAccessLabel(l.access))}</span>`).join("")}
+                  ${direct.length ? "" : `<span class="small muted">${esc(tr("lettaNobody"))}</span>`}
+                </div>
+                ${direct.length ? `<div class="small muted">${lettaReach(s.id).size} ${esc(tr("lettaReach"))}</div>` : ""}
+                <div style="display:flex;gap:6px;margin-top:4px;flex-wrap:wrap">
+                  <button class="btn sm" data-letta-links="${esc(s.id)}" type="button">${esc(tr("lettaLinks"))}</button>
+                  <button class="btn sm" data-letta-edit="${esc(s.id)}" type="button">${esc(tr("lettaEdit"))}</button>
+                  <button class="btn sm" data-letta-del="${esc(s.id)}" type="button">${esc(tr("lettaRemove"))}</button>
+                </div>
+              </div>`;
+          }).join("") : `<p class="muted small">${esc(tr("lettaNone"))}</p>`}
+          <form id="letta-create-form" style="display:flex;flex-direction:column;gap:8px;padding-top:10px;border-top:1px solid var(--border-soft)">
+            <span class="eyebrow">${esc(tr("lettaAdd"))}</span>
+            <input id="lt-name" aria-label="${esc(tr("lettaName"))}" class="input" required maxlength="100" placeholder="${esc(tr("lettaName"))}">
+            <input id="lt-url" aria-label="${esc(tr("lettaUrl"))}" class="input mono" required type="url" placeholder="${esc(tr("lettaUrl"))}">
+            <input id="lt-key" aria-label="${esc(tr("lettaKeyNew"))}" class="input mono" type="password" autocomplete="off" placeholder="${esc(tr("lettaKeyNew"))}">
+            <div><button class="btn primary sm" type="submit">${esc(tr("lettaCreate"))}</button></div>
+          </form>
+        </section>`;
+  }
+
+  function lettaEditModalHtml(server) {
+    return `
+      <div class="modal-head"><h2>${esc(tr("lettaEdit"))}: ${esc(server.name)}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+      <form id="letta-edit-form" data-letta-id="${esc(server.id)}" class="modal-body">
+        <input id="le-name" aria-label="${esc(tr("lettaName"))}" class="input" required maxlength="100" value="${esc(server.name)}">
+        <input id="le-url" aria-label="${esc(tr("lettaUrl"))}" class="input mono" required type="url" value="${esc(server.base_url)}">
+        <input id="le-key" aria-label="${esc(tr("lettaKeyReplace"))}" class="input mono" type="password" autocomplete="off" placeholder="${esc(tr("lettaKeyReplace"))}">
+        ${server.has_key ? `<label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="le-clear"> ${esc(tr("lettaKeyClear"))}</label>` : ""}
+        <div class="modal-foot" style="padding:10px 0 0;border-top:0">
+          <button class="btn ghost" data-close-modal type="button">${esc(tr("close"))}</button>
+          <button class="btn primary" type="submit">${esc(tr("save"))}</button>
+        </div>
+      </form>`;
+  }
+
+  // One row per agent and department: none, read or read and write for this server.
+  function lettaLinksModalHtml(server) {
+    const current = new Map(state.letta.links.filter((l) => l.server_id === server.id).map((l) => [`${l.subject}:${l.subject_id}`, l.access]));
+    const row = (kind, id, name) => {
+      const have = current.get(`${kind}:${id}`) || "";
+      return `<label style="display:flex;align-items:center;justify-content:space-between;gap:8px"><span>${esc(name)}</span>
+        <select class="input" style="width:auto" data-letta-kind="${kind}" data-letta-subject="${esc(id)}" aria-label="${esc(name)}">
+          <option value="" ${have === "" ? "selected" : ""}>${esc(tr("lettaNoAccess"))}</option>
+          <option value="read" ${have === "read" ? "selected" : ""}>${esc(tr("lettaRead"))}</option>
+          <option value="read_write" ${have === "read_write" ? "selected" : ""}>${esc(tr("lettaWrite"))}</option>
+        </select></label>`;
+    };
+    return `
+      <div class="modal-head"><h2>${esc(tr("lettaLinks"))}: ${esc(server.name)}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+      <form id="letta-links-form" data-letta-id="${esc(server.id)}" class="modal-body">
+        <div><span class="eyebrow">${esc(tr("lettaAgents"))}</span><div style="display:flex;flex-direction:column;gap:4px;margin-top:4px">${state.agents.map((a) => row("agent", a.id, a.name)).join("")}</div></div>
+        ${state.departments.length ? `<div><span class="eyebrow">${esc(tr("lettaDepartments"))}</span><div style="display:flex;flex-direction:column;gap:4px;margin-top:4px">${state.departments.map((d) => row("department", d.id, d.name)).join("")}</div></div>` : ""}
+        <p class="muted small" style="margin:0">${esc(tr("lettaStrongest"))}</p>
+        <div class="modal-foot" style="padding:10px 0 0;border-top:0">
+          <button class="btn ghost" data-close-modal type="button">${esc(tr("close"))}</button>
+          <button class="btn primary" type="submit">${esc(tr("save"))}</button>
+        </div>
+      </form>`;
+  }
+
+  // Plugins for Claude Code and Codex: a record only. Reach = agents linked directly or through a department.
+  const PLUGIN_PROVIDERS = { claude_code: "Claude Code", codex: "Codex" };
+  function pluginReach(pluginId) {
+    const reach = new Set();
+    for (const l of ((state.plugins && state.plugins.links) || []).filter((x) => x.plugin_id === pluginId)) {
+      if (l.subject === "agent") reach.add(l.subject_id);
+      else for (const id of ((state.departments.find((d) => d.id === l.subject_id) || {}).agents || [])) reach.add(id);
+    }
+    return reach;
+  }
+  function pluginProviderOptions(selected) {
+    return Object.entries(PLUGIN_PROVIDERS).map(([key, label]) => `<option value="${key}" ${key === selected ? "selected" : ""}>${esc(label)}</option>`).join("");
+  }
+  function pluginSectionHtml() {
+    if (!state.plugins) return "";
+    const agentName = (id) => (state.agents.find((a) => a.id === id) || {}).name || String(id).slice(0, 8);
+    const deptName = (id) => (state.departments.find((d) => d.id === id) || {}).name || String(id).slice(0, 8);
+    const plugins = state.plugins.plugins;
+    return `
+        <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px">
+          <h2>${esc(tr("pluginSection"))} (${plugins.length})</h2>
+          <p class="muted small">${esc(tr("pluginIntro"))}</p>
+          ${plugins.length ? plugins.map((p) => {
+            const direct = state.plugins.links.filter((l) => l.plugin_id === p.id);
+            return `
+              <div class="card" style="padding:12px;background:#F9FAFF;display:flex;flex-direction:column;gap:6px">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                  <b class="icon-line">${svgIcon("book", 16)} ${esc(p.name)}</b>
+                  <span style="display:flex;gap:4px"><span class="chip t-info">${esc(PLUGIN_PROVIDERS[p.provider] || p.provider)}</span><span class="chip ${p.enabled ? "t-ok" : "t-mute"}">${esc(tr(p.enabled ? "pluginOn" : "pluginOff"))}</span></span>
+                </div>
+                <div class="mono small muted" style="overflow-wrap:anywhere">${esc(p.source)}</div>
+                ${p.note ? `<div class="small muted">${esc(p.note)}</div>` : ""}
+                <div style="display:flex;gap:4px;flex-wrap:wrap">
+                  ${direct.map((l) => `<span class="chip ${l.subject === "agent" ? "t-info" : "t-mute"}">${esc(l.subject === "agent" ? agentName(l.subject_id) : deptName(l.subject_id))}</span>`).join("")}
+                  ${direct.length ? "" : `<span class="small muted">${esc(tr("pluginNobody"))}</span>`}
+                </div>
+                ${direct.length ? `<div class="small muted">${pluginReach(p.id).size} ${esc(tr("pluginReach"))}</div>` : ""}
+                <div style="display:flex;gap:6px;margin-top:4px;flex-wrap:wrap">
+                  <button class="btn sm" data-plugin-toggle="${esc(p.id)}" type="button">${esc(tr(p.enabled ? "pluginTurnOff" : "pluginTurnOn"))}</button>
+                  <button class="btn sm" data-plugin-links="${esc(p.id)}" type="button">${esc(tr("pluginLinks"))}</button>
+                  <button class="btn sm" data-plugin-edit="${esc(p.id)}" type="button">${esc(tr("pluginEdit"))}</button>
+                  <button class="btn sm" data-plugin-del="${esc(p.id)}" type="button">${esc(tr("pluginRemove"))}</button>
+                </div>
+              </div>`;
+          }).join("") : `<p class="muted small">${esc(tr("pluginNone"))}</p>`}
+          <form id="plugin-create-form" style="display:flex;flex-direction:column;gap:8px;padding-top:10px;border-top:1px solid var(--border-soft)">
+            <span class="eyebrow">${esc(tr("pluginAdd"))}</span>
+            <input id="pl-name" aria-label="${esc(tr("pluginName"))}" class="input" required maxlength="100" placeholder="${esc(tr("pluginName"))}">
+            <select id="pl-provider" aria-label="${esc(tr("pluginProvider"))}" class="input">${pluginProviderOptions("claude_code")}</select>
+            <input id="pl-source" aria-label="${esc(tr("pluginSource"))}" class="input mono" required maxlength="512" placeholder="${esc(tr("pluginSource"))}">
+            <input id="pl-note" aria-label="${esc(tr("pluginNote"))}" class="input" maxlength="500" placeholder="${esc(tr("pluginNote"))}">
+            <div><button class="btn primary sm" type="submit">${esc(tr("pluginCreate"))}</button></div>
+          </form>
+        </section>`;
+  }
+
+  function pluginEditModalHtml(plugin) {
+    return `
+      <div class="modal-head"><h2>${esc(tr("pluginEdit"))}: ${esc(plugin.name)}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+      <form id="plugin-edit-form" data-plugin-id="${esc(plugin.id)}" class="modal-body">
+        <input id="pe-name" aria-label="${esc(tr("pluginName"))}" class="input" required maxlength="100" value="${esc(plugin.name)}">
+        <select id="pe-provider" aria-label="${esc(tr("pluginProvider"))}" class="input">${pluginProviderOptions(plugin.provider)}</select>
+        <input id="pe-source" aria-label="${esc(tr("pluginSource"))}" class="input mono" required maxlength="512" value="${esc(plugin.source)}">
+        <input id="pe-note" aria-label="${esc(tr("pluginNote"))}" class="input" maxlength="500" value="${esc(plugin.note)}">
+        <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="pe-enabled" ${plugin.enabled ? "checked" : ""}> ${esc(tr("pluginEnabled"))}</label>
+        <div class="modal-foot" style="padding:10px 0 0;border-top:0">
+          <button class="btn ghost" data-close-modal type="button">${esc(tr("close"))}</button>
+          <button class="btn primary" type="submit">${esc(tr("save"))}</button>
+        </div>
+      </form>`;
+  }
+
+  // One checkbox per agent and department for this plugin.
+  function pluginLinksModalHtml(plugin) {
+    const current = new Set(state.plugins.links.filter((l) => l.plugin_id === plugin.id).map((l) => `${l.subject}:${l.subject_id}`));
+    const row = (kind, id, name) => `<label style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-plugin-kind="${kind}" data-plugin-subject="${esc(id)}" ${current.has(`${kind}:${id}`) ? "checked" : ""}> <span>${esc(name)}</span></label>`;
+    return `
+      <div class="modal-head"><h2>${esc(tr("pluginLinks"))}: ${esc(plugin.name)}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+      <form id="plugin-links-form" data-plugin-id="${esc(plugin.id)}" class="modal-body">
+        <div><span class="eyebrow">${esc(tr("pluginAgents"))}</span><div style="display:flex;flex-direction:column;gap:4px;margin-top:4px">${state.agents.map((a) => row("agent", a.id, a.name)).join("")}</div></div>
+        ${state.departments.length ? `<div><span class="eyebrow">${esc(tr("pluginDepartments"))}</span><div style="display:flex;flex-direction:column;gap:4px;margin-top:4px">${state.departments.map((d) => row("department", d.id, d.name)).join("")}</div></div>` : ""}
+        <div class="modal-foot" style="padding:10px 0 0;border-top:0">
+          <button class="btn ghost" data-close-modal type="button">${esc(tr("close"))}</button>
+          <button class="btn primary" type="submit">${esc(tr("save"))}</button>
+        </div>
+      </form>`;
+  }
+
   // 9. SECURITY & PREFERENCES
   function viewVaultsCatalog() {
     const vaults = (state.vaultsState && state.vaultsState.vaults) || [];
@@ -3698,6 +3886,9 @@ try {
             </form>
           </section>
         </div>
+
+        ${lettaSectionHtml()}
+        ${pluginSectionHtml()}
 
         <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px">
           <h2>Univerzalni Skilli in Plugini (${items.length})</h2>
@@ -5638,6 +5829,60 @@ ${prompt}`;
       return;
     }
 
+    const lettaLinksBtn = e.target.closest("[data-letta-links]");
+    if (lettaLinksBtn && state.letta) {
+      const server = state.letta.servers.find((x) => x.id === lettaLinksBtn.getAttribute("data-letta-links"));
+      if (server) openModal(lettaLinksModalHtml(server));
+      return;
+    }
+    const lettaEditBtn = e.target.closest("[data-letta-edit]");
+    if (lettaEditBtn && state.letta) {
+      const server = state.letta.servers.find((x) => x.id === lettaEditBtn.getAttribute("data-letta-edit"));
+      if (server) openModal(lettaEditModalHtml(server));
+      return;
+    }
+    const lettaDelBtn = e.target.closest("[data-letta-del]");
+    if (lettaDelBtn && state.token && state.orgId) {
+      try {
+        await apiFetch(`/v1/orgs/${state.orgId}/letta/${lettaDelBtn.getAttribute("data-letta-del")}`, { method: "DELETE" });
+        showToast(tr("lettaRemoved")); await refreshFromApi();
+      } catch (err) { showToast(err.message); }
+      return;
+    }
+
+    const pluginById = (id) => state.plugins && state.plugins.plugins.find((x) => x.id === id);
+    const pluginLinksBtn = e.target.closest("[data-plugin-links]");
+    if (pluginLinksBtn && state.plugins) {
+      const plugin = pluginById(pluginLinksBtn.getAttribute("data-plugin-links"));
+      if (plugin) openModal(pluginLinksModalHtml(plugin));
+      return;
+    }
+    const pluginEditBtn = e.target.closest("[data-plugin-edit]");
+    if (pluginEditBtn && state.plugins) {
+      const plugin = pluginById(pluginEditBtn.getAttribute("data-plugin-edit"));
+      if (plugin) openModal(pluginEditModalHtml(plugin));
+      return;
+    }
+    const pluginToggleBtn = e.target.closest("[data-plugin-toggle]");
+    if (pluginToggleBtn && state.token && state.orgId) {
+      const plugin = pluginById(pluginToggleBtn.getAttribute("data-plugin-toggle"));
+      if (plugin) {
+        try {
+          await apiFetch(`/v1/orgs/${state.orgId}/plugins/${plugin.id}`, { method: "PUT", body: { enabled: !plugin.enabled } });
+          showToast(tr("pluginSaved")); await refreshFromApi();
+        } catch (err) { showToast(err.message); }
+      }
+      return;
+    }
+    const pluginDelBtn = e.target.closest("[data-plugin-del]");
+    if (pluginDelBtn && state.token && state.orgId) {
+      try {
+        await apiFetch(`/v1/orgs/${state.orgId}/plugins/${pluginDelBtn.getAttribute("data-plugin-del")}`, { method: "DELETE" });
+        showToast(tr("pluginRemoved")); await refreshFromApi();
+      } catch (err) { showToast(err.message); }
+      return;
+    }
+
     const editVaultBtn = e.target.closest("[data-edit-vault]");
     if (editVaultBtn && state.token && state.orgId) {
       const vid = editVaultBtn.getAttribute("data-edit-vault");
@@ -6351,6 +6596,94 @@ ${prompt}`;
         if (res.data && res.data.id) state.selectedWorldNode = `node:${res.data.id}`;
         closeModal(); showToast("Mašina dodana"); await refreshFromApi();
       } catch (err) { showToast(err.message); }
+      return;
+    }
+
+    if (e.target.id === "letta-create-form" && state.token && state.orgId) {
+      e.preventDefault();
+      const body = { name: document.getElementById("lt-name").value.trim(), base_url: document.getElementById("lt-url").value.trim() };
+      const key = document.getElementById("lt-key").value;
+      if (key) body.api_key = key;
+      try {
+        await apiFetch(`/v1/orgs/${state.orgId}/letta`, { method: "POST", body });
+        showToast(tr("lettaAdded")); await refreshFromApi();
+      } catch (err) { showToast(err.message); }
+      return;
+    }
+
+    if (e.target.id === "letta-edit-form" && state.token && state.orgId) {
+      e.preventDefault();
+      const body = { name: document.getElementById("le-name").value.trim(), base_url: document.getElementById("le-url").value.trim() };
+      const key = document.getElementById("le-key").value;
+      const clear = document.getElementById("le-clear");
+      if (key) body.api_key = key;
+      else if (clear && clear.checked) body.clear_key = true;
+      try {
+        await apiFetch(`/v1/orgs/${state.orgId}/letta/${e.target.getAttribute("data-letta-id")}`, { method: "PUT", body });
+        closeModal(); showToast(tr("lettaSaved")); await refreshFromApi();
+      } catch (err) { showToast(err.message); }
+      return;
+    }
+
+    if (e.target.id === "letta-links-form" && state.token && state.orgId) {
+      e.preventDefault();
+      const server = e.target.getAttribute("data-letta-id");
+      const wanted = new Map();
+      e.target.querySelectorAll("select[data-letta-subject]").forEach((el) => wanted.set(`${el.getAttribute("data-letta-kind")}:${el.getAttribute("data-letta-subject")}`, el.value));
+      try {
+        // A subject's links are replaced as a whole, so only changed subjects are written and keep their other servers.
+        for (const [key, access] of wanted) {
+          const [kind, id] = key.split(":");
+          const mine = state.letta.links.filter((l) => l.subject === kind && l.subject_id === id);
+          const had = (mine.find((l) => l.server_id === server) || {}).access || "";
+          if (had === access) continue;
+          const links = mine.filter((l) => l.server_id !== server).map((l) => ({ server_id: l.server_id, access: l.access }));
+          if (access) links.push({ server_id: server, access });
+          await apiFetch(`/v1/orgs/${state.orgId}/letta/links/${kind}/${id}`, { method: "PUT", body: { links } });
+        }
+        closeModal(); showToast(tr("lettaLinksSaved"));
+      } catch (err) { showToast(err.message); }
+      await refreshFromApi();
+      return;
+    }
+
+    if (e.target.id === "plugin-create-form" && state.token && state.orgId) {
+      e.preventDefault();
+      const body = { name: document.getElementById("pl-name").value.trim(), provider: document.getElementById("pl-provider").value, source: document.getElementById("pl-source").value.trim(), note: document.getElementById("pl-note").value.trim() };
+      try {
+        await apiFetch(`/v1/orgs/${state.orgId}/plugins`, { method: "POST", body });
+        showToast(tr("pluginAdded")); await refreshFromApi();
+      } catch (err) { showToast(err.message); }
+      return;
+    }
+
+    if (e.target.id === "plugin-edit-form" && state.token && state.orgId) {
+      e.preventDefault();
+      const body = { name: document.getElementById("pe-name").value.trim(), provider: document.getElementById("pe-provider").value, source: document.getElementById("pe-source").value.trim(), note: document.getElementById("pe-note").value.trim(), enabled: document.getElementById("pe-enabled").checked };
+      try {
+        await apiFetch(`/v1/orgs/${state.orgId}/plugins/${e.target.getAttribute("data-plugin-id")}`, { method: "PUT", body });
+        closeModal(); showToast(tr("pluginSaved")); await refreshFromApi();
+      } catch (err) { showToast(err.message); }
+      return;
+    }
+
+    if (e.target.id === "plugin-links-form" && state.token && state.orgId) {
+      e.preventDefault();
+      const plugin = e.target.getAttribute("data-plugin-id");
+      try {
+        // A subject's links are replaced as a whole, so only changed subjects are written and keep their other plugins.
+        for (const el of e.target.querySelectorAll("input[data-plugin-subject]")) {
+          const kind = el.getAttribute("data-plugin-kind");
+          const id = el.getAttribute("data-plugin-subject");
+          const mine = state.plugins.links.filter((l) => l.subject === kind && l.subject_id === id).map((l) => l.plugin_id);
+          if (mine.includes(plugin) === el.checked) continue;
+          const ids = mine.filter((x) => x !== plugin);
+          if (el.checked) ids.push(plugin);
+          await apiFetch(`/v1/orgs/${state.orgId}/plugins/links/${kind}/${id}`, { method: "PUT", body: { plugin_ids: ids } });
+        }
+        closeModal(); showToast(tr("pluginLinksSaved"));
+      } catch (err) { showToast(err.message); }
+      await refreshFromApi();
       return;
     }
 

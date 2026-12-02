@@ -27,7 +27,7 @@ function fixture() {
   };
   vm.createContext(context);
   vm.runInContext(source.slice(0, source.indexOf('  // Restore persisted session')) + `
-    globalThis.test = { state, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, reusableSession, chatModeHtml, sessionTitle, liveActivityHtml, typingStep, parsePlan, planCardHtml, codingScript, viewCoding, openDesktop, apiFetch, backupModalHtml, backupChoices, getModelChoicesForProfile, rememberProject, openProject, newProject, codingProjects, addTeamGroup, coding, setCodingField, buildMessage, withoutBrief, planModalHtml, applyPlan, accessRulesFrom, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, renderProviderQuotaPills,
+    globalThis.test = { state, lettaSectionHtml, lettaLinksModalHtml, lettaReach, pluginSectionHtml, pluginLinksModalHtml, pluginReach, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, reusableSession, chatModeHtml, sessionTitle, liveActivityHtml, typingStep, parsePlan, planCardHtml, codingScript, viewCoding, openDesktop, apiFetch, backupModalHtml, backupChoices, getModelChoicesForProfile, rememberProject, openProject, newProject, codingProjects, addTeamGroup, coding, setCodingField, buildMessage, withoutBrief, planModalHtml, applyPlan, accessRulesFrom, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, renderProviderQuotaPills,
       replaceRefresh(fn) { refreshFromApi = fn; },
       replaceRender(fn) { render = fn; }, viewSecurity };
   })();`, context);
@@ -210,6 +210,24 @@ function fixture() {
   assert.match(dialog, /id="bk-0-model-sel"[\s\S]*value="gpt-5\.2" selected[\s\S]*id="bk-add-profile"[\s\S]*value="g" selected[\s\S]*gemini-2\.5-flash/);
   assert.deepEqual({ ...spare.context.test.backupChoices(spare.state.fallbackEditor) }, { x: 'gpt-5.2' }, 'only queued profiles keep a model');
   assert.ok(spare.context.test.getModelChoicesForProfile(spare.state.profiles[0]).some((c) => c.value === 'claude-haiku-5-5'));
+
+  const letta = fixture();
+  Object.assign(letta.state, { agents: [{ id: 'a', name: 'Pisec' }, { id: 'b', name: 'Bralec' }], departments: [{ id: 'd', name: 'Ekipa', agents: ['b'] }] });
+  assert.equal(letta.context.test.lettaSectionHtml(), '', 'hidden until an administrator has loaded it');
+  letta.state.letta = { servers: [{ id: 's', name: 'Spomin', base_url: 'https://letta.example.com', has_key: true, created_at: 1 }], links: [{ server_id: 's', subject: 'agent', subject_id: 'a', access: 'read' }, { server_id: 's', subject: 'department', subject_id: 'd', access: 'read_write' }] };
+  const lettaHtml = letta.context.test.lettaSectionHtml();
+  assert.match(lettaHtml, /Spomin[\s\S]*letta\.example\.com[\s\S]*Pisec · branje[\s\S]*Ekipa · branje in pisanje[\s\S]*2 agentov z dostopom/);
+  assert.ok(!/api_key|password/.test(lettaHtml.replace(/id="lt-key"[^>]*>/, '')), 'a stored key is never shown');
+  assert.equal(letta.context.test.lettaReach('s').get('b'), 'read_write');
+  assert.match(letta.context.test.lettaLinksModalHtml(letta.state.letta.servers[0]), /data-letta-subject="a"[\s\S]*value="read" selected[\s\S]*data-letta-kind="department"[\s\S]*value="read_write" selected/);
+
+  const plugins = fixture();
+  Object.assign(plugins.state, { agents: [{ id: 'a', name: 'Pisec' }, { id: 'b', name: 'Bralec' }], departments: [{ id: 'd', name: 'Ekipa', agents: ['b'] }] });
+  assert.equal(plugins.context.test.pluginSectionHtml(), '', 'hidden until an administrator has loaded it');
+  plugins.state.plugins = { plugins: [{ id: 'p', name: 'Dokumenti', provider: 'claude_code', source: 'docs@trznica', note: '', enabled: false, created_at: 1 }], links: [{ plugin_id: 'p', subject: 'agent', subject_id: 'a' }, { plugin_id: 'p', subject: 'department', subject_id: 'd' }] };
+  assert.match(plugins.context.test.pluginSectionHtml(), /Dokumenti[\s\S]*Claude Code[\s\S]*izklopljen[\s\S]*docs@trznica[\s\S]*Pisec[\s\S]*Ekipa[\s\S]*2 agentov ga dobi/);
+  assert.equal(plugins.context.test.pluginReach('p').size, 2);
+  assert.match(plugins.context.test.pluginLinksModalHtml(plugins.state.plugins.plugins[0]), /data-plugin-subject="a" checked[\s\S]*data-plugin-kind="department" data-plugin-subject="d" checked/);
 
   const build = fixture();
   Object.assign(build.state, { actor: { role: 'owner' }, profiles: [{ id: 'p', name: 'Claude', kind: 'claude_cli' }], agents: [{ id: 'a', name: 'Pisec' }], departments: [], catalogItems: [], vaultsState: { vaults: [] } });

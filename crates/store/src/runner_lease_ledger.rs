@@ -1088,7 +1088,7 @@ mod tests {
              DROP INDEX runner_lease_ledger_attempt_active;
              DROP INDEX runner_lease_ledger_task;
              DROP TABLE runner_lease_ledger;
-             PRAGMA user_version=49;",
+             DROP TABLE user_profile_access; ALTER TABLE user_access_rules DROP COLUMN max_account_percent; ALTER TABLE user_access_rules DROP COLUMN all_profiles; PRAGMA user_version=49;",
             )
             .unwrap();
         drop(db);

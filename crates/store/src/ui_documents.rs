@@ -318,7 +318,7 @@ mod tests {
         )
         .unwrap();
         db.conn
-            .execute_batch("DROP TABLE ui_documents; PRAGMA user_version=56;")
+            .execute_batch("DROP TABLE ui_documents; DROP TABLE user_profile_access; ALTER TABLE user_access_rules DROP COLUMN max_account_percent; ALTER TABLE user_access_rules DROP COLUMN all_profiles; PRAGMA user_version=56;")
             .unwrap();
         drop(db);
         let db = store.open(org).unwrap();

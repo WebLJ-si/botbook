@@ -93,6 +93,20 @@ Per member: which agents they may use and a weekly token limit over the tasks th
 
 When a limit is reached the task moves to the next backup account of the agent; without a usable one it waits and is checked again every 5 minutes (at once after a rule changes). A task which no rule allows fails with `access_not_allowed`. A task already running is not interrupted, so a limit can be exceeded by the last run.
 
+## Letta memory servers
+
+Owners and administrators can register Letta servers (agent memory, https://docs.letta.com) under **Vaulti & Skilli**: a name, a base URL (https, or http only for localhost, `.local`, single-label and private-network hosts) and an optional API key. The key is stored encrypted, is never returned by any route (the list only says `has_key`) and is never logged. A server is linked to agents and to departments with `read` or `read_write` access. An agent's effective access is its own links plus those of the departments it belongs to; the stronger access wins. Links are replaced per agent or department (`PUT /v1/orgs/{org}/letta/links/{agent|department}/{id}`); `GET /v1/orgs/{org}/letta/effective/{agent}` shows the result. Removing an agent or department, or a server, removes its links. A fresh start keeps the servers and clears the links.
+
+Not built: the calls from a running agent to a Letta server. Only the registry, the links and `effective_letta_servers` in the store exist, so a runner can use them later. COULD NOT TEST against a real Letta server.
+
+## Plugins for Claude Code and Codex
+
+Owners and administrators can register plugins under **Vaulti & Skilli**: a name, a provider (`claude_code` or `codex`), a source, an optional note and an enabled switch. The source is a plain reference: a plugin or marketplace id (`name`, `owner/name`, `name@marketplace`), an `https://` or `ssh://` git address, or `git@host:owner/repo.git`. Whitespace, quotes, shell characters, credentials in the address, query strings, `..` and a leading `-` are refused, and a source is at most 512 bytes. The server only stores the reference: it never downloads, installs or runs a plugin, and any plugin content is untrusted.
+
+A plugin is linked to agents and to departments (`PUT /v1/orgs/{org}/plugins/links/{agent|department}/{id}` with `{"plugin_ids":[...]}` replaces that subject's links). An agent's effective plugins are its own links plus those of the departments it belongs to, only enabled ones, and, when its profile uses Claude Code or Codex, only plugins of that provider (other profile kinds are not filtered). `GET /v1/orgs/{org}/plugins/effective/{agent}` shows the list with name, provider and source; the store function `effective_plugins` returns the same for a runner. Every route needs an administrator and every write is audited. Removing an agent, a department or a plugin removes its links; a fresh start keeps the plugins and clears the links.
+
+Not built: installing the plugins in the provider's command line tool, or passing them to a running agent. That is not automated, and the generated code scripts do not use the list yet. COULD NOT TEST with the real Claude Code or Codex CLI.
+
 ## Sessions
 
 Every message starts a new session, so earlier conversation does not travel with it; choose **Nadaljuj pogovor** to keep going in the open one. Sessions are numbered per agent. Sessions without activity for 30 days are deleted (the three most recent per agent, unfinished ones and channel sessions stay); task records remain without their conversation context. `BOTBOOK_SESSION_RETENTION_DAYS` changes the period and `0` disables it.

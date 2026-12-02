@@ -30,10 +30,12 @@ mod history;
 mod identity;
 mod inefficiency;
 mod keystore;
+pub mod letta;
 mod lifecycle;
 mod mail;
 mod mfa;
 mod node_certificates;
+pub mod plugins;
 mod preferences;
 mod profiles;
 pub mod remote_artifacts;
@@ -63,7 +65,7 @@ pub use skills::AgentSkillInput;
 pub use tools::TaskToolCheckpoint;
 pub use webhooks::{InboundWebhook, InboundWebhookSetup, WebhookAccepted};
 
-const SCHEMA_VERSION: i64 = 63;
+const SCHEMA_VERSION: i64 = 65;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -83,7 +85,7 @@ fn uuid(value: String) -> Result<Uuid> {
 fn validate_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
     if !(36..=38).contains(&version)
         && !(40..=43).contains(&version)
-        && !(47..=63).contains(&version)
+        && !(47..=65).contains(&version)
     {
         return Ok(());
     }
@@ -764,7 +766,7 @@ fn validate_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
                 && node_cert_tables
                 && !remote_artifact_tables
         }
-        54..=63 => {
+        54..=65 => {
             result
                 && chat
                 && delegation
@@ -815,6 +817,34 @@ fn validate_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
                         &["hash", "user_id", "created_at", "last_used_at"],
                     )?)
                 && (version < 63 || table(conn, "user_profile_access", &["user_id", "profile_id"])?)
+                && (version < 64
+                    || table(
+                        conn,
+                        "letta_servers",
+                        &["id", "name", "base_url", "api_key_encrypted", "created_at"],
+                    )? && table(
+                        conn,
+                        "letta_links",
+                        &["server_id", "subject_kind", "subject_id", "access"],
+                    )?)
+                && (version < 65
+                    || table(
+                        conn,
+                        "plugins",
+                        &[
+                            "id",
+                            "name",
+                            "provider",
+                            "source",
+                            "note",
+                            "enabled",
+                            "created_at",
+                        ],
+                    )? && table(
+                        conn,
+                        "plugin_links",
+                        &["plugin_id", "subject_kind", "subject_id"],
+                    )?)
         }
         _ => true,
     };
@@ -1362,6 +1392,14 @@ impl OrgStore {
             }
             if current < 63 {
                 tx.execute_batch(include_str!("../migrations/063-user-profile-access.sql"))
+                    .map_err(storage)?;
+            }
+            if current < 64 {
+                tx.execute_batch(include_str!("../migrations/064-letta.sql"))
+                    .map_err(storage)?;
+            }
+            if current < 65 {
+                tx.execute_batch(include_str!("../migrations/065-plugins.sql"))
                     .map_err(storage)?;
             }
             tx.commit().map_err(storage)?;
