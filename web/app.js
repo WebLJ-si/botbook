@@ -63,7 +63,7 @@
       worldTitle: "Agenti & Svet",
       worldSub: "Organiziraj agente, oddelke, vloge, modele in dodeljena namizja na enem mestu.",
       newAgent: "Nov agent",
-      loginStarting: "Zaganjam prijavno okolje", loginReady: "Povezava je pripravljena, čakam na prijavo", loginChecking: "Preverjam prijavo pri ponudniku", loginSlow: "traja dlje kot običajno", copyLink: "Kopiraj povezavo", copied: "Kopirano v odložišče", copyFailed: "Kopiranje ni uspelo", worldResetLayout: "Ponastavi razpored", worldDragHint: "Kartice povleci, kamor želiš. Razpored se shrani v tem brskalniku.", backupTitle: "Rezervni modeli", backupHelp: "Rezerva prevzame nalogo samo, če profil pred njo ni dosegljiv: ni prijavljen, strežnik ne odgovarja ali je kvota porabljena. Za vsako rezervo izbereš profil in model.", backupPrimary: "Glavni", backupNone: "Brez rezerve: če glavni profil ne dela, naloga ne uspe.", backupUp: "Premakni gor", backupUpShort: "Gor", backupDownShort: "Dol", backupDown: "Premakni dol", backupRemove: "Odstrani", backupPaid: "Dovoli rezerve s plačljivim API ključem", backupSaved: "Rezervni modeli so shranjeni", backupNeedsProfile: "Za rezervo potrebuješ še en AI profil.", agentWorking: "dela…", localSpeed: "Hitrost lokalnih modelov", speedLast: "Zadnji odgovor", speedAvg: "Povprečje", lastDuration: "Trajanje zadnjega", tokensInOut: "Žetoni vhod / izhod", runsCount: "Izvedbe", noRuns: "Še ni izmerjenih izvedb.", speedNote: "Hitrost je izhodni žetoni na sekundo celotne izvedbe, skupaj z nalaganjem modela.", vaultSection: "Obsidian vaulti", vaultAdd: "Dodaj Obsidian vault", vaultNone: "še ni dodanega", vaultRead: "samo branje", vaultWrite: "branje in pisanje", vaultWho: "Kdo ima dostop", vaultNobody: "Nihče še nima dostopa.", vaultEdit: "Uredi dostope", vaultOpen: "Odpri vaulte in skille", vaultLine: "Dostop do vaulta", vaultWithAccess: "z dostopom", lettaSection: "Letta pomnilnik", lettaIntro: "Letta je strežnik za pomnilnik agentov. Strežnik povežeš z agenti ali z vsemi agenti oddelka. Klici pomnilnika iz agentov še niso vgrajeni: zaenkrat se shrani samo, kdo bi imel dostop.", lettaNone: "Še ni dodanega Letta strežnika.", lettaAdd: "Dodaj Letta strežnik", lettaName: "Ime strežnika", lettaUrl: "Naslov (https://…, http samo v lokalnem omrežju)", lettaKeyNew: "API ključ (neobvezno)", lettaKeyReplace: "Nov API ključ (prazno: ohrani obstoječega)", lettaKeySet: "ključ shranjen", lettaKeyNone: "brez ključa", lettaKeyClear: "Izbriši shranjeni ključ", lettaCreate: "Dodaj strežnik", lettaEdit: "Uredi strežnik", lettaLinks: "Dostopi", lettaRemove: "Odstrani", lettaAdded: "Letta strežnik dodan", lettaSaved: "Letta strežnik shranjen", lettaRemoved: "Letta strežnik odstranjen", lettaLinksSaved: "Letta dostopi shranjeni", pluginSection: "Vtičniki za Claude Code in Codex", pluginIntro: "Vtičnik je samo zapis: ime, ponudnik in sklic (ID v tržnici ali git naslov). Strežnik ga ne prenaša in ne zaganja, namestitev v ukazni program ponudnika ni samodejna. Vtičnik povežeš z agenti ali z vsemi agenti oddelka; agent dobi vtičnike svojih povezav in oddelkov, ki so vklopljeni in ustrezajo ponudniku njegovega profila.", pluginNone: "Še ni dodanega vtičnika.", pluginAdd: "Dodaj vtičnik", pluginName: "Ime", pluginProvider: "Ponudnik", pluginSource: "Sklic (npr. ime@tržnica, lastnik/ime ali https://github.com/lastnik/repo.git)", pluginNote: "Opomba (neobvezno)", pluginCreate: "Dodaj", pluginEdit: "Uredi", pluginRemove: "Odstrani", pluginLinks: "Povezave", pluginAgents: "Agenti", pluginDepartments: "Oddelki", pluginOn: "vklopljen", pluginOff: "izklopljen", pluginTurnOn: "Vklopi", pluginTurnOff: "Izklopi", pluginEnabled: "Vklopljen", pluginNobody: "Ni povezan z nikomer.", pluginReach: "agentov ga dobi", pluginAdded: "Vtičnik je dodan", pluginSaved: "Vtičnik je shranjen", pluginRemoved: "Vtičnik je odstranjen", pluginLinksSaved: "Povezave vtičnika shranjene", lettaAgents: "Agenti", lettaDepartments: "Oddelki", lettaRead: "branje", lettaWrite: "branje in pisanje", lettaNoAccess: "brez dostopa", lettaNobody: "Nihče še nima dostopa.", lettaReach: "agentov z dostopom (tudi prek oddelkov)", lettaStrongest: "Pri agentu in njegovem oddelku velja močnejši dostop.", autoBackupNote: "Vsak teden se samodejno naredi kopija; hrani se zadnjih 8. Ročne kopije ostanejo.", autoBackupNext: "Naslednja samodejna", autoBackupTag: "samodejna", manualBackupTag: "ročna", accessTitle: "Računi in omejitve", accessEdit: "Uredi omejitve", accessHelp: "Brez nastavitev ni omejitev. Ko je meja dosežena, nalogo prevzame naslednji rezervni račun; če ga ni, počaka.", accessAllowed: "Sme uporabljati ta račun", accessWeekly: "Žetonov na teden", accessPercent: "Meja računa v %", accessNoLimit: "brez omejitve", accessPercentNote: "Odstotek javi ponudnik za cel račun; Botbook ga bere vsakih 10 minut.", accessNoPercent: "Ta račun odstotkov ne javi.", accessSaved: "Omejitve so shranjene", accessNone: "Za tega agenta ni omejitev.", accessOverview: "Omejitve po agentih in računih", accessOverviewHelp: "Poraba zadnjih 7 dni glede na nastavljene meje. Štejejo le žetoni, ki jih javi ponudnik.", accessEmpty: "Ni nastavljenih omejitev. Nastaviš jih v Svetu: klikni agenta in Uredi omejitve.", accessOpen: "v uporabi", accessNotAllowed: "ni dovoljen", accessTokenLimit: "meja žetonov dosežena", accessAccountPercent: "račun je nad mejo", accessPercentUnknown: "odstotek ni znan, račun miruje", accessTokens: "žetonov", accessAccount: "Račun", accessUsed: "porabljeno", userRights: "Pravice", userAllProfiles: "Sme uporabljati vse AI profile", userSomeProfiles: "Dovoljeni AI profili", userPercent: "Najvišji delež računa v % (potem čaka)", userPercentNote: "Velja za profile, ki javijo odstotek. Brez svežega odčitka oseba čaka.", userProfileCount: "Profili", userAllAgents: "Sme uporabljati vse agente", userSomeAgents: "Dovoljeni agenti", userWeekly: "Žetonov na teden za njegove naloge", userSaved: "Pravice so shranjene", userUnrestricted: "Lastnik in skrbniki nimajo omejitev.", userAll: "vsi agenti", userCount: "Dovoljeni agenti", errorAccess: "Pravila ne dovolijo te naloge (agent ali račun ni dovoljen).", newTaskMode: "Nova naloga", continueMode: "Nadaljuj pogovor", newTaskHint: "Naslednje sporočilo začne novo sejo brez prejšnjega konteksta.", continueHint: "Agent dobi tudi dosedanji pogovor te seje.", sessionPick: "Seja", historyDownload: "Prenesi zgodovino (.md)", historyFailed: "Zgodovine ni bilo mogoče prenesti.", liveThinking: "Razmišljanje", liveSteps: "Potek dela", liveAnswer: "Odgovor nastaja", showProcess: "Prikaži potek dela in razmišljanje", liveChars: "znakov", designMode: "Oblikovanje", designHint: "Agent opiše animiran prizor v kratkem zapisu, Botbook ga izriše. V klepetu ga pokažeš, ustaviš, premikaš po času in preneseš kot HTML.", designShow: "Pokaži", designPlay: "Predvajaj od začetka", designTime: "Čas v prizoru", designSave: "Prenesi HTML", designLayers: "plasti", designInvalid: "Prizora ni mogoče prikazati:", buildMode: "Zgradi setup", buildHint: "Agent pripravi načrt (agenti, oddelki, modeli, skilli, vaulti). Nič se ne spremeni, dokler ne klikneš Izvedi.", buildChip: "Gradnja setupa", planTitle: "Načrt sprememb", planApply: "Izvedi načrt", planApplied: "Načrt je izveden", planAdminOnly: "Načrt lahko izvede samo skrbnik.", planInvalid: "Načrta ni mogoče uporabiti:", planEmpty: "Načrt ne vsebuje sprememb.", planDeletes: "Trajne odstranitve", planTypeWord: "Za več kot tri odstranitve vpiši", planWord: "IZBRIŠI", planConfirm: "Potrdi in izvedi", planRunning: "Izvajam…", planDone: "narejeno", planFailed: "ni uspelo", planNewAgent: "Nov agent", planNewDept: "Nov oddelek", planNewSkill: "Nov skill", planNewVault: "Nov vault", planRemoveAgent: "Odstrani agenta", planRemoveDept: "Odstrani oddelek", planBackups: "rezerve", planFirst: "prvo sporočilo", removeAgent: "Odstrani agenta", removeAgentHelp: "Agent ne more več delati in izgine iz seznamov; pretekle naloge ostanejo. Za potrditev vpiši njegovo ime.", removeAgentDone: "Agent je odstranjen", codeNav: "Koda", codeTitle: "Koda v namizju", codeSub: "Sestavi ekipo za git projekt. Botbook pripravi skripto, ki jo zaženeš v terminalu virtualnega namizja; tam se prijaviš v Claude Code.", codeName: "Ime projekta", codeRepo: "Git repozitorij", codeRepoHint: "https://… ali git@… brez gesla v naslovu", codePrompt: "Kaj naj ekipa naredi", codeLead: "Glavni agent (koordinator)", codeLeadHint: "Najprej oceni tvoj načrt in ekipo, predlaga boljše in počaka na tvojo potrditev.", codeProfile: "Profil", codeProfileDefault: "Privzeta prijava v namizju", codeProfileHint: "Vsak profil ima v namizju svojo prijavo v Claude Code, zato se ob prvem zagonu prijaviš zanj posebej.", codeModel: "Model", codeEffort: "Razmišljanje", codeTeam: "Sestavljalec agentov", codeCount: "Količina", codeRole: "Vloga (neobvezno)", codeAdd: "Dodaj agente", codeRemove: "Odstrani", codeNoTeam: "Ekipa je prazna: glavni agent bo delal sam.", codeCustom: "Drug model…", codeMake: "Pripravi skripto", codeScript: "Skripta za terminal v namizju", codeSteps: "Odpri namizje, v njem odpri terminal, prilepi skripto in pritisni Enter. Ob prvem zagonu se v Claude Code prijavi sam.", codeCopy: "Kopiraj skripto", codeDownload: "Prenesi .sh", codeOpenDesk: "Odpri namizje", codeNoDesk: "Ni zagnanega namizja. Ustvari ali zaženi ga na strani Namizja.", codeBadName: "Vpiši ime projekta.", codeBadRepo: "Naslov repozitorija ni veljaven (https://… ali git@…, brez gesla v naslovu).", codeBadPrompt: "Opiši, kaj naj ekipa naredi.", codeBadModel: "Ime modela vsebuje nedovoljene znake.", codeTooMany: "Največ 20 agentov.", codeOwnBranches: "Vsak agent na svojem branchu v svoji mapi", codeOwnBranchesHint: "Mapa work/ime v projektu in branch botbook/projekt/ime. Glavni agent pregleda in združi njihovo delo.", codeAutoPush: "Redno commitaj in pošiljaj na GitHub", codeAutoPushHint: "Samo na branche botbook/…, najmanj vsakih 5 minut dela in ob koncu. Če GitHub ne dela, se Claude ustavi. V namizju moraš biti prijavljen za push. Datoteke .env in ključi se ne commitajo samodejno.", codeProjects: "Projekti", codeMine: "Moji", codeAll: "Vsi", codeSearch: "Išči projekte", codeOthers: "tuj projekt", codeNoMatch: "Ni projektov.", codeOpen: "Odpri", codeResume: "Nadaljuj zadnjo sejo", codePick: "Izberi sejo", codeForget: "Odstrani s seznama", codeNewProject: "Nov projekt", codeContinueSteps: "Prilepi v terminal namizja. Odpre se Claude Code v tem projektu z ekipo, ki je shranjena zdaj.", codeNeedsRun: "Projekt prvič zaženi s pripravljeno skripto.", backupModel: "Model rezerve", backupAdd: "Dodaj rezervo", backupProfile: "Profil rezerve", backupOptional: "Rezervni model (neobvezno)", backupNoneChoice: "Brez rezerve", desktopExpose: "Omogoči prek domene", desktopExposeHelp: "Za odpiranje prek domene (HTTPS) mora namizje enkrat znova zagnati. Odprta seja se prekine, podatki ostanejo.", desktopExposed: "Namizje se znova zaganja", desktopOpenFailed: "Namizja ni bilo mogoče odpreti.", freshStart: "Svež začetek", freshStartHelp: "Trajno izbriše vse agente, AI profile (tudi lokalne in prijave Claude/Codex), oddelke, sobe, klepete, naloge, urnike in povezave (Telegram, e-pošta, webhooki). Ostanejo uporabniki in prijave, namizja, vaulti, skilli, preneseni modeli in varnostne kopije. Ostane en nov agent lead na preizkusnem profilu.", freshStartBackup: "Pred brisanjem se naredi varnostna kopija baze. Prijave pri ponudnikih niso v kopiji, zato se bo treba prijaviti znova.", freshStartType: "Za potrditev vpiši ime organizacije", freshStartDo: "Izbriši in začni znova", freshStartDone: "Svež začetek je opravljen. Varnostna kopija", freshStartFolders: "Map profilov, ki jih ni bilo mogoče izbrisati", freshStartBusy: "Neka naloga še teče. Počakaj, da konča, in poskusi znova.", freshStartName: "Ime organizacije se ne ujema.", trashTitle: "Koš", trashHelp: "Odstranjeni agenti čakajo tukaj. Obnovljen agent dobi nazaj zgodovino in profil; članstvo v oddelkih, dostope uporabnikov in omejitve računov nastaviš znova.", trashEmpty: "Koš je prazen.", trashRestore: "Obnovi", trashRestored: "Agent je obnovljen", trashGroup: "Odstrani skupino agentov", trashGroupHelp: "Označi agente, ki gredo v koš. Naloge v čakalni vrsti propadejo, agent lead ostane. Iz koša jih lahko obnoviš.", trashGroupNone: "Ni agentov za odstranitev.", trashGroupWord: "Za potrditev vpiši IZBRIŠI", trashGroupDo: "Premakni v koš", trashGroupDone: "V koš premaknjenih", trashGroupFailed: "ni uspelo", trashFreshNote: "Svež začetek ni v košu: pred njim se naredi samo varnostna kopija baze.", desktopRepair: "Obnovi povezavo", desktopRepairing: "Obnavljam...", desktopRepaired: "Povezava je obnovljena", desktopNoAddress: "Namizje teče, a nima omrežnega naslova.", desktopNoCapacity: "Strežnik nima dovolj prostega procesorja ali pomnilnika za to namizje. Ustavi ali izbriši drugo namizje, ali pa izberi manj jeder.",
+      loginStarting: "Zaganjam prijavno okolje", loginReady: "Povezava je pripravljena, čakam na prijavo", loginChecking: "Preverjam prijavo pri ponudniku", loginSlow: "traja dlje kot običajno", copyLink: "Kopiraj povezavo", copied: "Kopirano v odložišče", copyFailed: "Kopiranje ni uspelo", worldResetLayout: "Ponastavi razpored", worldDragHint: "Kartice povleci, kamor želiš. Razpored se shrani v tem brskalniku.", backupTitle: "Rezervni modeli", backupHelp: "Rezerva prevzame nalogo samo, če profil pred njo ni dosegljiv: ni prijavljen, strežnik ne odgovarja ali je kvota porabljena. Za vsako rezervo izbereš profil in model.", backupPrimary: "Glavni", backupNone: "Brez rezerve: če glavni profil ne dela, naloga ne uspe.", backupUp: "Premakni gor", backupUpShort: "Gor", backupDownShort: "Dol", backupDown: "Premakni dol", backupRemove: "Odstrani", backupPaid: "Dovoli rezerve s plačljivim API ključem", backupSaved: "Rezervni modeli so shranjeni", backupNeedsProfile: "Za rezervo potrebuješ še en AI profil.", agentWorking: "dela…", localSpeed: "Hitrost lokalnih modelov", speedLast: "Zadnji odgovor", speedAvg: "Povprečje", lastDuration: "Trajanje zadnjega", tokensInOut: "Žetoni vhod / izhod", runsCount: "Izvedbe", noRuns: "Še ni izmerjenih izvedb.", speedNote: "Hitrost je izhodni žetoni na sekundo celotne izvedbe, skupaj z nalaganjem modela.", vaultSection: "Obsidian vaulti", vaultAdd: "Dodaj Obsidian vault", vaultNone: "še ni dodanega", vaultRead: "samo branje", vaultWrite: "branje in pisanje", vaultWho: "Kdo ima dostop", vaultNobody: "Nihče še nima dostopa.", vaultEdit: "Uredi dostope", vaultOpen: "Odpri vaulte in skille", vaultLine: "Dostop do vaulta", vaultWithAccess: "z dostopom", lettaSection: "Letta pomnilnik", lettaIntro: "Letta je strežnik za pomnilnik agentov. Strežnik povežeš z agenti ali z vsemi agenti oddelka. Klici pomnilnika iz agentov še niso vgrajeni: zaenkrat se shrani samo, kdo bi imel dostop.", lettaNone: "Še ni dodanega Letta strežnika.", lettaAdd: "Dodaj Letta strežnik", lettaName: "Ime strežnika", lettaUrl: "Naslov (https://…, http samo v lokalnem omrežju)", lettaKeyNew: "API ključ (neobvezno)", lettaKeyReplace: "Nov API ključ (prazno: ohrani obstoječega)", lettaKeySet: "ključ shranjen", lettaKeyNone: "brez ključa", lettaKeyClear: "Izbriši shranjeni ključ", lettaCreate: "Dodaj strežnik", lettaEdit: "Uredi strežnik", lettaLinks: "Dostopi", lettaRemove: "Odstrani", lettaAdded: "Letta strežnik dodan", lettaSaved: "Letta strežnik shranjen", lettaRemoved: "Letta strežnik odstranjen", lettaLinksSaved: "Letta dostopi shranjeni", pluginSection: "Vtičniki za Claude Code in Codex", pluginIntro: "Vtičnik je samo zapis: ime, ponudnik in sklic (ID v tržnici ali git naslov). Strežnik ga ne prenaša in ne zaganja, namestitev v ukazni program ponudnika ni samodejna. Vtičnik povežeš z agenti ali z vsemi agenti oddelka; agent dobi vtičnike svojih povezav in oddelkov, ki so vklopljeni in ustrezajo ponudniku njegovega profila.", pluginNone: "Še ni dodanega vtičnika.", pluginAdd: "Dodaj vtičnik", pluginName: "Ime", pluginProvider: "Ponudnik", pluginSource: "Sklic (npr. ime@tržnica, lastnik/ime ali https://github.com/lastnik/repo.git)", pluginNote: "Opomba (neobvezno)", pluginCreate: "Dodaj", pluginEdit: "Uredi", pluginRemove: "Odstrani", pluginLinks: "Povezave", pluginAgents: "Agenti", pluginDepartments: "Oddelki", pluginOn: "vklopljen", pluginOff: "izklopljen", pluginTurnOn: "Vklopi", pluginTurnOff: "Izklopi", pluginEnabled: "Vklopljen", pluginNobody: "Ni povezan z nikomer.", pluginReach: "agentov ga dobi", pluginAdded: "Vtičnik je dodan", pluginSaved: "Vtičnik je shranjen", pluginRemoved: "Vtičnik je odstranjen", pluginLinksSaved: "Povezave vtičnika shranjene", lettaAgents: "Agenti", lettaDepartments: "Oddelki", lettaRead: "branje", lettaWrite: "branje in pisanje", lettaNoAccess: "brez dostopa", lettaNobody: "Nihče še nima dostopa.", lettaReach: "agentov z dostopom (tudi prek oddelkov)", lettaStrongest: "Pri agentu in njegovem oddelku velja močnejši dostop.", autoBackupNote: "Vsak teden se samodejno naredi kopija; hrani se zadnjih 8. Ročne kopije ostanejo.", autoBackupNext: "Naslednja samodejna", autoBackupTag: "samodejna", manualBackupTag: "ročna", accessTitle: "Računi in omejitve", accessEdit: "Uredi omejitve", accessHelp: "Brez nastavitev ni omejitev. Ko je meja dosežena, nalogo prevzame naslednji rezervni račun; če ga ni, počaka.", accessAllowed: "Sme uporabljati ta račun", accessWeekly: "Žetonov na teden", accessPercent: "Meja računa v %", accessNoLimit: "brez omejitve", accessPercentNote: "Odstotek javi ponudnik za cel račun; Botbook ga bere vsakih 10 minut.", accessNoPercent: "Ta račun odstotkov ne javi.", accessSaved: "Omejitve so shranjene", accessNone: "Za tega agenta ni omejitev.", accessOverview: "Omejitve po agentih in računih", accessOverviewHelp: "Poraba zadnjih 7 dni glede na nastavljene meje. Štejejo le žetoni, ki jih javi ponudnik.", accessEmpty: "Ni nastavljenih omejitev. Nastaviš jih v Svetu: klikni agenta in Uredi omejitve.", accessOpen: "v uporabi", accessNotAllowed: "ni dovoljen", accessTokenLimit: "meja žetonov dosežena", accessAccountPercent: "račun je nad mejo", accessPercentUnknown: "odstotek ni znan, račun miruje", accessTokens: "žetonov", accessAccount: "Račun", accessUsed: "porabljeno", userRights: "Pravice", userAllProfiles: "Sme uporabljati vse AI profile", userSomeProfiles: "Dovoljeni AI profili", userPercent: "Najvišji delež računa v % (potem čaka)", userPercentNote: "Velja za profile, ki javijo odstotek. Brez svežega odčitka oseba čaka.", userProfileCount: "Profili", userAllAgents: "Sme uporabljati vse agente", userSomeAgents: "Dovoljeni agenti", userWeekly: "Žetonov na teden za njegove naloge", userSaved: "Pravice so shranjene", userUnrestricted: "Lastnik in skrbniki nimajo omejitev.", userAll: "vsi agenti", userCount: "Dovoljeni agenti", errorAccess: "Pravila ne dovolijo te naloge (agent ali račun ni dovoljen).", newTaskMode: "Nova naloga", continueMode: "Nadaljuj pogovor", newTaskHint: "Naslednje sporočilo začne novo sejo brez prejšnjega konteksta.", continueHint: "Agent dobi tudi dosedanji pogovor te seje.", sessionPick: "Seja", historyDownload: "Prenesi zgodovino (.md)", historyFailed: "Zgodovine ni bilo mogoče prenesti.", liveThinking: "Razmišljanje", liveSteps: "Potek dela", liveAnswer: "Odgovor nastaja", showProcess: "Prikaži potek dela in razmišljanje", liveChars: "znakov", designScreen: "Zaslon", screen_scene: "Prizor", screen_desktop: "Namizje", screen_laptop: "Prenosnik", screen_tabletWide: "Tablica ležeče", screen_tablet: "Tablica", screen_phone: "Telefon", screen_phoneSmall: "Majhen telefon", designEditHint: "Element povleci z miško ali ga izberi in premikaj s puščicami (Shift za večji korak). Na zaslonu Prizor velja povsod, sicer samo za to vrsto naprave. Popravki se shranijo v tem brskalniku.", designLayer: "Izbrani element", designSmaller: "Manjše", designBigger: "Večje", designReset: "Ponastavi element", designCheck: "Preveri znova", designSend: "Pripravi popravek za agenta", checkRunning: "Preverjam vse zaslone…", checkClean: "Pregled ni našel napak.", checkFound: "Najdene napake", issue_off: "sega čez rob zaslona", issue_jump: "skoči (premik ni gladek)", issue_small: "besedilo je manjše od 11 px", issue_covered: "besedilo prekriva", issue_seam: "skok ob ponovitvi animacije", issueFps: "Prenizka hitrost sličic v tem brskalniku", packetAsk: "Preglej in popravi te napake v prizoru. Ročne premike (place) ohrani, če ne povzročajo napake.", packetNone: "samodejni pregled ni našel napak", allScreens: "Vsi zasloni", designMode: "Oblikovanje", designHint: "Agent opiše animiran prizor v kratkem zapisu, Botbook ga izriše. V klepetu ga pokažeš, ustaviš, premikaš po času in preneseš kot HTML.", designShow: "Pokaži", designPlay: "Predvajaj od začetka", designTime: "Čas v prizoru", designSave: "Prenesi HTML", designLayers: "plasti", designInvalid: "Prizora ni mogoče prikazati:", buildMode: "Zgradi setup", buildHint: "Agent pripravi načrt (agenti, oddelki, modeli, skilli, vaulti). Nič se ne spremeni, dokler ne klikneš Izvedi.", buildChip: "Gradnja setupa", planTitle: "Načrt sprememb", planApply: "Izvedi načrt", planApplied: "Načrt je izveden", planAdminOnly: "Načrt lahko izvede samo skrbnik.", planInvalid: "Načrta ni mogoče uporabiti:", planEmpty: "Načrt ne vsebuje sprememb.", planDeletes: "Trajne odstranitve", planTypeWord: "Za več kot tri odstranitve vpiši", planWord: "IZBRIŠI", planConfirm: "Potrdi in izvedi", planRunning: "Izvajam…", planDone: "narejeno", planFailed: "ni uspelo", planNewAgent: "Nov agent", planNewDept: "Nov oddelek", planNewSkill: "Nov skill", planNewVault: "Nov vault", planRemoveAgent: "Odstrani agenta", planRemoveDept: "Odstrani oddelek", planBackups: "rezerve", planFirst: "prvo sporočilo", removeAgent: "Odstrani agenta", removeAgentHelp: "Agent ne more več delati in izgine iz seznamov; pretekle naloge ostanejo. Za potrditev vpiši njegovo ime.", removeAgentDone: "Agent je odstranjen", codeNav: "Koda", codeTitle: "Koda v namizju", codeSub: "Sestavi ekipo za git projekt. Botbook pripravi skripto, ki jo zaženeš v terminalu virtualnega namizja; tam se prijaviš v Claude Code.", codeName: "Ime projekta", codeRepo: "Git repozitorij", codeRepoHint: "https://… ali git@… brez gesla v naslovu", codePrompt: "Kaj naj ekipa naredi", codeLead: "Glavni agent (koordinator)", codeLeadHint: "Najprej oceni tvoj načrt in ekipo, predlaga boljše in počaka na tvojo potrditev.", codeProfile: "Profil", codeProfileDefault: "Privzeta prijava v namizju", codeProfileHint: "Vsak profil ima v namizju svojo prijavo v Claude Code, zato se ob prvem zagonu prijaviš zanj posebej.", codeModel: "Model", codeEffort: "Razmišljanje", codeTeam: "Sestavljalec agentov", codeCount: "Količina", codeRole: "Vloga (neobvezno)", codeAdd: "Dodaj agente", codeRemove: "Odstrani", codeNoTeam: "Ekipa je prazna: glavni agent bo delal sam.", codeCustom: "Drug model…", codeMake: "Pripravi skripto", codeScript: "Skripta za terminal v namizju", codeSteps: "Odpri namizje, v njem odpri terminal, prilepi skripto in pritisni Enter. Ob prvem zagonu se v Claude Code prijavi sam.", codeCopy: "Kopiraj skripto", codeDownload: "Prenesi .sh", codeOpenDesk: "Odpri namizje", codeNoDesk: "Ni zagnanega namizja. Ustvari ali zaženi ga na strani Namizja.", codeBadName: "Vpiši ime projekta.", codeBadRepo: "Naslov repozitorija ni veljaven (https://… ali git@…, brez gesla v naslovu).", codeBadPrompt: "Opiši, kaj naj ekipa naredi.", codeBadModel: "Ime modela vsebuje nedovoljene znake.", codeTooMany: "Največ 20 agentov.", codeOwnBranches: "Vsak agent na svojem branchu v svoji mapi", codeOwnBranchesHint: "Mapa work/ime v projektu in branch botbook/projekt/ime. Glavni agent pregleda in združi njihovo delo.", codeAutoPush: "Redno commitaj in pošiljaj na GitHub", codeAutoPushHint: "Samo na branche botbook/…, najmanj vsakih 5 minut dela in ob koncu. Če GitHub ne dela, se Claude ustavi. V namizju moraš biti prijavljen za push. Datoteke .env in ključi se ne commitajo samodejno.", codeProjects: "Projekti", codeMine: "Moji", codeAll: "Vsi", codeSearch: "Išči projekte", codeOthers: "tuj projekt", codeNoMatch: "Ni projektov.", codeOpen: "Odpri", codeResume: "Nadaljuj zadnjo sejo", codePick: "Izberi sejo", codeForget: "Odstrani s seznama", codeNewProject: "Nov projekt", codeContinueSteps: "Prilepi v terminal namizja. Odpre se Claude Code v tem projektu z ekipo, ki je shranjena zdaj.", codeNeedsRun: "Projekt prvič zaženi s pripravljeno skripto.", backupModel: "Model rezerve", backupAdd: "Dodaj rezervo", backupProfile: "Profil rezerve", backupOptional: "Rezervni model (neobvezno)", backupNoneChoice: "Brez rezerve", desktopExpose: "Omogoči prek domene", desktopExposeHelp: "Za odpiranje prek domene (HTTPS) mora namizje enkrat znova zagnati. Odprta seja se prekine, podatki ostanejo.", desktopExposed: "Namizje se znova zaganja", desktopOpenFailed: "Namizja ni bilo mogoče odpreti.", freshStart: "Svež začetek", freshStartHelp: "Trajno izbriše vse agente, AI profile (tudi lokalne in prijave Claude/Codex), oddelke, sobe, klepete, naloge, urnike in povezave (Telegram, e-pošta, webhooki). Ostanejo uporabniki in prijave, namizja, vaulti, skilli, preneseni modeli in varnostne kopije. Ostane en nov agent lead na preizkusnem profilu.", freshStartBackup: "Pred brisanjem se naredi varnostna kopija baze. Prijave pri ponudnikih niso v kopiji, zato se bo treba prijaviti znova.", freshStartType: "Za potrditev vpiši ime organizacije", freshStartDo: "Izbriši in začni znova", freshStartDone: "Svež začetek je opravljen. Varnostna kopija", freshStartFolders: "Map profilov, ki jih ni bilo mogoče izbrisati", freshStartBusy: "Neka naloga še teče. Počakaj, da konča, in poskusi znova.", freshStartName: "Ime organizacije se ne ujema.", trashTitle: "Koš", trashHelp: "Odstranjeni agenti čakajo tukaj. Obnovljen agent dobi nazaj zgodovino in profil; članstvo v oddelkih, dostope uporabnikov in omejitve računov nastaviš znova.", trashEmpty: "Koš je prazen.", trashRestore: "Obnovi", trashRestored: "Agent je obnovljen", trashGroup: "Odstrani skupino agentov", trashGroupHelp: "Označi agente, ki gredo v koš. Naloge v čakalni vrsti propadejo, agent lead ostane. Iz koša jih lahko obnoviš.", trashGroupNone: "Ni agentov za odstranitev.", trashGroupWord: "Za potrditev vpiši IZBRIŠI", trashGroupDo: "Premakni v koš", trashGroupDone: "V koš premaknjenih", trashGroupFailed: "ni uspelo", trashFreshNote: "Svež začetek ni v košu: pred njim se naredi samo varnostna kopija baze.", desktopRepair: "Obnovi povezavo", desktopRepairing: "Obnavljam...", desktopRepaired: "Povezava je obnovljena", desktopNoAddress: "Namizje teče, a nima omrežnega naslova.", desktopNoCapacity: "Strežnik nima dovolj prostega procesorja ali pomnilnika za to namizje. Ustavi ali izbriši drugo namizje, ali pa izberi manj jeder.",
       waitingQuestion: "Čaka odgovor človeka",
       waitingBus: "Čaka drugega agenta",
       roomQuestionsTitle: "Vprašanja v sobi",
@@ -161,7 +161,7 @@
       worldTitle: "World & agents",
       worldSub: "Active agents, profile bindings, routes, and schedules. Tap any agent to manage.",
       newAgent: "New agent",
-      loginStarting: "Starting the sign-in environment", loginReady: "The link is ready, waiting for your sign-in", loginChecking: "Checking the sign-in with the provider", loginSlow: "taking longer than usual", copyLink: "Copy link", copied: "Copied to the clipboard", copyFailed: "Copying failed", worldResetLayout: "Reset arrangement", worldDragHint: "Drag cards anywhere. The arrangement is saved in this browser.", backupTitle: "Backup models", backupHelp: "A backup takes over only when the profile before it cannot be reached: signed out, server not answering, or quota used up. For each backup you choose the profile and the model.", backupPrimary: "Primary", backupNone: "No backup: if the primary profile fails, the task fails.", backupUp: "Move up", backupUpShort: "Up", backupDownShort: "Down", backupDown: "Move down", backupRemove: "Remove", backupPaid: "Allow backups with a paid API key", backupSaved: "Backup models saved", backupNeedsProfile: "A backup needs another AI profile.", agentWorking: "is working…", localSpeed: "Local model speed", speedLast: "Last answer", speedAvg: "Average", lastDuration: "Last duration", tokensInOut: "Tokens in / out", runsCount: "Runs", noRuns: "No measured runs yet.", speedNote: "Speed is output tokens per second of the whole run, including model loading.", vaultSection: "Obsidian vaults", vaultAdd: "Add an Obsidian vault", vaultNone: "none added yet", vaultRead: "read only", vaultWrite: "read and write", vaultWho: "Who has access", vaultNobody: "Nobody has access yet.", vaultEdit: "Edit access", vaultOpen: "Open vaults and skills", vaultLine: "Vault access", vaultWithAccess: "with access", lettaSection: "Letta memory", lettaIntro: "Letta is an agent memory server. Link a server to agents or to every agent of a department. Memory calls from agents are not built yet: for now only who would have access is stored.", lettaNone: "No Letta server added yet.", lettaAdd: "Add a Letta server", lettaName: "Server name", lettaUrl: "Address (https://…, http only on a local network)", lettaKeyNew: "API key (optional)", lettaKeyReplace: "New API key (empty: keep the current one)", lettaKeySet: "key stored", lettaKeyNone: "no key", lettaKeyClear: "Delete the stored key", lettaCreate: "Add server", lettaEdit: "Edit server", lettaLinks: "Access", lettaRemove: "Remove", lettaAdded: "Letta server added", lettaSaved: "Letta server saved", lettaRemoved: "Letta server removed", lettaLinksSaved: "Letta access saved", pluginSection: "Claude Code and Codex plugins", pluginIntro: "A plugin is only a record: a name, a provider and a reference (a marketplace ID or a git address). The server does not download or run it, and installing it in the provider's command line tool is not automated. Link a plugin to agents or to every agent of a department; an agent gets the plugins of its own links and of its departments that are switched on and match the provider of its profile.", pluginNone: "No plugin added yet.", pluginAdd: "Add a plugin", pluginName: "Name", pluginProvider: "Provider", pluginSource: "Reference (e.g. name@marketplace, owner/name or https://github.com/owner/repo.git)", pluginNote: "Note (optional)", pluginCreate: "Add", pluginEdit: "Edit", pluginRemove: "Remove", pluginLinks: "Links", pluginAgents: "Agents", pluginDepartments: "Departments", pluginOn: "on", pluginOff: "off", pluginTurnOn: "Switch on", pluginTurnOff: "Switch off", pluginEnabled: "Switched on", pluginNobody: "Not linked to anyone.", pluginReach: "agents get it", pluginAdded: "Plugin added", pluginSaved: "Plugin saved", pluginRemoved: "Plugin removed", pluginLinksSaved: "Plugin links saved", lettaAgents: "Agents", lettaDepartments: "Departments", lettaRead: "read", lettaWrite: "read and write", lettaNoAccess: "no access", lettaNobody: "Nobody has access yet.", lettaReach: "agents with access (including through departments)", lettaStrongest: "An agent and its department both linked: the stronger access applies.", autoBackupNote: "A backup is made automatically every week and the last 8 are kept. Manual backups stay.", autoBackupNext: "Next automatic one", autoBackupTag: "automatic", manualBackupTag: "manual", accessTitle: "Accounts and limits", accessEdit: "Edit limits", accessHelp: "Nothing is limited until you set it. At a limit the next backup account takes the task; without one it waits.", accessAllowed: "May use this account", accessWeekly: "Tokens per week", accessPercent: "Account limit in %", accessNoLimit: "no limit", accessPercentNote: "The provider reports the percent for the whole account; Botbook reads it every 10 minutes.", accessNoPercent: "This account reports no percent.", accessSaved: "Limits saved", accessNone: "This agent has no limits.", accessOverview: "Limits per agent and account", accessOverviewHelp: "Use over the last 7 days against the configured limits. Only provider-reported tokens count.", accessEmpty: "No limits are set. Set them in the world view: pick an agent and Edit limits.", accessOpen: "in use", accessNotAllowed: "not allowed", accessTokenLimit: "token limit reached", accessAccountPercent: "account above its limit", accessPercentUnknown: "percent unknown, account paused", accessTokens: "tokens", accessAccount: "Account", accessUsed: "used", userRights: "Rights", userAllProfiles: "May use every AI profile", userSomeProfiles: "Allowed AI profiles", userPercent: "Highest share of an account in % (then waits)", userPercentNote: "Applies to profiles which report a percent. Without a fresh reading the person waits.", userProfileCount: "Profiles", userAllAgents: "May use every agent", userSomeAgents: "Allowed agents", userWeekly: "Tokens per week for their tasks", userSaved: "Rights saved", userUnrestricted: "The owner and administrators are never limited.", userAll: "every agent", userCount: "Agents allowed", errorAccess: "The rules do not allow this task (agent or account not allowed).", newTaskMode: "New task", continueMode: "Continue conversation", newTaskHint: "The next message starts a new session without earlier context.", continueHint: "The agent also receives this session's conversation.", sessionPick: "Session", historyDownload: "Download history (.md)", historyFailed: "The history could not be downloaded.", liveThinking: "Thinking", liveSteps: "Work so far", liveAnswer: "Answer in progress", showProcess: "Show the work and thinking", liveChars: "characters", designMode: "Design", designHint: "The agent describes an animated scene in a short format and Botbook draws it. Show it from the chat, pause it, scrub through time and download it as HTML.", designShow: "Show", designPlay: "Play from the start", designTime: "Time in the scene", designSave: "Download HTML", designLayers: "layers", designInvalid: "The scene cannot be shown:", buildMode: "Build setup", buildHint: "The agent prepares a plan (agents, departments, models, skills, vaults). Nothing changes until you click Apply.", buildChip: "Setup builder", planTitle: "Planned changes", planApply: "Apply plan", planApplied: "The plan is applied", planAdminOnly: "Only an administrator can apply a plan.", planInvalid: "The plan cannot be used:", planEmpty: "The plan changes nothing.", planDeletes: "Permanent removals", planTypeWord: "For more than three removals type", planWord: "DELETE", planConfirm: "Confirm and apply", planRunning: "Applying…", planDone: "done", planFailed: "failed", planNewAgent: "New agent", planNewDept: "New department", planNewSkill: "New skill", planNewVault: "New vault", planRemoveAgent: "Remove agent", planRemoveDept: "Remove department", planBackups: "backups", planFirst: "first message", removeAgent: "Remove agent", removeAgentHelp: "The agent can no longer work and leaves the lists; past tasks stay. Type its name to confirm.", removeAgentDone: "Agent removed", codeNav: "Code", codeTitle: "Code in a desktop", codeSub: "Assemble a team for a git project. Botbook prepares a script you run in the virtual desktop's terminal; you sign in to Claude Code there.", codeName: "Project name", codeRepo: "Git repository", codeRepoHint: "https://… or git@… without a password in the address", codePrompt: "What the team should do", codeLead: "Main agent (coordinator)", codeLeadHint: "It first judges your plan and team, proposes better ones and waits for your approval.", codeProfile: "Profile", codeProfileDefault: "Desktop default sign-in", codeProfileHint: "Each profile keeps its own Claude Code sign-in in the desktop, so you sign in once per profile on its first run.", codeModel: "Model", codeEffort: "Effort", codeTeam: "Agent builder", codeCount: "Count", codeRole: "Role (optional)", codeAdd: "Add agents", codeRemove: "Remove", codeNoTeam: "The team is empty: the main agent works alone.", codeCustom: "Another model…", codeMake: "Prepare script", codeScript: "Script for the desktop terminal", codeSteps: "Open the desktop, open a terminal in it, paste the script and press Enter. On the first run sign in to Claude Code yourself.", codeCopy: "Copy script", codeDownload: "Download .sh", codeOpenDesk: "Open desktop", codeNoDesk: "No desktop is running. Create or start one on the Desktops page.", codeBadName: "Enter a project name.", codeBadRepo: "The repository address is not valid (https://… or git@…, no password in it).", codeBadPrompt: "Describe what the team should do.", codeBadModel: "The model name contains characters which are not allowed.", codeTooMany: "At most 20 agents.", codeOwnBranches: "Each agent on its own branch in its own folder", codeOwnBranchesHint: "Folder work/name in the project and branch botbook/project/name. The main agent reviews and merges their work.", codeAutoPush: "Commit and push to GitHub regularly", codeAutoPushHint: "Only to botbook/… branches, at least every 5 minutes of work and at the end. If GitHub does not work, Claude stops. The desktop must be signed in for pushing. .env files and keys are not committed automatically.", codeProjects: "Projects", codeMine: "Mine", codeAll: "All", codeSearch: "Search projects", codeOthers: "someone else's", codeNoMatch: "No projects.", codeOpen: "Open", codeResume: "Continue last session", codePick: "Choose a session", codeForget: "Remove from the list", codeNewProject: "New project", codeContinueSteps: "Paste into the desktop terminal. Claude Code opens in this project with the team as it is saved now.", codeNeedsRun: "Run the project once with the prepared script first.", backupModel: "Backup model", backupAdd: "Add backup", backupProfile: "Backup profile", backupOptional: "Backup model (optional)", backupNoneChoice: "No backup", desktopExpose: "Enable through the domain", desktopExposeHelp: "To open it through the domain (HTTPS) the desktop restarts once. The open session ends, data stays.", desktopExposed: "The desktop is restarting", desktopOpenFailed: "The desktop could not be opened.", freshStart: "Fresh start", freshStartHelp: "Permanently deletes every agent, AI profile (local ones and Claude/Codex sign-ins too), department, room, chat, task, schedule and connection (Telegram, mail, webhooks). Users and sign-in, desktops, vaults, skills, downloaded models and backups stay. One new agent, lead, remains on the test profile.", freshStartBackup: "A database backup is made first. Provider sign-ins are not part of it, so you will have to sign in again.", freshStartType: "Type the organization name to confirm", freshStartDo: "Delete and start over", freshStartDone: "The fresh start is done. Backup", freshStartFolders: "Profile folders which could not be deleted", freshStartBusy: "A task is still running. Wait for it to finish and try again.", freshStartName: "The organization name does not match.", trashTitle: "Bin", trashHelp: "Removed agents wait here. A restored agent gets its history and profile back; department membership, user access and account limits are set again by hand.", trashEmpty: "The bin is empty.", trashRestore: "Restore", trashRestored: "Agent restored", trashGroup: "Remove a group of agents", trashGroupHelp: "Tick the agents which go to the bin. Queued tasks fail and the agent lead stays. You can restore them from the bin.", trashGroupNone: "No agents to remove.", trashGroupWord: "Type DELETE to confirm", trashGroupDo: "Move to the bin", trashGroupDone: "Moved to the bin", trashGroupFailed: "failed", trashFreshNote: "A fresh start does not use the bin: it only makes a database backup first.", desktopRepair: "Restore connection", desktopRepairing: "Restoring...", desktopRepaired: "The connection is restored", desktopNoAddress: "The desktop is running but has no network address.", desktopNoCapacity: "The server has no free CPU or memory for this desktop. Stop or delete another desktop, or choose fewer cores.",
+      loginStarting: "Starting the sign-in environment", loginReady: "The link is ready, waiting for your sign-in", loginChecking: "Checking the sign-in with the provider", loginSlow: "taking longer than usual", copyLink: "Copy link", copied: "Copied to the clipboard", copyFailed: "Copying failed", worldResetLayout: "Reset arrangement", worldDragHint: "Drag cards anywhere. The arrangement is saved in this browser.", backupTitle: "Backup models", backupHelp: "A backup takes over only when the profile before it cannot be reached: signed out, server not answering, or quota used up. For each backup you choose the profile and the model.", backupPrimary: "Primary", backupNone: "No backup: if the primary profile fails, the task fails.", backupUp: "Move up", backupUpShort: "Up", backupDownShort: "Down", backupDown: "Move down", backupRemove: "Remove", backupPaid: "Allow backups with a paid API key", backupSaved: "Backup models saved", backupNeedsProfile: "A backup needs another AI profile.", agentWorking: "is working…", localSpeed: "Local model speed", speedLast: "Last answer", speedAvg: "Average", lastDuration: "Last duration", tokensInOut: "Tokens in / out", runsCount: "Runs", noRuns: "No measured runs yet.", speedNote: "Speed is output tokens per second of the whole run, including model loading.", vaultSection: "Obsidian vaults", vaultAdd: "Add an Obsidian vault", vaultNone: "none added yet", vaultRead: "read only", vaultWrite: "read and write", vaultWho: "Who has access", vaultNobody: "Nobody has access yet.", vaultEdit: "Edit access", vaultOpen: "Open vaults and skills", vaultLine: "Vault access", vaultWithAccess: "with access", lettaSection: "Letta memory", lettaIntro: "Letta is an agent memory server. Link a server to agents or to every agent of a department. Memory calls from agents are not built yet: for now only who would have access is stored.", lettaNone: "No Letta server added yet.", lettaAdd: "Add a Letta server", lettaName: "Server name", lettaUrl: "Address (https://…, http only on a local network)", lettaKeyNew: "API key (optional)", lettaKeyReplace: "New API key (empty: keep the current one)", lettaKeySet: "key stored", lettaKeyNone: "no key", lettaKeyClear: "Delete the stored key", lettaCreate: "Add server", lettaEdit: "Edit server", lettaLinks: "Access", lettaRemove: "Remove", lettaAdded: "Letta server added", lettaSaved: "Letta server saved", lettaRemoved: "Letta server removed", lettaLinksSaved: "Letta access saved", pluginSection: "Claude Code and Codex plugins", pluginIntro: "A plugin is only a record: a name, a provider and a reference (a marketplace ID or a git address). The server does not download or run it, and installing it in the provider's command line tool is not automated. Link a plugin to agents or to every agent of a department; an agent gets the plugins of its own links and of its departments that are switched on and match the provider of its profile.", pluginNone: "No plugin added yet.", pluginAdd: "Add a plugin", pluginName: "Name", pluginProvider: "Provider", pluginSource: "Reference (e.g. name@marketplace, owner/name or https://github.com/owner/repo.git)", pluginNote: "Note (optional)", pluginCreate: "Add", pluginEdit: "Edit", pluginRemove: "Remove", pluginLinks: "Links", pluginAgents: "Agents", pluginDepartments: "Departments", pluginOn: "on", pluginOff: "off", pluginTurnOn: "Switch on", pluginTurnOff: "Switch off", pluginEnabled: "Switched on", pluginNobody: "Not linked to anyone.", pluginReach: "agents get it", pluginAdded: "Plugin added", pluginSaved: "Plugin saved", pluginRemoved: "Plugin removed", pluginLinksSaved: "Plugin links saved", lettaAgents: "Agents", lettaDepartments: "Departments", lettaRead: "read", lettaWrite: "read and write", lettaNoAccess: "no access", lettaNobody: "Nobody has access yet.", lettaReach: "agents with access (including through departments)", lettaStrongest: "An agent and its department both linked: the stronger access applies.", autoBackupNote: "A backup is made automatically every week and the last 8 are kept. Manual backups stay.", autoBackupNext: "Next automatic one", autoBackupTag: "automatic", manualBackupTag: "manual", accessTitle: "Accounts and limits", accessEdit: "Edit limits", accessHelp: "Nothing is limited until you set it. At a limit the next backup account takes the task; without one it waits.", accessAllowed: "May use this account", accessWeekly: "Tokens per week", accessPercent: "Account limit in %", accessNoLimit: "no limit", accessPercentNote: "The provider reports the percent for the whole account; Botbook reads it every 10 minutes.", accessNoPercent: "This account reports no percent.", accessSaved: "Limits saved", accessNone: "This agent has no limits.", accessOverview: "Limits per agent and account", accessOverviewHelp: "Use over the last 7 days against the configured limits. Only provider-reported tokens count.", accessEmpty: "No limits are set. Set them in the world view: pick an agent and Edit limits.", accessOpen: "in use", accessNotAllowed: "not allowed", accessTokenLimit: "token limit reached", accessAccountPercent: "account above its limit", accessPercentUnknown: "percent unknown, account paused", accessTokens: "tokens", accessAccount: "Account", accessUsed: "used", userRights: "Rights", userAllProfiles: "May use every AI profile", userSomeProfiles: "Allowed AI profiles", userPercent: "Highest share of an account in % (then waits)", userPercentNote: "Applies to profiles which report a percent. Without a fresh reading the person waits.", userProfileCount: "Profiles", userAllAgents: "May use every agent", userSomeAgents: "Allowed agents", userWeekly: "Tokens per week for their tasks", userSaved: "Rights saved", userUnrestricted: "The owner and administrators are never limited.", userAll: "every agent", userCount: "Agents allowed", errorAccess: "The rules do not allow this task (agent or account not allowed).", newTaskMode: "New task", continueMode: "Continue conversation", newTaskHint: "The next message starts a new session without earlier context.", continueHint: "The agent also receives this session's conversation.", sessionPick: "Session", historyDownload: "Download history (.md)", historyFailed: "The history could not be downloaded.", liveThinking: "Thinking", liveSteps: "Work so far", liveAnswer: "Answer in progress", showProcess: "Show the work and thinking", liveChars: "characters", designScreen: "Screen", screen_scene: "Scene", screen_desktop: "Desktop", screen_laptop: "Laptop", screen_tabletWide: "Tablet landscape", screen_tablet: "Tablet", screen_phone: "Phone", screen_phoneSmall: "Small phone", designEditHint: "Drag an element with the mouse, or pick it and move it with the arrow keys (Shift for a bigger step). On the Scene screen a change applies everywhere, otherwise only to that kind of device. Changes are kept in this browser.", designLayer: "Selected element", designSmaller: "Smaller", designBigger: "Bigger", designReset: "Reset element", designCheck: "Check again", designSend: "Prepare a fix for the agent", checkRunning: "Checking every screen…", checkClean: "The check found no problems.", checkFound: "Problems found", issue_off: "reaches past the edge of the screen", issue_jump: "jumps (the motion is not smooth)", issue_small: "text is smaller than 11 px", issue_covered: "text is covered by", issue_seam: "jump when the animation repeats", issueFps: "Frame rate too low in this browser", packetAsk: "Review and fix these problems in the scene. Keep the manual offsets (place) unless they cause a problem.", packetNone: "the automatic check found no problems", allScreens: "All screens", designMode: "Design", designHint: "The agent describes an animated scene in a short format and Botbook draws it. Show it from the chat, pause it, scrub through time and download it as HTML.", designShow: "Show", designPlay: "Play from the start", designTime: "Time in the scene", designSave: "Download HTML", designLayers: "layers", designInvalid: "The scene cannot be shown:", buildMode: "Build setup", buildHint: "The agent prepares a plan (agents, departments, models, skills, vaults). Nothing changes until you click Apply.", buildChip: "Setup builder", planTitle: "Planned changes", planApply: "Apply plan", planApplied: "The plan is applied", planAdminOnly: "Only an administrator can apply a plan.", planInvalid: "The plan cannot be used:", planEmpty: "The plan changes nothing.", planDeletes: "Permanent removals", planTypeWord: "For more than three removals type", planWord: "DELETE", planConfirm: "Confirm and apply", planRunning: "Applying…", planDone: "done", planFailed: "failed", planNewAgent: "New agent", planNewDept: "New department", planNewSkill: "New skill", planNewVault: "New vault", planRemoveAgent: "Remove agent", planRemoveDept: "Remove department", planBackups: "backups", planFirst: "first message", removeAgent: "Remove agent", removeAgentHelp: "The agent can no longer work and leaves the lists; past tasks stay. Type its name to confirm.", removeAgentDone: "Agent removed", codeNav: "Code", codeTitle: "Code in a desktop", codeSub: "Assemble a team for a git project. Botbook prepares a script you run in the virtual desktop's terminal; you sign in to Claude Code there.", codeName: "Project name", codeRepo: "Git repository", codeRepoHint: "https://… or git@… without a password in the address", codePrompt: "What the team should do", codeLead: "Main agent (coordinator)", codeLeadHint: "It first judges your plan and team, proposes better ones and waits for your approval.", codeProfile: "Profile", codeProfileDefault: "Desktop default sign-in", codeProfileHint: "Each profile keeps its own Claude Code sign-in in the desktop, so you sign in once per profile on its first run.", codeModel: "Model", codeEffort: "Effort", codeTeam: "Agent builder", codeCount: "Count", codeRole: "Role (optional)", codeAdd: "Add agents", codeRemove: "Remove", codeNoTeam: "The team is empty: the main agent works alone.", codeCustom: "Another model…", codeMake: "Prepare script", codeScript: "Script for the desktop terminal", codeSteps: "Open the desktop, open a terminal in it, paste the script and press Enter. On the first run sign in to Claude Code yourself.", codeCopy: "Copy script", codeDownload: "Download .sh", codeOpenDesk: "Open desktop", codeNoDesk: "No desktop is running. Create or start one on the Desktops page.", codeBadName: "Enter a project name.", codeBadRepo: "The repository address is not valid (https://… or git@…, no password in it).", codeBadPrompt: "Describe what the team should do.", codeBadModel: "The model name contains characters which are not allowed.", codeTooMany: "At most 20 agents.", codeOwnBranches: "Each agent on its own branch in its own folder", codeOwnBranchesHint: "Folder work/name in the project and branch botbook/project/name. The main agent reviews and merges their work.", codeAutoPush: "Commit and push to GitHub regularly", codeAutoPushHint: "Only to botbook/… branches, at least every 5 minutes of work and at the end. If GitHub does not work, Claude stops. The desktop must be signed in for pushing. .env files and keys are not committed automatically.", codeProjects: "Projects", codeMine: "Mine", codeAll: "All", codeSearch: "Search projects", codeOthers: "someone else's", codeNoMatch: "No projects.", codeOpen: "Open", codeResume: "Continue last session", codePick: "Choose a session", codeForget: "Remove from the list", codeNewProject: "New project", codeContinueSteps: "Paste into the desktop terminal. Claude Code opens in this project with the team as it is saved now.", codeNeedsRun: "Run the project once with the prepared script first.", backupModel: "Backup model", backupAdd: "Add backup", backupProfile: "Backup profile", backupOptional: "Backup model (optional)", backupNoneChoice: "No backup", desktopExpose: "Enable through the domain", desktopExposeHelp: "To open it through the domain (HTTPS) the desktop restarts once. The open session ends, data stays.", desktopExposed: "The desktop is restarting", desktopOpenFailed: "The desktop could not be opened.", freshStart: "Fresh start", freshStartHelp: "Permanently deletes every agent, AI profile (local ones and Claude/Codex sign-ins too), department, room, chat, task, schedule and connection (Telegram, mail, webhooks). Users and sign-in, desktops, vaults, skills, downloaded models and backups stay. One new agent, lead, remains on the test profile.", freshStartBackup: "A database backup is made first. Provider sign-ins are not part of it, so you will have to sign in again.", freshStartType: "Type the organization name to confirm", freshStartDo: "Delete and start over", freshStartDone: "The fresh start is done. Backup", freshStartFolders: "Profile folders which could not be deleted", freshStartBusy: "A task is still running. Wait for it to finish and try again.", freshStartName: "The organization name does not match.", trashTitle: "Bin", trashHelp: "Removed agents wait here. A restored agent gets its history and profile back; department membership, user access and account limits are set again by hand.", trashEmpty: "The bin is empty.", trashRestore: "Restore", trashRestored: "Agent restored", trashGroup: "Remove a group of agents", trashGroupHelp: "Tick the agents which go to the bin. Queued tasks fail and the agent lead stays. You can restore them from the bin.", trashGroupNone: "No agents to remove.", trashGroupWord: "Type DELETE to confirm", trashGroupDo: "Move to the bin", trashGroupDone: "Moved to the bin", trashGroupFailed: "failed", trashFreshNote: "A fresh start does not use the bin: it only makes a database backup first.", desktopRepair: "Restore connection", desktopRepairing: "Restoring...", desktopRepaired: "The connection is restored", desktopNoAddress: "The desktop is running but has no network address.", desktopNoCapacity: "The server has no free CPU or memory for this desktop. Stop or delete another desktop, or choose fewer cores.",
       waitingQuestion: "Awaiting human answer",
       waitingBus: "Waiting for another agent",
       roomQuestionsTitle: "Room questions",
@@ -4517,6 +4517,7 @@ Answer with a short sentence and exactly one fenced code block tagged botbook-de
 {"type":"ellipse","x":0,"y":0,"w":80,"h":80,"fill":"#ffffff"},
 {"type":"text","x":480,"y":270,"text":"","size":48,"weight":700,"font":"sans|serif|mono","align":"middle|start|end","fill":"#ffffff"},
 {"type":"path","x":0,"y":0,"d":"M0 0 L40 0","fill":"none","stroke":"#ffffff","strokeWidth":4}]}
+A layer may have "place" with manual offsets per screen: {"all":{"dx":0,"dy":0,"scale":1},"desktop":{},"tablet":{},"phone":{}}; keep the ones you are given. The scene is fitted into every screen, centred; keep important content inside it.
 x and y are the centre of a box or ellipse, the anchor of a text and the origin of a path. keys are optional; each has t in seconds and any of x, y, scale, rotate (degrees), opacity, ease (linear|in|out|inout, how this key is reached). Colours are #rgb, #rrggbb, #rrggbbaa or none. Later layers are on top; at most 80 layers and 20 keys per layer. Design with one clear idea, a small palette, readable contrast and calm motion. When asked for a change, return the whole scene again.`;
   }
 
@@ -4548,37 +4549,320 @@ x and y are the centre of a box or ellipse, the anchor of a text and the origin 
         w: num(l.w, 100, 0, 8000), h: num(l.h, 100, 0, 8000), radius: num(l.radius, 0, 0, 4000),
         fill: colour(l.fill, "#888888"), stroke: colour(l.stroke, "none"), strokeWidth: num(l.strokeWidth, 0, 0, 200),
         text: clip(l.text, 400), size: num(l.size, 32, 4, 600), weight: num(l.weight, 500, 100, 900),
-        font: DESIGN_FONT[l.font] ? l.font : "sans", align: ["start", "middle", "end"].includes(l.align) ? l.align : "middle"
+        font: DESIGN_FONT[l.font] ? l.font : "sans", align: ["start", "middle", "end"].includes(l.align) ? l.align : "middle",
+        place: checkPlace(l.place)
       };
     });
     if (errors.length) return { errors: errors.slice(0, 12) };
-    return { title: clip(raw.title, 80) || "design", width: num(raw.width, 960, 64, 4000), height: num(raw.height, 540, 64, 4000), background: colour(raw.background, "#ffffff"), duration, loop: raw.loop !== false, layers };
+    return { title: clip(raw.title, 80) || "design", width: num(raw.width, 960, 64, 4000), height: num(raw.height, 540, 64, 4000), background: colour(raw.background, "#ffffff"), duration, loop: raw.loop !== false, layers, raw };
   }
 
-  // A standalone HTML file. `at` freezes it at that second.
-  function designDocument(scene, at = null) {
+  // Screens the scene is shown on. `kind` picks which manual offsets apply; "scene" is the scene itself.
+  const DESIGN_SCREENS = [
+    { id: "scene", kind: "all" },
+    { id: "desktop", kind: "desktop", w: 1440, h: 900 }, { id: "laptop", kind: "desktop", w: 1280, h: 800 },
+    { id: "tabletWide", kind: "tablet", w: 1024, h: 768 }, { id: "tablet", kind: "tablet", w: 768, h: 1024 },
+    { id: "phone", kind: "phone", w: 390, h: 844 }, { id: "phoneSmall", kind: "phone", w: 360, h: 640 }
+  ];
+  const DESIGN_KINDS = ["all", "desktop", "tablet", "phone"];
+  function checkPlace(raw) {
+    const place = {};
+    for (const kind of DESIGN_KINDS) {
+      const p = raw && raw[kind];
+      if (!p || typeof p !== "object") continue;
+      const n = (v, fallback, min, max) => (typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback);
+      place[kind] = { dx: n(p.dx, 0, -8000, 8000), dy: n(p.dy, 0, -8000, 8000), scale: n(p.scale, 1, 0.1, 10) };
+    }
+    return place;
+  }
+  // Offsets for every screen plus those of this kind of screen.
+  function placeFor(layer, kind) {
+    const all = layer.place.all || { dx: 0, dy: 0, scale: 1 };
+    const own = (kind !== "all" && layer.place[kind]) || { dx: 0, dy: 0, scale: 1 };
+    return { dx: all.dx + own.dx, dy: all.dy + own.dy, scale: all.scale * own.scale };
+  }
+  const screenOf = (scene, id) => {
+    const found = DESIGN_SCREENS.find((s) => s.id === id) || DESIGN_SCREENS[0];
+    return found.w ? found : { ...found, w: scene.width, h: scene.height };
+  };
+  // The part of the scene's coordinates a screen shows: the whole scene, centred.
+  function screenBox(scene, screen) {
+    const a = screen.w / screen.h;
+    const w = a > scene.width / scene.height ? scene.height * a : scene.width;
+    const h = w / a;
+    return [(scene.width - w) / 2, (scene.height - h) / 2, w, h].map((v) => +v.toFixed(2));
+  }
+
+  // Style and shapes. With `kind` the offsets of that screen apply; without it the file picks them by width.
+  function designParts(scene, kind) {
     const pose = (p) => `transform:translate(${p.x}px,${p.y}px) rotate(${p.rotate}deg) scale(${p.scale});opacity:${p.opacity}`;
     const css = [];
+    const placed = (k) => scene.layers.map((l, i) => { const p = placeFor(l, k); return `.bbd-p${i}{transform:translate(${p.dx}px,${p.dy}px)}.bbd-s${i}{transform:scale(${p.scale})}`; }).join("");
+    if (kind) css.push(placed(kind));
+    else css.push(placed("all"), `@media (max-width:600px){${placed("phone")}}@media (min-width:601px) and (max-width:1100px){${placed("tablet")}}@media (min-width:1101px){${placed("desktop")}}`);
     const body = scene.layers.map((l, i) => {
       if (l.keys.length) {
         const frames = [...l.keys];
         if (frames[0].t > 0) frames.unshift({ ...l.base, t: 0 });
         if (frames[frames.length - 1].t < scene.duration) frames.push({ ...frames[frames.length - 1], t: scene.duration });
         // CSS applies a frame's timing to the segment which starts there, so it comes from the next key.
-        css.push(`@keyframes k${i}{${frames.map((f, n) => `${+(f.t / scene.duration * 100).toFixed(3)}%{${pose(f)}${frames[n + 1] && frames[n + 1].ease ? `;animation-timing-function:${DESIGN_EASE[frames[n + 1].ease]}` : ""}}`).join("")}}`);
-        css.push(`.l${i}{animation:k${i} ${scene.duration}s ${scene.loop ? "infinite" : "1"} both}`);
+        css.push(`@keyframes bbd-k${i}{${frames.map((f, n) => `${+(f.t / scene.duration * 100).toFixed(3)}%{${pose(f)}${frames[n + 1] && frames[n + 1].ease ? `;animation-timing-function:${DESIGN_EASE[frames[n + 1].ease]}` : ""}}`).join("")}}`);
+        css.push(`.bbd-l${i}{animation:bbd-k${i} ${scene.duration}s ${scene.loop ? "infinite" : "1"} both}`);
       }
       const paint = `fill="${l.fill}" stroke="${l.stroke}" stroke-width="${l.strokeWidth}"`;
       const shape = l.type === "box" ? `<rect x="${-l.w / 2}" y="${-l.h / 2}" width="${l.w}" height="${l.h}" rx="${l.radius}" ${paint}/>`
         : l.type === "ellipse" ? `<ellipse rx="${l.w / 2}" ry="${l.h / 2}" ${paint}/>`
         : l.type === "path" ? `<path d="${l.d}" stroke-linecap="round" stroke-linejoin="round" ${paint}/>`
         : `<text text-anchor="${l.align}" dominant-baseline="middle" font-family="${esc(DESIGN_FONT[l.font])}" font-size="${l.size}" font-weight="${l.weight}" ${paint}>${l.text.split("\n").map((line, n, all) => `<tspan x="0" dy="${n ? l.size * 1.2 : -(all.length - 1) * l.size * 0.6}">${esc(line)}</tspan>`).join("")}</text>`;
-      return `<g class="l${i}" style="${pose(l.base)}">${shape}</g>`;
+      return `<g class="bbd-p${i}" data-layer="${i}"><g class="bbd-l${i}" style="${pose(l.base)}"><g class="bbd-s${i}">${shape}</g></g></g>`;
     }).join("");
+    return { css: css.join(""), body };
+  }
+
+  // A standalone HTML file. `at` freezes it at that second.
+  function designDocument(scene, at = null) {
+    const { css, body } = designParts(scene);
     const still = (t) => `g{animation-play-state:paused!important;animation-delay:-${+t.toFixed(3)}s!important}`;
     const end = Math.max(0, scene.duration - 0.001);
     const freeze = at === null ? `@media (prefers-reduced-motion:reduce){${still(end)}}` : still(Math.min(end, Math.max(0, at)));
-    return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(scene.title)}</title><style>html,body{margin:0;height:100%;background:${scene.background === "none" ? "transparent" : scene.background}}svg{display:block;width:100%;height:100%}${css.join("")}${freeze}</style></head><body><svg viewBox="0 0 ${scene.width} ${scene.height}" role="img" aria-label="${esc(scene.title)}">${body}</svg></body></html>`;
+    return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(scene.title)}</title><style>html,body{margin:0;height:100%;overflow:hidden;background:${scene.background === "none" ? "transparent" : scene.background}}svg{display:block;width:100%;height:100%;overflow:visible}${css}${freeze}</style></head><body><svg viewBox="0 0 ${scene.width} ${scene.height}" role="img" aria-label="${esc(scene.title)}">${body}</svg></body></html>`;
+  }
+
+  // The preview lives in the page so it can be dragged and measured; it holds only checked values.
+  function designStageSvg(scene, screenId) {
+    const screen = screenOf(scene, screenId);
+    const { css, body } = designParts(scene, screen.kind);
+    return `<svg id="design-stage" class="design-stage" tabindex="0" viewBox="${screenBox(scene, screen).join(" ")}" role="img" aria-label="${esc(scene.title)}" style="aspect-ratio:${screen.w}/${screen.h};width:min(100%, calc(56vh * ${+(screen.w / screen.h).toFixed(4)}));background:${scene.background === "none" ? "transparent" : scene.background}"><style>${css}</style>${body}</svg>`;
+  }
+
+  // Finds trouble in measured frames. Boxes are in the screen's own pixels.
+  function designProblems(samples, screen, loop) {
+    const found = new Map();
+    const add = (kind, layer, t, other) => { const key = `${kind}:${layer}:${other ?? ""}`; if (!found.has(key)) found.set(key, { kind, layer, other, t: +t.toFixed(2), screen: screen.id }); };
+    const diagonal = Math.hypot(screen.w, screen.h);
+    const seen = (b) => b && b.painted && b.opacity > 0.15 && b.w * b.h > 0;
+    const outside = (b) => b.x < -2 || b.y < -2 || b.x + b.w > screen.w + 2 || b.y + b.h > screen.h + 2;
+    const backdrop = (b) => b.w * b.h > screen.w * screen.h * 0.9;
+    const centre = (b) => [b.x + b.w / 2, b.y + b.h / 2];
+    const apart = (a, b) => Math.hypot(centre(a)[0] - centre(b)[0], centre(a)[1] - centre(b)[1]);
+    const shared = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+    const textOut = new Map();
+    samples.forEach((frame, n) => {
+      const last = n === samples.length - 1;
+      frame.boxes.forEach((b, i) => {
+        if (!seen(b)) return;
+        // Entering from outside is fine; staying cut off is not.
+        if (!backdrop(b) && outside(b)) {
+          if (last) add("off", i, frame.t);
+          if (b.type === "text") { textOut.set(i, (textOut.get(i) || 0) + 1); if (textOut.get(i) > samples.length * 0.4) add("off", i, frame.t); }
+        }
+        const before = n && samples[n - 1].boxes[i];
+        if (before && seen(before) && apart(before, b) / Math.max(0.001, frame.t - samples[n - 1].t) > diagonal * 4.5) add("jump", i, frame.t);
+        if (b.type === "text" && b.fontPx < 11) add("small", i, frame.t);
+      });
+    });
+    // Covered text is judged at a few settled moments, so things passing by briefly are not all reported.
+    for (const part of [0.4, 0.7, 1]) {
+      const frame = samples[Math.min(samples.length - 1, Math.floor(part * (samples.length - 1)))];
+      if (!frame) continue;
+      frame.boxes.forEach((text, i) => {
+        if (!seen(text) || text.type !== "text") return;
+        frame.boxes.forEach((over, j) => {
+          if (j === i || !seen(over) || over.opacity < 0.5 || (j < i && over.type !== "text") || (over.type === "text" && j < i)) return;
+          if (shared(text, over) > text.w * text.h * 0.08) add("covered", i, frame.t, j);
+        });
+      });
+    }
+    if (loop && samples.length > 1) {
+      samples[samples.length - 1].boxes.forEach((end, i) => {
+        const begin = samples[0].boxes[i];
+        if (seen(end) && seen(begin) && apart(begin, end) > diagonal * 0.05) add("seam", i, samples[samples.length - 1].t);
+      });
+    }
+    return [...found.values()].slice(0, 40);
+  }
+
+  // Steps the animation on the stage and measures every layer. Needs a real browser.
+  function measureStage(stage, scene, screen) {
+    const animations = stage.getAnimations({ subtree: true });
+    animations.forEach((a) => a.pause());
+    const end = scene.duration * 1000 - 1;
+    const steps = Math.min(600, Math.ceil(scene.duration * 30));
+    const samples = [];
+    for (let n = 0; n <= steps; n += 1) {
+      const ms = (end * n) / steps;
+      animations.forEach((a) => { a.currentTime = ms; });
+      const frame = stage.getBoundingClientRect();
+      const unit = screen.w / (frame.width || 1);
+      const perScene = screen.w / screenBox(scene, screen)[2];
+      samples.push({ t: ms / 1000, boxes: scene.layers.map((l, i) => {
+        const outer = stage.querySelector(`[data-layer="${i}"]`);
+        const moving = outer.firstElementChild;
+        const rect = outer.getBoundingClientRect();
+        const style = getComputedStyle(moving);
+        const scale = Math.abs(new DOMMatrixReadOnly(style.transform === "none" ? undefined : style.transform).a) || 1;
+        return { type: l.type, x: (rect.left - frame.left) * unit, y: (rect.top - frame.top) * unit, w: rect.width * unit, h: rect.height * unit,
+          opacity: Number(style.opacity), painted: l.fill !== "none" || (l.stroke !== "none" && l.strokeWidth > 0), fontPx: l.type === "text" ? l.size * scale * placeFor(l, screen.kind).scale * perScene : 0 };
+      }) });
+    }
+    return samples;
+  }
+
+  // State of the open preview. Manual edits are kept per answer in this browser.
+  const designKey = (taskId) => `botbook.design.${state.orgId || "local"}.${taskId}`;
+  function savedPlaces(taskId, scene) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(designKey(taskId)) || "null");
+      if (Array.isArray(saved)) scene.layers.forEach((l, i) => { if (saved[i]) l.place = checkPlace(saved[i]); });
+    } catch (_) {}
+    return scene;
+  }
+  const keepPlaces = (view) => { try { localStorage.setItem(designKey(view.taskId), JSON.stringify(view.scene.layers.map((l) => l.place))); } catch (_) {} };
+  function nudgeLayer(view, index, dx, dy, factor = 1) {
+    const layer = view.scene.layers[index];
+    if (!layer) return;
+    const kind = screenOf(view.scene, view.screen).kind;
+    const p = layer.place[kind] || { dx: 0, dy: 0, scale: 1 };
+    layer.place[kind] = checkPlace({ [kind]: { dx: +(p.dx + dx).toFixed(1), dy: +(p.dy + dy).toFixed(1), scale: +(p.scale * factor).toFixed(3) } })[kind];
+  }
+  const layerName = (scene, i) => { const l = scene.layers[i]; return `#${i + 1} ${l.type}${l.text ? ` “${l.text.slice(0, 24)}”` : ""}`; };
+  const problemLine = (scene, p) => (p.kind === "fps" ? `${tr("issueFps")}: ${p.value} FPS (${screenList(p)})`
+    : `${screenList(p)} · ${p.t} s · ${layerName(scene, p.layer)}: ${tr(`issue_${p.kind}`)}${p.other == null ? "" : ` ${layerName(scene, p.other)}`}`);
+  // The same fault on several screens is one line which names them.
+  function groupProblems(problems) {
+    const groups = new Map();
+    for (const p of problems) {
+      const key = `${p.kind}:${p.layer}:${p.other ?? ""}`;
+      if (!groups.has(key)) groups.set(key, { ...p, screens: [] });
+      groups.get(key).screens.push(p.screen);
+    }
+    return [...groups.values()];
+  }
+  const screenList = (p) => (p.screens && p.screens.length === DESIGN_SCREENS.length ? tr("allScreens") : (p.screens || [p.screen]).map(screenLabel).join(", "));
+  const screenLabel = (id) => { const s = DESIGN_SCREENS.find((x) => x.id === id) || DESIGN_SCREENS[0]; return s.w ? `${tr(`screen_${s.id}`)} ${s.w}×${s.h}` : tr("screen_scene"); };
+  function errorPacket(view) {
+    const scene = view.scene;
+    const raw = { ...scene.raw, layers: scene.raw.layers.map((l, i) => ({ ...l, place: scene.layers[i].place })) };
+    const lines = groupProblems(view.problems).map((p) => `- ${problemLine(scene, p)}`);
+    return `${tr("packetAsk")}\n${lines.join("\n") || `- ${tr("packetNone")}`}\n\n\`\`\`json\n${JSON.stringify(raw)}\n\`\`\``;
+  }
+
+  const designView = () => state.design;
+  function problemsHtml(view) {
+    if (!view.problems.length) return `<p class="small" style="margin:0;color:var(--ok-ink)">${esc(tr("checkClean"))}</p>`;
+    const groups = groupProblems(view.problems);
+    return `<b class="small">${esc(tr("checkFound"))}: ${groups.length}</b><ul class="plan-list design-issues">${groups.map((p, n) => `<li><button type="button" class="design-issue" data-design-issue="${n}">${esc(problemLine(view.scene, p))}</button></li>`).join("")}</ul>`;
+  }
+  // Shows every screen once on the stage, measures it, then restores the chosen one.
+  function checkDesign() {
+    const view = designView();
+    const box = document.getElementById("design-box");
+    if (!view || !box) return;
+    const problems = view.problems.filter((p) => p.kind === "fps");
+    for (const screen of DESIGN_SCREENS) {
+      box.innerHTML = designStageSvg(view.scene, screen.id);
+      const stage = document.getElementById("design-stage");
+      // A stage which is not on screen measures as empty and must not read as "no problems".
+      if (!stage || !stage.getAnimations || !stage.getBoundingClientRect().width) return;
+      const full = screenOf(view.scene, screen.id);
+      problems.push(...designProblems(measureStage(stage, view.scene, full), full, view.scene.loop));
+    }
+    view.problems = problems;
+    document.getElementById("design-problems").innerHTML = problemsHtml(view);
+    showStage(0, true);
+  }
+  function showStage(seconds, play) {
+    const view = designView();
+    const box = document.getElementById("design-box");
+    if (!view || !box) return;
+    box.innerHTML = designStageSvg(view.scene, view.screen);
+    const stage = document.getElementById("design-stage");
+    if (!stage || !stage.getAnimations) return;
+    stage.getAnimations({ subtree: true }).forEach((a) => { a.currentTime = seconds * 1000; if (play) a.play(); else a.pause(); });
+    const picked = stage.querySelector(`[data-layer="${view.layer}"]`);
+    if (picked) picked.classList.add("design-picked");
+    view.playing = play;
+    view.time = seconds;
+  }
+  // Frames the browser really draws while the scene plays; a slow average becomes a problem in the packet.
+  function watchFps() {
+    const view = designView();
+    let since = performance.now(), last = since, frames = 0, worst = 0, windows = 0;
+    const tick = (now) => {
+      const label = document.getElementById("design-fps");
+      if (!label || state.design !== view) return;
+      frames += 1; worst = Math.max(worst, now - last); last = now;
+      if (now - since >= 1000) {
+        const fps = Math.round((frames * 1000) / (now - since));
+        label.textContent = `${fps} FPS · ${Math.round(worst)} ms`;
+        windows += 1;
+        // The first window includes the check itself, and a hidden tab draws no frames.
+        if (windows > 1 && view.playing && !document.hidden && fps < 50 && !view.problems.some((p) => p.kind === "fps")) {
+          view.problems.push({ kind: "fps", value: fps, screen: view.screen });
+          document.getElementById("design-problems").innerHTML = problemsHtml(view);
+        }
+        since = now; frames = 0; worst = 0;
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+  function openDesign(taskId) {
+    const scene = designOf(taskId);
+    if (!scene) return;
+    state.design = { taskId, scene, screen: "scene", layer: 0, problems: [], playing: true, time: 0, drag: null };
+    openModal(designModalHtml(taskId, scene));
+    showStage(0, true);
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => { checkDesign(); watchFps(); });
+  }
+  function designDragStart(e) {
+    const view = designView();
+    const target = e.target && e.target.closest && e.target.closest("#design-stage [data-layer]");
+    if (!view || !target) return;
+    e.preventDefault();
+    const stage = document.getElementById("design-stage");
+    view.layer = Number(target.getAttribute("data-layer"));
+    document.getElementById("design-layer").value = String(view.layer);
+    stage.querySelectorAll(".design-picked").forEach((g) => g.classList.remove("design-picked"));
+    target.classList.add("design-picked");
+    stage.getAnimations({ subtree: true }).forEach((a) => a.pause());
+    view.playing = false;
+    const first = stage.getAnimations({ subtree: true })[0];
+    if (first) view.time = (Number(first.currentTime) / 1000) % view.scene.duration;
+    view.drag = { x: e.clientX, y: e.clientY, unit: stage.viewBox.baseVal.width / stage.getBoundingClientRect().width, from: placeFor(view.scene.layers[view.layer], screenOf(view.scene, view.screen).kind), dx: 0, dy: 0, node: target };
+    if (stage.setPointerCapture && e.pointerId != null) stage.setPointerCapture(e.pointerId);
+  }
+  function designDragMove(e) {
+    const view = designView();
+    if (!view || !view.drag) return;
+    const d = view.drag;
+    d.dx = (e.clientX - d.x) * d.unit; d.dy = (e.clientY - d.y) * d.unit;
+    d.node.style.transform = `translate(${d.from.dx + d.dx}px,${d.from.dy + d.dy}px)`;
+  }
+  function designDragEnd() {
+    const view = designView();
+    if (!view || !view.drag) return;
+    const d = view.drag;
+    view.drag = null;
+    if (!d.dx && !d.dy) return;
+    d.node.style.transform = "";
+    editDesign(d.dx, d.dy);
+  }
+  function editDesign(dx, dy, factor = 1) {
+    const view = designView();
+    nudgeLayer(view, view.layer, dx, dy, factor);
+    keepPlaces(view);
+    showStage(view.time, false);
+    document.getElementById("design-time").value = String(view.time);
+    document.getElementById("design-clock").textContent = `${view.time.toFixed(2)} s`;
+  }
+  function designArrows(e) {
+    const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (!state.design || !step || !e.target || e.target.id !== "design-stage") return;
+    e.preventDefault();
+    const size = e.shiftKey ? 10 : 1;
+    editDesign(step[0] * size, step[1] * size);
+    document.getElementById("design-stage").focus();
   }
 
   const askedFor = (message, mark) => (state.chatMessages || []).some((m) => m.role === "user" && m.taskId === message.taskId && String(m.text).includes(mark));
@@ -4590,22 +4874,69 @@ x and y are the centre of a box or ellipse, the anchor of a text and the origin 
       <button class="btn primary sm" data-design-open="${esc(message.taskId)}" type="button">${esc(tr("designShow"))}</button></div>`;
   }
   function designModalHtml(taskId, scene) {
+    const button = (attr, label, primary) => `<button class="btn sm ${primary ? "primary" : ""}" ${attr} type="button">${esc(tr(label))}</button>`;
     return `<div class="modal-head"><h2>${esc(scene.title)}</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
-      <div class="modal-body">
-        <iframe id="design-frame" class="design-frame" sandbox="" title="${esc(scene.title)}" style="aspect-ratio:${scene.width}/${scene.height};width:min(100%, calc(60vh * ${+(scene.width / scene.height).toFixed(4)}))" srcdoc="${esc(designDocument(scene))}"></iframe>
-        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-          <button class="btn sm" data-design-play="${esc(taskId)}" type="button">${esc(tr("designPlay"))}</button>
-          <input type="range" data-design-time="${esc(taskId)}" min="0" max="${scene.duration}" step="0.05" value="0" aria-label="${esc(tr("designTime"))}" style="flex:1 1 180px;min-width:0">
-          <output id="design-clock" class="num small">0.00 s</output>
-          <button class="btn sm primary" data-design-save="${esc(taskId)}" type="button">${esc(tr("designSave"))}</button>
-        </div>
+      <div class="modal-body design-body">
+        <div class="design-row" role="group" aria-label="${esc(tr("designScreen"))}">${DESIGN_SCREENS.map((s) => `<button class="mode-btn" type="button" data-design-screen="${s.id}" aria-pressed="${s.id === "scene"}">${esc(screenLabel(s.id))}</button>`).join("")}</div>
+        <div id="design-box">${designStageSvg(scene, "scene")}</div>
+        <div class="design-row">${button("data-design-play", "designPlay")}
+          <input id="design-time" type="range" data-design-time min="0" max="${scene.duration}" step="0.05" value="0" aria-label="${esc(tr("designTime"))}" style="flex:1 1 160px;min-width:0">
+          <output id="design-clock" class="num small">0.00 s</output><output id="design-fps" class="num small chip">… FPS</output></div>
+        <p class="muted small" style="margin:0">${esc(tr("designEditHint"))}</p>
+        <div class="design-row"><select id="design-layer" class="input" data-design-layer aria-label="${esc(tr("designLayer"))}" style="flex:1 1 180px;min-width:0">${scene.layers.map((l, i) => `<option value="${i}">${esc(layerName(scene, i))}</option>`).join("")}</select>
+          ${button('data-design-size="0.9"', "designSmaller")}${button('data-design-size="1.1"', "designBigger")}${button("data-design-reset", "designReset")}</div>
+        <div id="design-problems" aria-live="polite"><p class="muted small" style="margin:0">${esc(tr("checkRunning"))}</p></div>
+        <div class="design-row">${button("data-design-check", "designCheck")}${button("data-design-send", "designSend", true)}${button("data-design-save", "designSave")}</div>
       </div>`;
   }
   const designOf = (taskId) => {
     const message = (state.chatMessages || []).find((m) => m.role !== "user" && m.taskId === taskId);
     const scene = message && parseDesign(message.text);
-    return scene && !scene.errors ? scene : null;
+    return scene && !scene.errors ? savedPlaces(taskId, scene) : null;
   };
+  function designClick(e) {
+    const open = e.target.closest("[data-design-open]");
+    if (open) { openDesign(open.getAttribute("data-design-open")); return true; }
+    const view = designView();
+    const hit = e.target.closest("[data-design-screen], [data-design-play], [data-design-size], [data-design-reset], [data-design-check], [data-design-send], [data-design-save], [data-design-issue]");
+    if (!view || !hit) return false;
+    const has = (name) => hit.getAttribute(name) !== null;
+    if (has("data-design-screen")) {
+      view.screen = hit.getAttribute("data-design-screen");
+      document.querySelectorAll("[data-design-screen]").forEach((b) => b.setAttribute("aria-pressed", String(b === hit)));
+      showStage(0, true);
+    } else if (has("data-design-play")) showStage(0, true);
+    else if (has("data-design-size")) editDesign(0, 0, Number(hit.getAttribute("data-design-size")));
+    else if (has("data-design-reset")) {
+      delete view.scene.layers[view.layer].place[screenOf(view.scene, view.screen).kind];
+      editDesign(0, 0);
+    } else if (has("data-design-check")) { view.problems = []; checkDesign(); }
+    else if (has("data-design-issue")) {
+      const p = groupProblems(view.problems)[Number(hit.getAttribute("data-design-issue"))];
+      if (!p) return true;
+      view.screen = p.screen;
+      if (p.layer != null) { view.layer = p.layer; document.getElementById("design-layer").value = String(p.layer); }
+      document.querySelectorAll("[data-design-screen]").forEach((b) => b.setAttribute("aria-pressed", String(b.getAttribute("data-design-screen") === p.screen)));
+      document.getElementById("design-time").value = String(p.t || 0);
+      document.getElementById("design-clock").textContent = `${Number(p.t || 0).toFixed(2)} s`;
+      showStage(p.t || 0, false);
+    } else if (has("data-design-send")) {
+      // The packet goes into the message box, so the person reads it before it is sent.
+      state.designMode = true; state.buildMode = false; state.continueSession = state.activeSessionId;
+      state.chatDrafts[chatDraftKey()] = errorPacket(view);
+      state.design = null;
+      closeModal(); render();
+    } else {
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([designDocument(view.scene)], { type: "text/html" }));
+      link.download = `${projectSlug(view.scene.title) || "design"}.html`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(link.href);
+    }
+    return true;
+  }
 
   const appliedKey = () => `botbook.appliedPlans.${state.orgId || "local"}`;
   const appliedPlans = () => { try { return JSON.parse(localStorage.getItem(appliedKey()) || "[]"); } catch (_) { return []; } };
@@ -4868,7 +5199,7 @@ Before changing anything:
 2. Say plainly if the plan below is weak or risky, and whether this team is a poor fit. Propose a better plan and a better team (count, model, effort) with reasons.
 3. Wait for my approval.
 
-After approval: ${ownBranches || autoPush ? `you are on the branch botbook/${slug}/lead` : "create a new branch"}, split the work, give independent subtasks to workers in parallel, review what they return, run the project's checks, and commit.${ownBranches ? " Each worker has its own folder ../work/<name> and branch; merge their reviewed branches into yours." : ""} ${autoPush ? `Commit small finished steps often. Every botbook/${slug}/ branch is committed and pushed to GitHub automatically. Never push any other branch, never force push or rewrite history. If GitHub does not work, stop and tell me.` : "Never push or rewrite history unless I ask."}
+After approval: ${ownBranches || autoPush ? `you are on the branch botbook/${slug}/lead` : "create a new branch"}, split the work, give independent subtasks to workers in parallel, review what they return, run the project's checks, and commit. If the project has a user interface, check it at 390×844, 768×1024 and 1440×900 before you call it done: frame rate, layout shifts, jumping elements, overlaps and anything leaving the screen. List what you find as an error report, fix it and check again; say what you could not check.${ownBranches ? " Each worker has its own folder ../work/<name> and branch; merge their reviewed branches into yours." : ""} ${autoPush ? `Commit small finished steps often. Every botbook/${slug}/ branch is committed and pushed to GitHub automatically. Never push any other branch, never force push or rewrite history. If GitHub does not work, stop and tell me.` : "Never push or rewrite history unless I ask."}
 
 The task:
 ${prompt}`;
@@ -5764,24 +6095,7 @@ ${prompt}`;
     if (e.target.closest("[data-build-mode]")) { state.buildMode = !state.buildMode; state.designMode = false; render(); return; }
     // Design mode stays on, so follow-up changes keep the scene format.
     if (e.target.closest("[data-design-mode]")) { state.designMode = !state.designMode; state.buildMode = false; render(); return; }
-    const designBtn = e.target.closest("[data-design-open], [data-design-play], [data-design-save]");
-    if (designBtn) {
-      const taskId = designBtn.getAttribute("data-design-open") || designBtn.getAttribute("data-design-play") || designBtn.getAttribute("data-design-save");
-      const scene = designOf(taskId);
-      if (!scene) return;
-      if (designBtn.hasAttribute("data-design-open")) openModal(designModalHtml(taskId, scene));
-      else if (designBtn.hasAttribute("data-design-play")) document.getElementById("design-frame").srcdoc = designDocument(scene);
-      else {
-        const link = document.createElement("a");
-        link.href = URL.createObjectURL(new Blob([designDocument(scene)], { type: "text/html" }));
-        link.download = `${projectSlug(scene.title) || "design"}.html`;
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        URL.revokeObjectURL(link.href);
-      }
-      return;
-    }
+    if (designClick(e)) return;
     const planBtn = e.target.closest("[data-plan-apply]");
     if (planBtn && state.token) {
       const taskId = planBtn.getAttribute("data-plan-apply");
@@ -7311,14 +7625,12 @@ ${prompt}`;
       document.querySelectorAll(".code-project[data-search]").forEach((row) => { row.hidden = Boolean(q) && !row.getAttribute("data-search").includes(q); });
       return;
     }
-    const designTime = e.target && e.target.getAttribute && e.target.getAttribute("data-design-time");
-    if (designTime) {
-      const scene = designOf(designTime);
-      if (!scene) return;
-      document.getElementById("design-frame").srcdoc = designDocument(scene, Number(e.target.value));
+    if (state.design && e.target && e.target.id === "design-time") {
+      showStage(Number(e.target.value), false);
       document.getElementById("design-clock").textContent = `${Number(e.target.value).toFixed(2)} s`;
       return;
     }
+    if (state.design && e.target && e.target.id === "design-layer") { state.design.layer = Number(e.target.value); showStage(state.design.time, false); return; }
     const codingInput = e.target && e.target.getAttribute && e.target.getAttribute("data-coding");
     if (codingInput) {
       setCodingField(codingInput, e.target.type === "checkbox" ? e.target.checked : e.target.value);
@@ -7341,6 +7653,12 @@ ${prompt}`;
       if (form) form.requestSubmit();
     }
   });
+
+  document.addEventListener("keydown", designArrows);
+  document.addEventListener("pointerdown", designDragStart);
+  document.addEventListener("pointermove", designDragMove);
+  document.addEventListener("pointerup", designDragEnd);
+  document.addEventListener("pointercancel", designDragEnd);
 
   // Interactive pan & wheel-zoom on Svet canvas
   let dragState = null;

@@ -133,7 +133,13 @@ Two options sit under the task. **Own branch and folder per agent** (off by defa
 
 ## Design scenes in the chat
 
-**Oblikovanje** under the chat box asks the agent for an animated scene as short JSON (boxes, ellipses, texts, paths and timed keys) instead of code. Botbook checks every value and draws it as an SVG in an HTML file with CSS animation and no script; nothing the agent writes is executed. The answer gets a card: show it, replay it, scrub through time and download the HTML file. The mode stays on, so a follow-up in the continued conversation returns the changed scene. Versions are the chat answers. Images, video export and editing by hand are not part of it.
+**Oblikovanje** under the chat box asks the agent for an animated scene as short JSON (boxes, ellipses, texts, paths and timed keys) instead of code. Botbook checks every value and draws it as an SVG in an HTML file with CSS animation and no script; nothing the agent writes is executed. The answer gets a card: show it, replay it, scrub through time and download the HTML file. The mode stays on, so a follow-up in the continued conversation returns the changed scene. Versions are the chat answers.
+
+The preview shows the scene itself and six screens (two desktop, two tablet, two phone sizes). Drag an element with the mouse, or select it and use the arrow keys (Shift moves further) and the size buttons. On **Prizor** a change applies everywhere, otherwise only to that class of device; the downloaded file picks the class by window width (up to 600 px phone, up to 1100 px tablet). Manual changes are kept in this browser only.
+
+A counter shows the frames this browser draws and the longest frame in the last second. When the preview opens it steps through the animation on every screen and lists elements which end outside the screen, jump, jump again when the loop repeats, cover text, or text under 11 px; a frame rate under 50 while playing is added too. The checks use bounding boxes, so they can miss or over-report, and the screen sizes do not imitate the speed of a real phone or tablet. **Pripravi popravek za agenta** puts the list and the scene, with the manual offsets, into the message box for you to send. Coding projects get no automatic measurement; their brief asks the agents to check the same things at three sizes.
+
+Images and video export are not part of it.
 
 ## What an agent treats as a request
 

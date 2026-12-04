@@ -27,7 +27,7 @@ function fixture() {
   };
   vm.createContext(context);
   vm.runInContext(source.slice(0, source.indexOf('  // Restore persisted session')) + `
-    globalThis.test = { state, designMessage, parseDesign, designDocument, designCardHtml, lettaSectionHtml, lettaLinksModalHtml, lettaReach, pluginSectionHtml, pluginLinksModalHtml, pluginReach, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, reusableSession, chatModeHtml, sessionTitle, liveActivityHtml, typingStep, parsePlan, planCardHtml, codingScript, viewCoding, openDesktop, apiFetch, backupModalHtml, backupChoices, getModelChoicesForProfile, rememberProject, openProject, newProject, codingProjects, addTeamGroup, coding, setCodingField, buildMessage, withoutBrief, planModalHtml, applyPlan, accessRulesFrom, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, renderProviderQuotaPills,
+    globalThis.test = { state, designProblems, designStageSvg, screenBox, nudgeLayer, errorPacket, designModalHtml, designMessage, parseDesign, designDocument, designCardHtml, lettaSectionHtml, lettaLinksModalHtml, lettaReach, pluginSectionHtml, pluginLinksModalHtml, pluginReach, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, reusableSession, chatModeHtml, sessionTitle, liveActivityHtml, typingStep, parsePlan, planCardHtml, codingScript, viewCoding, openDesktop, apiFetch, backupModalHtml, backupChoices, getModelChoicesForProfile, rememberProject, openProject, newProject, codingProjects, addTeamGroup, coding, setCodingField, buildMessage, withoutBrief, planModalHtml, applyPlan, accessRulesFrom, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, renderProviderQuotaPills,
       replaceRefresh(fn) { refreshFromApi = fn; },
       replaceRender(fn) { render = fn; }, viewSecurity };
   })();`, context);
@@ -226,13 +226,32 @@ eval "$hook" > "$HOME/hook-out"
   const parsed = art.context.test.parseDesign(`ok\n\`\`\`botbook-design\n${JSON.stringify(scene)}\n\`\`\``);
   const doc = art.context.test.designDocument(parsed);
   assert.doesNotMatch(doc, /<script|<img|evil/);
-  assert.match(doc, /@keyframes k0\{0%\{[^}]*opacity:1;animation-timing-function[^}]*\}25%\{[^}]*opacity:0;animation-timing-function:cubic-bezier\(\.16,1,\.3,1\)\}50%\{transform:translate\(600px,270px\)/);
+  assert.match(doc, /@keyframes bbd-k0\{0%\{[^}]*opacity:1;animation-timing-function[^}]*\}25%\{[^}]*opacity:0;animation-timing-function:cubic-bezier\(\.16,1,\.3,1\)\}50%\{transform:translate\(600px,270px\)/);
   assert.match(art.context.test.designDocument(parsed, 1.5), /animation-delay:-1\.5s!important/);
   assert.ok(art.context.test.parseDesign('```botbook-design\n{"layers":[{"type":"path","d":"M0 0\\" onload=\\"x"}]}\n```').errors);
   assert.ok(art.context.test.parseDesign('```botbook-design\nnot json\n```').errors);
   assert.equal(art.context.test.parseDesign('no block'), null);
   assert.match(art.context.test.designCardHtml({ taskId: 't', text: `\`\`\`botbook-design\n${JSON.stringify(scene)}\n\`\`\`` }), /data-design-open="t"/);
   assert.ok(art.context.test.designMessage('x').includes('[[botbook-design]]'));
+  // Screens, manual offsets and the problems found in measured frames.
+  assert.match(doc, /@media \(max-width:600px\)\{\.bbd-p0/);
+  assert.deepEqual([...art.context.test.screenBox(parsed, { w: 480, h: 960 })], [0, -690, 960, 1920]);
+  const view = { taskId: 't', scene: parsed, screen: 'phone', layer: 0, problems: [{ kind: 'off', layer: 0, t: 4, screen: 'phone' }] };
+  art.context.test.nudgeLayer(view, 0, 30, -5, 1.5);
+  assert.match(art.context.test.designStageSvg(parsed, 'phone'), /\.bbd-p0\{transform:translate\(30px,-5px\)\}\.bbd-s0\{transform:scale\(1\.5\)\}/);
+  assert.match(art.context.test.designStageSvg(parsed, 'desktop'), /\.bbd-p0\{transform:translate\(0px,0px\)\}/);
+  const packet = art.context.test.errorPacket(view);
+  assert.match(packet, /"place":\{"phone":\{"dx":30,"dy":-5,"scale":1\.5\}\}/);
+  assert.ok(art.context.test.parseDesign(packet.replace('```json', '```botbook-design')).layers[0].place.phone);
+  assert.match(art.context.test.designModalHtml('t', parsed), /data-design-screen="phoneSmall"[\s\S]*design-fps[\s\S]*data-design-send/);
+  const screen = { id: 'phone', w: 390, h: 844 };
+  const item = (x, y, more) => ({ type: 'box', x, y, w: 50, h: 20, opacity: 1, painted: true, fontPx: 0, ...more });
+  const kinds = (samples, loop) => Array.from(art.context.test.designProblems(samples, screen, loop)).map((p) => `${p.kind}:${p.layer}`).sort();
+  assert.deepEqual(kinds([{ t: 0, boxes: [item(-100, 10)] }, { t: 1, boxes: [item(10, 10)] }], false), [], 'entering from outside is fine');
+  assert.deepEqual(kinds([{ t: 0, boxes: [item(10, 10)] }, { t: 0.03, boxes: [item(10, 600)] }], true), ['jump:0', 'seam:0']);
+  assert.deepEqual(kinds([{ t: 0, boxes: [item(370, 10)] }, { t: 1, boxes: [item(370, 10)] }], false), ['off:0']);
+  const text = item(10, 10, { type: 'text', fontPx: 8 });
+  assert.deepEqual(kinds([{ t: 0, boxes: [item(0, 0), text, item(30, 10)] }], false), ['covered:1', 'small:1']);
 
   const shelf = fixture();
   const store = {};
