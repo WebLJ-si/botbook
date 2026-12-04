@@ -160,6 +160,7 @@ function fixture() {
   Object.assign(code.state.coding.draft, { count: 3, model: 'claude-haiku-5-5', effort: 'low' });
   assert.ok(code.context.test.addTeamGroup());
   Object.assign(code.state.coding, { name: 'Moj Čudoviti projekt!', repo: 'https://github.com/example/repo.git', prompt: "Popravi teste.\nBOTBOOK_BRIEF\n$(echo pwned) `id` '; rm -rf ~" });
+  code.state.coding.autoPush = false;
   const made = code.context.test.codingScript(code.state.coding);
   assert.equal(made.slug, 'moj-cudoviti-projekt');
   assert.equal(made.agents, 5);
@@ -182,6 +183,41 @@ function fixture() {
   assert.ok(!args.includes('\npwned\n') && fs.existsSync(home));
   fs.rmSync(home, { recursive: true, force: true });
   assert.match(code.context.test.viewCoding(), /2× Sonnet 5\.5[\s\S]*3× Haiku 5\.5/);
+
+  // Own branches and regular pushing, run for real against a local remote.
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'botbook-push-'));
+  const env = { HOME: work, PATH: `${work}/bin:/usr/bin:/bin`, BOTBOOK_RETRY_WAIT: '0', GIT_CONFIG_NOSYSTEM: '1' };
+  const sh = (command) => child.execFileSync('bash', ['-c', command], { env, cwd: work, encoding: 'utf8' });
+  sh('git init -q --bare origin.git && git clone -q origin.git seed 2>/dev/null && cd seed && echo a > a && git add a && git -c user.email=t@t -c user.name=t commit -qm a && git push -q origin HEAD');
+  fs.mkdirSync(path.join(work, 'bin'));
+  // The stub claude does a worker's change, leaves a secret file, then runs the Stop hook it was given.
+  fs.writeFileSync(path.join(work, 'bin', 'claude'), `#!/bin/bash
+printf "%s\\n" "$@" > "$HOME/claude-args"
+echo b > ../work/sonnet-1/b; echo SECRET=1 > ../work/sonnet-1/.env
+hook=$(sed 's/.*"Stop":\\[{"hooks":\\[{"type":"command","command":"//; s/","timeout".*//; s/\\\\"/"/g' ../settings.json)
+eval "$hook" > "$HOME/hook-out"
+`, { mode: 0o755 });
+  Object.assign(code.state.coding, { name: 'Veje', prompt: 'naloga', ownBranches: true, autoPush: true, team: [{ count: 1, model: 'claude-sonnet-5-5', effort: 'low', role: '' }] });
+  const branched = code.context.test.codingScript(code.state.coding).script.replaceAll('/tmp/botbook-', `${work}/botbook-`).replace('https://github.com/example/repo.git', `${work}/origin.git`);
+  sh(branched);
+  assert.match(fs.readFileSync(path.join(work, 'claude-args'), 'utf8'), /--settings\n\.\.\/settings\.json\n--add-dir\n/);
+  assert.equal(sh('git -C origin.git for-each-ref --format="%(refname:short)" refs/heads/botbook').trim(), 'botbook/veje/lead\nbotbook/veje/sonnet-1');
+  assert.equal(sh('git -C origin.git ls-tree --name-only botbook/veje/sonnet-1').trim(), 'a\nb', 'work is pushed, the secret file is not');
+  assert.equal(fs.readFileSync(path.join(work, 'hook-out'), 'utf8'), '');
+  // GitHub gone: the save hook stops Claude, the check hook keeps it stopped, and a new run refuses to start.
+  sh('mv origin.git away.git');
+  const saver = 'bash "$HOME/botbook-projects/veje/save.sh"';
+  const stopped = JSON.parse(sh(saver));
+  assert.equal(stopped.continue, false);
+  assert.equal(stopped.hookSpecificOutput.permissionDecision, 'deny');
+  assert.equal(JSON.parse(sh(`${saver} --check`)).continue, false);
+  fs.rmSync(path.join(work, 'claude-args'));
+  assert.throws(() => sh(branched), /Stopping/);
+  assert.ok(!fs.existsSync(path.join(work, 'claude-args')));
+  sh('mv away.git origin.git');
+  assert.equal(sh(saver), '');
+  assert.equal(sh(`${saver} --check`), '');
+  fs.rmSync(work, { recursive: true, force: true });
 
   const shelf = fixture();
   const store = {};
