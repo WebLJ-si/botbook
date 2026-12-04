@@ -131,6 +131,10 @@ The **Koda** page, near the top of the menu, keeps a list of projects in this br
 
 Two options sit under the task. **Own branch and folder per agent** (off by default) gives every worker a git worktree in `~/botbook-projects/<name>/work/<agent>` on the branch `botbook/<name>/<agent>`; the main agent works on `botbook/<name>/lead` and merges their reviewed work. **Commit and push regularly** (on by default) adds Claude Code hooks which commit and push every `botbook/<name>/` branch at most every five minutes of work and whenever an agent finishes. The default branch is never pushed, nothing is force pushed, and `.env` files and private keys are left out of automatic commits (other secrets in the folder are not detected, so keep them in `.gitignore`). If a push fails three times, the reason is written to `~/botbook-projects/<name>/GITHUB_DOWN` and the hooks stop Claude; running the script again checks GitHub first and refuses to start while it does not work. The desktop must already be able to push (for example `gh auth login` or an SSH key).
 
+## Design scenes in the chat
+
+**Oblikovanje** under the chat box asks the agent for an animated scene as short JSON (boxes, ellipses, texts, paths and timed keys) instead of code. Botbook checks every value and draws it as an SVG in an HTML file with CSS animation and no script; nothing the agent writes is executed. The answer gets a card: show it, replay it, scrub through time and download the HTML file. The mode stays on, so a follow-up in the continued conversation returns the changed scene. Versions are the chat answers. Images, video export and editing by hand are not part of it.
+
 ## What an agent treats as a request
 
 A task typed by a signed-in person (chat or new task) reaches the model as that person's request. Session history and the organization charter go with it as background. Input from every other path (mail, webhooks, chat channels, schedules, other agents) stays marked as untrusted data. The server records the origin when the task is created; text inside a message cannot change it.

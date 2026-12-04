@@ -27,7 +27,7 @@ function fixture() {
   };
   vm.createContext(context);
   vm.runInContext(source.slice(0, source.indexOf('  // Restore persisted session')) + `
-    globalThis.test = { state, lettaSectionHtml, lettaLinksModalHtml, lettaReach, pluginSectionHtml, pluginLinksModalHtml, pluginReach, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, reusableSession, chatModeHtml, sessionTitle, liveActivityHtml, typingStep, parsePlan, planCardHtml, codingScript, viewCoding, openDesktop, apiFetch, backupModalHtml, backupChoices, getModelChoicesForProfile, rememberProject, openProject, newProject, codingProjects, addTeamGroup, coding, setCodingField, buildMessage, withoutBrief, planModalHtml, applyPlan, accessRulesFrom, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, renderProviderQuotaPills,
+    globalThis.test = { state, designMessage, parseDesign, designDocument, designCardHtml, lettaSectionHtml, lettaLinksModalHtml, lettaReach, pluginSectionHtml, pluginLinksModalHtml, pluginReach, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, reusableSession, chatModeHtml, sessionTitle, liveActivityHtml, typingStep, parsePlan, planCardHtml, codingScript, viewCoding, openDesktop, apiFetch, backupModalHtml, backupChoices, getModelChoicesForProfile, rememberProject, openProject, newProject, codingProjects, addTeamGroup, coding, setCodingField, buildMessage, withoutBrief, planModalHtml, applyPlan, accessRulesFrom, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, renderProviderQuotaPills,
       replaceRefresh(fn) { refreshFromApi = fn; },
       replaceRender(fn) { render = fn; }, viewSecurity };
   })();`, context);
@@ -218,6 +218,21 @@ eval "$hook" > "$HOME/hook-out"
   assert.equal(sh(saver), '');
   assert.equal(sh(`${saver} --check`), '');
   fs.rmSync(work, { recursive: true, force: true });
+
+  const art = fixture();
+  const scene = { title: '<img src=x onerror=1>', duration: 4, layers: [
+    { type: 'box', x: 480, y: 270, w: 100, h: 50, fill: 'url(https://evil)', keys: [{ t: 2, x: 600, ease: 'out' }, { t: 1, opacity: 0 }] },
+    { type: 'text', x: 1, y: 2, text: '</text><script>alert(1)</script>', fill: '#fff' }] };
+  const parsed = art.context.test.parseDesign(`ok\n\`\`\`botbook-design\n${JSON.stringify(scene)}\n\`\`\``);
+  const doc = art.context.test.designDocument(parsed);
+  assert.doesNotMatch(doc, /<script|<img|evil/);
+  assert.match(doc, /@keyframes k0\{0%\{[^}]*opacity:1;animation-timing-function[^}]*\}25%\{[^}]*opacity:0;animation-timing-function:cubic-bezier\(\.16,1,\.3,1\)\}50%\{transform:translate\(600px,270px\)/);
+  assert.match(art.context.test.designDocument(parsed, 1.5), /animation-delay:-1\.5s!important/);
+  assert.ok(art.context.test.parseDesign('```botbook-design\n{"layers":[{"type":"path","d":"M0 0\\" onload=\\"x"}]}\n```').errors);
+  assert.ok(art.context.test.parseDesign('```botbook-design\nnot json\n```').errors);
+  assert.equal(art.context.test.parseDesign('no block'), null);
+  assert.match(art.context.test.designCardHtml({ taskId: 't', text: `\`\`\`botbook-design\n${JSON.stringify(scene)}\n\`\`\`` }), /data-design-open="t"/);
+  assert.ok(art.context.test.designMessage('x').includes('[[botbook-design]]'));
 
   const shelf = fixture();
   const store = {};
