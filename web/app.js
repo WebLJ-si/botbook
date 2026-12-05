@@ -63,6 +63,8 @@
       worldTitle: "Agenti & Svet",
       worldSub: "Organiziraj agente, oddelke, vloge, modele in dodeljena namizja na enem mestu.",
       newAgent: "Nov agent",
+      claudeConsent: "Soglašam, da agenti na tem profilu uporabljajo mojo naročnino Claude.",
+      claudeConsentLater: "Profil je shranjen brez soglasja. Za prijavo na kartici profila omogoči naročnino Claude.",
       cliNoApiKeys: "API ključi se zaračunavajo posebej, zato jih ta prijava ne sprejme. Za plačljivi API dodaj profil vrste openai_endpoint.",
       cliTokenHelp: "Prilepi OAuth žeton iz ukaza claude setup-token (sk-ant-oat01-…). Shrani se samo v ločeno mapo tega profila.",
       cliTokenLabel: "Claude OAuth žeton (sk-ant-oat01-…)", cliTokenSave: "Shrani in poveži Claude",
@@ -192,6 +194,8 @@
       worldTitle: "World & agents",
       worldSub: "Active agents, profile bindings, routes, and schedules. Tap any agent to manage.",
       newAgent: "New agent",
+      claudeConsent: "I consent to agents on this profile using my Claude subscription.",
+      claudeConsentLater: "Profile saved without consent. To sign in, enable the Claude subscription on the profile card.",
       cliNoApiKeys: "API keys are billed separately, so this sign-in does not accept them. For paid API use add an openai_endpoint profile.",
       cliTokenHelp: "Paste the OAuth token from claude setup-token (sk-ant-oat01-…). It is stored only in this profile's own folder.",
       cliTokenLabel: "Claude OAuth token (sk-ant-oat01-…)", cliTokenSave: "Save and connect Claude",
@@ -5584,6 +5588,7 @@ ${prompt}`;
           <div style="margin-bottom:10px"><label class="eyebrow" for="pf-origin">${esc(tr("endpointOrigin"))}</label><input id="pf-origin" class="input mono" value="${esc(preset ? preset.default_origin : "http://127.0.0.1:11434")}"></div>
           <div><label class="eyebrow" for="pf-model">${esc(tr("modelName"))}</label><input id="pf-model" class="input mono" value="${esc(preset ? (preset.ollama_tag || preset.model) : "qwen3-coder:30b")}"></div>
         </div>
+        <label id="pf-consent-wrap" class="small" style="display:none;gap:8px;align-items:flex-start"><input id="pf-consent" type="checkbox"><span>${esc(tr("claudeConsent"))}</span></label>
         <div id="pf-cli-note" class="agent-desc-text" style="display:none">
           Po shranjevanju se odpre prijava za ta račun. Točen model (npr. <b>Claude Opus 4.6</b>, <b>Claude Sonnet 4.6</b>, <b>GPT-5.3 Codex</b>, <b>Gemini 2.5 Pro</b>) ter opis vloge nato izbereš za vsakega agenta posebej.
         </div>
@@ -7164,9 +7169,11 @@ ${prompt}`;
       const restore = setButtonBusy(e.target.querySelector('button[type="submit"]'), "Shranjujem profil...");
       try {
         const isCli = kind === "claude_cli" || kind === "codex_cli" || kind === "antigravity_cli";
+        const consented = kind === "claude_cli" && Boolean(document.getElementById("pf-consent")?.checked);
+        const needsConsent = kind === "claude_cli" && !consented;
         const created = await apiFetch(`/v1/orgs/${state.orgId}/profiles`, {
           method: "POST",
-          body: { name, kind, subscription_opt_in: kind === "claude_cli" }
+          body: { name, kind, subscription_opt_in: consented }
         });
         const profileId = created.data && created.data.profile ? created.data.profile.id : created.data.id;
         if (kind === "openai_endpoint" && profileId) {
@@ -7175,9 +7182,9 @@ ${prompt}`;
             body: { origin, model, source: "local", api_key: null, api_key_opt_in: false, enabled: true, expected_revision: 0 }
           });
         }
-        closeModal(); showToast(`Profil "${name}" shranjen!`, "ok");
+        closeModal(); showToast(needsConsent ? tr("claudeConsentLater") : `Profil "${name}" shranjen!`, needsConsent ? "info" : "ok");
         refreshFromApi();
-        if (isCli && profileId) {
+        if (isCli && !needsConsent && profileId) {
           startCliLoginFlow(profileId);
         }
       } catch (err) { restore(); showToast(err.message, "bad"); }
@@ -7748,6 +7755,8 @@ ${prompt}`;
       const cliNote = document.getElementById("pf-cli-note");
       if (epFields) epFields.style.display = isEp ? "" : "none";
       if (cliNote) cliNote.style.display = isEp ? "none" : "";
+      const consentWrap = document.getElementById("pf-consent-wrap");
+      if (consentWrap) consentWrap.style.display = e.target.value === "claude_cli" ? "flex" : "none";
       return;
     }
     if (e.target && e.target.id === "bk-add-profile") {

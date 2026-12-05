@@ -453,6 +453,20 @@ eval "$hook" > "$HOME/hook-out"
   await editor.emit('submit', { id: 'agent-dash-form', getAttribute: () => 'a' });
   assert.equal(docs.length, sentBefore, 'a form for an agent without a loaded document sends nothing');
 
+  // A Claude subscription is only opted in when its box was ticked.
+  for (const ticked of [false, true]) {
+    const consent = fixture();
+    consent.context.test.replaceRefresh(async () => {});
+    consent.state.profiles = [];
+    consent.context.fetch = async (url, opts) => { consent.requests.push({ url, body: opts.body && JSON.parse(opts.body) }); return { ok: true, headers: { get() { return null; } }, text: async () => '{"id":"p"}' }; };
+    for (const [id, value] of [['pf-name', 'Moj'], ['pf-kind', 'claude_cli'], ['pf-origin', ''], ['pf-model', '']]) consent.elements.set(id, { value });
+    consent.elements.set('pf-consent', { checked: ticked });
+    await consent.emit('submit', { id: 'profile-form', querySelector: () => null });
+    const created = consent.requests.find((r) => r.url.endsWith('/profiles'));
+    assert.equal(created.body.subscription_opt_in, ticked);
+    assert.equal(consent.requests.some((r) => r.url.endsWith('/connections')), ticked, 'sign-in only starts after consent');
+  }
+
   const world = fixture();
   Object.assign(world.state, { token: null, departments: [{ id: 'd', name: 'Razvoj', agents: ['a'] }],
     rooms: [{ id: 'r', name: 'Kampanje', kind: 'group', members: ['a', 'b'] }],
