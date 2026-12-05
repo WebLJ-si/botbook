@@ -63,6 +63,7 @@ pub fn cors_layer(allowed_origins: &[String]) -> Result<CorsLayer> {
         .expose_headers([
             HeaderName::from_static("x-organization-id"),
             HeaderName::from_static("x-request-id"),
+            HeaderName::from_static("x-trusted-device"),
         ])
         .max_age(Duration::from_secs(300)))
 }
@@ -308,7 +309,7 @@ mod tests {
         assert_eq!(response.headers()["x-organization-id"], org.to_string());
         assert_eq!(
             response.headers()[header::ACCESS_CONTROL_EXPOSE_HEADERS],
-            "x-organization-id,x-request-id"
+            "x-organization-id,x-request-id,x-trusted-device"
         );
         let session: Value =
             serde_json::from_slice(&to_bytes(response.into_body(), 8192).await.unwrap()).unwrap();
