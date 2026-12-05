@@ -305,8 +305,9 @@ def main():
                         "manual acceptance was not idempotent")
                 history = destination.api(f"/collaboration/rooms/{org_room['id']}/messages")["messages"]
                 require(len(history) == 1 and history[0]["id"] == accepted["room_message_id"]
-                        and history[0]["content"] == content and history[0]["author"] == {"kind": "human", "user_id": owner},
-                        "review did not create exactly one local human-authored room message")
+                        and history[0]["content"] == content and history[0]["author"]["kind"] == "bridge"
+                        and history[0]["author"]["reviewed_by"] == owner,
+                        "review did not create exactly one bridge-authored room message")
                 require(proxy.replay(first["envelope"], grant["token"])["state"] == "accepted",
                         "identical HTTPS replay lost committed review state")
                 require(len(destination.api("/bridges/inbox")) == 1
