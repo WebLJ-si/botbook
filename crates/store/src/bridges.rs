@@ -91,6 +91,9 @@ fn outbox(tx: &Transaction<'_>, id: Uuid) -> Result<BridgeOutbox> {
         attempts: row.3,
     })
 }
+/// Unreviewed messages one bridge may hold; all of them fit in one inbox listing.
+const MAX_PENDING_PER_BRIDGE: i64 = 100;
+
 impl OrgStore {
     /// Mint only a dedicated, hash-only receiver credential. It is unusable at ordinary API routes.
     pub fn issue_bridge_grant(
@@ -208,6 +211,16 @@ impl OrgStore {
                 return Err(Error::Conflict);
             }
         } else {
+            let pending: i64 = tx
+                .query_row(
+                    "SELECT count(*) FROM bridge_inbox WHERE bridge_id=?1 AND state='pending_review'",
+                    [bridge.to_string()],
+                    |r| r.get(0),
+                )
+                .map_err(storage)?;
+            if pending >= MAX_PENDING_PER_BRIDGE {
+                return Err(Error::RateLimited);
+            }
             tx.execute("INSERT INTO bridge_inbox(message_id,bridge_id,envelope,received_at) VALUES(?1,?2,?3,?4)",params![envelope.message_id.to_string(),bridge.to_string(),encoded,time]).map_err(storage)?;
             audit(
                 &tx,
@@ -223,7 +236,7 @@ impl OrgStore {
     pub fn bridge_inbox(&self, actor: &Principal) -> Result<Vec<BridgeInbox>> {
         let tx = self.conn.unchecked_transaction().map_err(storage)?;
         admin(&tx, actor)?;
-        let mut stmt=tx.prepare("SELECT message_id FROM bridge_inbox ORDER BY received_at DESC,message_id LIMIT 100").map_err(storage)?;
+        let mut stmt=tx.prepare("SELECT message_id FROM bridge_inbox ORDER BY state='pending_review' DESC,received_at DESC,message_id LIMIT 100").map_err(storage)?;
         let ids = stmt
             .query_map([], |r| r.get::<_, String>(0))
             .map_err(storage)?
@@ -768,6 +781,37 @@ mod tests {
             Err(Error::Unauthorized)
         ));
     }
+    #[test]
+    fn a_full_review_queue_refuses_new_messages_but_still_acknowledges_resends() {
+        let mut f = Fixture::new();
+        let grant = f.setup();
+        let message = f.prepare("flood");
+        let mut next = message.envelope.clone();
+        for _ in 0..MAX_PENDING_PER_BRIDGE {
+            next.message_id = Uuid::new_v4();
+            f.destination
+                .receive_bridge_message(&grant.token, &next)
+                .unwrap();
+        }
+        let mut extra = next.clone();
+        extra.message_id = Uuid::new_v4();
+        assert!(matches!(
+            f.destination.receive_bridge_message(&grant.token, &extra),
+            Err(Error::RateLimited)
+        ));
+        f.destination
+            .receive_bridge_message(&grant.token, &next)
+            .unwrap();
+        f.destination
+            .review_bridge_message(&f.destination_owner, next.message_id, None)
+            .unwrap();
+        f.destination
+            .receive_bridge_message(&grant.token, &extra)
+            .unwrap();
+        let listed = f.destination.bridge_inbox(&f.destination_owner).unwrap();
+        assert!(listed.iter().all(|item| item.state == "pending_review"));
+    }
+
     #[test]
     fn inbox_deduplicates_and_only_manual_review_publishes_human_authored_provenance() {
         let mut f = Fixture::new();
