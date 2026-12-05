@@ -7,6 +7,8 @@
   --border-soft: #EDF0F5;
   --border-strong: #CFD6E3;
   --text: #151922;
+  --ink: var(--text);
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --text-sec: #343D4E;
   --muted: #5B6577;
   --primary: #3B5BDB;

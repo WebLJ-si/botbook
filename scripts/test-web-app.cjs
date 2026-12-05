@@ -1182,5 +1182,12 @@ eval "$hook" > "$HOME/hook-out"
   }
   }
 
+  {
+  // Every style variable in use is declared.
+  const styled = ['../web/app.css', '../web/index.html'].map((f) => fs.readFileSync(path.join(__dirname, f), 'utf8')).join('') + source;
+  const missing = [...new Set([...styled.matchAll(/var\((--[a-z0-9-]+)/g)].map((m) => m[1]))].filter((name) => !styled.includes(`${name}:`));
+  assert.deepEqual(missing, []);
+  }
+
   console.log('PASS: chat/agent submission, drafts/logout, bounded SSE/reconnect, room question permissions/expiry/retry, budget/schedule/preferences and passkey contracts');
 })().catch(error => { console.error(error); process.exitCode = 1; });
