@@ -91,7 +91,7 @@ Per agent and AI account: whether the agent may use the account, a weekly token 
 
 Per member: which agents they may use and a weekly token limit over the tasks they created and the room work their messages led to. Room work follows these rules even though it runs on the account of the agent's owner. Owners and administrators are never restricted.
 
-When a limit is reached the task moves to the next backup account of the agent; without a usable one it waits and is checked again every 5 minutes (at once after a rule changes). A task which no rule allows fails with `access_not_allowed`. A task already running is not interrupted, so a limit can be exceeded by the last run.
+When a limit is reached the task moves to the next backup account of the agent; without a usable one it waits and is checked again every 5 minutes (at once after a rule changes). A task which no rule allows fails with `access_not_allowed`. Agents created by a lead share its account limits. A removed agent receives no new work, and a task still queued for it fails with `agent_removed`. A task already running is not interrupted, so a limit can be exceeded by the last run.
 
 ## Letta memory servers
 
@@ -108,6 +108,8 @@ A plugin is linked to agents and to departments (`PUT /v1/orgs/{org}/plugins/lin
 Not built: installing the plugins in the provider's command line tool, or passing them to a running agent. That is not automated, and the generated code scripts do not use the list yet. COULD NOT TEST with the real Claude Code or Codex CLI.
 
 ## Sessions
+
+A session which is not shared is private: it, its tasks and its summary are open to the person who created it and to owners and administrators. A channel's service user keeps access to the session its channel is bound to. Tasks of collaboration rooms follow room membership. A task created without a session stays visible to every member, as before.
 
 Every message starts a new session, so earlier conversation does not travel with it; choose **Nadaljuj pogovor** to keep going in the open one. Sessions are numbered per agent. Sessions without activity for 30 days are deleted (the three most recent per agent, unfinished ones and channel sessions stay); task records remain without their conversation context. `BOTBOOK_SESSION_RETENTION_DAYS` changes the period and `0` disables it.
 
