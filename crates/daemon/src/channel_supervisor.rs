@@ -370,6 +370,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_deleted_channel_is_stopped_without_failing_the_supervisor() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::new(directory.path()).unwrap();
+        let (org, _) = store
+            .bootstrap(
+                "Test",
+                "owner",
+                &botbook_core::Secret::new("owner test password".into()),
+            )
+            .unwrap();
+        let (stop, _receiver) = watch::channel(false);
+        let group = Group {
+            stop,
+            poll: tokio::spawn(async { Ok(()) }),
+            delivery: tokio::spawn(async { Ok(()) }),
+            stopping: true,
+        };
+        // A fresh start removes channels while their workers are still registered.
+        let left = stop_groups(BTreeMap::from([(Uuid::new_v4(), group)]), store, org)
+            .await
+            .unwrap();
+        assert!(left.is_empty());
+    }
+
+    #[tokio::test]
     async fn already_stopped_cycle_is_never_issued() {
         let (stop, receiver) = watch::channel(false);
         stop.send(true).unwrap();
