@@ -2,6 +2,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 cargo fmt --all -- --check
+node scripts/test-web-app.cjs
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo deny check
