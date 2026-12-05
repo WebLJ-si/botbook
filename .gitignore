@@ -6,3 +6,5 @@
 .DS_Store
 /spikes/**/target/
 __pycache__/
+.local-test-data/
+graphify-out/

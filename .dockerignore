@@ -4,3 +4,5 @@ data
 .env
 spikes
 docs
+.local-test-data
+graphify-out
