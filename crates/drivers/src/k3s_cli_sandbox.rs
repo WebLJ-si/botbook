@@ -1201,7 +1201,7 @@ where
     };
 
     if warm::stopping() {
-        let _ = fs::remove_file(&local_prompt);
+        let _ = profile_fs::remove(&local_prompt);
         return Err((Error::ServiceStopping, None));
     }
     let warm_script = format!("{}{script}", job_exports(&extra_env));

@@ -736,5 +736,26 @@ eval "$hook" > "$HOME/hook-out"
   factor.state.lang = 'en';
   await factor.emit('submit', { id: 'main-login-form' });
   assert.match(loginError.textContent, /Sign in with passkey/);
+
+  // The approval shows everything a plan will write, not a preview of it.
+  const whole = fixture();
+  Object.assign(whole.state, { profiles: [{ id: 'p', name: 'Claude' }], agents: [], departments: [], catalogItems: [], vaultsState: { vaults: [] } });
+  const long = (tail) => 'x'.repeat(1500) + tail;
+  const full = whole.context.test.parsePlan('```botbook-plan\n' + JSON.stringify({ new_vaults: [{ name: 'V', description: 'opis-trezorja' }],
+    new_skills: [{ name: 'S', content: long('<konec-vescine>') }], agents: [{ name: 'N', profile: 'Claude', role: long('konec-vloge'), first_message: long('konec-sporocila') }] }) + '\n```');
+  const approval = whole.context.test.planModalHtml('t', full);
+  for (const part of ['opis-trezorja', '&lt;konec-vescine&gt;', 'konec-vloge', 'konec-sporocila', 'Surovi načrt']) assert.ok(approval.includes(part), part);
+
+  // A room message goes to the room the form shows, whatever is selected elsewhere.
+  const posted = fixture();
+  posted.state.activeRoomId = 'room-b';
+  posted.elements.set('room-msg-input', { value: 'pozdrav' });
+  await posted.emit('submit', { id: 'room-msg-form', getAttribute: (name) => (name === 'data-room-id' ? 'room-a' : null) });
+  assert.match(posted.requests[0].url, /\/collaboration\/rooms\/room-a\/messages$/);
+
+  const used = fixture();
+  used.state.orgBudgetUsage = { observed_tokens: 12345 };
+  assert.equal(used.context.test.computeMetrics().tokens7d, 12345);
+  assert.match(used.context.test.viewOverview(), /12\.345/);
   console.log('PASS: chat/agent submission, drafts/logout, bounded SSE/reconnect, room question permissions/expiry/retry, budget/schedule/preferences and passkey contracts');
 })().catch(error => { console.error(error); process.exitCode = 1; });
