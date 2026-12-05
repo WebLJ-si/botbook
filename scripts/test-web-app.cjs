@@ -29,7 +29,7 @@ function fixture() {
   vm.runInContext(source.slice(0, source.indexOf('  // Restore persisted session')) + `
     globalThis.test = { state, designProblems, designStageSvg, safeCard, authorName, refresh: () => refreshFromApi(), screenBox, nudgeLayer, errorPacket, designModalHtml, designMessage, parseDesign, designDocument, designCardHtml, lettaSectionHtml, lettaLinksModalHtml, lettaReach, pluginSectionHtml, pluginLinksModalHtml, pluginReach, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, reusableSession, chatModeHtml, sessionTitle, liveActivityHtml, typingStep, parsePlan, planCardHtml, codingScript, viewCoding, openDesktop, apiFetch, backupModalHtml, backupChoices, getModelChoicesForProfile, rememberProject, openProject, newProject, codingProjects, addTeamGroup, coding, setCodingField, buildMessage, withoutBrief, planModalHtml, applyPlan, accessRulesFrom, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, viewAgentDashboard, renderProviderQuotaPills,
       replaceRefresh(fn) { refreshFromApi = fn; },
-      replaceRender(fn) { render = fn; }, viewSecurity };
+      replaceRender(fn) { render = fn; }, viewSecurity, refresh: () => refreshFromApi() };
   })();`, context);
   context.test.replaceRender(() => {});
   const state = context.test.state;
@@ -1120,6 +1120,16 @@ eval "$hook" > "$HOME/hook-out"
   for (const key of ['buildMode', 'designMode', 'continueSession', 'coding', 'codingKey']) assert.equal(shared.state[key], undefined, key);
   Object.assign(shared.state, { orgId: 'org', userName: 'bor' });
   assert.equal(shared.context.test.coding().prompt, '');
+
+  {
+  // The main-chat agent chosen earlier comes back after a reload.
+  const chosen = fixture();
+  chosen.state.mainChatAgentId = null;
+  chosen.context.localStorage.getItem = (k) => (k === 'botbook_main_agent_id' ? 'b' : null);
+  chosen.context.fetch = async (url) => ({ ok: true, headers: { get() { return null; } }, text: async () => (url.endsWith('/orgs/org/agents') ? JSON.stringify([{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }]) : '[]') });
+  await chosen.context.test.refresh();
+  assert.equal(chosen.state.mainChatAgentId, 'b');
+  }
 
   console.log('PASS: chat/agent submission, drafts/logout, bounded SSE/reconnect, room question permissions/expiry/retry, budget/schedule/preferences and passkey contracts');
 })().catch(error => { console.error(error); process.exitCode = 1; });

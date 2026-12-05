@@ -1704,6 +1704,8 @@ try {
         // Defaults use the first agent: put the hidden mock-profile agent behind real ones.
         const usable = (a) => (state.profiles.some((p) => p.id === a.profileId) ? 0 : 1);
         state.agents = loadedAgents.sort((a, b) => usable(a) - usable(b));
+        // The saved main-chat choice; an agent which no longer exists falls back to the first one.
+        if (!state.mainChatAgentId) try { state.mainChatAgentId = localStorage.getItem("botbook_main_agent_id"); } catch (_) {}
         }
 
       const rawTasks = (taskPage && Array.isArray(taskPage.tasks)) ? taskPage.tasks : [];
