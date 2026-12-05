@@ -187,6 +187,13 @@ pub struct PasskeyRegisterFinishRequest {
     pub credential_id: String,
     pub public_key_spki_b64: String,
     pub client_data_json_b64: String,
+    /// Adding a sign-in factor needs the password again, not just a token.
+    #[schema(value_type=String,format=Password,write_only)]
+    pub password: Secret,
+    /// Authenticator or recovery code; required while TOTP is on.
+    #[serde(default)]
+    #[schema(value_type=Option<String>,write_only)]
+    pub code: Option<Secret>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -452,7 +459,15 @@ pub(super) async fn register_finish(
     }
     let spki = b64url_decode(&body.public_key_spki_b64)?;
     let pubkey_65 = extract_p256_uncompressed(&spki)?;
+    let permit = state
+        .login_slots
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| Error::RateLimited)?;
     let view = db(state.store, org, bearer(&headers)?, move |db, actor| {
+        let _permit = permit;
+        actor.write()?;
+        db.reauthenticate_with_factor(&actor, &body.password, body.code.as_ref())?;
         db.update_ui_document(
             &actor,
             UiDocument::UserPasskeys(actor.user_id),
@@ -802,29 +817,37 @@ mod tests {
             "origin": "https://botbook.local"
         }))
         .unwrap();
-        let reg_finish = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("POST")
-                    .header("host", "botbook.local")
-                    .uri(format!("/v1/orgs/{org}/auth/passkeys/register/finish"))
-                    .header("authorization", format!("Bearer {}", token.expose()))
-                    .header("content-type", "application/json")
-                    .body(Body::from(
-                        json!({
-                            "label": "MacBook Touch ID",
-                            "credential_id": "cred-123",
-                            "public_key_spki_b64": b64url_encode(&spki),
-                            "client_data_json_b64": b64url_encode(&reg_client)
-                        })
-                        .to_string(),
-                    ))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(reg_finish.status(), StatusCode::CREATED);
+        // A token alone, or with a wrong password, cannot add a sign-in factor.
+        for (password, expected) in [
+            (None, StatusCode::BAD_REQUEST),
+            (Some("wrong password 123"), StatusCode::UNAUTHORIZED),
+            (Some("owner password 123"), StatusCode::CREATED),
+        ] {
+            let mut body = json!({
+                "label": "MacBook Touch ID",
+                "credential_id": "cred-123",
+                "public_key_spki_b64": b64url_encode(&spki),
+                "client_data_json_b64": b64url_encode(&reg_client)
+            });
+            if let Some(password) = password {
+                body["password"] = json!(password);
+            }
+            let reg_finish = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .header("host", "botbook.local")
+                        .uri(format!("/v1/orgs/{org}/auth/passkeys/register/finish"))
+                        .header("authorization", format!("Bearer {}", token.expose()))
+                        .header("content-type", "application/json")
+                        .body(Body::from(body.to_string()))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(reg_finish.status(), expected);
+        }
 
         // The password alone no longer signs this account in, and the answer says what is missing.
         let password_only = app

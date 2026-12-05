@@ -142,9 +142,20 @@ impl OrgStore {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage)?;
         validate_actor(&tx, actor)?;
-        let mut document: T = decode(key.load(&tx, &self.folder)?)?;
+        let stored = key.load(&tx, &self.folder)?;
+        let entries = stored
+            .as_ref()
+            .and_then(Value::as_array)
+            .map_or(0, Vec::len);
+        let mut document: T = decode(stored)?;
         let result = update(&mut document)?;
         let encoded = serde_json::to_string(&document).map_err(storage)?;
+        if let UiDocument::UserPasskeys(user) = key {
+            let left: Vec<Value> = serde_json::from_str(&encoded).map_err(storage)?;
+            if left.len() < entries {
+                super::trusted_devices::forget(&tx, user)?;
+            }
+        }
         tx.execute("INSERT INTO ui_documents(key,document) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET document=excluded.document",
             params![key.key(), encoded]).map_err(storage)?;
         audit(

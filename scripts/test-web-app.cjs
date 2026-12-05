@@ -760,6 +760,18 @@ eval "$hook" > "$HOME/hook-out"
   assert.equal(used.context.test.computeMetrics().tokens7d, 12345);
   assert.match(used.context.test.viewOverview(), /12\.345/);
 
+  // Adding a passkey needs the password, sent with the registration.
+  const enrol = fixture();
+  Object.assign(enrol.context, { atob, btoa, navigator: { credentials: { create: async () => ({ rawId: new Uint8Array([1]), response: { getPublicKey: () => new Uint8Array([2]), clientDataJSON: new Uint8Array([3]) } }) } } });
+  enrol.context.window.prompt = () => 'Mac';
+  const addPasskey = { closest(selector) { return selector === '#btn-add-passkey' ? this : null; } };
+  await enrol.emit('click', addPasskey);
+  assert.equal(enrol.requests.length, 0, 'no password, no registration');
+  enrol.elements.set('passkey-pass', { value: 'pw', focus() {} });
+  enrol.context.fetch = async (url, opts) => { enrol.requests.push({ url, body: opts.body && JSON.parse(opts.body) }); return { ok: true, headers: { get() { return null; } }, text: async () => JSON.stringify({ challenge: 'AA', user_id: 'AA', user_name: 'o' }) }; };
+  await enrol.emit('click', addPasskey);
+  assert.equal(enrol.requests.find((r) => r.url.endsWith('/register/finish')).body.password, 'pw');
+
   // Only an administrator's builder request asks the server for the setup-builder mark.
   for (const [scope, mark] of [['admin', true], ['write', undefined]]) {
     const builder = fixture();

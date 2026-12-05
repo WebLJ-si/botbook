@@ -122,6 +122,12 @@
       passkeyTrusted: "Prijava s Passkey uspela. Ta naprava je zdaj zaupanja vredna.",
       passkeyDeviceGone: "Ta naprava ni več zaupanja vredna. Vnesi še geslo in poskusi znova.",
       passkeyFailed: "Passkey prijava ni uspela",
+      passkeyReauth: "Pred dodajanjem Passkey potrdi svoje geslo (in kodo, če je TOTP vklopljen). Brez TOTP zaradi varnosti vklopi še TOTP in shrani obnovitvene kode.",
+      passkeyPassword: "Tvoje geslo",
+      passkeyCode: "Koda TOTP ali obnovitvena (če je vklopljen)",
+      passkeyNeedPassword: "Za dodajanje Passkey vnesi svoje geslo.",
+      passkeyNeedCode: "Vnesi še kodo iz aplikacije za preverjanje ali obnovitveno kodo.",
+      passkeyDenied: "Geslo ali koda ni pravilna.",
       connectApi: "Prijava v strežnik",
       logout: "Odjava",
       unknown: "neznano",
@@ -241,6 +247,12 @@
       passkeyTrusted: "Signed in with passkey. This device is now trusted.",
       passkeyDeviceGone: "This device is no longer trusted. Enter the password too and try again.",
       passkeyFailed: "Passkey sign-in failed",
+      passkeyReauth: "Confirm your password (and a code if TOTP is on) before adding a passkey. Turn TOTP on too and keep its recovery codes, so that a lost passkey cannot lock you out.",
+      passkeyPassword: "Your password",
+      passkeyCode: "Authenticator or recovery code (if on)",
+      passkeyNeedPassword: "Enter your password to add a passkey.",
+      passkeyNeedCode: "Also enter an authenticator or recovery code.",
+      passkeyDenied: "Wrong password or code.",
       connectApi: "Sign in to server",
       logout: "Sign out",
       unknown: "unknown",
@@ -4063,6 +4075,11 @@ try {
                   <button class="btn sm" data-delete-passkey="${esc(k.id)}" type="button">Odstrani</button>
                 </div>
               `).join("") : `<p class="muted small">Nimaš še dodanega Passkey ključa. Klikni <b>+ Dodaj Passkey</b> za prijavo s prstnim odtisom, Face ID ali YubiKey kot 2FA.</p>`}
+              <p class="muted small">${esc(tr("passkeyReauth"))}</p>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <input id="passkey-pass" class="input" type="password" autocomplete="current-password" aria-label="${esc(tr("passkeyPassword"))}" placeholder="${esc(tr("passkeyPassword"))}" style="flex:1;min-width:180px">
+                <input id="passkey-code" class="input mono" autocomplete="one-time-code" aria-label="${esc(tr("passkeyCode"))}" placeholder="${esc(tr("passkeyCode"))}" style="flex:1;min-width:180px">
+              </div>
             </section>
 
             <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px">
@@ -6264,6 +6281,10 @@ ${prompt}`;
         showToast("Passkey zahteva HTTPS ali localhost v brskalniku.");
         return;
       }
+      const passInput = document.getElementById("passkey-pass"), codeInput = document.getElementById("passkey-code");
+      const password = passInput?.value || "";
+      const code = (codeInput?.value || "").trim();
+      if (!password) { showToast(tr("passkeyNeedPassword")); passInput?.focus?.(); return; }
       const label = window.prompt("Poimenuj svoj Passkey (npr. MacBook Touch ID, iPhone Face ID):", "Moj Passkey");
       if (!label || !label.trim()) return;
       try {
@@ -6291,12 +6312,18 @@ ${prompt}`;
             label: label.trim(),
             credential_id: bytesToB64u(cred.rawId),
             public_key_spki_b64: bytesToB64u(spki),
-            client_data_json_b64: bytesToB64u(cred.response.clientDataJSON)
+            client_data_json_b64: bytesToB64u(cred.response.clientDataJSON),
+            password,
+            ...(code ? { code } : {})
           }
         });
+        if (passInput) passInput.value = "";
+        if (codeInput) codeInput.value = "";
         showToast("Passkey uspešno dodan!");
         await refreshFromApi();
-      } catch (err) { showToast(`Passkey napaka: ${err.message}`); }
+      } catch (err) {
+        showToast(err.message === "second_factor_required" ? tr("passkeyNeedCode") : err.message === "unauthorized" ? tr("passkeyDenied") : `Passkey napaka: ${err.message}`);
+      }
       return;
     }
 

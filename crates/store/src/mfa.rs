@@ -93,6 +93,22 @@ impl OrgStore {
         }
         Ok(())
     }
+    /// Asked before a new sign-in factor is added, so that a token alone cannot add one: the
+    /// password, plus an authenticator or recovery code when TOTP is on.
+    pub fn reauthenticate_with_factor(
+        &mut self,
+        actor: &Principal,
+        password: &Secret,
+        factor: Option<&Secret>,
+    ) -> Result<()> {
+        self.reauthenticate(actor, password)?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        consume(&tx, &self.key, actor.user_id, factor, now()?)?;
+        tx.commit().map_err(storage)
+    }
     pub fn begin_totp(&mut self, actor: &Principal, password: &Secret) -> Result<Enrollment> {
         self.reauthenticate(actor, password)?;
         let secret = totp::generate_secret()?;
@@ -174,6 +190,7 @@ impl OrgStore {
         } else {
             actor.scope
         };
+        super::trusted_devices::forget(&tx, actor.user_id)?;
         let grant = issue_until(&tx, actor.user_id, scope, time + 3600)?;
         audit(
             &tx,
@@ -218,6 +235,7 @@ impl OrgStore {
             [actor.user_id.to_string()],
         )
         .map_err(storage)?;
+        super::trusted_devices::forget(&tx, actor.user_id)?;
         audit(
             &tx,
             &actor.user_id.to_string(),
@@ -232,6 +250,61 @@ impl OrgStore {
 mod tests {
     use super::*;
     use crate::{Store, tests::fixture};
+
+    #[test]
+    fn factor_changes_forget_trusted_devices_and_new_factors_need_reauthentication() {
+        let (_dir, store, id, token) = fixture();
+        let mut db = store.open(id).unwrap();
+        let actor = db.authenticate(&token).unwrap();
+        let password = Secret::new("password for tests".into());
+        let devices = |db: &OrgStore| -> i64 {
+            db.conn
+                .query_row("SELECT COUNT(*) FROM trusted_devices", [], |r| r.get(0))
+                .unwrap()
+        };
+        let key = crate::ui_documents::UiDocument::UserPasskeys(actor.user_id);
+        db.trust_device(actor.user_id).unwrap();
+        db.update_ui_document(&actor, key, |keys: &mut Vec<serde_json::Value>| {
+            keys.push(serde_json::json!({ "id": "factor" }));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(devices(&db), 1, "adding a passkey keeps known devices");
+        db.update_ui_document(&actor, key, |keys: &mut Vec<serde_json::Value>| {
+            keys.clear();
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(devices(&db), 0, "removing a passkey forgets them");
+
+        assert!(
+            db.reauthenticate_with_factor(&actor, &password, None)
+                .is_ok()
+        );
+        let wrong = Secret::new("wrong password".into());
+        assert!(db.reauthenticate_with_factor(&actor, &wrong, None).is_err());
+        db.trust_device(actor.user_id).unwrap();
+        let enrollment = db.begin_totp(&actor, &password).unwrap();
+        let otp = code(&enrollment.secret, now().unwrap());
+        let confirmed = db.confirm_totp(&actor, &password, &otp).unwrap();
+        assert_eq!(devices(&db), 0, "enabling TOTP forgets them");
+        let actor = db.authenticate(&confirmed.grant.token).unwrap();
+        db.conn.execute("DELETE FROM login_limits", []).unwrap();
+        assert!(matches!(
+            db.reauthenticate_with_factor(&actor, &password, None),
+            Err(Error::SecondFactorRequired)
+        ));
+        assert!(
+            db.reauthenticate_with_factor(&actor, &password, Some(&confirmed.recovery_codes[0]))
+                .is_ok()
+        );
+        db.trust_device(actor.user_id).unwrap();
+        db.disable_totp(&actor, &password, &confirmed.recovery_codes[1])
+            .unwrap();
+        assert_eq!(devices(&db), 0, "disabling TOTP forgets them");
+        assert!(db.verify_audit().is_ok());
+    }
+
     fn code(secret: &Secret, time: i64) -> Secret {
         let secret = totp_rs::Secret::try_from_base32(secret.expose()).unwrap();
         let engine = totp_rs::Builder::new().with_secret(secret).build().unwrap();

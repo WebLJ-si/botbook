@@ -6,10 +6,20 @@ use super::{
 };
 use botbook_auth::{digest, new_token};
 use botbook_core::{Error, Result, Role, Secret, TokenGrant, Uuid};
-use rusqlite::{OptionalExtension, TransactionBehavior, params};
+use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 
 /// Oldest devices are forgotten first, so a stolen password cannot pile up trusted devices.
 const MAX_DEVICES_PER_USER: i64 = 20;
+
+/// A change of sign-in factors ends passkey-only sign-in; the next one needs the password again.
+pub(super) fn forget(tx: &Transaction<'_>, user: Uuid) -> Result<()> {
+    tx.execute(
+        "DELETE FROM trusted_devices WHERE user_id=?1",
+        [user.to_string()],
+    )
+    .map_err(storage)?;
+    Ok(())
+}
 
 impl OrgStore {
     /// Call after a successful password and passkey sign-in. The secret is shown once and only its digest is kept.
