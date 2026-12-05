@@ -63,6 +63,8 @@
       worldTitle: "Agenti & Svet",
       worldSub: "Organiziraj agente, oddelke, vloge, modele in dodeljena namizja na enem mestu.",
       newAgent: "Nov agent",
+      loadFailed: "Nekaterih podatkov ni bilo mogoče osvežiti. Prikazani so zadnji znani.",
+      loadIncomplete: "Podatki še niso naloženi. Poskusi znova čez trenutek.",
       claudeConsent: "Soglašam, da agenti na tem profilu uporabljajo mojo naročnino Claude.",
       claudeConsentLater: "Profil je shranjen brez soglasja. Za prijavo na kartici profila omogoči naročnino Claude.",
       cliNoApiKeys: "API ključi se zaračunavajo posebej, zato jih ta prijava ne sprejme. Za plačljivi API dodaj profil vrste openai_endpoint.",
@@ -194,6 +196,8 @@
       worldTitle: "World & agents",
       worldSub: "Active agents, profile bindings, routes, and schedules. Tap any agent to manage.",
       newAgent: "New agent",
+      loadFailed: "Some data could not be refreshed. Showing what was loaded last.",
+      loadIncomplete: "The data has not loaded yet. Try again in a moment.",
       claudeConsent: "I consent to agents on this profile using my Claude subscription.",
       claudeConsentLater: "Profile saved without consent. To sign in, enable the Claude subscription on the profile card.",
       cliNoApiKeys: "API keys are billed separately, so this sign-in does not accept them. For paid API use add an openai_endpoint profile.",
@@ -452,7 +456,24 @@
     } catch (_) {}
   }
 
+  // The last answer to each read, so a failed or rate limited GET does not replace real data with nothing.
+  const lastRead = new Map();
+  const neverRead = new Set();
+  let readWarnedAt = 0;
+  // Forms which send a complete selection must not be built from a list that never arrived.
+  const FULL_SET_FORMS = ["dept-members-form", "agent-access-form", "user-access-form", "letta-links-form", "plugin-links-form", "vault-assign-form", "catalog-assign-form", "agent-resources-form"];
+  const loadIncomplete = () => ["profiles", "agents", "departments", "vaults", "catalog", "access"]
+    .some((tail) => neverRead.has(`${state.token} /v1/orgs/${state.orgId}/${tail}`));
+  function refuseIncomplete() {
+    if (!loadIncomplete()) return false;
+    showToast(tr("loadIncomplete"), "bad");
+    refreshFromApi();
+    return true;
+  }
+
   function clearSession() {
+    lastRead.clear();
+    neverRead.clear();
     stopSse();
     stopChatThinking();
     stopCliLoginPoll();
@@ -1416,7 +1437,20 @@ try {
   }
 
   async function safeGet(path, fallback) {
-    try { const r = await apiFetch(path); return r.data; } catch (_) { return fallback; }
+    const key = `${state.token} ${path}`;
+    try {
+      const r = await apiFetch(path);
+      lastRead.set(key, r.data);
+      neverRead.delete(key);
+      return r.data;
+    } catch (err) {
+      // 403 and 404 are answers: there is nothing here for this caller.
+      if (err.status === 403 || err.status === 404) { lastRead.delete(key); neverRead.delete(key); return fallback; }
+      if (Date.now() - readWarnedAt > 15000) { readWarnedAt = Date.now(); showToast(`${tr("loadFailed")} (${err.message})`, "bad"); }
+      if (lastRead.has(key)) return lastRead.get(key);
+      neverRead.add(key);
+      return fallback;
+    }
   }
 
   async function refreshFromApi() {
@@ -6282,9 +6316,9 @@ ${prompt}`;
       return;
     }
     const agentAccessBtn = e.target.closest("[data-agent-access]");
-    if (agentAccessBtn && state.token) { openModal(agentAccessModalHtml(agentAccessBtn.getAttribute("data-agent-access"))); return; }
+    if (agentAccessBtn && state.token) { if (!refuseIncomplete()) openModal(agentAccessModalHtml(agentAccessBtn.getAttribute("data-agent-access"))); return; }
     const userAccessBtn = e.target.closest("[data-user-access]");
-    if (userAccessBtn && state.token) { openModal(userAccessModalHtml(userAccessBtn.getAttribute("data-user-access"))); return; }
+    if (userAccessBtn && state.token) { if (!refuseIncomplete()) openModal(userAccessModalHtml(userAccessBtn.getAttribute("data-user-access"))); return; }
     const backupBtn = e.target.closest("[data-agent-backups], [data-backup-add], [data-backup-remove], [data-backup-move], [data-backup-save]");
     if (backupBtn && state.token && state.orgId) { await handleBackupClick(backupBtn); return; }
     if (e.target.closest("[data-backup-paid]")) { if (state.fallbackEditor) state.fallbackEditor.paid = Boolean(e.target.checked); return; }
@@ -6959,6 +6993,7 @@ ${prompt}`;
 
   // SUBMIT HANDLERS
   document.addEventListener("submit", async (e) => {
+    if (FULL_SET_FORMS.includes(e.target.id) && refuseIncomplete()) { e.preventDefault(); return; }
     if (e.target.id === "chat-form") {
       e.preventDefault();
       if (state.chatSending || !state.token || !state.orgId) return;

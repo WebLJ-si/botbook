@@ -467,6 +467,27 @@ eval "$hook" > "$HOME/hook-out"
     assert.equal(consent.requests.some((r) => r.url.endsWith('/connections')), ticked, 'sign-in only starts after consent');
   }
 
+  // A failed or rate limited read keeps what was there; only 403 and 404 mean nothing.
+  const flaky = fixture();
+  let flakyReply = { ok: true, status: 200, body: '[{"task_id":"t","role":"user","content":"kept"}]' };
+  const sentFlaky = [];
+  flaky.context.fetch = async (url, opts) => {
+    sentFlaky.push(`${opts.method} ${url}`);
+    const reply = url.endsWith('/messages') ? flakyReply : url.endsWith('/profiles') ? { ok: false, status: 429, body: '' } : { ok: true, status: 200, body: '{}' };
+    return { ok: reply.ok, status: reply.status, headers: { get() { return null; } }, text: async () => reply.body };
+  };
+  await flaky.context.test.loadActiveSessionMessages(false);
+  flakyReply = { ok: false, status: 429, body: '' };
+  await flaky.context.test.loadActiveSessionMessages(false);
+  assert.equal(flaky.state.chatMessages[0].text, 'kept');
+  flakyReply = { ok: false, status: 403, body: '' };
+  await flaky.context.test.loadActiveSessionMessages(false);
+  assert.equal(flaky.state.chatMessages.length, 0);
+  await flaky.context.test.refresh();
+  sentFlaky.length = 0;
+  await flaky.emit('submit', { id: 'agent-access-form', getAttribute: () => 'a', querySelectorAll: () => [] });
+  assert.deepEqual(sentFlaky.filter((r) => !r.startsWith('GET')), [], 'no rules are written from a list which never loaded');
+
   const world = fixture();
   Object.assign(world.state, { token: null, departments: [{ id: 'd', name: 'Razvoj', agents: ['a'] }],
     rooms: [{ id: 'r', name: 'Kampanje', kind: 'group', members: ['a', 'b'] }],
