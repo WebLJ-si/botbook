@@ -6,6 +6,7 @@
 //! access to `vault.key`, `store.sqlite`, or other profiles. Tasks run in the profile's warm pod
 //! (see `warm`) or in a one-shot pod; sign-ins and limit reads always use one-shot pods.
 //! Secrets are never placed in Pod specs or environment literals.
+mod profile_fs;
 mod warm;
 pub use warm::{keep_warm, stop_sandboxes};
 
@@ -361,26 +362,9 @@ pub fn delete_pod(pod_name: &str) {
 }
 
 fn write_secret_file(path: &Path, trimmed: &str) -> Result<()> {
-    #[cfg(unix)]
-    {
-        use std::io::Write;
-        use std::os::unix::fs::OpenOptionsExt;
-        let mut f = fs::OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(path)
-            .map_err(|_| Error::Storage)?;
-        f.write_all(trimmed.as_bytes())
-            .map_err(|_| Error::Storage)?;
-        f.sync_all().map_err(|_| Error::Storage)?;
-    }
-    #[cfg(not(unix))]
-    {
-        fs::write(path, trimmed.as_bytes()).map_err(|_| Error::Storage)?;
-    }
-    Ok(())
+    profile_fs::write(path, trimmed.as_bytes())
+        .and_then(|file| file.sync_all())
+        .map_err(|_| Error::Storage)
 }
 
 /// Stores a headless Claude Code OAuth/API token (`claude setup-token` -> `sk-ant-oat01-...`
@@ -437,7 +421,7 @@ pub fn ensure_subscription_credentials(kind: DriverKind, config_dir: &Path) -> R
         DriverKind::AntigravityCli => config_dir.join(".google_api_key").exists(),
         DriverKind::ClaudeCli => {
             use std::io::Read;
-            match fs::File::open(config_dir.join(".claude_token")) {
+            match profile_fs::reader(&config_dir.join(".claude_token")) {
                 Ok(file) => {
                     let mut prefix = Vec::new();
                     file.take(64)
@@ -512,8 +496,8 @@ pub fn discard_login(pod_name: Option<&str>, log_path: Option<&Path>) {
         delete_pod(pod);
     }
     if let Some(log) = log_path {
-        let _ = fs::remove_file(log);
-        let _ = fs::remove_file(log.with_extension(LOGIN_CODE_EXTENSION));
+        let _ = profile_fs::remove(log);
+        let _ = profile_fs::remove(&log.with_extension(LOGIN_CODE_EXTENSION));
     }
 }
 
@@ -567,7 +551,7 @@ pub fn poll_claude_login(
     pod_name: &str,
     log_path: &Path,
 ) -> (Option<String>, Option<String>, Option<String>) {
-    let text = strip_ansi(&fs::read_to_string(log_path).unwrap_or_default());
+    let text = strip_ansi(&read_log(log_path));
     let url = extract_https_url(&text).filter(|url| is_claude_sign_in_url(url));
     let (phase, reason) = pod_phase_and_reason(pod_name);
     (url, phase, reason)
@@ -575,7 +559,7 @@ pub fn poll_claude_login(
 
 /// The CLI's own failure message from a sign-in transcript, without links or long tokens.
 pub fn login_failure(log_path: &Path) -> Option<String> {
-    let text = strip_ansi(&fs::read_to_string(log_path).ok()?);
+    let text = strip_ansi(&read_log(log_path));
     let line = text[text.rfind("Login failed")?..].lines().next()?;
     let without_links = line
         .split_whitespace()
@@ -603,7 +587,7 @@ fn is_claude_sign_in_url(url: &str) -> bool {
 
 /// After a successful `claude auth login`, a previously pasted token must not take precedence.
 pub fn forget_claude_token(config_dir: &Path) -> Result<()> {
-    match fs::remove_file(config_dir.join(".claude_token")) {
+    match profile_fs::remove(&config_dir.join(".claude_token")) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(Error::Storage),
         _ => Ok(()),
     }
@@ -660,7 +644,7 @@ pub fn read_limits(
     delete_pod(&pod_name);
     let out_path = workspace_dir.join(&out_file);
     let output = read_bounded_output(&out_path, 64 * 1024).unwrap_or_default();
-    let _ = fs::remove_file(&out_path);
+    let _ = profile_fs::remove(&out_path);
     ended?;
     let output = String::from_utf8_lossy(&output);
     let report = if kind == DriverKind::ClaudeCli {
@@ -685,8 +669,7 @@ pub fn poll_codex_device_login(
     pod_name: &str,
     log_path: &Path,
 ) -> (Option<String>, Option<String>, Option<String>) {
-    let text = fs::read_to_string(log_path).unwrap_or_default();
-    let stripped = strip_ansi(&text);
+    let stripped = strip_ansi(&read_log(log_path));
     let url = extract_https_url(&stripped);
     let code = extract_device_code(&stripped);
     let (phase, reason) = pod_phase_and_reason(pod_name);
@@ -1110,7 +1093,7 @@ fn job_exports(env: &[Value]) -> String {
 /// Reject overflow while reading, rather than allocating an entire provider-created file.
 fn read_bounded_output(path: &Path, limit: usize) -> Result<Vec<u8>> {
     use std::io::Read;
-    let file = fs::File::open(path).map_err(|_| Error::DriverUnavailable)?;
+    let file = profile_fs::reader(path).map_err(|_| Error::DriverUnavailable)?;
     let mut bytes = Vec::new();
     file.take((limit + 1) as u64)
         .read_to_end(&mut bytes)
@@ -1119,6 +1102,13 @@ fn read_bounded_output(path: &Path, limit: usize) -> Result<Vec<u8>> {
         return Err(Error::DriverUnavailable);
     }
     Ok(bytes)
+}
+
+/// A sign-in transcript; empty until the pod writes it, or if it is not a small plain file.
+fn read_log(path: &Path) -> String {
+    read_bounded_output(path, MAX_OUTPUT_BYTES)
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+        .unwrap_or_default()
 }
 
 /// Executes a single-turn Claude Code or Codex CLI task inside an isolated per-profile k3s Pod,
@@ -1187,7 +1177,7 @@ where
     let local_prompt = workspace_dir.join(&prompt_file);
     let local_out = workspace_dir.join(&out_file);
     let local_err = workspace_dir.join(&err_file);
-    fs::write(&local_prompt, prompt.as_bytes()).map_err(|_| (Error::Storage, None))?;
+    profile_fs::write(&local_prompt, prompt.as_bytes()).map_err(|_| (Error::Storage, None))?;
 
     let eff = match effort.map(str::trim) {
         Some("low") => "low",
@@ -1227,7 +1217,7 @@ where
             )
         }
         _ => {
-            let _ = fs::remove_file(&local_prompt);
+            let _ = profile_fs::remove(&local_prompt);
             return Err((Error::DriverUnavailable, None));
         }
     };
@@ -1241,7 +1231,7 @@ where
     if warm_job.is_none() {
         let launch = spawn_profile_pod(&pod_name, org_id, profile_id, &script, extra_env);
         if let Err(err) = launch {
-            let _ = fs::remove_file(&local_prompt);
+            let _ = profile_fs::remove(&local_prompt);
             return Err((
                 err,
                 Some("Ni bilo mogoče zagnati izoliranega k3s CLI poda.".to_owned()),
@@ -1314,9 +1304,9 @@ where
     let err_preview = read_bounded_output(&local_err, MAX_OUTPUT_BYTES)
         .map(|bytes| redact_error_preview(&String::from_utf8_lossy(&bytes)))
         .unwrap_or_default();
-    let _ = fs::remove_file(&local_prompt);
-    let _ = fs::remove_file(&local_out);
-    let _ = fs::remove_file(&local_err);
+    let _ = profile_fs::remove(&local_prompt);
+    let _ = profile_fs::remove(&local_out);
+    let _ = profile_fs::remove(&local_err);
 
     // Interrupted by this server, not failed: the daemon leaves the task to be run again.
     let succeeded = ended.map_err(|error| (error, None))?;
@@ -1459,6 +1449,48 @@ mod tests {
             assert_eq!(status.success(), succeeds);
             assert_eq!(config.join(".claude_token").exists(), !succeeds);
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn links_and_pipes_planted_in_a_profile_folder_are_never_followed() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let (config, workspace) = (dir.path().join("config"), dir.path().join("workspace"));
+        fs::create_dir_all(&config).unwrap();
+        fs::create_dir_all(&workspace).unwrap();
+        let outside = dir.path().join("outside");
+        fs::write(&outside, "Login failed: server secret").unwrap();
+        for planted in [
+            workspace.join("answer"),
+            workspace.join("login.log"),
+            workspace.join("login.code"),
+            config.join(".claude_token"),
+        ] {
+            symlink(&outside, planted).unwrap();
+        }
+        assert!(read_bounded_output(&workspace.join("answer"), 1024).is_err());
+        assert!(login_failure(&workspace.join("login.log")).is_none());
+        let code = Secret::new("abcdEFGH#state123".into());
+        assert!(submit_claude_login_code(&workspace.join("login.log"), &code).is_err());
+        let token = Secret::new("sk-ant-oat01-example-valid-token-value-123456".into());
+        assert!(save_claude_token(&config, &token).is_err());
+        assert!(matches!(
+            ensure_subscription_credentials(DriverKind::ClaudeCli, &config),
+            Err(Error::Forbidden)
+        ));
+        // A whole folder replaced by a link leads nowhere either.
+        let elsewhere = dir.path().join("elsewhere");
+        symlink(dir.path(), &elsewhere).unwrap();
+        assert!(read_bounded_output(&elsewhere.join("outside"), 1024).is_err());
+        assert!(save_claude_token(&elsewhere, &token).is_err());
+        assert!(!dir.path().join(".claude_token").exists());
+        nix::unistd::mkfifo(&workspace.join("pipe"), nix::sys::stat::Mode::S_IRWXU).unwrap();
+        assert!(read_bounded_output(&workspace.join("pipe"), 1024).is_err());
+        assert_eq!(
+            fs::read_to_string(&outside).unwrap(),
+            "Login failed: server secret"
+        );
     }
 
     #[test]

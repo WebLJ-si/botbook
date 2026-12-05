@@ -42,4 +42,4 @@ futures = "0.3"
 rpassword = "7.5.5"
 tower-http = { version = "0.6.11", features = ["cors", "catch-panic"] }
 url = "2.5.9"
-nix = { version = "0.32.0", features = ["signal", "process", "user"] }
+nix = { version = "0.32.0", features = ["fs", "signal", "process", "user"] }

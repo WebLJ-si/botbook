@@ -5,12 +5,14 @@
 //! (`--tools ""`, Codex read-only without a shell), so a model cannot queue jobs itself.
 //! A task falls back to its own one-shot pod whenever the warm pod does not take the job.
 
+use super::profile_fs::Folder;
 use super::{delete_pod, delete_sandbox_pods, is_available, pod_phase_and_reason, spawn_pod};
 use botbook_core::log::{Level, emit};
 use botbook_core::{Error, Result, Uuid};
 use serde_json::json;
 use std::{
     fs,
+    io::{self, Read},
     path::{Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
@@ -56,10 +58,16 @@ pub(super) fn runner_script() -> String {
     )
 }
 
+/// The jobs folder, reached without following anything the pod may have put in the way.
+fn jobs(workspace: &Path) -> io::Result<Folder> {
+    Folder::open(workspace)?.child(JOBS_DIR)
+}
+
 fn server_beat(workspace: &Path) {
-    let dir = workspace.join(JOBS_DIR);
-    let _ = fs::create_dir_all(&dir);
-    let _ = fs::write(dir.join(SERVER_HEARTBEAT), "");
+    let _ = fs::create_dir_all(workspace);
+    if let Ok(jobs) = jobs(workspace) {
+        let _ = jobs.write(SERVER_HEARTBEAT, b"");
+    }
 }
 
 fn alive(workspace: &Path) -> bool {
@@ -92,16 +100,16 @@ impl Job {
         if !enabled() || !alive(workspace) {
             return None;
         }
-        let dir = workspace.join(JOBS_DIR);
-        let staged = dir.join(format!("{id}.new"));
-        let queued = dir.join(format!("{id}.job"));
-        fs::write(&staged, script).ok()?;
-        fs::rename(&staged, &queued).ok()?;
+        let folder = jobs(workspace).ok()?;
+        let (staged, name) = (format!("{id}.new"), format!("{id}.job"));
+        folder.write(&staged, script.as_bytes()).ok()?;
+        folder.rename(&staged, &name).ok()?;
+        let queued = workspace.join(JOBS_DIR).join(&name);
         let deadline = Instant::now() + pickup;
         while queued.exists() {
             if Instant::now() >= deadline {
                 // Removing wins only if the runner has not renamed it; then nothing ran.
-                if fs::remove_file(&queued).is_ok() {
+                if folder.remove(&name).is_ok() {
                     return None;
                 }
                 break;
@@ -115,18 +123,20 @@ impl Job {
         })
     }
 
-    fn path(&self, extension: &str) -> PathBuf {
-        self.workspace
-            .join(JOBS_DIR)
-            .join(format!("{}.{extension}", self.id))
+    fn file_name(&self, extension: &str) -> String {
+        format!("{}.{extension}", self.id)
     }
 
     fn exit_code(&self) -> Option<i32> {
-        fs::read_to_string(self.path("exit"))
+        let mut text = String::new();
+        jobs(&self.workspace)
             .ok()?
-            .trim()
-            .parse()
-            .ok()
+            .reader(self.file_name("exit"))
+            .ok()?
+            .take(16)
+            .read_to_string(&mut text)
+            .ok()?;
+        text.trim().parse().ok()
     }
 
     /// The same vocabulary as a one-shot pod's phase and reason.
@@ -142,12 +152,18 @@ impl Job {
 
     /// An unfinished job is stopped with its pod, which `keep_warm` then replaces.
     pub(super) fn finish(&self) {
-        if self.exit_code().is_none() {
+        let unfinished = self.exit_code().is_none();
+        if unfinished {
             delete_pod(&self.pod);
-            let _ = fs::remove_file(self.workspace.join(JOBS_DIR).join(HEARTBEAT));
+        }
+        let Ok(folder) = jobs(&self.workspace) else {
+            return;
+        };
+        if unfinished {
+            let _ = folder.remove(HEARTBEAT);
         }
         for extension in ["job", "run", "tmp", "exit"] {
-            let _ = fs::remove_file(self.path(extension));
+            let _ = folder.remove(self.file_name(extension));
         }
     }
 }
@@ -283,7 +299,12 @@ mod tests {
             wait_for(|| job.exit_code().is_some());
             assert_eq!(job.phase().0.as_deref(), Some(phase));
             job.finish();
-            assert!(!job.path("exit").exists());
+            assert!(
+                !workspace
+                    .join(JOBS_DIR)
+                    .join(job.file_name("exit"))
+                    .exists()
+            );
         }
         assert_eq!(
             fs::read_to_string(workspace.join("out.txt")).unwrap(),
@@ -336,6 +357,30 @@ mod tests {
         );
         assert!(taken.is_none());
         assert!(!jobs.join("a.job").exists());
+    }
+
+    #[test]
+    fn planted_links_cannot_redirect_the_heartbeat_or_a_job() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let outside = dir.path().join("outside");
+        fs::write(&outside, "keep").unwrap();
+        let workspace = dir.path().join("workspace");
+        server_beat(&workspace);
+        let folder = workspace.join(JOBS_DIR);
+        fs::remove_file(folder.join(SERVER_HEARTBEAT)).unwrap();
+        symlink(&outside, folder.join(SERVER_HEARTBEAT)).unwrap();
+        symlink(&outside, folder.join("a.new")).unwrap();
+        server_beat(&workspace);
+        fs::write(folder.join(HEARTBEAT), "").unwrap();
+        assert!(Job::submit(Uuid::new_v4(), &workspace, "a", "true").is_none());
+        assert_eq!(fs::read_to_string(&outside).unwrap(), "keep");
+        let (redirected, target) = (dir.path().join("redirected"), dir.path().join("target"));
+        fs::create_dir_all(&redirected).unwrap();
+        fs::create_dir_all(&target).unwrap();
+        symlink(&target, redirected.join(JOBS_DIR)).unwrap();
+        server_beat(&redirected);
+        assert_eq!(fs::read_dir(&target).unwrap().count(), 0);
     }
 
     #[test]
