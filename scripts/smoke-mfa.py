@@ -15,6 +15,9 @@ import time
 import urllib.error
 import urllib.request
 
+if not __debug__:
+    raise SystemExit("this smoke test checks with assert; run it without -O or PYTHONOPTIMIZE")
+
 BIN = Path(__file__).resolve().parents[1] / "target" / "debug"
 PASSWORD = "mfa-smoke-test-password"
 
@@ -73,10 +76,11 @@ with tempfile.TemporaryDirectory(prefix="botbook-mfa-smoke-") as directory:
         if daemon is not None and daemon.poll() is None:
             daemon.send_signal(signal.SIGTERM)
             try:
-                daemon.wait(timeout=10)
+                assert daemon.wait(timeout=10) == 0, "daemon did not stop gracefully"
             except subprocess.TimeoutExpired:
                 daemon.kill()
                 daemon.wait(timeout=5)
+                raise AssertionError("daemon did not stop after the shutdown signal")
         daemon = None
 
     try:

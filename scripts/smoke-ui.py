@@ -7,6 +7,9 @@ import subprocess
 import tempfile
 import time
 
+if not __debug__:
+    raise SystemExit("this smoke test checks with assert; run it without -O or PYTHONOPTIMIZE")
+
 IMAGE = "botbook:dev"
 PUID, PGID = "12345", "12346"
 PASSWORD = "gateway-fixture-password"
@@ -112,14 +115,15 @@ with tempfile.TemporaryDirectory(prefix="botbook-ui-") as directory:
         assert current["organization"] == {"id": org, "name": "UI fixture"}
         assert current["actor"]["role"] == "owner"
         # With its cookie the gateway lets an administrator through. No desktop runs here, so the
-        # forwarded request fails further on, which is anything but "unauthorized".
+        # answer is that the desktop cannot be reached.
         own = "botbook-desktop-" + org.replace("-", "") + "-abc123"
         status, headers, body = request(f"/v1/orgs/{org}/desktop-containers/{own}/ticket", {}, token)
         assert status == 204, f"desktop ticket answered {status}"
         cookie = headers["set-cookie"].split(";")[0]
         for path in [f"/desktop/{own}/", f"/desktop/{own}/websocket"]:
-            status, _, _ = request(path, cookie=cookie)
-            assert status != 401, "the gateway refused a valid desktop cookie"
+            status, _, body = request(path, cookie=cookie)
+            assert status == 503, f"a valid desktop cookie answered {status}"
+            assert json.loads(body)["error"] == "driver_unavailable"
         assert request(f"/desktop/{own}/", cookie="botbook_desktop=guess")[0] == 401
         status, _, body = request(f"/v1/orgs/{org}/tokens", {"scope": "read", "lifetime_seconds": 600}, token)
         assert status == 200

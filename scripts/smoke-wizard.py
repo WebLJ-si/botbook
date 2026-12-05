@@ -6,6 +6,9 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+if not __debug__:
+    raise SystemExit("this smoke test checks with assert; run it without -O or PYTHONOPTIMIZE")
+
 ROOT = Path(__file__).resolve().parents[1]
 BIN = ROOT / "target" / "debug" / "serverctl"
 

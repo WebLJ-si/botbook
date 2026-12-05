@@ -6,6 +6,9 @@ import subprocess
 import tempfile
 import time
 
+if not __debug__:
+    raise SystemExit("this smoke test checks with assert; run it without -O or PYTHONOPTIMIZE")
+
 IMAGE = "botbook:dev"
 PUID, PGID = "12345", "12346"
 PASSWORD = "container-smoke-password"
