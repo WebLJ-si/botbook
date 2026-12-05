@@ -13,19 +13,28 @@ services:
       BOTBOOK_LOCAL_MODEL_ORIGIN: http://127.0.0.1:11434
 
   local-models:
-    image: ollama/ollama:latest
+    # Pinned so that a new upstream image is never picked up unnoticed; change tag and digest together.
+    image: ${BOTBOOK_OLLAMA_IMAGE:-ollama/ollama:0.40.19@sha256:7e8c7ba387b11b09dcce1eff1118b1ab433564ed263434a7730c209f2ee346f4}
+    user: "${PUID:-1000}:${PGID:-1000}"
     network_mode: "service:botbook"
     depends_on:
-      - botbook
+      botbook:
+        # Botbook creates the model folder and gives it to PUID:PGID before this starts.
+        condition: service_healthy
     environment:
       OLLAMA_HOST: 127.0.0.1:11434
       OLLAMA_MODELS: /data/models/ollama
-      HOME: /data/models
-      TMPDIR: /data/tmp
+      HOME: /data/models/ollama
+      TMPDIR: /tmp
       OLLAMA_KEEP_ALIVE: 5m
       OLLAMA_MAX_LOADED_MODELS: "1"
     volumes:
-      - botbook-data:/data
+      # Only the model folder: the runtime never sees keys, databases or accounts.
+      - type: volume
+        source: botbook-data
+        target: /data/models/ollama
+        volume:
+          subpath: models/ollama
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true

@@ -1,10 +1,12 @@
 # Optional virtual desktop sandbox overlay (off by default in compose.yaml).
 # Usage:
-#   docker compose -f compose.yaml -f compose.desktops.yaml up -d --build
+#   BOTBOOK_DESKTOP_PASSWORD='choose-a-long-password' \
+#     docker compose -f compose.yaml -f compose.desktops.yaml up -d --build
 #
 # Starts a loopback-only Ubuntu XFCE virtual desktop container with browser-based
-# Remote Desktop (KasmVNC on http://127.0.0.1:3000) and enables desktop container
-# lifecycle & live CPU/RAM analytics in Botbook.
+# Remote Desktop (http://127.0.0.1:3000, sign in as "botbook" with that password) and
+# enables desktop container lifecycle & live CPU/RAM analytics in Botbook.
+# The desktop sees only its own folder, never the rest of the Botbook data.
 services:
   botbook:
     environment:
@@ -16,20 +18,20 @@ services:
     depends_on:
       - botbook
     ports:
-      - "127.0.0.1:3000:3000"
+      - "${BOTBOOK_DESKTOP_BIND:-127.0.0.1}:3000:3000"
     environment:
       PUID: ${PUID:-1000}
       PGID: ${PGID:-1000}
       TZ: Europe/Ljubljana
+      # Without these the desktop image has no sign-in at all.
+      CUSTOM_USER: ${BOTBOOK_DESKTOP_USER:-botbook}
+      PASSWORD: ${BOTBOOK_DESKTOP_PASSWORD:?set BOTBOOK_DESKTOP_PASSWORD}
     volumes:
       - type: volume
         source: botbook-data
         target: /config
         volume:
           subpath: desktops/botbook-desktop-main
-      - type: volume
-        source: botbook-data
-        target: /data
     cpus: 2
     mem_limit: 4g
     security_opt:

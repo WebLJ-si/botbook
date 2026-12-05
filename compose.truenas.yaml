@@ -37,39 +37,46 @@ services:
 
   # Optional: Local Models (Ollama) storing models under /data/models/ollama
   # local-models:
-  #   image: ollama/ollama:latest
+  #   image: ollama/ollama:0.40.19@sha256:7e8c7ba387b11b09dcce1eff1118b1ab433564ed263434a7730c209f2ee346f4
   #   container_name: botbook-local-models
+  #   user: "${PUID:-568}:${PGID:-568}"
   #   network_mode: "service:botbook"
   #   depends_on:
-  #     - botbook
+  #     botbook:
+  #       condition: service_healthy
   #   environment:
   #     OLLAMA_HOST: 127.0.0.1:11434
   #     OLLAMA_MODELS: /data/models/ollama
-  #     HOME: /data/models
-  #     TMPDIR: /data/tmp
+  #     HOME: /data/models/ollama
+  #     TMPDIR: /tmp
   #     OLLAMA_KEEP_ALIVE: 5m
   #     OLLAMA_MAX_LOADED_MODELS: "1"
   #   volumes:
-  #     - ${BOTBOOK_DATA_DIR:-/mnt/tank/apps/botbook/data}:/data
+  #     # Only the model folder, never the whole data folder.
+  #     - ${BOTBOOK_DATA_DIR:-/mnt/tank/apps/botbook/data}/models/ollama:/data/models/ollama
   #   restart: unless-stopped
   #   security_opt:
   #     - no-new-privileges:true
 
-  # Optional: Ubuntu XFCE Virtual Desktop (KasmVNC on port 3000) storing under /data/desktops/botbook-desktop-main
+  # Optional: Ubuntu XFCE Virtual Desktop (HTTPS on port 3001) storing under /data/desktops/botbook-desktop-main
+  # It listens on this machine only. To reach it from your network set BOTBOOK_DESKTOP_BIND to the
+  # NAS address. BOTBOOK_DESKTOP_PASSWORD is required; the user name is "botbook".
   # desktop-main:
   #   image: lscr.io/linuxserver/webtop:ubuntu-xfce
   #   container_name: botbook-desktop-main
   #   depends_on:
   #     - botbook
   #   ports:
-  #     - "${BOTBOOK_DESKTOP_PORT:-3000}:3000"
+  #     - "${BOTBOOK_DESKTOP_BIND:-127.0.0.1}:${BOTBOOK_DESKTOP_PORT:-3001}:3001"
   #   environment:
   #     PUID: ${PUID:-568}
   #     PGID: ${PGID:-568}
   #     TZ: Europe/Ljubljana
+  #     CUSTOM_USER: ${BOTBOOK_DESKTOP_USER:-botbook}
+  #     PASSWORD: ${BOTBOOK_DESKTOP_PASSWORD:?set BOTBOOK_DESKTOP_PASSWORD}
   #   volumes:
+  #     # Only the desktop's own folder, never the whole data folder.
   #     - ${BOTBOOK_DATA_DIR:-/mnt/tank/apps/botbook/data}/desktops/botbook-desktop-main:/config
-  #     - ${BOTBOOK_DATA_DIR:-/mnt/tank/apps/botbook/data}:/data
   #   cpus: 2
   #   mem_limit: 4g
   #   security_opt:
