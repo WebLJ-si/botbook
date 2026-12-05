@@ -147,9 +147,10 @@ impl Diagnostics {
             };
             inserted+=tx.execute("INSERT INTO diagnostics(id,node_id,received_at,remote,severity,payload) VALUES(?1,?2,?3,?4,?5,?6) ON CONFLICT(node_id,id) DO NOTHING",params![event.id.to_string(),event.node_id.to_string(),received,remote,severity,payload]).map_err(storage)?;
         }
-        // Warnings cannot evict every error during an authentication flood.
-        tx.execute("DELETE FROM diagnostics WHERE severity!='error' AND sequence IN(SELECT sequence FROM diagnostics WHERE severity!='error' ORDER BY sequence DESC LIMIT -1 OFFSET 2000)",[]).map_err(storage)?;
-        tx.execute("DELETE FROM diagnostics WHERE received_at<?1 OR sequence IN(SELECT sequence FROM diagnostics ORDER BY sequence DESC LIMIT -1 OFFSET ?2)",params![received-86400*i64::from(RETENTION_DAYS),MAX_EVENTS as i64]).map_err(storage)?;
+        // Local and received events are bounded separately, so a sender never pushes out this
+        // node's own journal. Warnings cannot evict every error during an authentication flood.
+        tx.execute("DELETE FROM diagnostics WHERE severity!='error' AND sequence IN(SELECT sequence FROM diagnostics WHERE severity!='error' AND remote=?1 ORDER BY sequence DESC LIMIT -1 OFFSET 2000)",[remote]).map_err(storage)?;
+        tx.execute("DELETE FROM diagnostics WHERE received_at<?1 OR sequence IN(SELECT sequence FROM diagnostics WHERE remote=?3 ORDER BY sequence DESC LIMIT -1 OFFSET ?2)",params![received-86400*i64::from(RETENTION_DAYS),MAX_EVENTS as i64,remote]).map_err(storage)?;
         tx.commit().map_err(storage)?;
         Ok(inserted)
     }
@@ -220,7 +221,7 @@ impl Diagnostics {
             retained_events,
             dropped_since_start: self.dropped(),
             retention_days: RETENTION_DAYS,
-            max_events: MAX_EVENTS,
+            max_events: 2 * MAX_EVENTS,
         })
     }
     /// Locally emitted events only; received events are never forwarded again.
@@ -351,6 +352,32 @@ mod tests {
         assert!(start.elapsed() < Duration::from_secs(2));
         assert!(log.dropped() > 0);
         conn.execute_batch("ROLLBACK").unwrap();
+    }
+    #[test]
+    fn received_events_never_evict_the_local_journal() {
+        let (_dir, store, _, _) = crate::tests::fixture();
+        let log = store.diagnostics();
+        log.record(
+            DiagnosticKind::TaskFailure,
+            Severity::Error,
+            None,
+            None,
+            None,
+        );
+        let template = log.page(None, 1).unwrap().events.remove(0).event;
+        for _ in 0..=MAX_EVENTS / 100 {
+            let batch = (0..100)
+                .map(|_| {
+                    let mut e = template.clone();
+                    e.id = Uuid::new_v4();
+                    e.node_id = Uuid::nil();
+                    e
+                })
+                .collect::<Vec<_>>();
+            log.append(&batch, true).unwrap();
+        }
+        assert_eq!(log.page(None, 1).unwrap().retained_events, MAX_EVENTS + 1);
+        assert_eq!(log.outgoing(0).unwrap().0.len(), 1);
     }
     #[cfg(unix)]
     #[test]
