@@ -46,6 +46,28 @@ fn label(value: &str) -> Result<()> {
         Ok(())
     }
 }
+/// The room copy of a finished answer. What a message may not hold is dropped, so an answer which
+/// has been paid for is never refused; the task keeps it whole.
+fn room_reply(output: &str) -> String {
+    const CUT: char = '…';
+    let mut text: String = output
+        .chars()
+        .filter(|ch| !ch.is_control() || matches!(ch, '\n' | '\r' | '\t'))
+        .collect();
+    if text.len() > MAX_COLLABORATION_MESSAGE_CONTENT_BYTES {
+        let mut end = MAX_COLLABORATION_MESSAGE_CONTENT_BYTES - CUT.len_utf8();
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        text.truncate(end);
+        text.push(CUT);
+    }
+    if text.trim().is_empty() {
+        CUT.to_string()
+    } else {
+        text
+    }
+}
 pub(super) fn organization_id(tx: &Transaction<'_>) -> Result<Uuid> {
     uuid(
         tx.query_row("SELECT id FROM organization LIMIT 1", [], |r| r.get(0))
@@ -1925,7 +1947,7 @@ impl OrgStore {
                 created_by: uuid(user.clone())?,
             },
             "task-completion",
-            output,
+            &room_reply(output),
             Some(uuid(trigger)?),
             Some(uuid(token)?),
         )?;
@@ -1980,6 +2002,28 @@ mod tests {
         let second = org.claim().unwrap().unwrap();
         assert_ne!(first.agent_id, second.agent_id);
         org.verify_audit().unwrap();
+    }
+    #[test]
+    fn a_finished_answer_is_kept_when_the_room_cannot_hold_it() {
+        let (_dir, store, id, token) = crate::tests::fixture();
+        let mut org = store.open(id).unwrap();
+        let owner = org.authenticate(&token).unwrap();
+        enable_dispatch(&mut org, &owner);
+        let room = organization_room(&org, &owner);
+        org.post_human_message(&owner, room, "long", "Discuss", None)
+            .unwrap();
+        assert_eq!(org.dispatch_collaboration(None).unwrap(), 1);
+        let task = org.claim().unwrap().unwrap();
+        let output = format!(
+            "\u{1b}[1m{}",
+            "ž".repeat(MAX_COLLABORATION_MESSAGE_CONTENT_BYTES)
+        );
+        assert!(org.complete_collaboration_task(task.id, &output).unwrap());
+        assert_eq!(org.task(&owner, task.id).unwrap().output, Some(output));
+        let messages = org.room_messages(&owner, room, None, 10).unwrap().messages;
+        let reply = &messages.last().unwrap().content;
+        assert!(reply.starts_with("[1mž") && reply.ends_with('…'));
+        assert!(reply.len() <= MAX_COLLABORATION_MESSAGE_CONTENT_BYTES);
     }
     #[test]
     fn private_group_task_and_events_require_the_same_membership_as_chat() {

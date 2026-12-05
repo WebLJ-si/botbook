@@ -73,6 +73,22 @@ fn validate_document(value: &Value) -> Result<String> {
     Ok(encoded)
 }
 
+/// The start of an answer, cut until the response document holds it. The task keeps all of it.
+fn text_response(output: &str) -> Result<String> {
+    let mut end = output.len().min(DOCUMENT_LIMIT);
+    loop {
+        while !output.is_char_boundary(end) {
+            end -= 1;
+        }
+        let document =
+            serde_json::json!({"kind":"text","text":&output[..end],"truncated":end<output.len()});
+        match validate_document(&document) {
+            Err(Error::InvalidInput) if end > 0 => end = end * 3 / 4,
+            response => return response,
+        }
+    }
+}
+
 type RawRequestRow = (
     String,
     String,
@@ -566,11 +582,14 @@ pub(super) fn complete_response(
     if !authorized_bus_request(tx, sender_task, recipient, room, task)? {
         return Err(Error::Forbidden);
     }
-    if output.len() > DOCUMENT_LIMIT {
-        return Err(Error::InvalidInput);
-    }
-    let value: Value = serde_json::from_str(output).map_err(|_| Error::InvalidInput)?;
-    let response = validate_document(&value)?;
+    // The answer is already paid for: one which is not a bounded JSON object travels as text.
+    let response = match serde_json::from_str(output)
+        .ok()
+        .and_then(|value| validate_document(&value).ok())
+    {
+        Some(response) => response,
+        None => text_response(output)?,
+    };
     let changed = tx.execute("UPDATE agent_bus_requests SET state='completed',response_json=?1,updated_at=?2 WHERE id=?3 AND state='delivering' AND response_json IS NULL",params![response,now()?,id]).map_err(storage)?;
     if changed != 1 {
         return Err(Error::Conflict);
@@ -1094,11 +1113,6 @@ mod tests {
                 .delivery_attempts,
             2
         );
-        assert!(matches!(
-            org.complete(second.id, "not-json"),
-            Err(Error::InvalidInput)
-        ));
-        assert_eq!(org.task(&actor, second.id).unwrap().state, "running");
         org.fail(second.id, &Error::InvalidInput).unwrap();
         assert_eq!(
             org.agent_bus_request(&actor, source, "recover-1")
@@ -1106,6 +1120,32 @@ mod tests {
                 .state,
             "failed"
         );
+    }
+
+    #[test]
+    fn an_answer_which_is_no_small_json_object_reaches_the_sender_as_text() {
+        let (_dir, store, id, token) = crate::tests::fixture();
+        let mut org = store.open(id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let (source, recipient, _) = prepare_source(&mut org, &actor);
+        org.send_agent_request(
+            &actor,
+            source,
+            recipient,
+            "text-1",
+            &serde_json::json!({"kind":"work"}),
+            300,
+        )
+        .unwrap();
+        let task = org.claim().unwrap().unwrap();
+        let output = "\"plain\"\n".repeat(5_000);
+        org.complete(task.id, &output).unwrap();
+        assert_eq!(org.task(&actor, task.id).unwrap().output, Some(output));
+        let done = org.agent_bus_request(&actor, source, "text-1").unwrap();
+        assert_eq!(done.state, "completed");
+        let response = done.response.unwrap();
+        assert_eq!(response["truncated"], true);
+        assert!(response["text"].as_str().unwrap().starts_with("\"plain\""));
     }
 
     #[test]
