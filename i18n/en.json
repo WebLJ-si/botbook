@@ -5,6 +5,7 @@
   "reader": "Reader",
   "guest": "Guest",
   "unauthorized": "Authentication required",
+  "second_factor_required": "A second step is required: a passkey, an authenticator code or a recovery code",
   "forbidden": "Access denied",
   "not_found": "Not found",
   "conflict": "Conflicting request",

@@ -99,7 +99,15 @@ impl OrgStore {
         let (user, _, role) = account.ok_or(Error::Unauthorized)?;
         let role: Role = role.parse()?;
         let user = uuid(user)?;
-        if let Err(error) = super::mfa::consume(&tx, &self.key, user, factor, time) {
+        // A registered passkey is a second factor too: without an authenticator the password
+        // alone must not sign in. The passkey sign-in route covers that case.
+        let second = super::mfa::consume(&tx, &self.key, user, factor, time).and_then(|used| {
+            if !used && super::ui_documents::has_passkey(&tx, &self.folder, user)? {
+                return Err(Error::SecondFactorRequired);
+            }
+            Ok(())
+        });
+        if let Err(error) = second {
             audit(&tx, &user.to_string(), "login.denied", &user.to_string())?;
             tx.commit().map_err(storage)?;
             return Err(error);
@@ -348,6 +356,37 @@ impl OrgStore {
 }
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn password_alone_is_refused_once_a_passkey_is_registered() {
+        use botbook_core::{Error, Secret};
+        let (_dir, store, org, owner_token) = crate::tests::fixture();
+        let mut db = store.open(org).unwrap();
+        let owner = db.authenticate(&owner_token).unwrap();
+        let password = Secret::new("password for tests".into());
+        assert!(db.login("owner", &password).is_ok());
+        let key = crate::ui_documents::UiDocument::UserPasskeys(owner.user_id);
+        db.update_ui_document(&owner, key, |keys: &mut Vec<serde_json::Value>| {
+            keys.push(serde_json::json!({ "id": "factor" }));
+            Ok(())
+        })
+        .unwrap();
+        assert!(matches!(
+            db.login("owner", &password),
+            Err(Error::SecondFactorRequired)
+        ));
+        // An account without an authenticator cannot be satisfied by any typed code.
+        assert!(matches!(
+            db.login_with_factor("owner", &password, Some(&Secret::new("123456".into()))),
+            Err(Error::SecondFactorRequired)
+        ));
+        // A wrong password learns nothing about the account's factors.
+        assert!(matches!(
+            db.login("owner", &Secret::new("not the password".into())),
+            Err(Error::Unauthorized)
+        ));
+        assert!(db.verify_audit().is_ok());
+    }
+
     #[test]
     fn passkey_login_rechecks_current_factor_before_issuing_a_token() {
         let (_dir, store, org, owner_token) = crate::tests::fixture();

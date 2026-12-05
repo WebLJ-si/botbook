@@ -25,7 +25,7 @@ pub(super) fn consume(
     user: Uuid,
     factor: Option<&Secret>,
     time: i64,
-) -> Result<()> {
+) -> Result<bool> {
     let row: Option<(Option<Vec<u8>>, i64)> = tx
         .query_row(
             "SELECT active_secret,last_step FROM user_mfa WHERE user_id=?1",
@@ -34,10 +34,11 @@ pub(super) fn consume(
         )
         .optional()
         .map_err(storage)?;
+    // False: this account has no authenticator, so nothing was consumed.
     let Some((Some(ciphertext), last_step)) = row else {
-        return Ok(());
+        return Ok(false);
     };
-    let factor = factor.ok_or(Error::Unauthorized)?;
+    let factor = factor.ok_or(Error::SecondFactorRequired)?;
     if factor.expose().len() > 128 {
         return Err(Error::Unauthorized);
     }
@@ -51,7 +52,7 @@ pub(super) fn consume(
             params![step, user.to_string()],
         )
         .map_err(storage)?;
-        return Ok(());
+        return Ok(true);
     }
     let used = tx
         .execute(
@@ -60,7 +61,7 @@ pub(super) fn consume(
         )
         .map_err(storage)?;
     if used == 1 {
-        Ok(())
+        Ok(true)
     } else {
         Err(Error::Unauthorized)
     }

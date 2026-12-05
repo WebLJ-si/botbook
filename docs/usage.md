@@ -151,6 +151,8 @@ A task typed by a signed-in person (chat or new task) reaches the model as that 
 
 A sign-in lasts 30 days. A browser which signed in once with password and passkey together is remembered (the key lives in that browser only); next time the passkey alone is enough there. Removing the passkey ends it. A new browser always needs password and passkey first.
 
+Once an account has a registered passkey, the password alone no longer signs it in: use the passkey together with the password, or the password with an authenticator or recovery code if TOTP is on. A passkey works only on the address it was registered for, and without TOTP there are no recovery codes, so turn TOTP on as well and keep its recovery codes. Otherwise a lost passkey, or reaching Botbook over another address, leaves no way to sign in.
+
 Warnings and errors are kept in `DATA_DIR/logs/errors.jsonl` (about 2 MB, newest kept; wrong tokens and missing pages are not kept). To collect them for a bug report, run this inside the container and paste the output:
 
 ```bash

@@ -826,6 +826,27 @@ mod tests {
             .unwrap();
         assert_eq!(reg_finish.status(), StatusCode::CREATED);
 
+        // The password alone no longer signs this account in, and the answer says what is missing.
+        let password_only = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v1/auth/login")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({"username": "owner", "password": "owner password 123"}).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(password_only.status(), StatusCode::UNAUTHORIZED);
+        let refusal: serde_json::Value =
+            serde_json::from_slice(&to_bytes(password_only.into_body(), 4096).await.unwrap())
+                .unwrap();
+        assert_eq!(refusal["error"], "second_factor_required");
+
         // 3. Begin 2FA passkey login
         let auth_begin = app
             .clone()

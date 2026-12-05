@@ -110,6 +110,18 @@
       username: "Uporabniško ime",
       password: "Geslo",
       mfaCode: "MFA koda (neobvezno)",
+      mfaToggle: "Imam kodo za dvostopenjsko prijavo (TOTP ali obnovitveno)",
+      signInFailed: "Prijava ni uspela",
+      signedIn: "Uspešna prijava",
+      secondFactorNeeded: "Geslo je pravilno, račun pa zahteva še drugi korak: klikni »Prijava s Passkey« (geslo pusti vpisano) ali vnesi kodo iz aplikacije za preverjanje oziroma obnovitveno kodo in se prijavi znova.",
+      passkeySignIn: "Prijava s Passkey",
+      passkeyNeedUser: "Vnesi uporabniško ime.",
+      passkeyFirstTime: "Na tej napravi se prvič prijavi z geslom in Passkey. Vnesi geslo in klikni znova.",
+      passkeyHttps: "Passkey zahteva HTTPS (ali localhost).",
+      passkeySignedIn: "Prijava s Passkey uspela.",
+      passkeyTrusted: "Prijava s Passkey uspela. Ta naprava je zdaj zaupanja vredna.",
+      passkeyDeviceGone: "Ta naprava ni več zaupanja vredna. Vnesi še geslo in poskusi znova.",
+      passkeyFailed: "Passkey prijava ni uspela",
       connectApi: "Prijava v strežnik",
       logout: "Odjava",
       unknown: "neznano",
@@ -217,6 +229,18 @@
       username: "Username",
       password: "Password",
       mfaCode: "MFA code (optional)",
+      mfaToggle: "I have a 2FA code (authenticator or recovery)",
+      signInFailed: "Sign in failed",
+      signedIn: "Signed in",
+      secondFactorNeeded: "The password is right, but this account needs a second step: press \"Sign in with passkey\" (keep the password filled in), or enter an authenticator or recovery code and sign in again.",
+      passkeySignIn: "Sign in with passkey",
+      passkeyNeedUser: "Enter your username.",
+      passkeyFirstTime: "Sign in with password and passkey on this device first. Enter the password and press again.",
+      passkeyHttps: "Passkeys need HTTPS (or localhost).",
+      passkeySignedIn: "Signed in with passkey.",
+      passkeyTrusted: "Signed in with passkey. This device is now trusted.",
+      passkeyDeviceGone: "This device is no longer trusted. Enter the password too and try again.",
+      passkeyFailed: "Passkey sign-in failed",
       connectApi: "Sign in to server",
       logout: "Sign out",
       unknown: "unknown",
@@ -3984,7 +4008,7 @@ try {
               <form id="login-form" style="display:flex;flex-direction:column;gap:12px">
                 <div><label class="eyebrow" for="f-user">${esc(tr("username"))}</label><input id="f-user" class="input" autocomplete="username" required placeholder="svit"></div>
                 <div><label class="eyebrow" for="f-pass">${esc(tr("password"))}</label><input id="f-pass" class="input" type="password" autocomplete="current-password" required></div>
-                <div><label class="eyebrow" for="f-mfa">${esc(tr("mfaCode"))}</label><input id="f-mfa" class="input" inputmode="numeric" placeholder="123456"></div>
+                <div><label class="eyebrow" for="f-mfa">${esc(tr("mfaCode"))}</label><input id="f-mfa" class="input" autocomplete="one-time-code" placeholder="123456"></div>
                 <div><button class="btn primary" type="submit">${esc(tr("connectApi"))}</button></div>
               </form>
             `}
@@ -5802,7 +5826,8 @@ ${prompt}`;
       : (sl ? "Prvi zagon · ustvari organizacijo" : "First run · create organization"));
     setTxt("lbl-lg-user", tr("username"));
     setTxt("lbl-lg-pass", tr("password"));
-    setTxt("lbl-lg-mfa-toggle", sl ? "Imam dvostopenjsko kodo (MFA / TOTP)" : "I have a 2FA code (MFA / TOTP)");
+    setTxt("lbl-lg-mfa-toggle", tr("mfaToggle"));
+    setTxt("btn-lg-passkey", tr("passkeySignIn"));
     setTxt("btn-lg-submit", sl ? "Prijava v Botbook" : "Sign in to Botbook");
     setTxt("login-sec-note", sl ? "Prijava velja 30 dni. Na zaupani napravi zadošča Passkey." : "The session is saved in this browser until sign-out or token expiry.");
   }
@@ -6283,13 +6308,10 @@ ${prompt}`;
       if (errBox) { errBox.hidden = true; errBox.textContent = ""; }
       const devices = trustedDevices();
       const device = password ? "" : (devices[username] || "");
-      if (!username) { fail("Vnesi uporabniško ime."); return; }
-      if (!password && !device) {
-        fail("Na tej napravi se prvič prijavi z geslom in Passkey. Vnesi geslo in klikni znova.");
-        return;
-      }
+      if (!username) { fail(tr("passkeyNeedUser")); return; }
+      if (!password && !device) { fail(tr("passkeyFirstTime")); return; }
       if (!window.isSecureContext || !navigator.credentials || !navigator.credentials.get) {
-        fail("Passkey zahteva HTTPS (ali localhost).");
+        fail(tr("passkeyHttps"));
         return;
       }
       try {
@@ -6322,7 +6344,7 @@ ${prompt}`;
         state.userName = username;
         state.previewMode = false;
         document.getElementById("lg-pass").value = "";
-        showToast(password ? "Prijava s Passkey uspela. Ta naprava je zdaj zaupanja vredna." : "Prijava s Passkey uspela.");
+        showToast(tr(password ? "passkeyTrusted" : "passkeySignedIn"));
         state.view = "main_chat";
         saveSession();
         await refreshFromApi();
@@ -6330,9 +6352,9 @@ ${prompt}`;
       } catch (err) {
         if (device && err.status === 401) {
           rememberDevice(username, "");
-          fail("Ta naprava ni več zaupanja vredna. Vnesi še geslo in poskusi znova.");
+          fail(tr("passkeyDeviceGone"));
         } else {
-          fail(`Passkey prijava ni uspela: ${err.message}`);
+          fail(`${tr("passkeyFailed")}: ${err.message}`);
         }
       }
       return;
@@ -6935,17 +6957,23 @@ ${prompt}`;
         state.activeSessionId = null;
         state.activeRoomId = null;
         if (isMain) document.getElementById("lg-pass").value = "";
-        showToast(state.lang === "sl" ? "Uspešna prijava" : "Signed in");
+        showToast(tr("signedIn"));
         state.view = "overview";
         saveSession();
         await refreshFromApi();
         startSse();
       } catch (err) {
+        const needsSecond = err.message === "second_factor_required";
         if (errBox && isMain) {
-          errBox.textContent = state.lang === "sl" ? `Prijava ni uspela: ${err.message}` : `Sign in failed: ${err.message}`;
+          errBox.textContent = needsSecond ? tr("secondFactorNeeded") : `${tr("signInFailed")}: ${err.message}`;
           errBox.hidden = false;
         }
-        showToast(err.message);
+        if (needsSecond && isMain) {
+          const details = document.getElementById("lg-mfa-details");
+          if (details) details.open = true;
+          document.getElementById("btn-lg-passkey")?.focus?.();
+        }
+        showToast(needsSecond ? tr("secondFactorNeeded") : err.message);
       } finally {
         if (submitBtn && isMain) submitBtn.disabled = false;
       }

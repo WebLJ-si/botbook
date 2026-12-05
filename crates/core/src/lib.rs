@@ -193,6 +193,9 @@ pub enum TaskToolResult {
 pub enum Error {
     #[error("unauthorized")]
     Unauthorized,
+    /// The password was right; sign-in also needs a passkey, an authenticator code or a recovery code.
+    #[error("second_factor_required")]
+    SecondFactorRequired,
     #[error("forbidden")]
     Forbidden,
     #[error("not_found")]

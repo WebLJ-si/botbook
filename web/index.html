@@ -64,10 +64,10 @@
           <label class="eyebrow" for="lg-pass" id="lbl-lg-pass">Geslo</label>
           <input id="lg-pass" class="input" type="password" autocomplete="current-password" required placeholder="••••••••••••">
         </div>
-        <details class="mfa-details">
-          <summary class="muted small" id="lbl-lg-mfa-toggle">Imam dvostopenjsko kodo (MFA / TOTP)</summary>
+        <details class="mfa-details" id="lg-mfa-details">
+          <summary class="muted small" id="lbl-lg-mfa-toggle">Imam kodo za dvostopenjsko prijavo (TOTP ali obnovitveno)</summary>
           <div style="margin-top:8px">
-            <input id="lg-mfa" class="input mono" inputmode="numeric" autocomplete="one-time-code" placeholder="123456">
+            <input id="lg-mfa" class="input mono" autocomplete="one-time-code" placeholder="123456" aria-labelledby="lbl-lg-mfa-toggle">
           </div>
         </details>
         <button id="btn-lg-submit" class="btn primary login-submit" type="submit">Prijava v Botbook</button>

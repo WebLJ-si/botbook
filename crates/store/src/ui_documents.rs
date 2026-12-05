@@ -166,6 +166,12 @@ impl OrgStore {
     }
 }
 
+/// Whether the user has a registered passkey.
+pub(super) fn has_passkey(tx: &Transaction<'_>, folder: &Path, user: Uuid) -> Result<bool> {
+    let keys: Vec<Value> = decode(UiDocument::UserPasskeys(user).load(tx, folder)?)?;
+    Ok(!keys.is_empty())
+}
+
 fn decode<T: DeserializeOwned + Default>(value: Option<Value>) -> Result<T> {
     match value {
         Some(value) => serde_json::from_value(value).map_err(storage),

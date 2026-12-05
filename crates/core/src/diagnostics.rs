@@ -78,7 +78,7 @@ pub enum DiagnosticError {
 impl From<&Error> for DiagnosticError {
     fn from(error: &Error) -> Self {
         match error {
-            Error::Unauthorized => Self::Unauthorized,
+            Error::Unauthorized | Error::SecondFactorRequired => Self::Unauthorized,
             Error::Forbidden => Self::Forbidden,
             Error::NotFound => Self::NotFound,
             Error::Conflict => Self::Conflict,

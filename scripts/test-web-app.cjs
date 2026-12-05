@@ -721,5 +721,20 @@ eval "$hook" > "$HOME/hook-out"
   assert.equal(room.requests[0].body.agent_ids, undefined);
   assert.match(room.context.test.viewSecurity(), /option value="brief"/);
   assert.doesNotMatch(room.context.test.viewSecurity(), /option value="concise"/);
+
+  // A right password on an account with a passkey: the sign-in screen says which second step to take.
+  const factor = fixture();
+  factor.state.token = null;
+  factor.context.fetch = async () => ({ ok: false, status: 401, headers: { get() { return null; } }, text: async () => '{"error":"second_factor_required"}' });
+  let focused = false;
+  const loginError = {}, details = {};
+  for (const [id, el] of [['lg-user', { value: 'owner' }], ['lg-pass', { value: 'x' }], ['lg-mfa', { value: '' }], ['login-error', loginError],
+    ['lg-mfa-details', details], ['btn-lg-passkey', { focus() { focused = true; } }]]) factor.elements.set(id, el);
+  await factor.emit('submit', { id: 'main-login-form' });
+  assert.match(loginError.textContent, /Prijava s Passkey/);
+  assert.ok(details.open && focused);
+  factor.state.lang = 'en';
+  await factor.emit('submit', { id: 'main-login-form' });
+  assert.match(loginError.textContent, /Sign in with passkey/);
   console.log('PASS: chat/agent submission, drafts/logout, bounded SSE/reconnect, room question permissions/expiry/retry, budget/schedule/preferences and passkey contracts');
 })().catch(error => { console.error(error); process.exitCode = 1; });

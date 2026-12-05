@@ -5,6 +5,7 @@
   "reader": "Bralec",
   "guest": "Gost",
   "unauthorized": "Potrebna je prijava",
+  "second_factor_required": "Potreben je drugi korak: Passkey, koda iz aplikacije za preverjanje ali obnovitvena koda",
   "forbidden": "Dostop ni dovoljen",
   "not_found": "Ni najdeno",
   "conflict": "Zahteva je v sporu z obstoječimi podatki",
