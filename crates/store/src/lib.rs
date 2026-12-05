@@ -2367,6 +2367,19 @@ impl OrgStore {
         if destination.exists() {
             return Err(Error::Conflict);
         }
+        // A failed or interrupted copy must never be listed or counted as a backup.
+        let mut partial = destination.as_os_str().to_owned();
+        partial.push(".partial");
+        let partial = Path::new(&partial);
+        let outcome = self
+            .copy_database(partial)
+            .and_then(|()| fs::rename(partial, destination).map_err(storage));
+        if outcome.is_err() {
+            let _ = fs::remove_file(partial);
+        }
+        outcome
+    }
+    fn copy_database(&self, destination: &Path) -> Result<()> {
         let mut dest = Connection::open(destination).map_err(storage)?;
         #[cfg(unix)]
         {

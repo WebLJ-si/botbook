@@ -24,15 +24,7 @@ impl OrgStore {
             .map_err(storage)?;
         audit(&tx, "daemon", "store.backup_created", &filename)?;
         tx.commit().map_err(storage)?;
-        // A partial file must never count as this week's backup.
-        let partial = dir.join(format!("{filename}.partial"));
-        let outcome = self
-            .backup(&partial)
-            .and_then(|()| fs::rename(&partial, dir.join(&filename)).map_err(storage));
-        if outcome.is_err() {
-            let _ = fs::remove_file(&partial);
-        }
-        outcome?;
+        self.backup(&dir.join(&filename))?;
         existing.push((now_ms, dir.join(&filename)));
         let surplus = existing.len().saturating_sub(AUTO_BACKUPS_KEPT);
         for (_, old) in existing.into_iter().take(surplus) {
@@ -63,6 +55,24 @@ fn automatic_backups(dir: &Path) -> Result<Vec<(u128, std::path::PathBuf)>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_backup_leaves_no_file_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path()).unwrap();
+        let (org, _) = store
+            .bootstrap("Broken", "owner", &Secret::new("backup test pass".into()))
+            .unwrap();
+        let org = store.open(org).unwrap();
+        // The copy fails its integrity check on this row.
+        org.conn
+            .execute_batch("PRAGMA ignore_check_constraints=1; CREATE TABLE broken(v INTEGER CHECK(v>0)); INSERT INTO broken VALUES(0);")
+            .unwrap();
+        let backups = dir.path().join("backups");
+        std::fs::create_dir(&backups).unwrap();
+        assert!(org.backup(&backups.join("backup-1.sqlite")).is_err());
+        assert_eq!(std::fs::read_dir(&backups).unwrap().count(), 0);
+    }
 
     #[test]
     fn backs_up_weekly_and_rotates_only_automatic_files() {
