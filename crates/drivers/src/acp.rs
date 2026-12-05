@@ -4,7 +4,7 @@ use agent_client_protocol::{
     ByteStreams, Client, schema::ProtocolVersion, v1::schema::InitializeRequest,
 };
 use botbook_core::{Error, OrganizationContext, Result, SessionContext};
-use futures::io::AllowStdIo;
+use futures::{TryStreamExt, io::AllowStdIo};
 use std::{
     fs,
     io::Read,
@@ -391,21 +391,42 @@ impl AcpRunner {
             .map_err(|_| Error::DriverUnavailable)?;
         supervisor.threads.push(stderr_thread);
 
-        let (sender, receiver) = mpsc::sync_channel(1);
         let stdout_overflow = Arc::new(AtomicBool::new(false));
-        let stdout_overflow_thread = stdout_overflow.clone();
+        let mut stdout = BoundedReader {
+            stream: stdout,
+            total: 0,
+            overflow: stdout_overflow.clone(),
+        };
+        // Pipe reads block, so they run on their own thread: a pipe wrapped directly as async
+        // I/O never yields, and the client side of the connection is never polled again.
+        // The channel holds at most MAX_STDOUT_BYTES.
+        let (chunks, incoming) = futures::channel::mpsc::unbounded::<std::io::Result<Vec<u8>>>();
+        let stdout_thread = thread::Builder::new()
+            .name("acp-stdout-read".into())
+            .spawn(move || {
+                let mut buffer = [0u8; 8192];
+                loop {
+                    let chunk = match stdout.read(&mut buffer) {
+                        Ok(0) => return,
+                        Ok(count) => Ok(buffer[..count].to_vec()),
+                        Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                        Err(error) => Err(error),
+                    };
+                    let failed = chunk.is_err();
+                    if chunks.unbounded_send(chunk).is_err() || failed {
+                        return;
+                    }
+                }
+            })
+            .map_err(|_| Error::DriverUnavailable)?;
+        supervisor.threads.push(stdout_thread);
+
+        let (sender, receiver) = mpsc::sync_channel(1);
         let workspace = self.workspace.clone();
         let agent_thread = thread::Builder::new()
             .name("acp-v1-client".into())
             .spawn(move || {
-                let transport = ByteStreams::new(
-                    AllowStdIo::new(stdin),
-                    AllowStdIo::new(BoundedReader {
-                        stream: stdout,
-                        total: 0,
-                        overflow: stdout_overflow_thread,
-                    }),
-                );
+                let transport = ByteStreams::new(AllowStdIo::new(stdin), incoming.into_async_read());
                 let result = tokio::runtime::Builder::new_multi_thread()
                     .worker_threads(2)
                     .enable_all()
@@ -655,6 +676,74 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    /// A scripted agent on real child pipes: each request is answered only after it arrives.
+    #[cfg(unix)]
+    fn scripted_runner(script: &str) -> (AcpRunner, tempfile::TempDir, tempfile::TempDir) {
+        use std::os::unix::fs::PermissionsExt;
+        let data = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(data.path()).unwrap();
+        for name in ["home", "config", "workspace"] {
+            fs::create_dir(root.join(name)).unwrap();
+            fs::set_permissions(root.join(name), fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let helper_root = tempfile::tempdir().unwrap();
+        let helper = fs::canonicalize(helper_root.path())
+            .unwrap()
+            .join("sandbox");
+        fs::write(&helper, script).unwrap();
+        fs::set_permissions(&helper, fs::Permissions::from_mode(0o755)).unwrap();
+        let runner = AcpRunner::with_test_paths(
+            helper,
+            root.clone(),
+            root.join("home"),
+            root.join("config"),
+            root.join("workspace"),
+            Duration::from_secs(10),
+        )
+        .unwrap();
+        (runner, data, helper_root)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_scripted_child_agent_answers_over_real_pipes() {
+        let (runner, _data, _helper) = scripted_runner(
+            r#"#!/bin/sh
+while IFS= read -r line; do
+  id=$(printf '%s\n' "$line" | sed -E 's/.*"id":("[^"]*"|[0-9]+).*/\1/')
+  case "$line" in
+    *'"method":"initialize"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentCapabilities":{}}}\n' "$id" ;;
+    *'"method":"session/new"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"fixture"}}\n' "$id" ;;
+    *'"method":"session/prompt"'*)
+      printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"fixture","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"pipe answer"}}}}\n'
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$id" ;;
+  esac
+done
+"#,
+        );
+        assert_eq!(
+            runner.answer_with_context("hello", None).unwrap(),
+            "pipe answer"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_silent_or_departed_child_agent_ends_the_run() {
+        for script in [
+            "#!/bin/sh\nexec sleep 30\n",
+            "#!/bin/sh\nread line\nexit 0\n",
+        ] {
+            let (mut runner, _data, _helper) = scripted_runner(script);
+            runner.timeout = Duration::from_secs(1);
+            let started = Instant::now();
+            assert!(runner.answer_with_context("hello", None).is_err());
+            assert!(started.elapsed() < Duration::from_secs(8));
+        }
     }
 
     #[test]
