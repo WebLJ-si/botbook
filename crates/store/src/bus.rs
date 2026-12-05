@@ -221,16 +221,6 @@ impl OrgStore {
             return Err(Error::RateLimited);
         }
         let room = uuid(room_id)?;
-        let recipient_removed: bool = tx
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM lead_delegation_children WHERE child_agent_id=?1 AND active=0)",
-                [recipient_agent_id.to_string()],
-                |row| row.get(0),
-            )
-            .map_err(storage)?;
-        if recipient_removed {
-            return Err(Error::Forbidden);
-        }
         if !collaboration::member_agent(&tx, room, recipient_agent_id)? {
             return Err(Error::Forbidden);
         }
@@ -443,13 +433,6 @@ pub(super) fn authorized_bus_request(
         Err(error) => return Err(error),
     }
     if !collaboration::member_agent(tx, room, recipient)? {
-        return Ok(false);
-    }
-    let active: bool = tx.query_row(
-        "SELECT NOT EXISTS(SELECT 1 FROM lead_delegation_children WHERE child_agent_id=?1 AND active=0)",
-        [recipient.to_string()], |row| row.get(0),
-    ).map_err(storage)?;
-    if !active {
         return Ok(false);
     }
     let task: Option<(String, String, String)> = tx

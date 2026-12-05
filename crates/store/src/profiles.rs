@@ -10,11 +10,21 @@ pub struct ProfilePaths {
     pub config: PathBuf,
     pub workspace: PathBuf,
 }
+/// False once an agent is in the bin or its lead removed it. Every path which creates, authorizes
+/// or claims work asks here.
+pub(super) fn agent_is_active(tx: &Transaction<'_>, agent: Uuid) -> Result<bool> {
+    tx.query_row(
+        "SELECT NOT EXISTS(SELECT 1 FROM removed_agents WHERE agent_id=?1) AND NOT EXISTS(SELECT 1 FROM lead_delegation_children WHERE child_agent_id=?1 AND active=0)",
+        [agent.to_string()],
+        |row| row.get(0),
+    )
+    .map_err(storage)
+}
 pub(super) fn resolve_agent(tx: &Transaction<'_>, requested: Option<Uuid>) -> Result<(Uuid, Uuid)> {
     let row: Option<(String, String)> = match requested {
         Some(id) => tx
             .query_row(
-                "SELECT id,profile_id FROM agents WHERE id=?1 AND id NOT IN (SELECT agent_id FROM removed_agents)",
+                "SELECT id,profile_id FROM agents WHERE id=?1",
                 [id.to_string()],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
@@ -30,7 +40,11 @@ pub(super) fn resolve_agent(tx: &Transaction<'_>, requested: Option<Uuid>) -> Re
             .map_err(storage)?,
     };
     let (agent, profile) = row.ok_or(Error::NotFound)?;
-    Ok((uuid(agent)?, uuid(profile)?))
+    let agent = uuid(agent)?;
+    if !agent_is_active(tx, agent)? {
+        return Err(Error::NotFound);
+    }
+    Ok((agent, uuid(profile)?))
 }
 fn label(value: &str) -> Result<()> {
     if value.trim().is_empty() || value.len() > 200 || value.chars().any(char::is_control) {

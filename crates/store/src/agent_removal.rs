@@ -68,14 +68,16 @@ impl OrgStore {
             [&id],
         )
         .map_err(storage)?;
-        for table in [
-            "organization_department_members",
-            "user_agent_access",
-            "agent_account_rules",
-        ] {
+        for table in ["organization_department_members", "user_agent_access"] {
             tx.execute(&format!("DELETE FROM {table} WHERE agent_id=?1"), [&id])
                 .map_err(storage)?;
         }
+        // The limits of an agent which created others keep binding them, so those stay.
+        tx.execute(
+            "DELETE FROM agent_account_rules WHERE agent_id=?1 AND NOT EXISTS(SELECT 1 FROM lead_delegation_children WHERE lead_agent_id=?1)",
+            [&id],
+        )
+        .map_err(storage)?;
         tx.execute(
             "DELETE FROM letta_links WHERE subject_kind='agent' AND subject_id=?1",
             [&id],
@@ -212,6 +214,65 @@ mod tests {
         ));
         org.create_agent(&owner, "helper", lead.profile_id).unwrap();
         assert!(org.verify_audit().unwrap() > 0);
+    }
+
+    #[test]
+    fn a_removed_agent_gets_no_new_or_leftover_work() {
+        let (_dir, store, org_id, token) = crate::tests::fixture();
+        let mut org = store.open(org_id).unwrap();
+        let owner = org.authenticate(&token).unwrap();
+        let lead = org.agents(&owner).unwrap()[0].clone();
+        let helper = org
+            .create_agent(&owner, "helper", lead.profile_id)
+            .unwrap()
+            .id;
+        let room = org.create_group_room(&owner, "team", &[helper]).unwrap().id;
+        let mut settings = org.proactive_collaboration_policy(&owner).unwrap();
+        settings.enabled = true;
+        org.set_proactive_collaboration_policy(&owner, &settings)
+            .unwrap();
+        let leftover = org
+            .enqueue_request(
+                &owner,
+                &EnqueueRequest {
+                    input: "work",
+                    shared: false,
+                    approval: false,
+                    key: "leftover",
+                    execution: &Execution::Mock,
+                    agent_id: Some(helper),
+                    session_id: None,
+                    channel_id: None,
+                },
+            )
+            .unwrap();
+        org.remove_agent(&owner, helper, "helper").unwrap();
+        // A row which reached the queue after the removal fails at the claim.
+        org.conn
+            .execute(
+                "UPDATE tasks SET state='queued',error_key=NULL WHERE id=?1",
+                [leftover.id.to_string()],
+            )
+            .unwrap();
+        assert!(org.claim().unwrap().is_none());
+        let failed = org.task(&owner, leftover.id).unwrap();
+        assert_eq!(
+            (failed.state.as_str(), failed.error.as_deref()),
+            ("failed", Some("agent_removed"))
+        );
+        org.post_human_message(&owner, room, "after", "anyone there?", None)
+            .unwrap();
+        // The organization greeting may go to the lead; the room of the removed agent stays quiet.
+        org.dispatch_collaboration(None).unwrap();
+        let given: i64 = org
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM collaboration_dispatch WHERE agent_id=?1",
+                [helper.to_string()],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(given, 0);
     }
 
     #[test]

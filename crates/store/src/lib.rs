@@ -1887,6 +1887,18 @@ impl OrgStore {
         let route: botbook_core::routing::AgentRouteConfig =
             serde_json::from_str(&route_snapshot).map_err(storage)?;
         let primary_profile = uuid(profile.clone())?;
+        if !profiles::agent_is_active(&tx, uuid(agent.clone())?)? {
+            bus::fail_request(&tx, id)?;
+            tx.execute(
+                "UPDATE tasks SET state='failed',error_key='agent_removed' WHERE id=?1 AND state='queued'",
+                [id.to_string()],
+            )
+            .map_err(storage)?;
+            audit(&tx, "daemon", "task.agent_removed", &id.to_string())?;
+            event(&tx, id, "failed", "agent_removed")?;
+            tx.commit().map_err(storage)?;
+            return Ok(None);
+        }
         let selection = if deferrable {
             botbook_core::routing::RouteSelection::LeastBusy
         } else {

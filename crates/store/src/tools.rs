@@ -560,7 +560,7 @@ impl OrgStore {
         };
         let allowed: Option<(u8, i64, String, String)> = tx
             .query_row(
-                "SELECT p.max_children,(SELECT COUNT(*) FROM lead_delegation_children c WHERE c.lead_agent_id=p.lead_agent_id AND c.active=1),p.updated_by,p.authorization_token_id FROM lead_delegation_permissions p JOIN users u ON u.id=p.updated_by WHERE p.lead_agent_id=?1 AND p.allow_create=1 AND u.role IN('owner','admin')",
+                "SELECT p.max_children,(SELECT COUNT(*) FROM lead_delegation_children c WHERE c.lead_agent_id=p.lead_agent_id AND c.active=1 AND c.child_agent_id NOT IN (SELECT agent_id FROM removed_agents)),p.updated_by,p.authorization_token_id FROM lead_delegation_permissions p JOIN users u ON u.id=p.updated_by WHERE p.lead_agent_id=?1 AND p.allow_create=1 AND u.role IN('owner','admin')",
                 [lead.as_str()],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )

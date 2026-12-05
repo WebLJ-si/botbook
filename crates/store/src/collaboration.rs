@@ -1153,6 +1153,9 @@ pub(super) fn execution_authority(
     agent: Uuid,
     policy_actor: &Principal,
 ) -> Result<Option<(Principal, Uuid, bool)>> {
+    if !super::profiles::agent_is_active(tx, agent)? {
+        return Ok(None);
+    }
     let (profile, owner, kind): (String,String,String) = tx.query_row(
         "SELECT p.id,p.owner_user_id,p.kind FROM agents a JOIN profiles p ON p.id=a.profile_id WHERE a.id=?1",
         [agent.to_string()], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?)),
@@ -1200,7 +1203,8 @@ pub(super) fn execution_authority(
     Ok(Some((actor, profile, !local_endpoint)))
 }
 pub(super) fn member_agent(tx: &Transaction<'_>, room_id: Uuid, agent: Uuid) -> Result<bool> {
-    tx.query_row("SELECT EXISTS(SELECT 1 FROM collaboration_rooms r WHERE r.id=?1 AND (r.kind='organization' OR EXISTS(SELECT 1 FROM collaboration_room_members m WHERE m.room_id=r.id AND m.agent_id=?2)))",params![room_id.to_string(),agent.to_string()],|r|r.get(0)).map_err(storage)
+    let member: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM collaboration_rooms r WHERE r.id=?1 AND (r.kind='organization' OR EXISTS(SELECT 1 FROM collaboration_room_members m WHERE m.room_id=r.id AND m.agent_id=?2)))",params![room_id.to_string(),agent.to_string()],|r|r.get(0)).map_err(storage)?;
+    Ok(member && super::profiles::agent_is_active(tx, agent)?)
 }
 pub(super) fn origin_authorized(tx: &Transaction<'_>, root: Uuid) -> Result<bool> {
     let row: Option<(Option<String>,String)> = tx.query_row(
@@ -1224,11 +1228,17 @@ pub(super) fn origin_authorized(tx: &Transaction<'_>, root: Uuid) -> Result<bool
 }
 /// Rechecked before executing and before publishing a reply, including after queue recovery.
 pub(super) fn authorize_collaboration_task(tx: &Transaction<'_>, task: Uuid) -> Result<()> {
-    let removed_child: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM tasks t JOIN lead_delegation_children c ON c.child_agent_id=t.agent_id WHERE t.id=?1 AND c.active=0)",
-        [task.to_string()], |row| row.get(0),
-    ).map_err(storage)?;
-    if removed_child {
+    let worker: Option<String> = tx
+        .query_row(
+            "SELECT agent_id FROM tasks WHERE id=?1",
+            [task.to_string()],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(storage)?;
+    if let Some(worker) = worker
+        && !super::profiles::agent_is_active(tx, uuid(worker)?)?
+    {
         return Err(Error::Forbidden);
     }
     // Scheduled occurrences have additional creator/admin, schedule, endpoint,
