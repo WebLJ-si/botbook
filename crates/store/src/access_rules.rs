@@ -189,6 +189,11 @@ pub(super) fn require_agent(tx: &Transaction<'_>, user: Uuid, agent: Uuid) -> Re
 
 /// Why a restricted person may not use this account now: a profile they were not given, or an
 /// account the provider reports as used up to their share.
+/// Only these providers report how full an account is; elsewhere a percent limit says nothing.
+fn reports_percent(kind: &str) -> bool {
+    matches!(kind, "claude_cli" | "codex_cli")
+}
+
 fn user_account_block(
     tx: &Transaction<'_>,
     user: &str,
@@ -222,6 +227,15 @@ fn user_account_block(
     let Some(limit) = percent else {
         return Ok(None);
     };
+    let kind: Option<String> = tx
+        .query_row("SELECT kind FROM profiles WHERE id=?1", [&profile], |r| {
+            r.get(0)
+        })
+        .optional()
+        .map_err(storage)?;
+    if !kind.is_some_and(|kind| reports_percent(&kind)) {
+        return Ok(None);
+    }
     let observed: Option<(u8, i64)> = tx
         .query_row(
             "SELECT used_percent,observed_at FROM account_usage_observations WHERE profile_id=?1",
@@ -444,10 +458,8 @@ impl OrgStore {
                 .optional()
                 .map_err(storage)?
                 .ok_or(Error::NotFound)?;
-            // Only these providers report a percent; elsewhere the limit could never be met.
-            if rule.max_account_percent.is_some()
-                && !matches!(kind.as_str(), "claude_cli" | "codex_cli")
-            {
+            // A limit on an account which reports nothing could never be met.
+            if rule.max_account_percent.is_some() && !reports_percent(&kind) {
                 return Err(Error::InvalidInput);
             }
             tx.execute(
@@ -594,7 +606,8 @@ impl OrgStore {
     pub fn accounts_with_percent_rules(&self) -> Result<Vec<(Uuid, DriverKind, ProfilePaths)>> {
         let mut statement = self
             .conn
-            .prepare("SELECT DISTINCT profile_id FROM agent_account_rules WHERE max_account_percent IS NOT NULL AND allowed=1")
+            // Agent rules name their account; a person's limit covers every account they may use.
+            .prepare("SELECT profile_id FROM agent_account_rules WHERE max_account_percent IS NOT NULL AND allowed=1 UNION SELECT p.id FROM profiles p JOIN user_access_rules r ON r.max_account_percent IS NOT NULL JOIN users u ON u.id=r.user_id WHERE u.role NOT IN ('owner','admin') AND p.kind IN ('claude_cli','codex_cli') AND (r.all_profiles=1 OR EXISTS(SELECT 1 FROM user_profile_access a WHERE a.user_id=r.user_id AND a.profile_id=p.id))")
             .map_err(storage)?;
         let ids = statement
             .query_map([], |r| r.get::<_, String>(0))
@@ -700,6 +713,51 @@ mod tests {
             ask(&mut org, &owner, agent, key).unwrap();
             assert!(org.claim().unwrap().is_none());
         }
+    }
+
+    #[test]
+    fn a_persons_percent_limit_reads_the_accounts_which_report_one() {
+        let (_dir, store, org_id, token) = crate::tests::fixture();
+        let mut org = store.open(org_id).unwrap();
+        let owner = org.authenticate(&token).unwrap();
+        let member = org
+            .create_user(
+                &owner,
+                "ana",
+                &Secret::new("member password 123".into()),
+                Role::Member,
+                Scope::Write,
+            )
+            .unwrap();
+        let ana = org.authenticate(&member).unwrap();
+        let lead = org.agents(&owner).unwrap()[0].id;
+        let codex = org
+            .create_profile(&owner, "codex", DriverKind::CodexCli, false)
+            .unwrap()
+            .id;
+        org.set_user_rule(
+            &owner,
+            ana.user_id,
+            &UserRule {
+                all_agents: true,
+                agent_ids: Vec::new(),
+                weekly_tokens: None,
+                all_profiles: true,
+                profile_ids: Vec::new(),
+                max_account_percent: Some(50),
+            },
+        )
+        .unwrap();
+        let polled: Vec<_> = org
+            .accounts_with_percent_rules()
+            .unwrap()
+            .into_iter()
+            .map(|(id, _, _)| id)
+            .collect();
+        assert_eq!(polled, vec![codex]);
+        // The mock account of the lead reports no percent, so it cannot hold her work back.
+        let task = ask(&mut org, &ana, lead, "work").unwrap();
+        assert_eq!(org.claim().unwrap().unwrap().id, task);
     }
 
     #[test]
@@ -904,8 +962,7 @@ mod tests {
         let (_dir, store, org_id, token) = crate::tests::fixture();
         let mut org = store.open(org_id).unwrap();
         let owner = org.authenticate(&token).unwrap();
-        let first = org.agents(&owner).unwrap()[0].clone();
-        let (agent, profile) = (first.id, first.profile_id);
+        let agent = org.agents(&owner).unwrap()[0].id;
         let secret = org
             .create_user(
                 &owner,
@@ -933,6 +990,20 @@ mod tests {
         org.claim().unwrap().unwrap();
         org.complete(mine, "done").unwrap();
 
+        // A percent limit means something only on an account which reports one: her own Codex.
+        let (profile, agent) = (Uuid::new_v4(), Uuid::new_v4());
+        org.conn
+            .execute(
+                "INSERT INTO profiles(id,kind,subscription_opt_in,name,owner_user_id) VALUES(?1,'codex_cli',0,'ana-codex',?2)",
+                params![profile.to_string(), ana.user_id.to_string()],
+            )
+            .unwrap();
+        org.conn
+            .execute(
+                "INSERT INTO agents(id,profile_id,name) VALUES(?1,?2,'ana-coder')",
+                params![agent.to_string(), profile.to_string()],
+            )
+            .unwrap();
         rule.profile_ids = vec![profile];
         rule.max_account_percent = Some(50);
         org.set_user_rule(&owner, ana.user_id, &rule).unwrap();

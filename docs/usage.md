@@ -87,7 +87,7 @@ Cards on the world view can be dragged; connections follow and the arrangement i
 
 Owners and administrators can restrict agents and people. Nothing is restricted until a rule is set. Rules are checked when a task is about to start, whichever way it was created.
 
-Per agent and AI account: whether the agent may use the account, a weekly token limit (provider-reported input plus output tokens of the last seven days; unmeasured runs cannot count), and a percent limit. The percent limit compares the fullest window the provider CLI reports for the whole account. The server reads it every 10 minutes for accounts with such a rule; without a reading from the last 30 minutes the account is not used.
+Per agent and AI account: whether the agent may use the account, a weekly token limit (provider-reported input plus output tokens of the last seven days; unmeasured runs cannot count), and a percent limit. The percent limit compares the fullest window the provider CLI reports for the whole account. The server reads it every 10 minutes for accounts with such a rule; without a reading from the last 30 minutes the account is not used. Readings need the Kubernetes pod runtime: on other hosts a percent limit is refused, and one saved earlier has to be cleared. Only Claude and Codex accounts report a percent; a member's percent limit does not hold back other kinds.
 
 Per member: which agents they may use and a weekly token limit over the tasks they created. Owners and administrators are never restricted.
 

@@ -39,6 +39,8 @@ pub(super) async fn set_agent(
 ) -> Result<StatusCode, ApiError> {
     let Json(body) = body.map_err(|_| Error::InvalidInput)?;
     db(state.store, org, bearer(&headers)?, move |db, actor| {
+        actor.admin()?;
+        percent_can_be_read(body.rules.iter().any(|r| r.max_account_percent.is_some()))?;
         db.set_agent_account_rules(&actor, agent, &body.rules)
     })
     .await?;
@@ -54,10 +56,22 @@ pub(super) async fn set_user(
 ) -> Result<StatusCode, ApiError> {
     let Json(body) = body.map_err(|_| Error::InvalidInput)?;
     db(state.store, org, bearer(&headers)?, move |db, actor| {
+        actor.admin()?;
+        percent_can_be_read(body.max_account_percent.is_some())?;
         db.set_user_rule(&actor, user, &body)
     })
     .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Account percents are read only through the Kubernetes pod runtime. Elsewhere a percent limit
+/// would hold work back for good, so it is refused.
+fn percent_can_be_read(requested: bool) -> botbook_core::Result<()> {
+    if requested && !botbook_drivers::k3s_cli_sandbox::is_available() {
+        Err(Error::SandboxUnavailable)
+    } else {
+        Ok(())
+    }
 }
 
 pub(super) fn router() -> Router<ApiState> {
@@ -121,6 +135,14 @@ mod tests {
                 r#"{"all_agents":false,"agent_ids":[],"weekly_tokens":1000}"#.to_owned(),
                 StatusCode::NO_CONTENT,
             ),
+            // No pod runtime here, so no percent could ever be read.
+            (
+                "PUT",
+                format!("/v1/orgs/{org}/users/{ana}/access-rule"),
+                r#"{"all_agents":true,"agent_ids":[],"weekly_tokens":null,"max_account_percent":50}"#
+                    .to_owned(),
+                StatusCode::SERVICE_UNAVAILABLE,
+            ),
         ];
         for (method, path, body, expected) in calls {
             let call = |token: Option<&str>| {
@@ -141,7 +163,10 @@ mod tests {
             );
             let before = db.verify_audit().unwrap();
             assert_eq!(call(Some(token.expose())).await.unwrap().status(), expected);
-            assert_eq!(db.verify_audit().unwrap() > before, method == "PUT");
+            assert_eq!(
+                db.verify_audit().unwrap() > before,
+                expected == StatusCode::NO_CONTENT
+            );
         }
     }
 }
