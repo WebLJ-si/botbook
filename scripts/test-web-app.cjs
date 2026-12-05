@@ -561,6 +561,17 @@ eval "$hook" > "$HOME/hook-out"
     }
   }
 
+  // Only tokens which still work are listed as active.
+  const keys = fixture();
+  Object.assign(keys.state, { actor: { role: 'owner', scope: 'admin' }, users: [], passkeys: [], tokens: [
+    { id: 'live-token', scope: 'admin', expires_at: 9999999999, revoked: false },
+    { id: 'gone-token', scope: 'admin', expires_at: 9999999999, revoked: true },
+    { id: 'old-token', scope: 'admin', expires_at: 1, revoked: false } ] });
+  const security = keys.context.test.viewSecurity();
+  assert.match(security, /data-revoke-token="live-token"/);
+  assert.doesNotMatch(security, /data-revoke-token="(gone|old)-token"/);
+  assert.match(security, /žetoni <span class="muted num">1</);
+
   const world = fixture();
   Object.assign(world.state, { token: null, departments: [{ id: 'd', name: 'Razvoj', agents: ['a'] }],
     rooms: [{ id: 'r', name: 'Kampanje', kind: 'group', members: ['a', 'b'] }],

@@ -4162,6 +4162,10 @@ try {
     `;
   }
 
+  // The server also lists revoked and expired tokens.
+  // shortcut: its page of 100 includes them, filter in the store if active tokens ever fall off it.
+  const activeTokens = () => state.tokens.filter((t) => !t.revoked && t.expires_at > Date.now() / 1000);
+
   function viewSecurity() {
     return `
       <div class="page"><div class="page-inner">
@@ -4296,8 +4300,8 @@ try {
             </section>
 
             <section class="card section-card">
-              <h2>Aktivni prijavni žetoni <span class="muted num">${state.tokens.length}</span></h2>
-              ${state.tokens.length ? `<div class="scroll-list" tabindex="0" role="region" aria-label="Aktivni prijavni žetoni">${state.tokens.map((tk) => `
+              <h2>Aktivni prijavni žetoni <span class="muted num">${activeTokens().length}</span></h2>
+              ${activeTokens().length ? `<div class="scroll-list" tabindex="0" role="region" aria-label="Aktivni prijavni žetoni">${activeTokens().map((tk) => `
                 <div class="kv">
                   <div><span class="mono">${esc(String(tk.id).slice(0, 12))}…</span> <span class="chip t-mute">${esc(tk.scope || "")}</span></div>
                   <button class="btn sm" data-revoke-token="${esc(tk.id)}" type="button">Prekliči</button>
