@@ -1,5 +1,5 @@
 # Provider CLIs are installed, but execution remains gated by the runtime sandbox probe and login.
-FROM rust:1-bookworm AS build
+FROM rust:1.99.1-bookworm@sha256:e6f2cff35d0f309acf8433b4f05878ed77092602c5065cc81801177da0bb3a9c AS build
 WORKDIR /build
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
@@ -9,7 +9,7 @@ RUN cargo build --locked --release -p botbook-daemon -p botbook-sandbox
 
 FROM caddy:2.11.8-alpine@sha256:f6228111e5fafa1a5238258d0858e103f10599b8d1659a146e7726681a002bb9 AS gateway
 
-FROM docker:27-cli AS dockercli
+FROM docker:27-cli@sha256:851f91d241214e7c6db86513b270d58776379aacc5eb9c4a87e5b47115e3065c AS dockercli
 
 FROM node:22.23.5-bookworm-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl util-linux findutils \

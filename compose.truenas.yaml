@@ -62,7 +62,8 @@ services:
   # It listens on this machine only. To reach it from your network set BOTBOOK_DESKTOP_BIND to the
   # NAS address. BOTBOOK_DESKTOP_PASSWORD is required; the user name is "botbook".
   # desktop-main:
-  #   image: lscr.io/linuxserver/webtop:ubuntu-xfce
+  #   # Pinned: move the digest forward to receive the image's updates.
+  #   image: lscr.io/linuxserver/webtop:ubuntu-xfce@sha256:fdb7f992a7b755fd9d41181f3a4c7d2da277b124c36f94f3553b753c0c8572ce
   #   container_name: botbook-desktop-main
   #   depends_on:
   #     - botbook
