@@ -2,6 +2,7 @@
 use super::{ApiError, ApiState, bearer, db};
 use axum::{
     Json, Router,
+    body::Bytes,
     extract::{Path, State, rejection::JsonRejection},
     http::{HeaderMap, StatusCode},
     routing::{get, post},
@@ -203,9 +204,14 @@ pub(super) async fn runtime_start(
     State(state): State<ApiState>,
     Path(org): Path<Uuid>,
     headers: HeaderMap,
-    body: Result<Json<StartRuntimeRequest>, JsonRejection>,
+    body: Bytes,
 ) -> Result<StatusCode, ApiError> {
-    let req = body.map(|Json(b)| b).unwrap_or_default();
+    // Only a missing body means the defaults; an unreadable one is the caller's mistake.
+    let req: StartRuntimeRequest = if body.is_empty() {
+        StartRuntimeRequest::default()
+    } else {
+        serde_json::from_slice(&body).map_err(|_| Error::InvalidInput)?
+    };
     db(state.store, org, bearer(&headers)?, move |db, actor| {
         db.record_local_model_action(&actor, "ollama-runtime", "local_model.runtime_start")
     })
@@ -264,6 +270,36 @@ mod tests {
     use botbook_store::Store;
     use serde_json::Value;
     use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn runtime_start_rejects_a_body_it_cannot_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path()).unwrap();
+        let (org, token) = store
+            .bootstrap(
+                "LocalMod",
+                "owner",
+                &Secret::new("owner test password".into()),
+            )
+            .unwrap();
+        let app = crate::router(store);
+        for body in ["{", r#"{"use_gpus":true}"#] {
+            let response = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri(format!("/v1/orgs/{org}/local-models/runtime/start"))
+                        .header("authorization", format!("Bearer {}", token.expose()))
+                        .header("content-type", "application/json")
+                        .body(Body::from(body))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        }
+    }
 
     #[tokio::test]
     async fn local_models_are_default_off_admin_gated_and_reject_unknown_presets() {
