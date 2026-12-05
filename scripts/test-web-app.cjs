@@ -1003,7 +1003,9 @@ eval "$hook" > "$HOME/hook-out"
   assert.equal(named({ kind: 'agent', agent_id: 'b' }), 'B');
   authors.state.lang = 'en';
   assert.equal(named({ kind: 'mail' }), 'Email');
-  assert.equal(named({ kind: 'bridge' }), 'Unknown source');
+  assert.equal(named({ kind: 'bridge' }), 'Another organisation (outside content)');
+  assert.equal(named({ kind: 'webhook' }), 'Webhook (outside content)');
+  assert.equal(named({ kind: 'something_new' }), 'Unknown source');
 
   // "Agent is working" ends when its task does, even with another session open.
   const away = fixture();
