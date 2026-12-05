@@ -60,10 +60,7 @@ fn resolve_view(
         DriverKind::ClaudeCli | DriverKind::CodexCli | DriverKind::AntigravityCli => {
             let k3s_ok = !runtime.sandbox_available()
                 && botbook_drivers::k3s_cli_sandbox::is_available()
-                && matches!(
-                    profile.kind,
-                    DriverKind::ClaudeCli | DriverKind::CodexCli | DriverKind::AntigravityCli
-                );
+                && matches!(profile.kind, DriverKind::ClaudeCli | DriverKind::CodexCli);
             let sandbox_ok = runtime.sandbox_available() || k3s_ok;
             if !sandbox_ok {
                 return ProfileView {

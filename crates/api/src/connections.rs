@@ -226,36 +226,6 @@ pub(super) async fn start(
                     detail: None,
                 });
             }
-            if metadata.kind == DriverKind::AntigravityCli {
-                if let Ok(mut map) = k3s_sessions().lock() {
-                    map.insert(
-                        id,
-                        K3sLoginSession {
-                            org,
-                            user: actor.user_id,
-                            profile,
-                            provider: DriverKind::AntigravityCli,
-                            pod_name: None,
-                            log_path: None,
-                            config_dir: paths.config,
-                            home_dir: paths.home,
-                            expires_at,
-                            code_sent_at: None,
-                        },
-                    );
-                }
-                return Ok(ConnectionView {
-                    id,
-                    profile_id: profile,
-                    provider: DriverKind::AntigravityCli,
-                    state: ConnectionState::Waiting,
-                    expires_at,
-                    auth_url: Some("google-api-key".to_owned()),
-                    user_code: None,
-                    error: None,
-                    detail: None,
-                });
-            }
         }
         let runner = runtime.runner(&root, &metadata, paths.home, paths.config, paths.workspace)?;
         db.record_profile_connection(&actor, profile, "profile.connection_requested")?;
@@ -341,18 +311,13 @@ pub(super) async fn view(
                     detail,
                 });
             }
-            if sess.provider == DriverKind::ClaudeCli || sess.provider == DriverKind::AntigravityCli
-            {
+            // A pasted subscription token has replaced the sign-in pod.
+            if sess.provider == DriverKind::ClaudeCli {
                 let done = k3s_cli_sandbox::has_saved_credentials(
                     sess.provider,
                     &sess.home_dir,
                     &sess.config_dir,
                 );
-                let marker = if sess.provider == DriverKind::ClaudeCli {
-                    "claude-setup-token"
-                } else {
-                    "google-api-key"
-                };
                 return Ok(ConnectionView {
                     id: connection,
                     profile_id: profile,
@@ -363,57 +328,36 @@ pub(super) async fn view(
                         ConnectionState::Waiting
                     },
                     expires_at: sess.expires_at,
-                    auth_url: if done { None } else { Some(marker.to_owned()) },
+                    auth_url: (!done).then(|| "claude-setup-token".to_owned()),
                     user_code: None,
                     error: None,
                     detail: None,
                 });
             }
-            if sess.provider == DriverKind::CodexCli
-                && k3s_cli_sandbox::has_saved_credentials(
-                    DriverKind::CodexCli,
-                    &sess.home_dir,
-                    &sess.config_dir,
-                )
-            {
-                if let Some(pod) = &sess.pod_name {
-                    k3s_cli_sandbox::delete_pod(pod);
-                }
-                return Ok(ConnectionView {
-                    id: connection,
-                    profile_id: profile,
-                    provider: DriverKind::CodexCli,
-                    state: ConnectionState::Completed,
-                    expires_at: sess.expires_at,
-                    auth_url: None,
-                    user_code: None,
-                    error: None,
-                    detail: None,
-                });
-            }
+            // Only the login pod knows whether this sign-in succeeded: files of an earlier one
+            // may still be there.
             if let (Some(pod), Some(log_path)) = (&sess.pod_name, &sess.log_path) {
                 let (url, code, phase) = k3s_cli_sandbox::poll_codex_device_login(pod, log_path);
                 let st = match phase.as_deref() {
-                    Some("Succeeded") => {
-                        k3s_cli_sandbox::delete_pod(pod);
-                        let _ = std::fs::remove_file(log_path);
-                        ConnectionState::Completed
-                    }
-                    Some("Failed") => {
-                        k3s_cli_sandbox::delete_pod(pod);
-                        ConnectionState::Failed
-                    }
+                    Some("Succeeded") => ConnectionState::Completed,
+                    Some("Failed") => ConnectionState::Failed,
                     _ if url.is_some() || code.is_some() => ConnectionState::Waiting,
                     _ => ConnectionState::Starting,
                 };
+                if matches!(st, ConnectionState::Completed | ConnectionState::Failed) {
+                    k3s_cli_sandbox::discard_login(Some(pod), Some(log_path));
+                    if let Ok(mut map) = k3s_sessions().lock() {
+                        map.remove(&connection);
+                    }
+                }
                 return Ok(ConnectionView {
                     id: connection,
                     profile_id: profile,
                     provider: DriverKind::CodexCli,
                     state: st,
                     expires_at: sess.expires_at,
-                    auth_url: url,
-                    user_code: code,
+                    auth_url: url.filter(|_| st == ConnectionState::Waiting),
+                    user_code: code.filter(|_| st == ConnectionState::Waiting),
                     error: (st == ConnectionState::Failed).then_some("codex_login_failed"),
                     detail: None,
                 });
@@ -492,37 +436,8 @@ pub(super) async fn code(
                         detail: None,
                     });
                 }
-                DriverKind::CodexCli => {
-                    k3s_cli_sandbox::save_openai_api_key(&sess.config_dir, &body.code)?;
-                    if let Some(pod) = &sess.pod_name {
-                        k3s_cli_sandbox::delete_pod(pod);
-                    }
-                    return Ok(ConnectionView {
-                        id: connection,
-                        profile_id: profile,
-                        provider: DriverKind::CodexCli,
-                        state: ConnectionState::Completed,
-                        expires_at: sess.expires_at,
-                        auth_url: None,
-                        user_code: None,
-                        error: None,
-                        detail: None,
-                    });
-                }
-                DriverKind::AntigravityCli => {
-                    k3s_cli_sandbox::save_google_api_key(&sess.config_dir, &body.code)?;
-                    return Ok(ConnectionView {
-                        id: connection,
-                        profile_id: profile,
-                        provider: DriverKind::AntigravityCli,
-                        state: ConnectionState::Completed,
-                        expires_at: sess.expires_at,
-                        auth_url: None,
-                        user_code: None,
-                        error: None,
-                        detail: None,
-                    });
-                }
+                // Codex signs in only with its device code; a pasted key would bill the API.
+                DriverKind::CodexCli => return Err(Error::InvalidInput),
                 _ => {}
             }
         }
@@ -614,6 +529,83 @@ mod tests {
     use botbook_core::{Role, Scope};
     use botbook_store::Store;
     use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn only_the_new_sign_in_completes_a_connection_and_billed_keys_are_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path()).unwrap();
+        let (org, token) = store
+            .bootstrap("Again", "owner", &Secret::new("owner password 123".into()))
+            .unwrap();
+        let mut db = store.open(org).unwrap();
+        let actor = db.authenticate(&token).unwrap();
+        let app = crate::router(store);
+        for (name, kind, billed) in [
+            (
+                "codex",
+                DriverKind::CodexCli,
+                "sk-proj-billed-key-value-123456",
+            ),
+            (
+                "claude",
+                DriverKind::ClaudeCli,
+                "sk-ant-api03-billed-key-123456",
+            ),
+        ] {
+            let profile = db.create_profile(&actor, name, kind, false).unwrap();
+            let paths = db.owned_profile_paths(&actor, profile.id).unwrap();
+            let connection = Uuid::new_v4();
+            super::k3s_sessions().lock().unwrap().insert(
+                connection,
+                super::K3sLoginSession {
+                    org,
+                    user: actor.user_id,
+                    profile: profile.id,
+                    provider: kind,
+                    pod_name: Some("botbook-login-test".into()),
+                    log_path: Some(paths.workspace.join(".botbook_login_test.log")),
+                    config_dir: paths.config.clone(),
+                    home_dir: paths.home,
+                    expires_at: super::now_secs() + 600,
+                    code_sent_at: None,
+                },
+            );
+            // Left behind by an earlier, expired sign-in.
+            std::fs::write(paths.config.join("auth.json"), "{}").unwrap();
+            let path = format!(
+                "/v1/orgs/{org}/profiles/{}/connections/{connection}",
+                profile.id
+            );
+            let request = |builder: axum::http::request::Builder, body: Body| {
+                builder
+                    .header("authorization", format!("Bearer {}", token.expose()))
+                    .header("content-type", "application/json")
+                    .body(body)
+                    .unwrap()
+            };
+            let seen = app
+                .clone()
+                .oneshot(request(Request::get(&path), Body::empty()))
+                .await
+                .unwrap();
+            let seen = to_bytes(seen.into_body(), 4096).await.unwrap();
+            let seen: serde_json::Value = serde_json::from_slice(&seen).unwrap();
+            assert_eq!(seen["state"], "starting", "{name}");
+            let sent = app
+                .clone()
+                .oneshot(request(
+                    Request::post(format!("{path}/code")),
+                    Body::from(serde_json::json!({ "code": billed }).to_string()),
+                ))
+                .await
+                .unwrap();
+            assert_eq!(sent.status(), StatusCode::BAD_REQUEST, "{name}");
+            for saved in [".openai_api_key", ".claude_token"] {
+                assert!(!paths.config.join(saved).exists());
+            }
+            super::k3s_sessions().lock().unwrap().remove(&connection);
+        }
+    }
     #[tokio::test]
     async fn expired_k3s_login_cannot_write_credentials_or_enable_subscription() {
         let dir = tempfile::tempdir().unwrap();

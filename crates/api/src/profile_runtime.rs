@@ -116,10 +116,7 @@ pub(super) async fn status(
             }
             if !runtime.sandbox_available() {
                 if botbook_drivers::k3s_cli_sandbox::is_available()
-                    && matches!(
-                        profile.kind,
-                        DriverKind::ClaudeCli | DriverKind::CodexCli | DriverKind::AntigravityCli
-                    )
+                    && matches!(profile.kind, DriverKind::ClaudeCli | DriverKind::CodexCli)
                 {
                     let paths = db.owned_profile_paths(&actor, id)?;
                     let logged = botbook_drivers::k3s_cli_sandbox::has_saved_credentials(

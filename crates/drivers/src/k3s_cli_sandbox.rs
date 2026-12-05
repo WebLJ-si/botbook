@@ -367,50 +367,20 @@ fn write_secret_file(path: &Path, trimmed: &str) -> Result<()> {
         .map_err(|_| Error::Storage)
 }
 
-/// Stores a headless Claude Code OAuth/API token (`claude setup-token` -> `sk-ant-oat01-...`
-/// or Anthropic API key `sk-ant-api03-...`) strictly inside the owning profile's isolated
-/// config directory (mode 0600).
+/// Stores a Claude subscription token (`claude setup-token` -> `sk-ant-oat…`) strictly inside the
+/// owning profile's isolated config directory (mode 0600). A billed API key belongs to an endpoint
+/// profile and is refused.
 pub fn save_claude_token(config_dir: &Path, token: &Secret) -> Result<()> {
     let trimmed = token.expose().trim();
     if trimmed.len() < 16
         || trimmed.len() > 4096
         || !trimmed.bytes().all(|b| b.is_ascii_graphic())
-        || !(trimmed.starts_with("sk-ant-oat") || trimmed.starts_with("sk-ant-api"))
+        || !trimmed.starts_with("sk-ant-oat")
     {
         return Err(Error::InvalidInput);
     }
     fs::create_dir_all(config_dir).map_err(|_| Error::Storage)?;
     write_secret_file(&config_dir.join(".claude_token"), trimmed)
-}
-
-/// Stores an OpenAI API key (`sk-...`) strictly inside the owning Codex profile's isolated
-/// config directory (mode 0600).
-pub fn save_openai_api_key(config_dir: &Path, token: &Secret) -> Result<()> {
-    let trimmed = token.expose().trim();
-    if trimmed.len() < 16
-        || trimmed.len() > 4096
-        || !trimmed.bytes().all(|b| b.is_ascii_graphic())
-        || !trimmed.starts_with("sk-")
-    {
-        return Err(Error::InvalidInput);
-    }
-    fs::create_dir_all(config_dir).map_err(|_| Error::Storage)?;
-    write_secret_file(&config_dir.join(".openai_api_key"), trimmed)
-}
-
-/// Stores a Google Gemini API key (`AIza...`) strictly inside the owning Google/Antigravity
-/// profile's isolated config directory (mode 0600).
-pub fn save_google_api_key(config_dir: &Path, token: &Secret) -> Result<()> {
-    let trimmed = token.expose().trim();
-    if trimmed.len() < 16
-        || trimmed.len() > 4096
-        || !trimmed.bytes().all(|b| b.is_ascii_graphic())
-        || !trimmed.starts_with("AIza")
-    {
-        return Err(Error::InvalidInput);
-    }
-    fs::create_dir_all(config_dir).map_err(|_| Error::Storage)?;
-    write_secret_file(&config_dir.join(".google_api_key"), trimmed)
 }
 
 /// Saved API keys are retained for explicit reconfiguration, but never authorize CLI billing.
@@ -445,20 +415,21 @@ pub fn ensure_subscription_credentials(kind: DriverKind, config_dir: &Path) -> R
 }
 
 pub fn has_saved_credentials(kind: DriverKind, home_dir: &Path, config_dir: &Path) -> bool {
-    match kind {
-        DriverKind::ClaudeCli => {
-            config_dir.join(".claude_token").is_file()
-                || config_dir.join(".credentials.json").is_file()
-                || home_dir.join(".claude/.credentials.json").is_file()
+    // The same rule as for running a task, so a profile never looks usable when it is refused.
+    ensure_subscription_credentials(kind, config_dir).is_ok()
+        && match kind {
+            DriverKind::ClaudeCli => {
+                config_dir.join(".claude_token").is_file()
+                    || config_dir.join(".credentials.json").is_file()
+                    || home_dir.join(".claude/.credentials.json").is_file()
+            }
+            DriverKind::CodexCli => {
+                config_dir.join("auth.json").is_file()
+                    || home_dir.join(".codex/auth.json").is_file()
+            }
+            // The k3s sandbox runs no Antigravity task.
+            _ => false,
         }
-        DriverKind::CodexCli => {
-            config_dir.join(".openai_api_key").is_file()
-                || config_dir.join("auth.json").is_file()
-                || home_dir.join(".codex/auth.json").is_file()
-        }
-        DriverKind::AntigravityCli => config_dir.join(".google_api_key").is_file(),
-        _ => false,
-    }
 }
 
 /// Starts an isolated k3s Pod running `codex login --device-auth`, writing login prompt output
@@ -472,11 +443,18 @@ pub fn start_codex_device_login(
     fs::create_dir_all(workspace_dir).map_err(|_| Error::Storage)?;
     let (pod_name, log_name) = login_names();
     let log_path = workspace_dir.join(&log_name);
-    let script = format!(
-        "mkdir -p /profile/home /profile/config /profile/workspace/.tmp /profile/workspace/.cache && cd /profile/workspace && codex login --device-auth > {log_name} 2>&1"
-    );
+    let script = codex_login_script(&log_name);
     spawn_profile_pod(&pod_name, org_id, profile_id, &script, Vec::new())?;
     Ok((pod_name, log_path))
+}
+
+/// A successful sign-in drops an API key saved by an earlier version, which would keep refusing
+/// every task.
+fn codex_login_script(log_name: &str) -> String {
+    format!(
+        "mkdir -p /profile/home /profile/config /profile/workspace/.tmp /profile/workspace/.cache && cd /profile/workspace \
+         && codex login --device-auth > {log_name} 2>&1 && rm -f /profile/config/.openai_api_key"
+    )
 }
 
 /// Every sign-in gets its own files: two waiting pods must never read each other's code.
@@ -1200,7 +1178,7 @@ where
                 "mkdir -p /profile/home /profile/config /profile/workspace/.tmp /profile/workspace/.cache && cd /profile/workspace; \
                  if [ -f /profile/config/.claude_token ]; then \
                    TOK=\"$(cat /profile/config/.claude_token)\"; \
-                   case \"$TOK\" in sk-ant-oat*) export CLAUDE_CODE_OAUTH_TOKEN=\"$TOK\";; *) export ANTHROPIC_API_KEY=\"$TOK\";; esac; \
+                   case \"$TOK\" in sk-ant-oat*) export CLAUDE_CODE_OAUTH_TOKEN=\"$TOK\";; esac; \
                  fi; \
                  claude {model_flag_claude}{cli_arguments} < /profile/workspace/{prompt_file} > /profile/workspace/{out_file} 2>/profile/workspace/{err_file}"
             ),
@@ -1710,30 +1688,43 @@ mod tests {
     }
 
     #[test]
-    fn saves_openai_and_google_api_keys_and_resolves_claude_aliases() {
+    fn billed_api_keys_are_refused_and_never_count_as_signed_in() {
         let dir = tempfile::tempdir().unwrap();
-        assert!(save_openai_api_key(dir.path(), &Secret::new("bad-key".into())).is_err());
-        save_openai_api_key(
-            dir.path(),
-            &Secret::new("sk-proj-example-valid-openai-key-123456".into()),
-        )
-        .unwrap();
-        assert!(has_saved_credentials(
-            DriverKind::CodexCli,
-            dir.path(),
-            dir.path()
-        ));
+        let key = Secret::new("sk-ant-api03-example-billed-key-value-123456".into());
+        assert!(save_claude_token(dir.path(), &key).is_err());
+        assert!(!dir.path().join(".claude_token").exists());
+        let signed_in = |kind| has_saved_credentials(kind, dir.path(), dir.path());
+        fs::write(dir.path().join("auth.json"), "{}").unwrap();
+        assert!(signed_in(DriverKind::CodexCli));
+        // Left by an earlier version: tasks are refused, so the profile asks for a sign-in.
+        fs::write(dir.path().join(".openai_api_key"), "sk-proj-old").unwrap();
+        assert!(!signed_in(DriverKind::CodexCli));
+        fs::write(dir.path().join(".google_api_key"), "AIza-old").unwrap();
+        assert!(!signed_in(DriverKind::AntigravityCli));
+    }
 
-        assert!(save_google_api_key(dir.path(), &Secret::new("bad-google-key".into())).is_err());
-        save_google_api_key(
-            dir.path(),
-            &Secret::new("AIzaSyExampleValidGoogleGeminiKey123456".into()),
-        )
-        .unwrap();
-        assert!(has_saved_credentials(
-            DriverKind::AntigravityCli,
-            dir.path(),
-            dir.path()
-        ));
+    #[cfg(unix)]
+    #[test]
+    fn only_a_successful_codex_sign_in_drops_an_old_api_key() {
+        use std::os::unix::fs::PermissionsExt;
+        for succeeds in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path().to_str().unwrap();
+            let key = dir.path().join("config/.openai_api_key");
+            fs::create_dir_all(dir.path().join("config")).unwrap();
+            fs::create_dir_all(dir.path().join("workspace")).unwrap();
+            fs::write(&key, "sk-proj-old").unwrap();
+            let fake = dir.path().join("codex");
+            fs::write(&fake, format!("#!/bin/sh\nexit {}\n", i32::from(!succeeds))).unwrap();
+            fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
+            let status = std::process::Command::new("sh")
+                .arg("-c")
+                .arg(codex_login_script("login.log").replace("/profile", root))
+                .env("PATH", format!("{root}:/usr/bin:/bin"))
+                .status()
+                .unwrap();
+            assert_eq!(status.success(), succeeds);
+            assert_eq!(key.exists(), !succeeds);
+        }
     }
 }
