@@ -422,6 +422,9 @@ impl OrgStore {
             .ok_or(Error::NotFound)?;
         super::collaboration::authorize_collaboration_task(&tx, task)?;
         authorize_profile_use(&tx, uuid(user)?, uuid(profile.clone())?)?;
+        if !super::collaboration::backup_authorized(&tx, task, uuid(profile.clone())?)? {
+            return Err(Error::Forbidden);
+        }
         tx.commit().map_err(storage)?;
         self.profile_for_worker(uuid(profile)?)
     }
@@ -583,6 +586,10 @@ impl OrgStore {
         }
         super::collaboration::authorize_collaboration_task(&tx, task)?;
         authorize_profile_use(&tx, uuid(user)?, profile)?;
+        // The daemon's route policy skips a candidate which the claim gate would refuse.
+        if !super::access_rules::may_use(&tx, task, profile)? {
+            return Err(Error::Forbidden);
+        }
         tx.commit().map_err(storage)?;
         self.profile_for_worker(profile)
     }

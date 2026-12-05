@@ -253,18 +253,55 @@ fn user_account_block(
     )
 }
 
-/// The person's own restriction first, then the agent's rule for this account.
+/// Why this task may not use this account now: what the work was authorized for, the person's
+/// restriction and the agent's rules. The claim gate and every route choice ask here.
 fn link_block(
     tx: &Transaction<'_>,
+    task: Uuid,
     user: &str,
     agent: Uuid,
     profile: Uuid,
     now: i64,
 ) -> Result<Option<AccountBlock>> {
-    match user_account_block(tx, user, profile, now)? {
-        Some(block) => Ok(Some(block)),
-        None => account_block(tx, agent, profile, now),
+    if !super::collaboration::backup_authorized(tx, task, profile)? {
+        return Ok(Some(AccountBlock::NotAllowed));
     }
+    Ok(worst(
+        user_account_block(tx, user, profile, now)?,
+        account_block(tx, agent, profile, now)?,
+    ))
+}
+
+fn task_owner(tx: &Transaction<'_>, task: Uuid) -> Result<(String, Uuid)> {
+    let (user, agent): (String, String) = tx
+        .query_row(
+            "SELECT created_by,agent_id FROM tasks WHERE id=?1",
+            [task.to_string()],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .map_err(storage)?;
+    Ok((user, uuid(agent)?))
+}
+
+/// Whether a task may use this account now.
+pub(super) fn may_use(tx: &Transaction<'_>, task: Uuid, profile: Uuid) -> Result<bool> {
+    let (user, agent) = task_owner(tx, task)?;
+    Ok(link_block(tx, task, &user, agent, profile, now()?)?.is_none())
+}
+
+/// The route as account selection may see it: accounts this task cannot use now read `Never`.
+pub(super) fn usable_route(
+    tx: &Transaction<'_>,
+    task: Uuid,
+    route: &AgentRouteConfig,
+) -> Result<AgentRouteConfig> {
+    let mut usable = route.clone();
+    for link in &mut usable.links {
+        if link.mode != LinkMode::Never && !may_use(tx, task, link.profile_id)? {
+            link.mode = LinkMode::Never;
+        }
+    }
+    Ok(usable)
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -307,7 +344,7 @@ pub(super) fn gate(
         return Ok(Gate::Wait);
     }
     if route.links.is_empty() {
-        return Ok(match link_block(tx, &user, agent, primary, clock)? {
+        return Ok(match link_block(tx, task, &user, agent, primary, clock)? {
             None => Gate::Run,
             Some(AccountBlock::NotAllowed) => Gate::Forbidden,
             Some(_) => Gate::Wait,
@@ -318,7 +355,7 @@ pub(super) fn gate(
         if link.mode == LinkMode::Never {
             continue;
         }
-        match link_block(tx, &user, agent, link.profile_id, clock)? {
+        match link_block(tx, task, &user, agent, link.profile_id, clock)? {
             None if index == current => return Ok(Gate::Run),
             None => return Ok(Gate::Switch(index, link.mode == LinkMode::Ask)),
             Some(AccountBlock::NotAllowed) => {}
@@ -758,6 +795,50 @@ mod tests {
         // The mock account of the lead reports no percent, so it cannot hold her work back.
         let task = ask(&mut org, &ana, lead, "work").unwrap();
         assert_eq!(org.claim().unwrap().unwrap().id, task);
+    }
+
+    #[test]
+    fn account_selection_ranks_only_accounts_the_task_may_use() {
+        use botbook_core::routing::RouteSelection;
+        for limited in [false, true] {
+            let (_dir, store, org_id, token) = crate::tests::fixture();
+            let mut org = store.open(org_id).unwrap();
+            let owner = org.authenticate(&token).unwrap();
+            let [primary, backup] = ["primary", "backup"].map(|name| {
+                org.create_profile(&owner, name, DriverKind::CodexCli, false)
+                    .unwrap()
+                    .id
+            });
+            let agent = org.create_agent(&owner, "coder", primary).unwrap().id;
+            // One run on the primary account makes the backup the least used one.
+            let seed = ask(&mut org, &owner, agent, "seed").unwrap();
+            org.claim().unwrap().unwrap();
+            org.complete(seed, "done").unwrap();
+            let links = [primary, backup]
+                .map(|profile| ChainLink::new(profile, LinkMode::Auto))
+                .to_vec();
+            org.set_agent_route_selection(
+                &owner,
+                agent,
+                links,
+                BotPolicy::default(),
+                RouteSelection::LeastUsed,
+                0,
+            )
+            .unwrap();
+            if limited {
+                org.record_account_percent(backup, 90).unwrap();
+            }
+            let held = AccountRule {
+                allowed: limited,
+                max_account_percent: limited.then_some(50),
+                ..rule(backup)
+            };
+            org.set_agent_account_rules(&owner, agent, &[held]).unwrap();
+            let task = ask(&mut org, &owner, agent, "work").unwrap();
+            assert_eq!(org.claim().unwrap().unwrap().id, task);
+            assert_eq!(org.profile_for_task(task).unwrap().id, primary);
+        }
     }
 
     #[test]

@@ -1908,8 +1908,35 @@ impl OrgStore {
         } else {
             route.selection
         };
+        let execution: Execution = serde_json::from_str(&execution).map_err(storage)?;
+        // Selection ranks only the accounts this task may use now. When there is none, the gate
+        // below decides between waiting and refusing.
+        let ranked = if matches!(execution, Execution::Mechanical { .. }) {
+            route.clone()
+        } else {
+            access_rules::usable_route(&tx, id, &route)?
+        };
+        let usable = |link: &botbook_core::routing::ChainLink| {
+            link.mode != botbook_core::routing::LinkMode::Never
+        };
+        let (chosen, attempted): (i64, bool) = tx
+            .query_row(
+                "SELECT route_index,EXISTS(SELECT 1 FROM execution_attempts WHERE task_id=?1) FROM tasks WHERE id=?1",
+                [id.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .map_err(storage)?;
+        let chosen_usable = ranked.links.is_empty()
+            || usize::try_from(chosen)
+                .ok()
+                .and_then(|index| ranked.links.get(index))
+                .is_some_and(usable);
+        // A choice made before the first run is made again once that account cannot be used.
+        let selection_applied = (route.links.iter().any(usable)
+            && !ranked.links.iter().any(usable))
+            || (selection_applied && (attempted || chosen_usable));
         if selection == botbook_core::routing::RouteSelection::LeastUsed && !selection_applied {
-            let index = routes::least_used_route_index(&tx, &route)?.unwrap_or(0);
+            let index = routes::least_used_route_index(&tx, &ranked)?.unwrap_or(0);
             let chosen = route.links.get(index);
             let needs_approval =
                 chosen.is_some_and(|link| link.mode == botbook_core::routing::LinkMode::Ask);
@@ -1936,7 +1963,7 @@ impl OrgStore {
             .map_err(storage)?;
         }
         if selection == botbook_core::routing::RouteSelection::LeastBusy && !selection_applied {
-            match routes::least_busy_route_index(&tx, &route, primary_profile)? {
+            match routes::least_busy_route_index(&tx, &ranked, primary_profile)? {
                 routes::LeastBusyChoice::Ready(index) => {
                     let needs_approval = route
                         .links
@@ -2005,7 +2032,7 @@ impl OrgStore {
             }
         }
         if selection == botbook_core::routing::RouteSelection::CostAware && !selection_applied {
-            let choice = routes::cost_aware_route_index(&tx, uuid(agent.clone())?, &route)?;
+            let choice = routes::cost_aware_route_index(&tx, uuid(agent.clone())?, &ranked)?;
             let (index, reason) = match choice {
                 routes::CostAwareChoice::Ranked(index) => (index, None),
                 routes::CostAwareChoice::Manual(index, reason) => (index, Some(reason)),
@@ -2040,7 +2067,6 @@ impl OrgStore {
             )
             .map_err(storage)?;
         }
-        let execution: Execution = serde_json::from_str(&execution).map_err(storage)?;
         if !matches!(execution, Execution::Mechanical { .. }) {
             match access_rules::gate(&tx, id, uuid(agent.clone())?, primary_profile, &route)? {
                 access_rules::Gate::Run => {}

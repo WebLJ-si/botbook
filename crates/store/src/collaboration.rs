@@ -1236,6 +1236,66 @@ pub(super) fn origin_authorized(tx: &Transaction<'_>, root: Uuid) -> Result<bool
         Err(error) => Err(error),
     }
 }
+/// Paid work needs a known quota above the policy's floor, or consent to run without a reading.
+fn quota_allows(settings: &ProactiveCollaborationPolicy, remaining: Option<u8>) -> bool {
+    match remaining {
+        Some(value) => value >= settings.min_budget_percent,
+        None => settings.allow_unknown_subscription_quota,
+    }
+}
+/// Room, webhook, mail and agent request work is authorized for the agent's own account. A backup
+/// account has to meet the same rules: a kind which may work unattended, owned by the person the
+/// task runs as, and the quota consent when it is paid. Other tasks are not affected.
+pub(super) fn backup_authorized(tx: &Transaction<'_>, task: Uuid, profile: Uuid) -> Result<bool> {
+    let row: Option<(String, String, String, Option<u8>)> = tx
+        .query_row(
+            "SELECT t.profile_id,t.created_by,t.agent_id,d.quota_remaining_percent FROM tasks t LEFT JOIN collaboration_dispatch d ON d.task_id=t.id WHERE t.id=?1 AND (d.task_id IS NOT NULL OR EXISTS(SELECT 1 FROM agent_bus_requests b WHERE b.task_id=t.id))",
+            [task.to_string()],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()
+        .map_err(storage)?;
+    let Some((primary, creator, agent, quota)) = row else {
+        return Ok(true);
+    };
+    let profile = profile.to_string();
+    if primary == profile {
+        return Ok(true);
+    }
+    let (kind, owner): (String, String) = tx
+        .query_row(
+            "SELECT kind,owner_user_id FROM profiles WHERE id=?1",
+            [&profile],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .map_err(storage)?;
+    if kind == "mock" {
+        return Ok(true);
+    }
+    if owner != creator {
+        return Ok(false);
+    }
+    match kind.as_str() {
+        "openai_endpoint" => tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM profile_endpoints WHERE profile_id=?1 AND owner_user_id=?2 AND source='local' AND enabled=1)",
+                params![profile, owner],
+                |r| r.get(0),
+            )
+            .map_err(storage),
+        "claude_cli" | "codex_cli" | "antigravity_cli" => {
+            let withdrawn: bool = tx
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM agent_collaboration_grants WHERE agent_id=?1 AND owner_user_id=?2 AND enabled=0)",
+                    params![agent, owner],
+                    |r| r.get(0),
+                )
+                .map_err(storage)?;
+            Ok(!withdrawn && quota_allows(&policy(tx)?, quota))
+        }
+        _ => Ok(false),
+    }
+}
 /// Rechecked before executing and before publishing a reply, including after queue recovery.
 pub(super) fn authorize_collaboration_task(tx: &Transaction<'_>, task: Uuid) -> Result<()> {
     let worker: Option<String> = tx
@@ -1382,11 +1442,7 @@ pub(super) fn authorize_collaboration_task(tx: &Transaction<'_>, task: Uuid) -> 
                 |r| r.get(0),
             )
             .map_err(storage)?;
-        let settings = policy(tx)?;
-        if !match quota {
-            Some(value) => value >= settings.min_budget_percent,
-            None => settings.allow_unknown_subscription_quota,
-        } {
+        if !quota_allows(&policy(tx)?, quota) {
             return Err(Error::Forbidden);
         }
     }
@@ -3094,6 +3150,49 @@ mod tests {
             Err(Error::Forbidden)
         ));
     }
+    #[test]
+    fn a_paid_backup_of_room_work_needs_the_quota_consent() {
+        for consent in [false, true] {
+            let (_temp, store, id, token) = crate::tests::fixture();
+            let mut org = store.open(id).unwrap();
+            let owner = org.authenticate(&token).unwrap();
+            let lead = org.agents(&owner).unwrap()[0].clone();
+            let paid = org
+                .create_profile(&owner, "paid", botbook_core::DriverKind::CodexCli, false)
+                .unwrap()
+                .id;
+            let links = [lead.profile_id, paid]
+                .map(|profile| {
+                    botbook_core::routing::ChainLink::new(
+                        profile,
+                        botbook_core::routing::LinkMode::Auto,
+                    )
+                })
+                .to_vec();
+            org.set_agent_route(&owner, lead.id, links, Default::default(), 0)
+                .unwrap();
+            let room = organization_room(&org, &owner);
+            org.post_human_message(&owner, room, "root", "Hello", None)
+                .unwrap();
+            enable_dispatch(&mut org, &owner);
+            let mut settings = org.proactive_collaboration_policy(&owner).unwrap();
+            settings.allow_unknown_subscription_quota = consent;
+            org.set_proactive_collaboration_policy(&owner, &settings)
+                .unwrap();
+            assert_eq!(org.dispatch_collaboration(None).unwrap(), 1);
+            let task = org.claim().unwrap().unwrap().id;
+            assert!(org.advance_route_to_backup(task).unwrap());
+            let claimed = org.claim().unwrap();
+            if consent {
+                assert_eq!(claimed.unwrap().id, task);
+                assert_eq!(org.profile_for_task(task).unwrap().id, paid);
+            } else {
+                assert!(claimed.is_none());
+                assert_eq!(org.task(&owner, task).unwrap().state, "failed");
+            }
+        }
+    }
+
     #[test]
     fn periodic_dispatch_is_bounded_by_hourly_budget_and_survives_restart() {
         let (_temp, store, id, token) = crate::tests::fixture();
