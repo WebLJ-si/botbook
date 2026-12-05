@@ -52,6 +52,18 @@ if BOTBOOK_ROOT="$temporary" sh "$temporary/scripts/gate-f4-schedules.sh" --unkn
     printf '%s\n' 'FAIL: unknown gate option was accepted.' >&2
     exit 1
 fi
+# A later schema still includes the schedule migration; an earlier one does not.
+for version in 99 47; do
+    sed "s/i64 = [0-9]*;/i64 = $version;/" "$temporary/crates/store/src/lib.rs" >"$temporary/lib.rs"
+    cp "$temporary/lib.rs" "$temporary/crates/store/src/lib.rs"
+    result=pass
+    BOTBOOK_ROOT="$temporary" sh "$temporary/scripts/gate-f4-schedules.sh" --check-selectors >/dev/null 2>&1 || result=fail
+    case "$version:$result" in
+        99:pass|47:fail) ;;
+        *) printf 'FAIL: schema %s gave %s.\n' "$version" "$result" >&2; exit 1 ;;
+    esac
+done
+sed "s/i64 = [0-9]*;/i64 = 57;/" "$temporary/lib.rs" >"$temporary/crates/store/src/lib.rs"
 rm "$temporary/crates/daemon/src/collaboration_worker.rs"
 if BOTBOOK_ROOT="$temporary" sh "$temporary/scripts/gate-f4-schedules.sh" --check-selectors >/dev/null 2>&1; then
     printf '%s\n' 'FAIL: missing daemon selector was accepted.' >&2

@@ -6,7 +6,6 @@ import sys
 from pathlib import Path
 
 
-EXPECTED_VERSION = 57
 ARTIFACT_MIGRATION_VERSION = 54
 CERTIFICATE_MIGRATION_VERSION = 53
 MIGRATION_NAME = "054-remote-artifact-handoff.sql"
@@ -20,7 +19,7 @@ def mismatches(values: dict[str, object]) -> list[str]:
         "migration_pragma_version": ARTIFACT_MIGRATION_VERSION,
         "certificate_migration_filename_version": CERTIFICATE_MIGRATION_VERSION,
         "certificate_migration_pragma_version": CERTIFICATE_MIGRATION_VERSION,
-        "store_schema_version": EXPECTED_VERSION,
+        "schema_version_includes_f5": True,
         "loader_threshold": ARTIFACT_MIGRATION_VERSION,
         "loader_includes_named_migration": True,
         "current_schema_uses_lineage_guard": True,
@@ -31,7 +30,7 @@ def mismatches(values: dict[str, object]) -> list[str]:
         "reset_fixture_drops_pin_table_and_index": True,
         "reset_fixture_drops_remote_artifact_tables": True,
         "reset_fixture_asserts_pin_table": True,
-        "docs_record_unified_schema57": True,
+        "docs_record_f5_lineage": True,
     }
     return [key for key, value in expected.items() if values.get(key) != value]
 
@@ -60,6 +59,7 @@ def inspect(root: Path) -> dict[str, object]:
         r"PRAGMA\s+user_version\s*=\s*(\d+)", certificate_sql, re.I
     )
     schema_match = re.search(r"const\s+SCHEMA_VERSION:\s*i64\s*=\s*(\d+)\s*;", store)
+    schema = int(schema_match.group(1)) if schema_match else None
     loader = re.search(
         rf"if current < {ARTIFACT_MIGRATION_VERSION}\s*\{{.*?include_str!\(.*?"
         + re.escape(MIGRATION_NAME),
@@ -75,7 +75,7 @@ def inspect(root: Path) -> dict[str, object]:
         "certificate_migration_pragma_version": (
             int(certificate_pragma_match.group(1)) if certificate_pragma_match else None
         ),
-        "store_schema_version": int(schema_match.group(1)) if schema_match else None,
+        "schema_version_includes_f5": schema is not None and schema >= ARTIFACT_MIGRATION_VERSION,
         "loader_threshold": ARTIFACT_MIGRATION_VERSION if loader else None,
         "loader_includes_named_migration": loader is not None,
         "current_schema_uses_lineage_guard": bool(
@@ -90,7 +90,7 @@ def inspect(root: Path) -> dict[str, object]:
             and "approved_node_certificates_state" in store
         ),
         "version54_guard_fingerprints_remote_artifact_tables": bool(
-            re.search(r"54\.\.=57\s*=>\s*\{(?:(?!\n        \}).)*&& remote_artifact_tables", store, re.S)
+            re.search(rf"54\.\.={schema}\s*=>\s*\{{(?:(?!\n        \}}).)*&& remote_artifact_tables", store, re.S)
             and '"remote_artifact_grants"' in store
             and "remote_artifact_receipts" in store
         ),
@@ -108,8 +108,9 @@ def inspect(root: Path) -> dict[str, object]:
             "name='approved_node_certificates'" in routes
             and "assert_eq!(node_certificate_tables, 1)" in routes
         ),
-        "docs_record_unified_schema57": (
-            "Current unified schema: `SCHEMA_VERSION=57`" in docs
+        "docs_record_f5_lineage": (
+            CERTIFICATE_MIGRATION_NAME in docs
+            and MIGRATION_NAME in docs
             and "Deployed database lineage is not inferred" in docs
         ),
     }
@@ -121,7 +122,7 @@ def self_test() -> None:
         "migration_pragma_version": 54,
         "certificate_migration_filename_version": 53,
         "certificate_migration_pragma_version": 53,
-        "store_schema_version": 57,
+        "schema_version_includes_f5": True,
         "loader_threshold": 54,
         "loader_includes_named_migration": True,
         "current_schema_uses_lineage_guard": True,
@@ -132,7 +133,7 @@ def self_test() -> None:
         "reset_fixture_drops_pin_table_and_index": True,
         "reset_fixture_drops_remote_artifact_tables": True,
         "reset_fixture_asserts_pin_table": True,
-        "docs_record_unified_schema57": True,
+        "docs_record_f5_lineage": True,
     }
     if mismatches(valid):
         raise SystemExit("internal migration-lineage self-test rejected its valid fixture")
@@ -141,7 +142,7 @@ def self_test() -> None:
         if isinstance(broken[key], bool):
             broken[key] = not broken[key]
         else:
-            broken[key] = EXPECTED_VERSION + 1
+            broken[key] += 1
         if key not in mismatches(broken):
             raise SystemExit(f"internal migration-lineage self-test missed mismatch: {key}")
     print("PASS: synthetic version/loader/guard/reset/disclaimer mismatches are rejected.")
@@ -162,7 +163,7 @@ def main() -> int:
             print(f"MIGRATION LINEAGE MISMATCH: {name}", file=sys.stderr)
         return 1
     print(
-        "PASS: unified migration053–054/schema57 filenames, PRAGMAs, SCHEMA_VERSION, loader, "
+        "PASS: unified migration053–054 filenames, PRAGMAs, SCHEMA_VERSION, loader, "
         "guard, reset selector/fixture and docs agree. Deployed database lineage remains operator-owned."
     )
     return 0

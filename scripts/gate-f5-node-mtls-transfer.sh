@@ -36,9 +36,7 @@ check_only() {
         echo 'missing current node-pin lookup test selector' >&2
         return 1
     }
-    grep -Fq 'SCHEMA_VERSION: i64 = 57' crates/store/src/lib.rs
-    grep -Fq 'Current unified schema: `SCHEMA_VERSION=57`' \
-        docs/spikes/f5-node-mtls-transfer.md
+    [ "$(sed -n 's/^const SCHEMA_VERSION: i64 = \([0-9]*\);.*/\1/p' crates/store/src/lib.rs)" -ge 54 ]
     grep -Fq 'loopback' docs/spikes/f5-node-mtls-transfer.md
     echo 'PASS: twelve focused selectors and unified migration/loopback disclaimers are present.'
 }

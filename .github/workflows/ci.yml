@@ -20,6 +20,10 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
       - run: cargo install cargo-deny --version 0.21.0 --locked
       - run: sh scripts/check-core.sh
+      - name: Check that the phase gate preflights still match the sources
+        run: |
+          sh scripts/gate-f4.sh --check-only
+          sh scripts/gate-f5.sh --check-only
   container:
     runs-on: ubuntu-latest
     steps:

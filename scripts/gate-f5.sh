@@ -50,7 +50,7 @@ preflight() {
 
 report_remaining_scope() {
     cat <<'EOF'
-F5 acceptance status for the unified checkout (schema57, F5 migrations051-054):
+F5 acceptance status for the unified checkout (F5 migrations051-054):
   PARTIAL: rich-block schema (051), persistence and pure Slack/Discord/Telegram
            payload formatters; persisted-message outbound channel delivery
            and end-to-end client rich-block rendering remain unverified.

@@ -25,13 +25,12 @@ check_only() {
             return 1
         }
     done
-    grep -Fq 'SCHEMA_VERSION: i64 = 57' crates/store/src/lib.rs
+    [ "$(sed -n 's/^const SCHEMA_VERSION: i64 = \([0-9]*\);.*/\1/p' crates/store/src/lib.rs)" -ge 54 ]
     grep -Fq 'PRAGMA user_version=54' crates/store/migrations/054-remote-artifact-handoff.sql
     grep -Fq 'read_artifact_for_task(actor, source_task_id, sha256)' crates/daemon/src/node_transport.rs
     grep -Fq 'receive_remote_artifact_for_task' crates/daemon/src/node_transport.rs
-    grep -Fq 'Current unified schema: `SCHEMA_VERSION=57`' docs/spikes/f5-mtls-artifact-handoff.md
     grep -Fq 'Q14 still owns' docs/spikes/f5-mtls-artifact-handoff.md
-    echo 'PASS: six focused selectors, source read authorization, destination receipt path and unified schema/Q14 limitations are present.'
+    echo 'PASS: six focused selectors, source read authorization, destination receipt path and Q14 limitations are present.'
 }
 
 case "${1:-}" in

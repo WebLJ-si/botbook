@@ -6,7 +6,10 @@ cd "$ROOT"
 
 check_selectors() {
     check_contains crates/store/migrations/049-inbound-webhooks.sql 'PRAGMA user_version=49;' || return 1
-    check_contains crates/store/src/lib.rs 'const SCHEMA_VERSION: i64 = 57;' || return 1
+    [ "$(sed -n 's/^const SCHEMA_VERSION: i64 = \([0-9]*\);.*/\1/p' crates/store/src/lib.rs)" -ge 49 ] || {
+        printf '%s\n' 'MISSING: SCHEMA_VERSION of at least 49 (crates/store/src/lib.rs)' >&2
+        return 1
+    }
     check_contains crates/store/src/lib.rs '049-inbound-webhooks.sql' || return 1
     check_contains crates/store/migrations/049-inbound-webhooks.sql 'webhook_revision INTEGER NOT NULL' || return 1
     check_contains crates/store/src/routes.rs 'migration_22_to_54_restores_route_indexes_and_all_f3_f4_f5_tables' || return 1

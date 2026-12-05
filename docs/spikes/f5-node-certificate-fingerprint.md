@@ -2,7 +2,7 @@
 
 ## Current checkout — 2026-11-30
 
-Current unified schema: `SCHEMA_VERSION=57`. Node pins use `053-approved-node-certificates.sql` (`PRAGMA user_version=53`), and remote artifact grants/receipts use `054-remote-artifact-handoff.sql` (`PRAGMA user_version=54`). The ordered loader and lineage guards are shared with the integrated F2/F4 migrations. The historical reset selector remains `migration_22_to_54_restores_route_indexes_and_all_f3_f4_f5_tables`; it reapplies the current loader, including subsequent migrations. Deployed database lineage is not inferred: an operator must retain an online backup and resolve any databases opened on colliding historical branches. Production mTLS listener and active-transfer revocation remain NOT DONE / COULD NOT TEST. Earlier branch-specific schema43 descriptions below are historical evidence, superseded for this checkout.
+Unified schema: these migrations are part of every `SCHEMA_VERSION` from 54 on. Node pins use `053-approved-node-certificates.sql` (`PRAGMA user_version=53`), and remote artifact grants/receipts use `054-remote-artifact-handoff.sql` (`PRAGMA user_version=54`). The ordered loader and lineage guards are shared with the integrated F2/F4 migrations. The historical reset selector remains `migration_22_to_54_restores_route_indexes_and_all_f3_f4_f5_tables`; it reapplies the current loader, including subsequent migrations. Deployed database lineage is not inferred: an operator must retain an online backup and resolve any databases opened on colliding historical branches. Production mTLS listener and active-transfer revocation remain NOT DONE / COULD NOT TEST. Earlier branch-specific schema43 descriptions below are historical evidence, superseded for this checkout.
 
 
 ## Scope

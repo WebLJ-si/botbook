@@ -3,13 +3,13 @@ set -eu
 cd "$(dirname "$0")/.."
 
 echo 'F5 node-certificate sub-gate: node-pin metadata selectors only; this is not a full F5 phase gate.'
-echo 'UNIFIED STACK: node migration053 and artifact054 within schema57.'
+echo 'UNIFIED STACK: node migration053 and artifact054 in the unified schema.'
 echo 'NOT DONE: production mTLS daemon listener wiring; deployed database lineage is not inferred.'
 echo 'PARTIAL: loopback mTLS and task-bound artifact handoff are verified in tests; no production listener is wired.'
 echo 'COULD NOT TEST: supported-host deployment, production peer lifecycle, or revocation-driven active transfer closure.'
 if [ "${1:-}" = "--help" ]; then
     echo 'Usage: sh scripts/gate-f5-node-certificates.sh [--help|--check-selectors]'
-    echo 'The selector check verifies seven test names, the F5 migration-lineage checker/self-test, and current unified schema and deployed-lineage wording; it does not validate deployed database lineage.'
+    echo 'The selector check verifies seven test names, the F5 migration-lineage checker/self-test, and deployed-lineage wording; it does not validate deployed database lineage.'
     echo 'Normal mode runs seven focused Cargo tests; it does not complete F5.'
     exit 0
 fi
@@ -38,16 +38,14 @@ check_selectors() {
     done
     python3 scripts/check-f5-node-migration-lineage.py
     python3 scripts/check-f5-node-migration-lineage.py --self-test
-    require_source 'store schema version 57' 'SCHEMA_VERSION: i64 = 57' crates/store/src/lib.rs
     require_source 'schema53 fingerprint guard' 'approved_node_certificates_state' crates/store/src/lib.rs
     require_source 'migration053 table' 'CREATE TABLE approved_node_certificates' crates/store/migrations/053-approved-node-certificates.sql
     require_source 'migration053 user_version' 'PRAGMA user_version=53' crates/store/migrations/053-approved-node-certificates.sql
     require_source 'migration053 reset fixture' 'DROP INDEX approved_node_certificates_state; DROP TABLE approved_node_certificates' crates/store/src/routes.rs
     require_source 'migration22-to-current test and gate selector' 'migration_22_to_54_restores_route_indexes_and_all_f3_f4_f5_tables' crates/store/src/routes.rs scripts/gate-f3.sh
-    require_source 'unified schema57 current documentation' 'Current unified schema: `SCHEMA_VERSION=57`' docs/spikes/f5-node-certificate-fingerprint.md
     require_source 'deployed database lineage remains explicit' 'Deployed database lineage is not inferred' docs/spikes/f5-node-certificate-fingerprint.md
     echo 'PASS: all seven focused selectors are present.'
-    echo 'PASS: unified schema57/migration053–054/reset preflight passed; deployed database lineage is not inferred.'
+    echo 'PASS: unified migration053–054/reset preflight passed; deployed database lineage is not inferred.'
 }
 case "${1:-}" in
     --check-selectors-internal)
