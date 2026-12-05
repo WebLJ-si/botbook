@@ -55,7 +55,7 @@ impl OrgStore {
         }
         // Actor identity is immutable for a channel. A crash before inbox insertion reuses this task key.
         let key = format!("tg:{channel}:{update}");
-        let task = self.enqueue_request(
+        let task = match self.enqueue_request(
             &actor,
             &EnqueueRequest {
                 input: text,
@@ -67,7 +67,28 @@ impl OrgStore {
                 session_id: Some(config.session_id),
                 channel_id: Some(channel),
             },
-        )?;
+        ) {
+            Ok(task) => task,
+            // The agent is gone or closed to the service user. Repeating the update cannot
+            // succeed and would hold back every later one, so it is dropped and audited.
+            // A channel which itself lost authority fails the check below instead.
+            Err(Error::NotFound | Error::Forbidden) => {
+                let tx = self
+                    .conn
+                    .transaction_with_behavior(TransactionBehavior::Immediate)
+                    .map_err(storage)?;
+                authorize_transaction(&tx, channel)?;
+                audit(
+                    &tx,
+                    &actor.user_id.to_string(),
+                    "telegram.update_rejected",
+                    &channel.to_string(),
+                )?;
+                tx.commit().map_err(storage)?;
+                return Ok(None);
+            }
+            Err(error) => return Err(error),
+        };
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -533,6 +554,26 @@ mod tests {
                 .unwrap(),
             1
         );
+        assert!(db.verify_audit().is_ok());
+    }
+
+    #[test]
+    fn update_for_a_removed_agent_is_rejected_without_holding_the_batch() {
+        let fixture = Fixture::new();
+        let mut db = fixture.db();
+        db.conn
+            .execute(
+                "INSERT INTO removed_agents(agent_id,removed_at,removed_by) SELECT agent_id,0,'test' FROM sessions WHERE id=?1",
+                [fixture.session.to_string()],
+            )
+            .unwrap();
+        assert_eq!(
+            db.ingest_telegram(fixture.channel, 11, 123, 456, "nobody home")
+                .unwrap(),
+            None
+        );
+        db.acknowledge_telegram(fixture.channel, 12, true).unwrap();
+        assert_eq!(db.prepare_telegram_poll(fixture.channel).unwrap(), 12);
         assert!(db.verify_audit().is_ok());
     }
 
