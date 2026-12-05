@@ -34,8 +34,15 @@ fn tokens_used(
     u64::try_from(value).map_err(storage)
 }
 
+/// An agent's use includes that of the agents it created.
 fn agent_account_tokens(tx: &Transaction<'_>, agent: &str, profile: &str, now: i64) -> Result<u64> {
-    tokens_used(tx, "a.agent_id=?1 AND a.profile_id=?2", agent, profile, now)
+    tokens_used(
+        tx,
+        "a.agent_id IN (WITH RECURSIVE family(id) AS (VALUES(?1) UNION SELECT c.child_agent_id FROM family JOIN lead_delegation_children c ON c.lead_agent_id=family.id) SELECT id FROM family) AND a.profile_id=?2",
+        agent,
+        profile,
+        now,
+    )
 }
 
 fn user_tokens(tx: &Transaction<'_>, user: &str, now: i64) -> Result<u64> {
@@ -92,7 +99,38 @@ fn rule_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<RuleRow> {
     Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
 }
 
+/// The rules of the agent and of every lead above it, so creating a child is no way around them.
 fn account_block(
+    tx: &Transaction<'_>,
+    agent: Uuid,
+    profile: Uuid,
+    now: i64,
+) -> Result<Option<AccountBlock>> {
+    let mut statement = tx
+        .prepare("WITH RECURSIVE line(id) AS (VALUES(?1) UNION SELECT c.lead_agent_id FROM line JOIN lead_delegation_children c ON c.child_agent_id=line.id) SELECT id FROM line")
+        .map_err(storage)?;
+    let line = statement
+        .query_map([agent.to_string()], |r| r.get::<_, String>(0))
+        .map_err(storage)?
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(storage)?;
+    let mut found = None;
+    for member in line {
+        found = worst(found, own_account_block(tx, uuid(member)?, profile, now)?);
+    }
+    Ok(found)
+}
+
+/// "Never" outranks "not now".
+fn worst(first: Option<AccountBlock>, second: Option<AccountBlock>) -> Option<AccountBlock> {
+    if second == Some(AccountBlock::NotAllowed) {
+        second
+    } else {
+        first.or(second)
+    }
+}
+
+fn own_account_block(
     tx: &Transaction<'_>,
     agent: Uuid,
     profile: Uuid,
@@ -625,6 +663,43 @@ mod tests {
                 params![input, output, task.to_string()],
             )
             .unwrap();
+    }
+
+    #[test]
+    fn an_agent_created_by_a_lead_shares_the_leads_limits() {
+        let (_dir, store, org_id, token) = crate::tests::fixture();
+        let mut org = store.open(org_id).unwrap();
+        let owner = org.authenticate(&token).unwrap();
+        let first = org.agents(&owner).unwrap()[0].clone();
+        let child = org
+            .create_agent(&owner, "child", first.profile_id)
+            .unwrap()
+            .id;
+        let one = ask(&mut org, &owner, child, "one").unwrap();
+        org.claim().unwrap().unwrap();
+        spend(&org, one, 70, 30);
+        org.complete(one, "done").unwrap();
+        org.conn
+            .execute(
+                "INSERT INTO lead_delegation_children(lead_agent_id,child_agent_id,created_by_task_id,created_at) VALUES(?1,?2,?3,1)",
+                params![first.id.to_string(), child.to_string(), one.to_string()],
+            )
+            .unwrap();
+        let capped = AccountRule {
+            weekly_tokens: Some(100),
+            ..rule(first.profile_id)
+        };
+        org.set_agent_account_rules(&owner, first.id, &[capped])
+            .unwrap();
+        // The child's use counts for the lead, and the lead's limit holds for both.
+        assert_eq!(
+            blocked(&org, &owner, first.id),
+            Some(AccountBlock::TokenLimit)
+        );
+        for (agent, key) in [(child, "two"), (first.id, "three")] {
+            ask(&mut org, &owner, agent, key).unwrap();
+            assert!(org.claim().unwrap().is_none());
+        }
     }
 
     #[test]
