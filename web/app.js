@@ -96,7 +96,7 @@
       questionYes: "Da",
       questionNo: "Ne",
       questionOpen: "Čaka odgovor",
-      authorMail: "E-pošta",
+      authorMail: "E-pošta", authorWebhook: "Webhook (zunanja vsebina)", authorBridge: "Druga organizacija (zunanja vsebina)",
       authorSelf: "Uporabnik",
       authorOther: "Drug uporabnik",
       authorUnknown: "Neznan vir",
@@ -148,6 +148,12 @@
       passkeyCode: "Koda TOTP ali obnovitvena (če je vklopljen)",
       passkeyNeedPassword: "Za dodajanje Passkey vnesi svoje geslo.",
       passkeyNeedCode: "Vnesi še kodo iz aplikacije za preverjanje ali obnovitveno kodo.",
+      recoveryTitle: "Obnovitvene kode",
+      recoveryHint: "Prikažejo se samo enkrat. Shrani jih, preden zapreš to okno; vsaka deluje enkrat.",
+      recoveryCopy: "Kopiraj kode",
+      recoveryDownload: "Prenesi datoteko",
+      recoverySaved: "Kode sem shranil",
+      totpEnabled: "TOTP 2FA vklopljen! Shrani obnovitvene kode.",
       passkeyDenied: "Geslo ali koda ni pravilna.",
       connectApi: "Prijava v strežnik",
       logout: "Odjava",
@@ -242,7 +248,7 @@
       questionYes: "Yes",
       questionNo: "No",
       questionOpen: "Awaiting answer",
-      authorMail: "Email",
+      authorMail: "Email", authorWebhook: "Webhook (outside content)", authorBridge: "Another organisation (outside content)",
       authorSelf: "User",
       authorOther: "Another user",
       authorUnknown: "Unknown source",
@@ -294,6 +300,12 @@
       passkeyCode: "Authenticator or recovery code (if on)",
       passkeyNeedPassword: "Enter your password to add a passkey.",
       passkeyNeedCode: "Also enter an authenticator or recovery code.",
+      recoveryTitle: "Recovery codes",
+      recoveryHint: "Shown only once. Save them before closing this window; each works once.",
+      recoveryCopy: "Copy codes",
+      recoveryDownload: "Download file",
+      recoverySaved: "I saved the codes",
+      totpEnabled: "TOTP 2FA is on. Save the recovery codes.",
       passkeyDenied: "Wrong password or code.",
       connectApi: "Sign in to server",
       logout: "Sign out",
@@ -2297,6 +2309,8 @@ try {
     const author = (message && message.author) || {};
     if (author.kind === "agent") return agentName(author.agent_id);
     if (author.kind === "mail") return tr("authorMail");
+    if (author.kind === "webhook") return tr("authorWebhook");
+    if (author.kind === "bridge") return tr("authorBridge");
     if (author.kind !== "human") return tr("authorUnknown");
     if (state.actor && author.user_id === state.actor.user_id) return state.userName || tr("authorSelf");
     // Only administrators receive the user list.
@@ -4407,8 +4421,9 @@ try {
   }
   const labelIn = (list, id) => { const item = (list || []).find((x) => x.id === id); return item ? item.name || item.label || "" : ""; };
 
-  function openModal(html) {
+  function openModal(html, { sticky = false } = {}) {
     const root = document.getElementById("modal-root");
+    root.sticky = sticky; // sticky: a stray backdrop click must not discard what is shown once
     root.innerHTML = `<div class="modal-dialog" role="dialog" aria-modal="true">${html}</div>`;
     root.hidden = false;
   }
@@ -4416,6 +4431,18 @@ try {
     const root = document.getElementById("modal-root");
     root.hidden = true;
     root.innerHTML = "";
+  }
+
+  function recoveryCodesModalHtml(codes) {
+    const text = codes.join("\n");
+    return `<div class="modal-head"><h2>${esc(tr("recoveryTitle"))}</h2></div>
+      <div class="modal-body"><p class="muted small">${esc(tr("recoveryHint"))}</p>
+        <pre class="mono small" style="white-space:pre-wrap;word-break:break-all;user-select:all;margin:0">${esc(text)}</pre></div>
+      <div class="modal-foot" style="flex-wrap:wrap">
+        <button class="btn" data-copy-text="${esc(text)}" type="button">${esc(tr("recoveryCopy"))}</button>
+        <a class="btn" download="botbook-recovery-codes.txt" href="data:text/plain;charset=utf-8,${encodeURIComponent(`${text}\n`)}">${esc(tr("recoveryDownload"))}</a>
+        <button class="btn primary" data-close-modal type="button">${esc(tr("recoverySaved"))}</button>
+      </div>`;
   }
 
   // BACKUP MODELS: an ordered queue of profiles behind the agent's own profile.
@@ -6181,7 +6208,7 @@ ${prompt}`;
       if (target === "security") loadTrash();
       return;
     }
-    if (e.target.closest("[data-close-modal]") || e.target.id === "modal-root") { stopCliLoginPoll(); closeModal(); return; }
+    if (e.target.closest("[data-close-modal]") || (e.target.id === "modal-root" && !e.target.sticky)) { stopCliLoginPoll(); closeModal(); return; }
     const cliLoginBtn = e.target.closest("[data-cli-login]");
     if (cliLoginBtn && state.token && state.orgId) {
       startCliLoginFlow(cliLoginBtn.getAttribute("data-cli-login"));
@@ -6604,9 +6631,9 @@ ${prompt}`;
           startSse();
         }
         state.totpEnrollment = null;
-        const codes = (res.data?.recovery_codes || []).join(", ");
-        showToast("TOTP 2FA vklopljen! Shrani obnovitvene kode.");
-        if (codes) window.alert(`Shrani obnovitvene kode za 2FA (prikažejo se samo enkrat):\n\n${codes}`);
+        const codes = res.data?.recovery_codes || [];
+        showToast(tr("totpEnabled"), "ok");
+        if (codes.length) openModal(recoveryCodesModalHtml(codes), { sticky: true });
         await refreshFromApi();
       } catch (err) { showToast(err.message); }
       return;

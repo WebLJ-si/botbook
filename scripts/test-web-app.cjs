@@ -1070,5 +1070,16 @@ eval "$hook" > "$HOME/hook-out"
     await builder.emit('submit', { id: 'chat-form', getAttribute: () => 'a' });
     assert.equal(builder.requests.find((r) => r.url.endsWith('/messages') && r.method === 'POST').body.setup_builder, mark);
   }
+  // Recovery codes stay on screen until the owner dismisses them, and can be copied or downloaded.
+  const mfa = fixture();
+  mfa.elements.set('totp-confirm-pass', { value: 'pw' });
+  mfa.elements.set('totp-confirm-code', { value: '123456' });
+  mfa.context.fetch = async (url) => ({ ok: true, headers: { get() { return null; } }, text: async () => (url.endsWith('/totp/confirm') ? JSON.stringify({ recovery_codes: ['bb_one', 'bb_two'] }) : '[]') });
+  await mfa.emit('click', { closest(selector) { return selector === '#btn-totp-confirm' ? this : null; } });
+  const codesBox = mfa.elements.get('modal-root');
+  assert.match(codesBox.innerHTML, /data-copy-text="bb_one\nbb_two"[^]*download="botbook-recovery-codes\.txt"/);
+  await mfa.emit('click', { id: 'modal-root', sticky: codesBox.sticky, closest: () => null });
+  assert.equal(codesBox.hidden, false, 'a backdrop click keeps the codes');
+
   console.log('PASS: chat/agent submission, drafts/logout, bounded SSE/reconnect, room question permissions/expiry/retry, budget/schedule/preferences and passkey contracts');
 })().catch(error => { console.error(error); process.exitCode = 1; });
