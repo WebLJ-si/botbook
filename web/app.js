@@ -148,6 +148,8 @@
       passkeyCode: "Koda TOTP ali obnovitvena (če je vklopljen)",
       passkeyNeedPassword: "Za dodajanje Passkey vnesi svoje geslo.",
       passkeyNeedCode: "Vnesi še kodo iz aplikacije za preverjanje ali obnovitveno kodo.",
+      profileHalfSaved: "Profil je ustvarjen, končna točka pa ni shranjena",
+      deptHalfSaved: "Oddelek je ustvarjen, namizje pa ni povezano",
       recoveryTitle: "Obnovitvene kode",
       recoveryHint: "Prikažejo se samo enkrat. Shrani jih, preden zapreš to okno; vsaka deluje enkrat.",
       recoveryCopy: "Kopiraj kode",
@@ -300,6 +302,8 @@
       passkeyCode: "Authenticator or recovery code (if on)",
       passkeyNeedPassword: "Enter your password to add a passkey.",
       passkeyNeedCode: "Also enter an authenticator or recovery code.",
+      profileHalfSaved: "Profile created, but its endpoint was not saved",
+      deptHalfSaved: "Department created, but the desktop was not linked",
       recoveryTitle: "Recovery codes",
       recoveryHint: "Shown only once. Save them before closing this window; each works once.",
       recoveryCopy: "Copy codes",
@@ -1822,7 +1826,7 @@ try {
       }
     } catch (err) {
       if (!current()) return;
-      if (String(err.message || "").includes("401") || String(err.message || "").toLowerCase().includes("unauthorized")) {
+      if (err.status === 401) {
         stopSse();
         clearSession();
         render();
@@ -2148,7 +2152,7 @@ try {
                 <span class="avatar" style="background:${msg.role === "user" ? "#ECEEF1" : "#E8EEFF"};color:${msg.role === "user" ? "#1C2024" : "#243EA8"}">${esc(who.slice(0, 1).toUpperCase())}</span>
                 <div style="flex:1;min-width:0">
                   <div style="display:flex;justify-content:space-between;font-size:12px"><b>${esc(who)}</b><span class="muted">${esc(msg.role === "user" && task ? task.updated : "")}</span></div>
-                  <p class="muted" style="font-size:13px;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">${esc(msg.text)}</p>
+                  <p class="muted" style="font-size:13px;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">${esc(withoutBrief(msg.text))}</p>
                 </div>
               </div>
             `;
@@ -2722,7 +2726,8 @@ try {
   }
 
   function viewWorld() {
-    const sel = state.selectedWorldNode || "";
+    let sel = state.selectedWorldNode || "";
+    if (sel.startsWith("agent:") && !state.agents.some((a) => a.id === sel.slice(6))) sel = "";
     const lmStatus = state.localModelsStatus;
     const lmModels = (lmStatus && Array.isArray(lmStatus.models)) ? lmStatus.models : [];
     loadWorldData();
@@ -2732,7 +2737,7 @@ try {
     let inspectorHtml = "";
     if (sel.startsWith("agent:")) {
       const aid = sel.slice(6);
-      const ag = state.agents.find((a) => a.id === aid) || state.agents[0];
+      const ag = state.agents.find((a) => a.id === aid);
       if (ag) {
         inspectorHtml = `
           <div style="display:flex;align-items:center;gap:12px">
@@ -4391,6 +4396,7 @@ try {
     let done = 0; const failed = [];
     for (const id of picked) {
       const agent = state.agents.find((a) => a.id === id);
+      if (!agent) continue;
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/agents/${id}/remove`, { method: "POST", body: { confirm_name: agent.name } });
         done += 1;
@@ -5231,7 +5237,8 @@ x and y are the centre of a box or ellipse, the anchor of a text and the origin 
     } else if (has("data-design-send")) {
       // The packet goes into the message box, so the person reads it before it is sent.
       state.designMode = true; state.buildMode = false; state.continueSession = state.activeSessionId;
-      state.chatDrafts[chatDraftKey()] = errorPacket(view);
+      const draft = state.chatDrafts[chatDraftKey()] || "", packet = errorPacket(view);
+      state.chatDrafts[chatDraftKey()] = draft.includes(packet) ? draft : [draft, packet].filter(Boolean).join("\n\n");
       state.design = null;
       closeModal(); render();
     } else {
@@ -5784,7 +5791,10 @@ ${prompt}`;
   }
 
   function openNewDesktopVmModal() {
-    const nextPort = 3001 + (state.desktopContainers.containers.length || 0);
+    // Above every port in use, so that a deleted desktop does not make the next one collide.
+    // shortcut: a stopped desktop reports no address; let the server pick the port to cover that too.
+    const desks = state.desktopContainers.containers || [];
+    const nextPort = 1 + Math.max(3000 + desks.length, ...desks.map((d) => Number((/:(\d+)$/.exec(d.url || "") || [])[1]) || 0).filter((p) => p < 30000));
     openModal(`
       <div class="modal-head"><h2>Novo virtualno namizje</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
       <form id="desktop-vm-form" class="modal-body">
@@ -6285,7 +6295,7 @@ ${prompt}`;
     const openDashBtn = e.target.closest("[data-open-agent-dash]");
     if (openDashBtn) {
       const aid = openDashBtn.getAttribute("data-open-agent-dash");
-      const ag = state.agents.find((a) => a.id === aid) || state.agents[0];
+      const ag = state.agents.find((a) => a.id === aid);
       if (!ag) return;
       const doc = (state.token && state.orgId)
         ? await safeGet(`/v1/orgs/${state.orgId}/agents/${ag.id}/dashboard`, { title: "", enabled: false, code: "" })
@@ -7331,10 +7341,16 @@ ${prompt}`;
         });
         const profileId = created.data && created.data.profile ? created.data.profile.id : created.data.id;
         if (kind === "openai_endpoint" && profileId) {
-          await apiFetch(`/v1/orgs/${state.orgId}/profiles/${profileId}/endpoint`, {
-            method: "PUT",
-            body: { origin, model, source: "local", api_key: null, api_key_opt_in: false, enabled: true, expected_revision: 0 }
-          });
+          try {
+            await apiFetch(`/v1/orgs/${state.orgId}/profiles/${profileId}/endpoint`, {
+              method: "PUT",
+              body: { origin, model, source: "local", api_key: null, api_key_opt_in: false, enabled: true, expected_revision: 0 }
+            });
+          } catch (err) {
+            // The profile exists, so sending this form again would make a second one.
+            closeModal(); showToast(`${tr("profileHalfSaved")}: ${err.message}`, "bad"); await refreshFromApi();
+            return;
+          }
         }
         closeModal(); showToast(needsConsent ? tr("claudeConsentLater") : `Profil "${name}" shranjen!`, needsConsent ? "info" : "ok");
         refreshFromApi();
@@ -7374,10 +7390,15 @@ ${prompt}`;
           if (!res.data || !res.data.id) return;
           state.selectedWorldNode = `dept:${res.data.id}`;
           if (deskId) {
-            await apiFetch(`/v1/orgs/${state.orgId}/departments/${res.data.id}/sandbox-node`, {
-              method: "PUT",
-              body: { node_id: deskId }
-            });
+            try {
+              await apiFetch(`/v1/orgs/${state.orgId}/departments/${res.data.id}/sandbox-node`, {
+                method: "PUT",
+                body: { node_id: deskId }
+              });
+            } catch (err) {
+              closeModal(); showToast(`${tr("deptHalfSaved")}: ${err.message}`, "bad"); await refreshFromApi();
+              return;
+            }
           }
         });
         if (!created) return;
@@ -7972,9 +7993,10 @@ ${prompt}`;
     if (state.design && e.target && e.target.id === "design-layer") { state.design.layer = Number(e.target.value); showStage(state.design.time, false); return; }
     const codingInput = e.target && e.target.getAttribute && e.target.getAttribute("data-coding");
     if (codingInput) {
+      const stale = Boolean(state.codingScript);
       setCodingField(codingInput, e.target.type === "checkbox" ? e.target.checked : e.target.value);
       // The custom model field appears only when it is chosen.
-      if (codingInput === "draft.model") render();
+      if (codingInput === "draft.model" || stale) render();
       return;
     }
     if (e.target && e.target.id === "chat-input") {
@@ -8011,6 +8033,7 @@ ${prompt}`;
   let cardDrag = null;
   let cardDragged = false;
   function redrawWorldLayer() {
+    if (!cardDrag) return;
     cardDrag.frame = 0;
     const layer = document.getElementById("world-pan-layer");
     if (!layer) return;

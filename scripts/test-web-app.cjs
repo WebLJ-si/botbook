@@ -29,7 +29,7 @@ function fixture() {
   vm.runInContext(source.slice(0, source.indexOf('  // Restore persisted session')) + `
     globalThis.test = { state, designProblems, designStageSvg, safeCard, authorName, refresh: () => refreshFromApi(), screenBox, nudgeLayer, errorPacket, designModalHtml, designMessage, parseDesign, designDocument, designCardHtml, lettaSectionHtml, lettaLinksModalHtml, lettaReach, pluginSectionHtml, pluginLinksModalHtml, pluginReach, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, reusableSession, chatModeHtml, sessionTitle, liveActivityHtml, typingStep, parsePlan, planCardHtml, codingScript, viewCoding, openDesktop, apiFetch, backupModalHtml, backupChoices, getModelChoicesForProfile, rememberProject, openProject, newProject, codingProjects, addTeamGroup, coding, setCodingField, buildMessage, withoutBrief, planModalHtml, applyPlan, accessRulesFrom, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, viewAgentDashboard, renderProviderQuotaPills,
       replaceRefresh(fn) { refreshFromApi = fn; },
-      replaceRender(fn) { render = fn; }, viewSecurity, refresh: () => refreshFromApi() };
+      replaceRender(fn) { render = fn; }, viewSecurity, refresh: () => refreshFromApi(), openNewDesktopVmModal };
   })();`, context);
   context.test.replaceRender(() => {});
   const state = context.test.state;
@@ -1093,22 +1093,22 @@ eval "$hook" > "$HOME/hook-out"
   assert.match(page.slice(page.indexOf('id="app"')), /\n  <\/div>\n[^]*id="modal-root"[^]*id="toast"/);
 
   // A dialog takes focus, makes the page behind it inert, closes on Escape and gives focus back.
-  const keys = fixture();
+  const kbd = fixture();
   const focusLog = [];
   const app = {};
-  keys.elements.set('app', app);
-  Object.assign(keys.elements.get('modal-root'), { hidden: true, querySelector: () => ({ focus: () => focusLog.push('dialog') }) });
-  keys.context.document.activeElement = { isConnected: true, focus: () => focusLog.push('opener') };
-  await keys.emit('click', { closest(selector) { return selector === '#btn-fresh-start' ? this : null; } });
+  kbd.elements.set('app', app);
+  Object.assign(kbd.elements.get('modal-root'), { hidden: true, querySelector: () => ({ focus: () => focusLog.push('dialog') }) });
+  kbd.context.document.activeElement = { isConnected: true, focus: () => focusLog.push('opener') };
+  await kbd.emit('click', { closest(selector) { return selector === '#btn-fresh-start' ? this : null; } });
   assert.equal(app.inert, true);
-  assert.match(keys.elements.get('modal-root').innerHTML, /aria-labelledby="modal-title"[^]*<h2 id="modal-title"[^]*aria-label="Zapri"/);
-  for (const fn of keys.listeners.keydown) fn({ key: 'Escape', target: {}, preventDefault() {} });
-  assert.equal(keys.elements.get('modal-root').hidden, true);
+  assert.match(kbd.elements.get('modal-root').innerHTML, /aria-labelledby="modal-title"[^]*<h2 id="modal-title"[^]*aria-label="Zapri"/);
+  for (const fn of kbd.listeners.keydown) fn({ key: 'Escape', target: {}, preventDefault() {} });
+  assert.equal(kbd.elements.get('modal-root').hidden, true);
   assert.equal(app.inert, false);
   assert.deepEqual(focusLog, ['dialog', 'opener']);
   assert.doesNotMatch(source, /data-close-modal type="button">\$\{svgIcon/, 'every icon-only close button has a name');
 
-  // Signing out leaves nothing for the next user: no late state keys, and the coding form is per user.
+  // Signing out leaves nothing for the next user: no late state kbd, and the coding form is per user.
   const shared = fixture();
   const browserKv = new Map([['botbook.coding.org', JSON.stringify({ prompt: 'legacy prompt' })]]);
   shared.context.localStorage = { getItem: (k) => (browserKv.has(k) ? browserKv.get(k) : null), setItem: (k, v) => browserKv.set(k, String(v)), removeItem: (k) => browserKv.delete(k) };
@@ -1147,6 +1147,28 @@ eval "$hook" > "$HOME/hook-out"
   assert.ok(asked.some((u) => u.endsWith('/profiles/p11/usage')));
   assert.deepEqual([...nums.state.tpmSeries], [0, 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0]);
   assert.match(nums.context.test.viewOverview(), /style="width:0%"/);
+  }
+
+  {
+  // Small robustness cases.
+  const small = fixture();
+  small.state.chatMessages = [{ role: 'user', text: 'hello [[botbook-design]] hidden brief', taskId: 't' }];
+  assert.doesNotMatch(small.context.test.viewOverview(), /hidden brief/);
+  small.state.selectedWorldNode = 'agent:gone';
+  assert.doesNotMatch(small.context.test.viewWorld(), /Kaj ga lahko sproži/);
+  small.state.desktopContainers = { containers: [{ name: 'b', url: 'https://0.0.0.0:3002' }] };
+  small.context.test.openNewDesktopVmModal();
+  assert.match(small.elements.get('modal-root').innerHTML, /id="vm-port"[^>]*value="3003"/);
+  small.elements.set('dp-name', { value: 'D' });
+  small.elements.set('dp-desc', { value: '' });
+  small.elements.set('dp-desk', { value: 'node' });
+  small.context.fetch = async (url) => ({ ok: !url.endsWith('/sandbox-node'), status: 409, headers: { get() { return null; } }, text: async () => (url.endsWith('/departments') ? '{"id":"d1"}' : '[]') });
+  await small.emit('submit', { id: 'dept-form' });
+  assert.equal(small.elements.get('modal-root').hidden, true, 'a created department closes the form');
+  // Only an HTTP 401 signs out; the words in a message do not.
+  small.context.test.replaceRender(() => { throw new Error('unauthorized word 401'); });
+  await small.context.test.refresh().catch(() => {});
+  assert.equal(small.state.token, 'token');
   }
 
   console.log('PASS: chat/agent submission, drafts/logout, bounded SSE/reconnect, room question permissions/expiry/retry, budget/schedule/preferences and passkey contracts');
