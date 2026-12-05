@@ -27,7 +27,7 @@ function fixture() {
   };
   vm.createContext(context);
   vm.runInContext(source.slice(0, source.indexOf('  // Restore persisted session')) + `
-    globalThis.test = { state, designProblems, designStageSvg, authorName, refresh: () => refreshFromApi(), screenBox, nudgeLayer, errorPacket, designModalHtml, designMessage, parseDesign, designDocument, designCardHtml, lettaSectionHtml, lettaLinksModalHtml, lettaReach, pluginSectionHtml, pluginLinksModalHtml, pluginReach, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, reusableSession, chatModeHtml, sessionTitle, liveActivityHtml, typingStep, parsePlan, planCardHtml, codingScript, viewCoding, openDesktop, apiFetch, backupModalHtml, backupChoices, getModelChoicesForProfile, rememberProject, openProject, newProject, codingProjects, addTeamGroup, coding, setCodingField, buildMessage, withoutBrief, planModalHtml, applyPlan, accessRulesFrom, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, renderProviderQuotaPills,
+    globalThis.test = { state, designProblems, designStageSvg, safeCard, authorName, refresh: () => refreshFromApi(), screenBox, nudgeLayer, errorPacket, designModalHtml, designMessage, parseDesign, designDocument, designCardHtml, lettaSectionHtml, lettaLinksModalHtml, lettaReach, pluginSectionHtml, pluginLinksModalHtml, pluginReach, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, reusableSession, chatModeHtml, sessionTitle, liveActivityHtml, typingStep, parsePlan, planCardHtml, codingScript, viewCoding, openDesktop, apiFetch, backupModalHtml, backupChoices, getModelChoicesForProfile, rememberProject, openProject, newProject, codingProjects, addTeamGroup, coding, setCodingField, buildMessage, withoutBrief, planModalHtml, applyPlan, accessRulesFrom, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, renderProviderQuotaPills,
       replaceRefresh(fn) { refreshFromApi = fn; },
       replaceRender(fn) { render = fn; }, viewSecurity };
   })();`, context);
@@ -859,6 +859,22 @@ eval "$hook" > "$HOME/hook-out"
   sentState = 'completed';
   await away.context.test.refresh();
   assert.equal(away.state.chatThinking, null);
+
+  // Malformed agent output is refused or defaulted, never thrown into the chat view.
+  const odd = fixture();
+  Object.assign(odd.state, { profiles: [], departments: [] });
+  const block = (tag, value) => `\`\`\`botbook-${tag}\n${JSON.stringify(value)}\n\`\`\``;
+  const trap = { toString: 1 };
+  for (const bad of [{ agents: [null] }, { new_skills: ['x'] }, { delete_agents: [trap] }, { departments: [{ name: trap }] }]) {
+    assert.ok(odd.context.test.parsePlan(block('plan', bad)).errors, JSON.stringify(bad));
+  }
+  const tamed = odd.context.test.parseDesign(block('design', { title: trap, background: trap,
+    layers: [{ type: 'text', fill: trap, text: trap, font: 'constructor', keys: [null, { t: 1, ease: 'constructor' }, { t: 2, ease: trap }] }] }));
+  assert.equal(tamed.layers[0].font, 'sans');
+  assert.equal(tamed.layers[0].keys.map((k) => k.ease).join(), 'inout,inout,inout');
+  assert.match(odd.context.test.designStageSvg(tamed, 'scene'), /<svg/);
+  assert.ok(odd.context.test.parseDesign(block('design', { layers: [{ type: 'path', d: trap }] })).errors);
+  assert.match(odd.context.test.safeCard(() => { throw new Error('boom'); }, {}, 'planInvalid'), /role="alert"/);
 
   const used = fixture();
   used.state.orgBudgetUsage = { observed_tokens: 12345 };

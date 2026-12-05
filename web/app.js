@@ -1007,6 +1007,11 @@ try {
     } finally { state.following = false; }
   }
 
+  // A card built from agent output must never stop the rest of the chat from being drawn.
+  function safeCard(build, message, invalid) {
+    try { return build(message); } catch (_) { return `<div class="plan-card" role="alert"><b>${esc(tr(invalid))}</b></div>`; }
+  }
+
   function renderChatFeedMessages(fallbackName, agent) {
     const msgs = state.chatMessages || [];
     const act = agent && state.agentActivity ? state.agentActivity[agent.id] : null;
@@ -1022,8 +1027,8 @@ try {
     for (let i = 0; i < msgs.length; i++) {
       const task = taskById.get(msgs[i].taskId);
       const hasReplyAfter = msgs[i].role === "user" && msgs.slice(i + 1).some((x) => x.role !== "user" && x.taskId === msgs[i].taskId);
-      const design = msgs[i].role !== "user" && askedFor(msgs[i], DESIGN_MARK) ? designCardHtml(msgs[i]) : "";
-      const card = design || (msgs[i].role !== "user" ? planCardHtml(msgs[i]) : "");
+      const design = msgs[i].role !== "user" && askedFor(msgs[i], DESIGN_MARK) ? safeCard(designCardHtml, msgs[i], "designInvalid") : "";
+      const card = design || (msgs[i].role !== "user" ? safeCard(planCardHtml, msgs[i], "planInvalid") : "");
       html += renderChatMessage({
         ...msgs[i],
         // The card shows a readable plan, so its raw block is left out of the bubble.
@@ -4568,7 +4573,10 @@ try {
   const BUILD_MARK = "[[botbook-builder]]";
   const PLAN_LIMITS = { agents: 20, departments: 10, new_skills: 10, new_vaults: 5, delete_agents: 20, delete_departments: 10 };
   const named = (list, name) => (list || []).find((item) => String(item.name).toLowerCase() === String(name).toLowerCase());
-  const clip = (value, length) => String(value == null ? "" : value).slice(0, length).trim();
+  // Agent JSON can hold anything: only text and numbers are converted (an object's own toString may not be callable).
+  const isText = (value) => typeof value === "string";
+  const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+  const clip = (value, length) => (isText(value) || typeof value === "number" ? String(value) : "").slice(0, length).trim();
 
   function setupInventory() {
     return {
@@ -4595,10 +4603,10 @@ Inventory: ${JSON.stringify(setupInventory())}`;
     let raw;
     try { raw = JSON.parse(block[1]); } catch (_) { return { errors: ["JSON"] }; }
     const errors = [];
-    const list = (key) => {
+    const list = (key, valid = isRecord) => {
       const value = raw && raw[key];
       if (value == null) return [];
-      if (!Array.isArray(value) || value.length > PLAN_LIMITS[key]) { errors.push(key); return []; }
+      if (!Array.isArray(value) || value.length > PLAN_LIMITS[key] || !value.every(valid)) { errors.push(key); return []; }
       return value;
     };
     const names = (value) => (Array.isArray(value) ? value.slice(0, 10).map((v) => clip(v, 80)).filter(Boolean) : []);
@@ -4613,8 +4621,8 @@ Inventory: ${JSON.stringify(setupInventory())}`;
         department: clip(a.department, 80), backups: names(a.backups), skills: names(a.skills), vaults: names(a.vaults),
         first_message: clip(a.first_message, 4000)
       })),
-      delete_agents: list("delete_agents").map((n) => clip(n, 80)).filter(Boolean),
-      delete_departments: list("delete_departments").map((n) => clip(n, 80)).filter(Boolean)
+      delete_agents: list("delete_agents", isText).map((n) => clip(n, 80)).filter(Boolean),
+      delete_departments: list("delete_departments", isText).map((n) => clip(n, 80)).filter(Boolean)
     };
     const have = setupInventory();
     const known = (existing, added, name) => [...existing, ...added.map((x) => x.name)].some((n) => String(n).toLowerCase() === name.toLowerCase());
@@ -4678,12 +4686,12 @@ x and y are the centre of a box or ellipse, the anchor of a text and the origin 
     try { raw = JSON.parse(block[1]); } catch (_) { return { errors: ["JSON"] }; }
     if (!raw || !Array.isArray(raw.layers) || !raw.layers.length || raw.layers.length > 80) return { errors: ["layers (1–80)"] };
     const num = (v, fallback, min, max) => (typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback);
-    const colour = (v, fallback) => (/^(none|#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8})$/.test(v) ? v : fallback);
+    const colour = (v, fallback) => (isText(v) && /^(none|#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8})$/.test(v) ? v : fallback);
     const duration = num(raw.duration, 6, 0.5, 60);
     const errors = [];
     const layers = raw.layers.map((l, i) => {
       if (!l || !["box", "ellipse", "text", "path"].includes(l.type)) { errors.push(`layers[${i}].type`); return null; }
-      if (l.type === "path" && !/^[Mm][MmLlHhVvCcSsQqTtAaZz0-9eE .,+-]{1,4000}$/.test(l.d)) { errors.push(`layers[${i}].d`); return null; }
+      if (l.type === "path" && !(isText(l.d) && /^[Mm][MmLlHhVvCcSsQqTtAaZz0-9eE .,+-]{1,4000}$/.test(l.d))) { errors.push(`layers[${i}].d`); return null; }
       const base = { x: num(l.x, 0, -8000, 8000), y: num(l.y, 0, -8000, 8000), scale: num(l.scale, 1, 0, 50), rotate: num(l.rotate, 0, -3600, 3600), opacity: num(l.opacity, 1, 0, 1) };
       let last = base;
       const keys = (Array.isArray(l.keys) ? l.keys.slice(0, 20) : [])
@@ -4691,14 +4699,14 @@ x and y are the centre of a box or ellipse, the anchor of a text and the origin 
         .sort((a, b) => a.t - b.t)
         .map((k) => {
           last = { x: num(k.x, last.x, -8000, 8000), y: num(k.y, last.y, -8000, 8000), scale: num(k.scale, last.scale, 0, 50), rotate: num(k.rotate, last.rotate, -3600, 3600), opacity: num(k.opacity, last.opacity, 0, 1) };
-          return { ...last, t: k.t, ease: DESIGN_EASE[k.ease] ? k.ease : "inout" };
+          return { ...last, t: k.t, ease: k && isText(k.ease) && Object.hasOwn(DESIGN_EASE, k.ease) ? k.ease : "inout" };
         });
       return {
         type: l.type, base, keys, d: l.d,
         w: num(l.w, 100, 0, 8000), h: num(l.h, 100, 0, 8000), radius: num(l.radius, 0, 0, 4000),
         fill: colour(l.fill, "#888888"), stroke: colour(l.stroke, "none"), strokeWidth: num(l.strokeWidth, 0, 0, 200),
         text: clip(l.text, 400), size: num(l.size, 32, 4, 600), weight: num(l.weight, 500, 100, 900),
-        font: DESIGN_FONT[l.font] ? l.font : "sans", align: ["start", "middle", "end"].includes(l.align) ? l.align : "middle",
+        font: isText(l.font) && Object.hasOwn(DESIGN_FONT, l.font) ? l.font : "sans", align: ["start", "middle", "end"].includes(l.align) ? l.align : "middle",
         place: checkPlace(l.place)
       };
     });
