@@ -89,7 +89,7 @@ Owners and administrators can restrict agents and people. Nothing is restricted 
 
 Per agent and AI account: whether the agent may use the account, a weekly token limit (provider-reported input plus output tokens of the last seven days; unmeasured runs cannot count), and a percent limit. The percent limit compares the fullest window the provider CLI reports for the whole account. The server reads it every 10 minutes for accounts with such a rule; without a reading from the last 30 minutes the account is not used. Readings need the Kubernetes pod runtime: on other hosts a percent limit is refused, and one saved earlier has to be cleared. Only Claude and Codex accounts report a percent; a member's percent limit does not hold back other kinds.
 
-Per member: which agents they may use and a weekly token limit over the tasks they created. Owners and administrators are never restricted.
+Per member: which agents they may use and a weekly token limit over the tasks they created and the room work their messages led to. Room work follows these rules even though it runs on the account of the agent's owner. Owners and administrators are never restricted.
 
 When a limit is reached the task moves to the next backup account of the agent; without a usable one it waits and is checked again every 5 minutes (at once after a rule changes). A task which no rule allows fails with `access_not_allowed`. A task already running is not interrupted, so a limit can be exceeded by the last run.
 

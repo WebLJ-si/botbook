@@ -1802,6 +1802,8 @@ impl OrgStore {
                     |r| r.get(0),
                 )
                 .map_err(storage)?;
+            let asked_by =
+                super::access_rules::requesters(&tx, trigger.id, trigger.root_message_id)?;
             for (agent, profile, actor) in &eligible {
                 if dispatched >= capacity || turns >= settings.max_turns {
                     break;
@@ -1822,6 +1824,15 @@ impl OrgStore {
                         let encoded_context =
                             serde_json::to_string(&room_context).map_err(storage)?;
                         let route_snapshot = super::routes::snapshot_for_agent(&tx, *agent)?;
+                        if !super::access_rules::may_dispatch(
+                            &tx,
+                            &asked_by,
+                            *agent,
+                            *profile,
+                            &route_snapshot,
+                        )? {
+                            return Ok(false);
+                        }
                         let route_index = route_snapshot
                             .links
                             .iter()
@@ -1862,10 +1873,10 @@ impl OrgStore {
                             &task.to_string(),
                         )?;
                         super::event(&tx, task, state, "collaboration")?;
-                        Ok(())
+                        Ok(true)
                     },
                 )?;
-                if queued.is_none() {
+                if queued != Some(true) {
                     continue;
                 }
                 used_agents.insert(*agent);
@@ -3191,6 +3202,82 @@ mod tests {
                 assert_eq!(org.task(&owner, task).unwrap().state, "failed");
             }
         }
+    }
+
+    #[test]
+    fn room_work_obeys_the_rules_of_the_person_who_asked() {
+        let (_temp, store, id, token) = crate::tests::fixture();
+        let mut org = store.open(id).unwrap();
+        let owner = org.authenticate(&token).unwrap();
+        let ana = user(&mut org, &owner, "ana", Role::Member, Scope::Write);
+        let lead = org.agents(&owner).unwrap()[0].id;
+        let room = organization_room(&org, &owner);
+        let mut rule = botbook_core::access::UserRule {
+            all_agents: false,
+            agent_ids: Vec::new(),
+            weekly_tokens: Some(100),
+            all_profiles: true,
+            profile_ids: Vec::new(),
+            max_account_percent: None,
+        };
+        org.set_user_rule(&owner, ana.user_id, &rule).unwrap();
+        org.post_human_message(&ana, room, "first", "Do this", None)
+            .unwrap();
+        enable_dispatch(&mut org, &owner);
+        let clock = now().unwrap();
+        // No organization greeting during the test.
+        org.conn
+            .execute(
+                "UPDATE proactive_collaboration_policy SET last_proactive_at=?1",
+                [clock + 100_000],
+            )
+            .unwrap();
+        assert_eq!(org.dispatch_collaboration_at(None, clock).unwrap(), 0);
+        rule.agent_ids = vec![lead];
+        org.set_user_rule(&owner, ana.user_id, &rule).unwrap();
+        assert_eq!(org.dispatch_collaboration_at(None, clock).unwrap(), 1);
+        // Withdrawn while queued: the claim refuses it too.
+        rule.agent_ids.clear();
+        org.set_user_rule(&owner, ana.user_id, &rule).unwrap();
+        assert!(org.claim().unwrap().is_none());
+        let state: String = org
+            .conn
+            .query_row(
+                "SELECT t.state FROM tasks t JOIN collaboration_dispatch d ON d.task_id=t.id",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(state, "failed");
+        rule.agent_ids = vec![lead];
+        org.set_user_rule(&owner, ana.user_id, &rule).unwrap();
+        org.post_human_message(&ana, room, "second", "And this", None)
+            .unwrap();
+        assert_eq!(org.dispatch_collaboration_at(None, clock + 600).unwrap(), 1);
+        let task = org.claim().unwrap().unwrap();
+        org.conn
+            .execute(
+                "UPDATE execution_attempts SET measurement='provider_reported',input_tokens=70,cached_input_tokens=0,output_tokens=30 WHERE task_id=?1",
+                [task.id.to_string()],
+            )
+            .unwrap();
+        assert!(org.complete_collaboration_task(task.id, "done").unwrap());
+        let used = org
+            .access_overview(&owner)
+            .unwrap()
+            .users
+            .into_iter()
+            .find(|u| u.user_id == ana.user_id)
+            .unwrap()
+            .used_tokens;
+        assert_eq!(used, 100);
+        // Her limit is used up, so neither her messages nor replies below them start more work.
+        org.post_human_message(&ana, room, "third", "More", None)
+            .unwrap();
+        assert_eq!(
+            org.dispatch_collaboration_at(None, clock + 1200).unwrap(),
+            0
+        );
     }
 
     #[test]

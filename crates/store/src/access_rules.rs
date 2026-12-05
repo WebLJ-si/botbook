@@ -45,8 +45,106 @@ fn agent_account_tokens(tx: &Transaction<'_>, agent: &str, profile: &str, now: i
     )
 }
 
+/// Tokens of the tasks a person created, and of room work their messages led to, whoever's
+/// account ran it.
 fn user_tokens(tx: &Transaction<'_>, user: &str, now: i64) -> Result<u64> {
-    tokens_used(tx, "t.created_by=?1 AND ?2=''", user, "", now)
+    tokens_used(
+        tx,
+        "(t.created_by=?1 OR t.id IN (WITH RECURSIVE said(id) AS (SELECT id FROM collaboration_messages WHERE author_kind='human' AND user_id=?1 UNION SELECT m.id FROM said JOIN collaboration_dispatch d ON said.id IN (d.message_id,d.root_message_id) JOIN collaboration_messages m ON m.task_id=d.task_id), led(id) AS (SELECT d.task_id FROM said JOIN collaboration_dispatch d ON said.id IN (d.message_id,d.root_message_id)) SELECT id FROM led UNION SELECT b.task_id FROM led JOIN agent_bus_requests b ON b.sender_task_id=led.id)) AND ?2=''",
+        user,
+        "",
+        now,
+    )
+}
+
+/// The people whose room messages led to these two, followed back through the tasks of agent
+/// authors to what those tasks were given.
+pub(super) fn requesters(tx: &Transaction<'_>, message: Uuid, root: Uuid) -> Result<Vec<String>> {
+    let mut statement = tx
+        .prepare("WITH RECURSIVE source(id) AS (VALUES(?1),(?2) UNION SELECT m.id FROM source JOIN collaboration_messages a ON a.id=source.id JOIN collaboration_dispatch d ON d.task_id=a.task_id JOIN collaboration_messages m ON m.id IN (d.message_id,d.root_message_id)) SELECT DISTINCT m.user_id FROM source JOIN collaboration_messages m ON m.id=source.id WHERE m.author_kind='human'")
+        .map_err(storage)?;
+    statement
+        .query_map(params![message.to_string(), root.to_string()], |r| r.get(0))
+        .map_err(storage)?
+        .collect::<std::result::Result<Vec<String>, _>>()
+        .map_err(storage)
+}
+
+/// The creator of a task and everyone who asked for it. The rules of each of them apply.
+fn people(tx: &Transaction<'_>, task: Uuid) -> Result<Vec<String>> {
+    let creator: String = tx
+        .query_row(
+            "SELECT created_by FROM tasks WHERE id=?1",
+            [task.to_string()],
+            |r| r.get(0),
+        )
+        .map_err(storage)?;
+    let source: Option<(String, String)> = tx
+        .query_row(
+            "SELECT message_id,root_message_id FROM collaboration_dispatch WHERE task_id=?1 OR task_id=(SELECT sender_task_id FROM agent_bus_requests WHERE task_id=?1)",
+            [task.to_string()],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .map_err(storage)?;
+    let mut people = match source {
+        Some((message, root)) => requesters(tx, uuid(message)?, uuid(root)?)?,
+        None => Vec::new(),
+    };
+    if !people.contains(&creator) {
+        people.push(creator);
+    }
+    Ok(people)
+}
+
+/// Whether a person's weekly token limit is used up.
+fn out_of_tokens(tx: &Transaction<'_>, user: &str, now: i64) -> Result<bool> {
+    Ok(match restriction(tx, user)? {
+        Some((_, Some(limit))) => user_tokens(tx, user, now)? >= limit,
+        _ => false,
+    })
+}
+
+/// Whether everyone behind a room message may have this agent work for them.
+pub(super) fn may_dispatch(
+    tx: &Transaction<'_>,
+    people: &[String],
+    agent: Uuid,
+    primary: Uuid,
+    route: &AgentRouteConfig,
+) -> Result<bool> {
+    let clock = now()?;
+    for user in people {
+        match require_agent(tx, uuid(user.clone())?, agent) {
+            Ok(()) => {}
+            Err(Error::Forbidden) => return Ok(false),
+            Err(error) => return Err(error),
+        }
+        if out_of_tokens(tx, user, clock)? {
+            return Ok(false);
+        }
+    }
+    let accounts: Vec<Uuid> = if route.links.is_empty() {
+        vec![primary]
+    } else {
+        route
+            .links
+            .iter()
+            .filter(|link| link.mode != LinkMode::Never)
+            .map(|link| link.profile_id)
+            .collect()
+    };
+    for profile in accounts {
+        let mut granted = true;
+        for user in people {
+            granted &=
+                user_account_block(tx, user, profile, clock)? != Some(AccountBlock::NotAllowed);
+        }
+        if granted {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 fn account_status(
@@ -253,12 +351,12 @@ fn user_account_block(
     )
 }
 
-/// Why this task may not use this account now: what the work was authorized for, the person's
-/// restriction and the agent's rules. The claim gate and every route choice ask here.
+/// Why this task may not use this account now: what the work was authorized for, the
+/// restrictions of its people and the agent's rules. The claim gate and every route choice ask here.
 fn link_block(
     tx: &Transaction<'_>,
     task: Uuid,
-    user: &str,
+    people: &[String],
     agent: Uuid,
     profile: Uuid,
     now: i64,
@@ -266,27 +364,23 @@ fn link_block(
     if !super::collaboration::backup_authorized(tx, task, profile)? {
         return Ok(Some(AccountBlock::NotAllowed));
     }
-    Ok(worst(
-        user_account_block(tx, user, profile, now)?,
-        account_block(tx, agent, profile, now)?,
-    ))
-}
-
-fn task_owner(tx: &Transaction<'_>, task: Uuid) -> Result<(String, Uuid)> {
-    let (user, agent): (String, String) = tx
-        .query_row(
-            "SELECT created_by,agent_id FROM tasks WHERE id=?1",
-            [task.to_string()],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .map_err(storage)?;
-    Ok((user, uuid(agent)?))
+    let mut found = None;
+    for user in people {
+        found = worst(found, user_account_block(tx, user, profile, now)?);
+    }
+    Ok(worst(found, account_block(tx, agent, profile, now)?))
 }
 
 /// Whether a task may use this account now.
 pub(super) fn may_use(tx: &Transaction<'_>, task: Uuid, profile: Uuid) -> Result<bool> {
-    let (user, agent) = task_owner(tx, task)?;
-    Ok(link_block(tx, task, &user, agent, profile, now()?)?.is_none())
+    let agent: String = tx
+        .query_row(
+            "SELECT agent_id FROM tasks WHERE id=?1",
+            [task.to_string()],
+            |r| r.get(0),
+        )
+        .map_err(storage)?;
+    Ok(link_block(tx, task, &people(tx, task)?, uuid(agent)?, profile, now()?)?.is_none())
 }
 
 /// The route as account selection may see it: accounts this task cannot use now read `Never`.
@@ -324,38 +418,43 @@ pub(super) fn gate(
     primary: Uuid,
     route: &AgentRouteConfig,
 ) -> Result<Gate> {
-    let (user, current): (String, i64) = tx
+    let current: i64 = tx
         .query_row(
-            "SELECT created_by,route_index FROM tasks WHERE id=?1",
+            "SELECT route_index FROM tasks WHERE id=?1",
             [task.to_string()],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| r.get(0),
         )
         .map_err(storage)?;
     let current = usize::try_from(current).map_err(storage)?;
     let clock = now()?;
-    match require_agent(tx, uuid(user.clone())?, agent) {
-        Ok(()) => {}
-        Err(Error::Forbidden) => return Ok(Gate::Forbidden),
-        Err(error) => return Err(error),
+    let people = people(tx, task)?;
+    for user in &people {
+        match require_agent(tx, uuid(user.clone())?, agent) {
+            Ok(()) => {}
+            Err(Error::Forbidden) => return Ok(Gate::Forbidden),
+            Err(error) => return Err(error),
+        }
     }
-    if let Some((_, Some(limit))) = restriction(tx, &user)?
-        && user_tokens(tx, &user, clock)? >= limit
-    {
-        return Ok(Gate::Wait);
+    for user in &people {
+        if out_of_tokens(tx, user, clock)? {
+            return Ok(Gate::Wait);
+        }
     }
     if route.links.is_empty() {
-        return Ok(match link_block(tx, task, &user, agent, primary, clock)? {
-            None => Gate::Run,
-            Some(AccountBlock::NotAllowed) => Gate::Forbidden,
-            Some(_) => Gate::Wait,
-        });
+        return Ok(
+            match link_block(tx, task, &people, agent, primary, clock)? {
+                None => Gate::Run,
+                Some(AccountBlock::NotAllowed) => Gate::Forbidden,
+                Some(_) => Gate::Wait,
+            },
+        );
     }
     let mut limited = false;
     for (index, link) in route.links.iter().enumerate().skip(current) {
         if link.mode == LinkMode::Never {
             continue;
         }
-        match link_block(tx, task, &user, agent, link.profile_id, clock)? {
+        match link_block(tx, task, &people, agent, link.profile_id, clock)? {
             None if index == current => return Ok(Gate::Run),
             None => return Ok(Gate::Switch(index, link.mode == LinkMode::Ask)),
             Some(AccountBlock::NotAllowed) => {}

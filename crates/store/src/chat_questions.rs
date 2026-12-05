@@ -336,6 +336,18 @@ impl OrgStore {
         let question = load(&tx, id, now()?)?;
         super::collaboration::human_room(&tx, actor, question.room_id)?;
         super::tools::validate_task_question_link(&tx, id)?;
+        // An answer resumes the asking task, so its agent must be open to the person answering.
+        let asking: Option<String> = tx
+            .query_row(
+                "SELECT agent_id FROM task_chat_questions WHERE question_id=?1",
+                [id.to_string()],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(storage)?;
+        if let Some(agent) = asking {
+            super::access_rules::require_agent(&tx, actor.user_id, uuid(agent)?)?;
+        }
         let encoded = validate_answer(question.kind, &question.choices, &answer)?;
         let previous_answer: Option<(Option<String>, Option<String>)> = tx
             .query_row(
