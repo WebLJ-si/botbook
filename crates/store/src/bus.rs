@@ -728,6 +728,56 @@ mod tests {
     }
 
     #[test]
+    fn an_expired_message_does_not_strand_the_work_it_started() {
+        let (_dir, store, id, token) = crate::tests::fixture();
+        let mut org = store.open(id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let (running, _, room) = prepare_source(&mut org, &actor);
+        let call = botbook_core::TaskToolCall::AskQuestion {
+            idempotency_key: "late".into(),
+            spec: botbook_core::ChatQuestionSpec {
+                prompt: "Continue?".into(),
+                kind: botbook_core::ChatQuestionKind::Boolean,
+                choices: Vec::new(),
+                ttl_seconds: 86_400,
+            },
+        };
+        assert!(
+            org.begin_task_tool_call(running, 0, &call)
+                .unwrap()
+                .is_none()
+        );
+        let result = org.execute_task_tool(running, call).unwrap();
+        org.finish_task_tool_call(running, 0, &result).unwrap();
+        let botbook_core::TaskToolResult::QuestionQueued { question_id, .. } = result else {
+            panic!("expected a queued question");
+        };
+        assert!(
+            org.suspend_for_chat_question(running, question_id, None)
+                .unwrap()
+        );
+        org.conn
+            .execute("UPDATE collaboration_messages SET expires_at=1", [])
+            .unwrap();
+        org.answer_chat_question(
+            &actor,
+            question_id,
+            "answer",
+            botbook_core::ChatQuestionAnswer::Boolean { value: true },
+        )
+        .unwrap();
+        assert_eq!(org.claim().unwrap().unwrap().id, running);
+        org.profile_for_task(running).unwrap();
+        assert!(
+            org.complete_collaboration_task(running, "late answer")
+                .unwrap()
+        );
+        assert_eq!(org.dispatch_collaboration(None).unwrap(), 0);
+        let messages = org.room_messages(&actor, room, None, 20).unwrap().messages;
+        assert!(messages.iter().any(|m| m.content == "late answer"));
+    }
+
+    #[test]
     fn room_request_and_recipient_task_commit_atomically_and_deduplicate_payload() {
         let (_dir, store, id, token) = crate::tests::fixture();
         let mut org = store.open(id).unwrap();

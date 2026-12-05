@@ -773,7 +773,11 @@ pub(super) fn post_with_blocks(
     let created = now()?;
     let (root, hop, expires) = if let Some(reply) = reply_to {
         let parent = message(tx, reply)?;
-        if parent.room_id != room || parent.hop >= 8 || parent.expires_at <= created {
+        // Expiry closes a message to new work. A running task may still answer it; that reply
+        // inherits the old expiry, so nothing new starts from it.
+        let closed =
+            !matches!(author, CollaborationAuthor::Agent { .. }) && parent.expires_at <= created;
+        if parent.room_id != room || parent.hop >= 8 || closed {
             return Err(Error::InvalidInput);
         }
         (parent.root_message_id, parent.hop + 1, parent.expires_at)
@@ -1206,11 +1210,17 @@ pub(super) fn member_agent(tx: &Transaction<'_>, room_id: Uuid, agent: Uuid) -> 
     let member: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM collaboration_rooms r WHERE r.id=?1 AND (r.kind='organization' OR EXISTS(SELECT 1 FROM collaboration_room_members m WHERE m.room_id=r.id AND m.agent_id=?2)))",params![room_id.to_string(),agent.to_string()],|r|r.get(0)).map_err(storage)?;
     Ok(member && super::profiles::agent_is_active(tx, agent)?)
 }
+/// The current authority of whoever started a conversation. Message expiry is not part of it:
+/// it only limits which messages may start new work, which the dispatcher checks itself.
 pub(super) fn origin_authorized(tx: &Transaction<'_>, root: Uuid) -> Result<bool> {
-    let row: Option<(Option<String>,String)> = tx.query_row(
-        "SELECT authorization_token_id,room_id FROM collaboration_messages WHERE id=?1 AND expires_at>?2",
-        params![root.to_string(),now()?], |r|Ok((r.get(0)?,r.get(1)?)),
-    ).optional().map_err(storage)?;
+    let row: Option<(Option<String>, String)> = tx
+        .query_row(
+            "SELECT authorization_token_id,room_id FROM collaboration_messages WHERE id=?1",
+            [root.to_string()],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .map_err(storage)?;
     let Some((Some(token), room_id)) = row else {
         return Ok(false);
     };
@@ -3067,22 +3077,14 @@ mod tests {
         ));
         org.set_group_members(&owner, group.id, &[lead, member_agent], 1)
             .unwrap();
+        // Work already given out keeps its authority when the message expires.
         org.conn
             .execute(
                 "UPDATE collaboration_messages SET expires_at=0 WHERE id=?1",
                 [root.id.to_string()],
             )
             .unwrap();
-        assert!(matches!(
-            org.profile_for_task(task.id),
-            Err(Error::Forbidden)
-        ));
-        org.conn
-            .execute(
-                "UPDATE collaboration_messages SET expires_at=?1 WHERE id=?2",
-                params![now().unwrap() + 60, root.id.to_string()],
-            )
-            .unwrap();
+        org.profile_for_task(task.id).unwrap();
         let mut policy = org.proactive_collaboration_policy(&owner).unwrap();
         policy.enabled = false;
         org.set_proactive_collaboration_policy(&owner, &policy)
