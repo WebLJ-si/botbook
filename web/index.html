@@ -2,6 +2,8 @@
 <html lang="sl">
 <head>
   <meta charset="utf-8">
+  <!-- Frames stay on this origin even where a gateway serves this file without the daemon's headers. -->
+  <meta http-equiv="Content-Security-Policy" content="frame-src blob: data: 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#F6F6F2">
   <title>Botbook</title>

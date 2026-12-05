@@ -12,7 +12,7 @@ function fixture() {
   const timers = new Map();
   let timerId = 0;
   const context = {
-    console, window: { isSecureContext: true, location: { hostname: 'botbook.test' } }, TextDecoder, AbortController, setTimeout(fn, delay) { timers.set(++timerId, { fn, delay }); return timerId; }, clearTimeout(id) { timers.delete(id); },
+    console, window: { isSecureContext: true, location: { hostname: 'botbook.test' }, addEventListener(type, fn) { (listeners[`window:${type}`] ||= []).push(fn); } }, TextDecoder, AbortController, setTimeout(fn, delay) { timers.set(++timerId, { fn, delay }); return timerId; }, clearTimeout(id) { timers.delete(id); },
     setInterval: () => 1, clearInterval() {},
     document: {
       addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },
@@ -759,6 +759,16 @@ eval "$hook" > "$HOME/hook-out"
   used.state.orgBudgetUsage = { observed_tokens: 12345 };
   assert.equal(used.context.test.computeMetrics().tokens7d, 12345);
   assert.match(used.context.test.viewOverview(), /12\.345/);
+
+  // A dashboard is posted only into the frame which asked for it; inline srcdoc cannot run under the page policy.
+  assert.doesNotMatch(source, /srcdoc="/);
+  const dash = fixture();
+  const posts = [];
+  const frame = { contentWindow: { postMessage: (data) => posts.push(data) }, getAttribute: () => '<p>doc</p>' };
+  dash.context.document.querySelectorAll = () => [frame];
+  for (const source of [{}, frame.contentWindow]) dash.listeners['window:message'][0]({ data: 'botbook-dashboard-ready', source });
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].dashboard, '<p>doc</p>');
 
   // Adding a passkey needs the password, sent with the registration.
   const enrol = fixture();

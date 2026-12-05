@@ -14,6 +14,24 @@ const APP_JS: &str = include_str!("../../../web/app.js");
 
 const CSP: &str = "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src blob: data: 'self'; frame-ancestors 'none'; base-uri 'none'";
 
+/// Agent dashboards run their own code, which the page policy above forbids. They run in this
+/// separate document instead: an opaque origin with no access to the page and no web requests.
+// shortcut: no content policy stops WebRTC in current Chromium; acceptable while only
+// administrators write dashboard code, revisit before anything else may write it.
+const DASHBOARD_CSP: &str = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
+
+/// Holds no data: the page which frames it posts the dashboard document in.
+const DASHBOARD_FRAME: &str = r#"<!doctype html><meta charset="utf-8"><script>
+addEventListener("message", function load(event) {
+  if (event.source !== parent || !event.data || typeof event.data.dashboard !== "string") return;
+  removeEventListener("message", load);
+  document.open();
+  document.write(event.data.dashboard);
+  document.close();
+});
+parent.postMessage("botbook-dashboard-ready", "*");
+</script>"#;
+
 fn static_asset(content_type: &'static str, body: &'static str) -> Response {
     let mut response = (StatusCode::OK, body).into_response();
     let headers = response.headers_mut();
@@ -68,12 +86,25 @@ async fn js() -> Response {
     static_asset("application/javascript; charset=utf-8", APP_JS)
 }
 
+async fn dashboard_frame() -> Response {
+    let mut response = static_asset("text/html; charset=utf-8", DASHBOARD_FRAME);
+    let headers = response.headers_mut();
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(DASHBOARD_CSP),
+    );
+    headers.insert("x-dns-prefetch-control", HeaderValue::from_static("off"));
+    response
+}
+
 pub(super) fn router() -> Router<super::ApiState> {
     Router::new()
         .route("/", get(index))
         .route("/index.html", get(index))
         .route("/app.css", get(css))
         .route("/app.js", get(js))
+        // Under /v1 so that the gateway always forwards it here, never to an installed UI folder.
+        .route("/v1/ui/dashboard-frame", get(dashboard_frame))
 }
 
 #[cfg(test)]
@@ -127,6 +158,26 @@ mod tests {
         for asset in ["\"/app.css?v=", "\"/app.js?v="] {
             assert!(page.contains(asset), "{asset}");
         }
+
+        // Dashboard code may run only in its own frame: opaque origin, no requests out. The page
+        // itself still refuses inline scripts.
+        let frame = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/v1/ui/dashboard-frame")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(frame.status(), StatusCode::OK);
+        let policy = frame.headers()[header::CONTENT_SECURITY_POLICY]
+            .to_str()
+            .unwrap();
+        assert!(policy.starts_with("sandbox allow-scripts; default-src 'none';"));
+        assert!(!policy.contains("allow-same-origin") && !policy.contains("connect-src"));
+        assert!(super::CSP.contains("script-src 'self';"));
 
         let presets_path = format!("/v1/orgs/{org}/models/presets");
         let unauth = app

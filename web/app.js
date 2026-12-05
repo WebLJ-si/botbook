@@ -604,6 +604,17 @@
   );
 }`;
 
+  // Dashboard code runs in a separate frame with its own policy: no access to this page and no
+  // web requests. The frame asks for its document once it has loaded.
+  function dashboardFrameHtml(doc, title, style = "") {
+    return `<iframe class="dash-frame" style="${style}" sandbox="allow-scripts" src="/v1/ui/dashboard-frame" data-dashboard-doc="${esc(doc)}" title="${esc(title)}"></iframe>`;
+  }
+  function dashboardMessage(event) {
+    if (event.data !== "botbook-dashboard-ready") return;
+    const frame = Array.from(document.querySelectorAll("iframe[data-dashboard-doc]")).find((f) => f.contentWindow === event.source);
+    if (frame) frame.contentWindow.postMessage({ dashboard: frame.getAttribute("data-dashboard-doc") }, "*");
+  }
+
   function buildSandboxedReactHtml(userCode, payload) {
     const safeJson = JSON.stringify(payload).replace(/</g, "\\u003c");
     const safeCode = String(userCode || REACT_STARTER_TEMPLATE).replace(/<\/script/gi, "<\\/script");
@@ -3687,7 +3698,7 @@ try {
               <span class="eyebrow">Živi predogled (sandbox="allow-scripts")</span>
               <span class="chip t-ok">${esc(ag ? ag.name : "Agent")}</span>
             </div>
-            <iframe class="dash-frame" sandbox="allow-scripts" srcdoc="${esc(srcdoc)}" title="Custom React Dashboard"></iframe>
+            ${dashboardFrameHtml(srcdoc, "Custom React Dashboard")}
           </section>
 
           <section class="card" style="padding:14px;display:flex;flex-direction:column;gap:10px">
@@ -6066,7 +6077,7 @@ ${prompt}`;
             <button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button>
           </div>
           <div style="flex:1;min-height:0;padding:12px">
-            <iframe class="dash-frame" style="height:100%;min-height:0" sandbox="allow-scripts" srcdoc="${esc(srcdoc)}" title="Dashboard agenta"></iframe>
+            ${dashboardFrameHtml(srcdoc, "Dashboard agenta", "height:100%;min-height:0")}
           </div>
         </div>
       `;
@@ -7829,6 +7840,7 @@ ${prompt}`;
     const distance = Math.max(-120, Math.min(120, e.deltaY * (e.deltaMode === 1 ? 16 : 1)));
     zoomWorld(state.worldZoom * Math.exp(-distance * 0.0016), e.clientX, e.clientY);
   }, { passive: false });
+  window.addEventListener("message", dashboardMessage);
 
   // Restore persisted session before first render so page refresh never forces re-login
   const hadSavedSession = restoreSession();
