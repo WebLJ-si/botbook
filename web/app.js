@@ -5658,8 +5658,11 @@ ${prompt}`;
     if (cliLoginPollTimer) { clearTimeout(cliLoginPollTimer); cliLoginPollTimer = null; }
   }
 
+  // Every new sign-in retires the previous one, so a late answer can neither draw into its dialog nor keep polling.
+  let cliLoginFlow = 0;
   async function startCliLoginFlow(profileId) {
     stopCliLoginPoll();
+    const flow = ++cliLoginFlow;
     const prof = state.profiles.find((p) => p.id === profileId) || { id: profileId, name: "CLI Profil", kind: "claude_cli" };
     openModal(`
       <div class="modal-head"><h2>Prijava v ${esc(prof.name)} (${esc(prof.kind)})</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
@@ -5669,6 +5672,7 @@ ${prompt}`;
     `);
     try {
       const started = await apiFetch(`/v1/orgs/${state.orgId}/profiles/${profileId}/connections`, { method: "POST" });
+      if (flow !== cliLoginFlow) return;
       let conn = started.data;
       let drawnForm = null;
       let phase = "";
@@ -5773,20 +5777,23 @@ ${prompt}`;
       };
       renderConn();
       const poll = async () => {
+        if (flow !== cliLoginFlow) return;
         if (!document.getElementById("cli-login-body")) { stopCliLoginPoll(); return; }
         try {
           const next = await apiFetch(`/v1/orgs/${state.orgId}/profiles/${profileId}/connections/${conn.id}`);
+          if (flow !== cliLoginFlow) return;
           conn = next.data;
           renderConn();
           if (conn.state === "starting" || conn.state === "waiting" || conn.state === "exchanging") {
             cliLoginPollTimer = setTimeout(poll, 1500);
           }
         } catch (_) {
-          cliLoginPollTimer = setTimeout(poll, 2500);
+          if (flow === cliLoginFlow) cliLoginPollTimer = setTimeout(poll, 2500);
         }
       };
       cliLoginPollTimer = setTimeout(poll, 1200);
     } catch (err) {
+      if (flow !== cliLoginFlow) return;
       const box = document.getElementById("cli-login-body");
       if (box) {
         box.innerHTML = `

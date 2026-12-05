@@ -414,6 +414,22 @@ eval "$hook" > "$HOME/hook-out"
   await pollSignIn();
   assert.match(signInBox.innerHTML, /Uspešno prijavljeno/);
 
+  // A sign-in which was replaced while its request was in flight neither draws nor polls.
+  const twoLogins = fixture();
+  const twoBox = { innerHTML: '' };
+  twoLogins.elements.set('cli-login-body', twoBox);
+  Object.assign(twoLogins.state, { profiles: [{ id: 'one', name: 'Prvi', kind: 'claude_cli' }, { id: 'two', name: 'Drugi', kind: 'claude_cli' }] });
+  const held = [];
+  twoLogins.context.fetch = (url) => new Promise((resolve) => held.push({ url, answer: (body) => resolve({ ok: true, headers: { get() { return null; } }, text: async () => JSON.stringify(body) }) }));
+  const loginOne = twoLogins.context.test.startCliLoginFlow('one');
+  const loginTwo = twoLogins.context.test.startCliLoginFlow('two');
+  held[1].answer({ id: 'conn-two', state: 'waiting', auth_url: 'https://claude.com/two' });
+  await loginTwo;
+  held[0].answer({ id: 'conn-one', state: 'waiting', auth_url: 'https://claude.com/one' });
+  await loginOne;
+  assert.match(twoBox.innerHTML, /data-profile-id="two" data-conn-id="conn-two"/, 'the newer sign-in keeps its dialog');
+  assert.equal([...twoLogins.timers.values()].filter((t) => t.delay === 1200).length, 1, 'only the newer sign-in polls');
+
   const world = fixture();
   Object.assign(world.state, { token: null, departments: [{ id: 'd', name: 'Razvoj', agents: ['a'] }],
     rooms: [{ id: 'r', name: 'Kampanje', kind: 'group', members: ['a', 'b'] }],
