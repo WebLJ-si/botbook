@@ -1205,5 +1205,21 @@ eval "$hook" > "$HOME/hook-out"
   assert.ok(!page.includes(`>${uid}<`));
   }
 
+  {
+  // Editing an endpoint keeps its source and switch, and never drops a saved key silently.
+  const edit = fixture();
+  edit.state.profiles = [{ id: 'p', endpoint: { source: 'api_key', enabled: false, api_key_opt_in: true, api_key_configured: true } }];
+  edit.elements.set('ep-origin', { value: 'https://api.test' });
+  edit.elements.set('ep-model', { value: 'm' });
+  const form = { id: 'endpoint-edit-form', getAttribute: (n) => (n === 'data-profile-id' ? 'p' : '3') };
+  edit.context.test.replaceRefresh(async () => {});
+  await edit.emit('submit', form);
+  assert.equal(edit.requests.length, 0);
+  edit.elements.set('ep-key', { value: 'test-key' });
+  await edit.emit('submit', form);
+  const sentBody = edit.requests[0].body;
+  assert.deepEqual([sentBody.source, sentBody.enabled, sentBody.api_key_opt_in, sentBody.api_key], ['api_key', false, true, 'test-key']);
+  }
+
   console.log('PASS: chat/agent submission, drafts/logout, bounded SSE/reconnect, room question permissions/expiry/retry, budget/schedule/preferences and passkey contracts');
 })().catch(error => { console.error(error); process.exitCode = 1; });

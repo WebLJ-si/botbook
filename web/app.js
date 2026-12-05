@@ -151,6 +151,8 @@
       profileHalfSaved: "Profil je ustvarjen, končna točka pa ni shranjena",
       deptHalfSaved: "Oddelek je ustvarjen, namizje pa ni povezano",
       otherUser: "drug uporabnik",
+      epKey: "API ključ",
+      epKeyAgain: "Shranjenega ključa ni mogoče ohraniti: vpiši ga znova.",
       bridgeOrg: "Organizacija",
       recoveryTitle: "Obnovitvene kode",
       recoveryHint: "Prikažejo se samo enkrat. Shrani jih, preden zapreš to okno; vsaka deluje enkrat.",
@@ -307,6 +309,8 @@
       profileHalfSaved: "Profile created, but its endpoint was not saved",
       deptHalfSaved: "Department created, but the desktop was not linked",
       otherUser: "another user",
+      epKey: "API key",
+      epKeyAgain: "The saved key cannot be kept: enter it again.",
       bridgeOrg: "Organization",
       recoveryTitle: "Recovery codes",
       recoveryHint: "Shown only once. Save them before closing this window; each works once.",
@@ -1665,6 +1669,7 @@ try {
           let model = p.kind;
           let origin = p.kind === "openai_endpoint" ? "http://127.0.0.1:11434" : `sandbox/${p.kind}`;
           let endpointRev = 0;
+          let endpoint = null;
           let status;
           if (pv.execution_available === true) {
             status = "ready";
@@ -1685,6 +1690,7 @@ try {
               model = ep.model || model;
               origin = ep.origin || origin;
               endpointRev = ep.revision || 0;
+              endpoint = ep;
               status = ep.enabled ? "ready" : "disabled";
             } else {
               status = "unconfigured";
@@ -1693,7 +1699,7 @@ try {
           const dk = fmtDriverKind(p.kind);
           const note = (cached && cached.note) || (status === "ready" ? `${dk.label} · povezan` : `${dk.label}`);
           return {
-            id: p.id, name: p.name, kind: p.kind, model, origin, endpointRev, status, tps: 0, tpm: 0, note,
+            id: p.id, name: p.name, kind: p.kind, model, origin, endpointRev, endpoint, status, tps: 0, tpm: 0, note,
             subscriptionOptIn: Boolean(p.subscription_opt_in)
           };
         }));
@@ -5780,6 +5786,7 @@ ${prompt}`;
       <form id="endpoint-edit-form" data-profile-id="${esc(p.id)}" data-rev="${esc(p.endpointRev || 0)}" class="modal-body">
         <div><label class="eyebrow" for="ep-origin">${esc(tr("endpointOrigin"))}</label><input id="ep-origin" class="input mono" required value="${esc(p.origin)}"></div>
         <div><label class="eyebrow" for="ep-model">${esc(tr("modelName"))}</label><input id="ep-model" class="input mono" required value="${esc(p.model)}"></div>
+        ${p.endpoint && p.endpoint.api_key_configured ? `<div><label class="eyebrow" for="ep-key">${esc(tr("epKey"))}</label><input id="ep-key" class="input mono" type="password" autocomplete="off" required aria-describedby="ep-key-hint"><p id="ep-key-hint" class="muted small">${esc(tr("epKeyAgain"))}</p></div>` : ""}
         <div class="modal-foot" style="padding:10px 0 0;border-top:0">
           <button class="btn ghost" data-close-modal type="button">${esc(tr("close"))}</button>
           <button class="btn primary" type="submit">${esc(tr("save"))}</button>
@@ -7386,10 +7393,14 @@ ${prompt}`;
       const rev = Number(e.target.getAttribute("data-rev") || 0);
       const origin = document.getElementById("ep-origin").value.trim();
       const model = document.getElementById("ep-model").value.trim();
+      // The server replaces the whole configuration, so what the form does not show is sent back as it was.
+      const saved = (state.profiles.find((p) => p.id === pid) || {}).endpoint || { source: "local", enabled: true, api_key_opt_in: false };
+      const key = (document.getElementById("ep-key") || {}).value || null;
+      if (saved.api_key_configured && !key) { showToast(tr("epKeyAgain"), "bad"); return; }
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/profiles/${pid}/endpoint`, {
           method: "PUT",
-          body: { origin, model, source: "local", api_key: null, api_key_opt_in: false, enabled: true, expected_revision: rev }
+          body: { origin, model, source: saved.source, api_key: key, api_key_opt_in: saved.api_key_opt_in, enabled: saved.enabled, expected_revision: rev }
         });
         closeModal(); showToast("Endpoint posodobljen"); await refreshFromApi();
       } catch (err) { showToast(err.message); }
