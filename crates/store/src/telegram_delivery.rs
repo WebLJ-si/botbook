@@ -263,16 +263,18 @@ impl OrgStore {
         let (state, remote, error) = match outcome {
             Ok(remote) if remote > 0 => ("sent", Some(remote), None),
             Ok(_) => return Err(Error::InvalidInput),
+            // Telegram answered 429: it refused the request, so sending again cannot duplicate it.
+            Err(error @ Error::RateLimited) => ("pending", None, Some(error.to_string())),
             Err(error) => ("uncertain", None, Some(error.to_string())),
         };
         if tx.execute("UPDATE telegram_deliveries SET state=?1,remote_message_id=?2,error_key=?3 WHERE id=?4 AND channel_id=?5 AND state='inflight'",params![state,remote,error,delivery.to_string(),channel.to_string()]).map_err(storage)?!=1 {return Err(Error::Conflict);}
         audit(
             &tx,
             "daemon",
-            if state == "sent" {
-                "telegram.delivery_sent"
-            } else {
-                "telegram.delivery_uncertain"
+            match state {
+                "sent" => "telegram.delivery_sent",
+                "pending" => "telegram.delivery_rate_limited",
+                _ => "telegram.delivery_uncertain",
             },
             &delivery.to_string(),
         )?;
@@ -675,6 +677,30 @@ mod tests {
                 .remote_message_id,
             Some(101)
         );
+        assert!(db.verify_audit().is_ok());
+    }
+
+    #[test]
+    fn rate_limited_delivery_stays_pending_and_is_claimed_again() {
+        let fixture = Fixture::new();
+        let mut db = fixture.db();
+        let task = fixture.completed_task(&mut db, 35);
+        db.stage_telegram_reply(fixture.channel, task, &["one part".into()])
+            .unwrap();
+        let first = db
+            .claim_telegram_delivery(fixture.channel)
+            .unwrap()
+            .unwrap();
+        db.finish_telegram_delivery(fixture.channel, first.id, Err(&Error::RateLimited))
+            .unwrap();
+        assert_eq!(db.recover_telegram_channel(fixture.channel).unwrap(), 0);
+        let retried = db
+            .claim_telegram_delivery(fixture.channel)
+            .unwrap()
+            .unwrap();
+        assert_eq!(retried.id, first.id);
+        db.finish_telegram_delivery(fixture.channel, retried.id, Ok(303))
+            .unwrap();
         assert!(db.verify_audit().is_ok());
     }
 
