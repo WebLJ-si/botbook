@@ -783,6 +783,26 @@ mod tests {
     }
 
     #[test]
+    fn a_task_question_starts_no_agent_work() {
+        let (_dir, store, id, token) = crate::tests::fixture();
+        let mut org = store.open(id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let (running, _, _) = prepare_source(&mut org, &actor);
+        let call = TaskToolCall::AskQuestion {
+            idempotency_key: "ask".into(),
+            spec: ChatQuestionSpec {
+                prompt: "Continue?".into(),
+                kind: ChatQuestionKind::Boolean,
+                choices: Vec::new(),
+                ttl_seconds: 600,
+            },
+        };
+        org.begin_task_tool_call(running, 0, &call).unwrap();
+        org.execute_task_tool(running, call).unwrap();
+        assert_eq!(org.dispatch_collaboration(None).unwrap(), 0);
+    }
+
+    #[test]
     fn room_request_and_recipient_task_commit_atomically_and_deduplicate_payload() {
         let (_dir, store, id, token) = crate::tests::fixture();
         let mut org = store.open(id).unwrap();

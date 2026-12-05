@@ -1755,7 +1755,9 @@ impl OrgStore {
                 .map_err(storage)
             })?;
         }
-        let mut stmt = tx.prepare(&format!("SELECT {MESSAGE_COLUMNS} FROM collaboration_messages m LEFT JOIN collaboration_mail_message_sources p ON p.message_id=m.id WHERE m.expires_at>?1 AND m.hop<?2 ORDER BY m.sequence DESC LIMIT 128")).map_err(storage)?;
+        // A running task's question waits for a person. As a message without a parent it would
+        // otherwise start a conversation with a fresh turn limit.
+        let mut stmt = tx.prepare(&format!("SELECT {MESSAGE_COLUMNS} FROM collaboration_messages m LEFT JOIN collaboration_mail_message_sources p ON p.message_id=m.id WHERE m.expires_at>?1 AND m.hop<?2 AND m.id NOT IN (SELECT q.message_id FROM task_chat_questions l JOIN collaboration_chat_questions q ON q.id=l.question_id) ORDER BY m.sequence DESC LIMIT 128")).map_err(storage)?;
         let stored = stmt
             .query_map(params![clock, settings.max_turns], StoredMessage::read)
             .map_err(storage)?
