@@ -47,10 +47,22 @@ fn optional_containers_never_get_the_whole_data_folder() {
                 assert!(!whole, "{name} mounts the whole data folder: {line}");
             }
             if name == "desktop-main" {
-                assert!(lines.iter().any(|l| l.starts_with("PASSWORD: ${") && l.contains(":?")));
-                assert!(lines.iter().any(|l| l.contains("${BOTBOOK_DESKTOP_BIND:-127.0.0.1}:")));
+                assert!(
+                    lines
+                        .iter()
+                        .any(|l| l.starts_with("PASSWORD: ${") && l.contains(":?"))
+                );
+                assert!(
+                    lines
+                        .iter()
+                        .any(|l| l.contains("${BOTBOOK_DESKTOP_BIND:-127.0.0.1}:"))
+                );
             } else {
-                assert!(lines.iter().any(|l| l.starts_with("image:") && l.contains("@sha256:")));
+                assert!(
+                    lines
+                        .iter()
+                        .any(|l| l.starts_with("image:") && l.contains("@sha256:"))
+                );
                 assert!(lines.iter().any(|l| l.starts_with("user:")));
             }
         }
