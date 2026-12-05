@@ -1138,7 +1138,8 @@ try {
     const agentTasks = agent ? (state.tasks || []).filter((t) => t.agentId === agent.id) : [];
     const latestTask = lastMsg && lastMsg.taskId ? taskById.get(lastMsg.taskId) || null : agentTasks[0] || null;
     const liveWorking = Boolean(act && act.state === "working");
-    const settled = Boolean(waitingForReply && latestTask && ["failed", "rejected", "awaiting_approval"].includes(latestTask.state));
+    const held = Boolean(latestTask && (waitingForReply || (lastMsg && lastMsg.taskId === latestTask.id)) && ["waiting_question", "waiting_bus"].includes(latestTask.state));
+    const settled = held || Boolean(waitingForReply && latestTask && ["failed", "rejected", "awaiting_approval"].includes(latestTask.state));
     const pendingHere = Boolean(state.chatThinking && state.chatThinking.sessionId === state.activeSessionId && !settled);
 
     if (pendingHere || (waitingForReply && latestTask && (latestTask.state === "running" || latestTask.state === "queued")) || (waitingForReply && liveWorking)) {
@@ -1163,6 +1164,14 @@ try {
             </div>
             <div id="chat-live">${liveWorking ? liveActivityHtml(act) : ""}</div>
           </div>
+        </div>
+      `;
+    } else if (held) {
+      const target = latestTask.state === "waiting_question" ? "rooms" : "tasks";
+      html += `
+        <div class="card rise" role="status" style="padding:14px 16px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+          <b style="font-size:13px">${esc(fmtTaskState(latestTask.state).label)}</b>
+          <button class="btn sm" data-nav="${target}" type="button">${esc(tr(target))}</button>
         </div>
       `;
     } else if (waitingForReply && latestTask && latestTask.state === "awaiting_approval") {

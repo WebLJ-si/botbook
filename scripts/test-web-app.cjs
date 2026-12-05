@@ -29,7 +29,7 @@ function fixture() {
   vm.runInContext(source.slice(0, source.indexOf('  // Restore persisted session')) + `
     globalThis.test = { state, designProblems, designStageSvg, safeCard, authorName, refresh: () => refreshFromApi(), screenBox, nudgeLayer, errorPacket, designModalHtml, designMessage, parseDesign, designDocument, designCardHtml, lettaSectionHtml, lettaLinksModalHtml, lettaReach, pluginSectionHtml, pluginLinksModalHtml, pluginReach, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, reusableSession, chatModeHtml, sessionTitle, liveActivityHtml, typingStep, parsePlan, planCardHtml, codingScript, viewCoding, openDesktop, apiFetch, backupModalHtml, backupChoices, getModelChoicesForProfile, rememberProject, openProject, newProject, codingProjects, addTeamGroup, coding, setCodingField, buildMessage, withoutBrief, planModalHtml, applyPlan, accessRulesFrom, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, viewAgentDashboard, renderProviderQuotaPills,
       replaceRefresh(fn) { refreshFromApi = fn; },
-      replaceRender(fn) { render = fn; }, viewSecurity, refresh: () => refreshFromApi(), openNewDesktopVmModal };
+      replaceRender(fn) { render = fn; }, viewSecurity, refresh: () => refreshFromApi(), openNewDesktopVmModal, renderChatFeedMessages };
   })();`, context);
   context.test.replaceRender(() => {});
   const state = context.test.state;
@@ -1169,6 +1169,17 @@ eval "$hook" > "$HOME/hook-out"
   small.context.test.replaceRender(() => { throw new Error('unauthorized word 401'); });
   await small.context.test.refresh().catch(() => {});
   assert.equal(small.state.token, 'token');
+  }
+
+  {
+  // The chat says when a task waits for a person or another agent.
+  const held = fixture();
+  held.state.chatMessages = [{ role: 'user', text: 'go', taskId: 't' }];
+  for (const [state, label, target] of [['waiting_question', 'Čaka odgovor človeka', 'rooms'], ['waiting_bus', 'Čaka drugega agenta', 'tasks']]) {
+    held.state.tasks = [{ id: 't', agentId: 'a', state }];
+    const feed = held.context.test.renderChatFeedMessages('A', held.state.agents[0]);
+    assert.match(feed, new RegExp(`${label}[^]*data-nav="${target}"`));
+  }
   }
 
   console.log('PASS: chat/agent submission, drafts/logout, bounded SSE/reconnect, room question permissions/expiry/retry, budget/schedule/preferences and passkey contracts');
