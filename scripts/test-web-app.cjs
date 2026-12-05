@@ -516,6 +516,17 @@ eval "$hook" > "$HOME/hook-out"
   await totp.emit('click', { closest(selector) { return selector === '#btn-totp-confirm' ? this : null; } });
   assert.deepEqual(streams, ['Bearer renewed']);
 
+  // Isolation is only claimed when the server reports a sandbox.
+  const isolation = fixture();
+  Object.assign(isolation.state, { token: null, departments: [], rooms: [] });
+  for (const [caps, expected] of [[null, /Stanje peskovnika neznano/], [{ sandbox_available: false, unavailable_reason: 'sandbox_unavailable', max_agents: 4 }, /Peskovnik ni na voljo[^]*sandbox_unavailable/], [{ sandbox_available: true, max_agents: 4 }, /Peskovnik na voljo/]]) {
+    isolation.state.runtimeCaps = caps;
+    const shown = isolation.context.test.viewMachines();
+    assert.match(shown, expected);
+    assert.doesNotMatch(shown, /k3s_pod_isolation|k3s Pod sandbox/);
+    if (!caps || !caps.sandbox_available) assert.doesNotMatch(shown, /Landlock/);
+  }
+
   const world = fixture();
   Object.assign(world.state, { token: null, departments: [{ id: 'd', name: 'Razvoj', agents: ['a'] }],
     rooms: [{ id: 'r', name: 'Kampanje', kind: 'group', members: ['a', 'b'] }],

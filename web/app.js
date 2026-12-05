@@ -63,6 +63,11 @@
       worldTitle: "Agenti & Svet",
       worldSub: "Organiziraj agente, oddelke, vloge, modele in dodeljena namizja na enem mestu.",
       newAgent: "Nov agent",
+      sandboxActive: "Peskovnik na voljo",
+      sandboxUnavailable: "Peskovnik ni na voljo",
+      sandboxUnknown: "Stanje peskovnika neznano",
+      sandboxOnNote: "CLI profili (Claude Code, Codex) tečejo v ločenem peskovniku z ločenimi podatki za vsak profil.",
+      sandboxOffNote: "Strežnik ne potrjuje peskovnika, zato izolacija CLI profilov ni zagotovljena.",
       loadFailed: "Nekaterih podatkov ni bilo mogoče osvežiti. Prikazani so zadnji znani.",
       loadIncomplete: "Podatki še niso naloženi. Poskusi znova čez trenutek.",
       claudeConsent: "Soglašam, da agenti na tem profilu uporabljajo mojo naročnino Claude.",
@@ -196,6 +201,11 @@
       worldTitle: "World & agents",
       worldSub: "Active agents, profile bindings, routes, and schedules. Tap any agent to manage.",
       newAgent: "New agent",
+      sandboxActive: "Sandbox available",
+      sandboxUnavailable: "Sandbox unavailable",
+      sandboxUnknown: "Sandbox state unknown",
+      sandboxOnNote: "CLI profiles (Claude Code, Codex) run in a separate sandbox with separate data for each profile.",
+      sandboxOffNote: "The server does not confirm a sandbox, so isolation of CLI profiles is not guaranteed.",
       loadFailed: "Some data could not be refreshed. Showing what was loaded last.",
       loadIncomplete: "The data has not loaded yet. Try again in a moment.",
       claudeConsent: "I consent to agents on this profile using my Claude subscription.",
@@ -1967,9 +1977,7 @@ try {
     const awaiting = state.tasks.filter((t) => t.state === "awaiting_approval").length;
     const runningVms = ((state.desktopContainers && state.desktopContainers.containers) || []).filter((c) => c.state === "running").length;
     const readyProfiles = state.profiles.filter((p) => p.status === "ready").length;
-    const sandboxTxt = state.runtimeCaps && state.runtimeCaps.sandbox_available
-      ? "Izoliran sandbox aktiven"
-      : "Lokalni način";
+    const sandbox = sandboxState();
     const needsSetup = state.profiles.length === 0 || state.agents.length === 0;
     return `
       <div class="page"><div class="page-inner">
@@ -2076,7 +2084,7 @@ try {
           <section class="card section-card">
             <h2>${esc(tr("attention"))}</h2>
             <div class="kv"><span>Opravila v čakanju na odobritev</span><button class="chip ${awaiting ? "t-warn" : "t-ok"}" data-nav="tasks" type="button" style="cursor:pointer">${awaiting}</button></div>
-            <div class="kv"><span>Izolacija agentov</span><span class="chip ${state.runtimeCaps && state.runtimeCaps.sandbox_available ? "t-ok" : "t-info"}">${esc(sandboxTxt)}</span></div>
+            <div class="kv"><span>Izolacija agentov</span><span class="chip ${sandbox.chip}">${esc(sandbox.label)}</span></div>
             <div class="kv"><span>Sobe & Mostovi</span><button class="chip t-info" data-nav="rooms" type="button" style="cursor:pointer">${state.rooms.length} sob · ${state.bridges.length} mostov</button></div>
             <div class="kv"><span>7-dnevna poraba žetonov</span><span class="num" style="font-weight:600">${state.orgBudgetUsage ? fmtNum(state.orgBudgetUsage.observed_tokens || 0) : fmtNum(m.tokens7d)}</span></div>
           </section>
@@ -2656,9 +2664,16 @@ try {
                 </button>`).join("")}`;
   }
 
+  // The server says whether it has a sandbox, and why not; an unread or refused answer claims nothing.
+  function sandboxState() {
+    const caps = state.runtimeCaps;
+    if (!caps) return { chip: "t-warn", label: tr("sandboxUnknown"), detail: "—", note: tr("sandboxOffNote") };
+    if (caps.sandbox_available) return { chip: "t-ok", label: tr("sandboxActive"), detail: "k3s Pod / Linux Landlock", note: tr("sandboxOnNote") };
+    return { chip: "t-bad", label: tr("sandboxUnavailable"), detail: caps.unavailable_reason || "—", note: tr("sandboxOffNote") };
+  }
+
   function viewWorld() {
     const sel = state.selectedWorldNode || "";
-    const sandboxOk = state.runtimeCaps ? Boolean(state.runtimeCaps.sandbox_available) : false;
     const lmStatus = state.localModelsStatus;
     const lmModels = (lmStatus && Array.isArray(lmStatus.models)) ? lmStatus.models : [];
     loadWorldData();
@@ -2817,10 +2832,12 @@ try {
           <button class="btn sm" data-nav="profiles" type="button">Odpri Profili & Modeli</button>
         `;
       } else if (mk === "sandbox") {
+        const sandbox = sandboxState();
         inspectorHtml = `
           <div><span class="eyebrow">Izolacija</span><h2>Sandbox izolacija</h2></div>
-          <div class="kv"><span class="muted">Stanje</span><span class="chip ${sandboxOk ? "t-ok" : "t-warn"}">${sandboxOk ? "Aktiven (k3s Pod / Linux Landlock)" : "Ni na voljo"}</span></div>
-          <p class="muted small">CLI profili (Claude Code, Codex) tečejo v ločenih izoliranih k3s Podih ali Linux Landlock sandboxu z ločenimi podatki za vsak profil.</p>
+          <div class="kv"><span class="muted">Stanje</span><span class="chip ${sandbox.chip}">${esc(sandbox.label)}</span></div>
+          <div class="kv"><span class="muted">Jedro / način</span><span class="mono">${esc(sandbox.detail)}</span></div>
+          <p class="muted small">${esc(sandbox.note)}</p>
         `;
       } else {
         inspectorHtml = `
@@ -3598,7 +3615,7 @@ try {
   }
 
   function viewMachines() {
-    const sandboxOk = state.runtimeCaps ? Boolean(state.runtimeCaps.sandbox_available) : false;
+    const sandbox = sandboxState();
     const lm = state.localModelsStatus;
     const lmModels = (lm && Array.isArray(lm.models)) ? lm.models : [];
     const reqMatch = state.serverMetricsText.match(/botbook_http_requests_total[^\n]*\s+(\d+)/g) || [];
@@ -3717,9 +3734,9 @@ try {
 
         <div class="two-col">
           <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:10px">
-            <div style="display:flex;justify-content:space-between;align-items:center"><h2>Izolacija (Sandbox)</h2><span class="chip ${sandboxOk ? "t-ok" : "t-info"}">${sandboxOk ? "Landlock aktiven" : "k3s Pod sandbox"}</span></div>
-            <div class="kv"><span class="muted">Jedro / način</span><span class="mono">${esc(sandboxOk ? "landlock+seccomp" : ((state.runtimeCaps && state.runtimeCaps.unavailable_reason) || "k3s_pod_isolation"))}</span></div>
-            <div class="kv"><span class="muted">Maks. agentov</span><b>${esc(state.runtimeCaps ? state.runtimeCaps.max_agents : 32)}</b></div>
+            <div style="display:flex;justify-content:space-between;align-items:center"><h2>Izolacija (Sandbox)</h2><span class="chip ${sandbox.chip}">${esc(sandbox.label)}</span></div>
+            <div class="kv"><span class="muted">Jedro / način</span><span class="mono">${esc(sandbox.detail)}</span></div>
+            <div class="kv"><span class="muted">Maks. agentov</span><b>${esc(state.runtimeCaps ? state.runtimeCaps.max_agents : "—")}</b></div>
           </section>
 
           <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:10px">
