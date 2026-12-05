@@ -359,7 +359,7 @@ pub(super) async fn create_desktop_container(
         db.record_desktop_container_action(&actor, &audit_label, "create")
     })
     .await?;
-    tokio::task::spawn_blocking(move || {
+    let name = tokio::task::spawn_blocking(move || {
         botbook_drivers::desktop_containers::create(
             org,
             &label_for_docker,
@@ -371,11 +371,20 @@ pub(super) async fn create_desktop_container(
     })
     .await
     .map_err(|_| Error::DriverUnavailable)??;
+    let password = state.store.desktop_password(&name)?;
     let node = db(state.store, org, token, move |db, actor| {
         db.approve_remote_desktop_node(&actor, &label)
     })
-    .await?;
-    Ok((StatusCode::CREATED, Json(node)))
+    .await;
+    if node.is_err() {
+        // A desktop without a node was reported as failed; do not leave it running.
+        // shortcut: a failed removal is not reported, the desktop stays listed for manual removal.
+        let _ = tokio::task::spawn_blocking(move || {
+            botbook_drivers::desktop_containers::control(org, &name, "remove", &password)
+        })
+        .await;
+    }
+    Ok((StatusCode::CREATED, Json(node?)))
 }
 
 #[utoipa::path(post,path="/v1/orgs/{org}/desktop-containers/{name}/{action}",params(("org"=Uuid,Path),("name"=String,Path),("action"=String,Path)),responses((status=204),(status=400),(status=401),(status=403),(status=503)),security(("bearer"=[])))]

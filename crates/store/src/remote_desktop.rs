@@ -235,6 +235,10 @@ impl OrgStore {
         {
             return Err(Error::InvalidInput);
         }
+        // A new desktop is enrolled under this label, so refuse it before anything is created.
+        if action == "create" {
+            validate_label(target)?;
+        }
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -685,6 +689,20 @@ mod tests {
         )
         .unwrap()
         .id
+    }
+
+    #[test]
+    fn a_label_too_long_to_enroll_is_refused_before_a_desktop_is_created() {
+        let (_dir, store, org, owner, _owner_token, _requester, _requester_token) =
+            admin_and_requester();
+        let mut db = store.open(org).unwrap();
+        let long = "x".repeat(129);
+        assert!(matches!(
+            db.record_desktop_container_action(&owner, &long, "create"),
+            Err(Error::InvalidInput)
+        ));
+        db.record_desktop_container_action(&owner, &long[1..], "create")
+            .unwrap();
     }
 
     #[test]
