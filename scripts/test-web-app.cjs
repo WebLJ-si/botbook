@@ -324,6 +324,8 @@ eval "$hook" > "$HOME/hook-out"
   build.state.chatMessages = [{ role: 'user', taskId: 't', text: 'navadno sporočilo' }, answer];
   assert.equal(build.context.test.planCardHtml(answer), '', 'only a builder request offers a plan');
   build.state.chatMessages[0].text = asked;
+  assert.equal(build.context.test.planCardHtml(answer), '', 'a mark in the text, which any sender can write, never offers Apply');
+  build.state.chatMessages[0].setupBuilder = true;
   assert.match(build.context.test.planCardHtml(answer), /Odstrani agenta[\s\S]*data-plan-apply="t"/);
   build.state.actor = { role: 'member' };
   build.context.localStorage.getItem = () => '["t"]';
@@ -757,5 +759,14 @@ eval "$hook" > "$HOME/hook-out"
   used.state.orgBudgetUsage = { observed_tokens: 12345 };
   assert.equal(used.context.test.computeMetrics().tokens7d, 12345);
   assert.match(used.context.test.viewOverview(), /12\.345/);
+
+  // Only an administrator's builder request asks the server for the setup-builder mark.
+  for (const [scope, mark] of [['admin', true], ['write', undefined]]) {
+    const builder = fixture();
+    Object.assign(builder.state, { buildMode: true, actor: { role: scope === 'admin' ? 'owner' : 'member', scope }, profiles: [], departments: [] });
+    builder.elements.set('chat-input', { value: 'naredi ekipo', dataset: { draftKey: 'a:sa' }, style: {} });
+    await builder.emit('submit', { id: 'chat-form', getAttribute: () => 'a' });
+    assert.equal(builder.requests.find((r) => r.url.endsWith('/messages') && r.method === 'POST').body.setup_builder, mark);
+  }
   console.log('PASS: chat/agent submission, drafts/logout, bounded SSE/reconnect, room question permissions/expiry/retry, budget/schedule/preferences and passkey contracts');
 })().catch(error => { console.error(error); process.exitCode = 1; });

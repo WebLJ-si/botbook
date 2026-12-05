@@ -13,6 +13,8 @@ pub enum UiDocument {
     AgentSettings,
     AgentDashboard(Uuid),
     UserPasskeys(Uuid),
+    /// Tasks of one session which an administrator sent in setup-builder mode.
+    SetupBuilder(Uuid),
 }
 
 #[derive(Default, Serialize, serde::Deserialize)]
@@ -32,6 +34,7 @@ impl UiDocument {
             Self::AgentSettings => "agent_settings".into(),
             Self::AgentDashboard(id) => format!("agent_dashboard:{id}"),
             Self::UserPasskeys(id) => format!("user_passkeys:{id}"),
+            Self::SetupBuilder(session) => format!("setup_builder:{session}"),
         }
     }
 
@@ -81,6 +84,7 @@ impl UiDocument {
                 })))
             }
             Self::AgentDashboard(id) => legacy(folder, &format!("agent_dashboards/{id}.json")),
+            Self::SetupBuilder(_) => Ok(None),
             Self::UserPasskeys(id) => {
                 let Some(items) = legacy(folder, "passkeys.json")? else {
                     return Ok(None);

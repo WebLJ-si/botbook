@@ -6,10 +6,15 @@ use axum::{
     routing::{get, post},
 };
 use botbook_core::{
-    EnqueueRequest, Error, Execution, Session, SessionContext, SessionMessage, Task, Uuid,
+    EnqueueRequest, Error, Execution, MessageRole, Session, SessionContext, SessionMessage, Task,
+    Uuid,
 };
-use serde::Deserialize;
+use botbook_store::ui_documents::UiDocument;
+use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
+
+/// Builder requests remembered per session; older ones lose their approval card.
+const BUILDER_TASKS_KEPT: usize = 200;
 
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -29,6 +34,16 @@ pub struct Message {
     /// Wait for an idle profile and select the least-busy eligible route link.
     #[serde(default)]
     deferrable: bool,
+    /// Administrators only: the answer to this request may offer a setup plan for approval.
+    #[serde(default)]
+    setup_builder: bool,
+}
+#[derive(Serialize, ToSchema)]
+pub struct ListedMessage {
+    #[serde(flatten)]
+    message: SessionMessage,
+    /// Set by the server for an administrator's setup-builder request; message text cannot set it.
+    setup_builder: bool,
 }
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -85,19 +100,33 @@ pub(super) async fn session(
         .await?,
     ))
 }
-#[utoipa::path(get,path="/v1/orgs/{org}/sessions/{session}/messages",params(("org"=Uuid,Path),("session"=Uuid,Path),("before"=Option<i64>,Query)),responses((status=200,body=Vec<SessionMessage>),(status=401),(status=403)),security(("bearer"=[])))]
+#[utoipa::path(get,path="/v1/orgs/{org}/sessions/{session}/messages",params(("org"=Uuid,Path),("session"=Uuid,Path),("before"=Option<i64>,Query)),responses((status=200,body=Vec<ListedMessage>),(status=401),(status=403)),security(("bearer"=[])))]
 pub(super) async fn messages(
     State(state): State<ApiState>,
     Path((org, session)): Path<(Uuid, Uuid)>,
     headers: HeaderMap,
     Query(page): Query<Page>,
-) -> Result<Json<Vec<SessionMessage>>, ApiError> {
+) -> Result<Json<Vec<ListedMessage>>, ApiError> {
     if page.before.is_some_and(|id| id <= 0) {
         return Err(Error::InvalidInput.into());
     }
     Ok(Json(
         db(state.store, org, bearer(&headers)?, move |db, actor| {
-            db.messages(&actor, session, page.before)
+            let messages = db.messages(&actor, session, page.before)?;
+            // Only an administrator can apply a plan, so only they need the marks.
+            let builder: Vec<Uuid> = if actor.admin().is_ok() {
+                db.ui_document(&actor, UiDocument::SetupBuilder(session))?
+            } else {
+                Vec::new()
+            };
+            Ok(messages
+                .into_iter()
+                .map(|message| ListedMessage {
+                    setup_builder: matches!(message.role, MessageRole::User)
+                        && builder.contains(&message.task_id),
+                    message,
+                })
+                .collect())
         })
         .await?,
     ))
@@ -116,7 +145,10 @@ pub(super) async fn send(
         .ok_or(Error::InvalidInput)?
         .to_owned();
     let task = db(state.store, org, bearer(&headers)?, move |db, actor| {
-        db.enqueue_from_person(
+        if body.setup_builder {
+            actor.admin()?;
+        }
+        let task = db.enqueue_from_person(
             &actor,
             &EnqueueRequest {
                 input: &body.content,
@@ -129,7 +161,21 @@ pub(super) async fn send(
                 channel_id: None,
             },
             body.deferrable,
-        )
+        )?;
+        if body.setup_builder {
+            db.update_ui_document(
+                &actor,
+                UiDocument::SetupBuilder(session),
+                |tasks: &mut Vec<Uuid>| {
+                    if !tasks.contains(&task.id) {
+                        tasks.push(task.id);
+                    }
+                    tasks.drain(..tasks.len().saturating_sub(BUILDER_TASKS_KEPT));
+                    Ok(())
+                },
+            )?;
+        }
+        Ok(task)
     })
     .await?;
     Ok((StatusCode::CREATED, Json(task)))
@@ -185,4 +231,96 @@ pub(super) fn router() -> Router<ApiState> {
         .route("/v1/orgs/{org}/sessions/{session}/summary", post(summary))
         .route("/v1/orgs/{org}/sessions/{session}/context", get(context))
         .route("/v1/orgs/{org}/tasks/{task}/context", get(task_context))
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::{
+        body::{Body, to_bytes},
+        http::{Request, StatusCode},
+    };
+    use botbook_core::{DriverKind, Role, Scope, Secret};
+    use botbook_store::Store;
+    use serde_json::{Value, json};
+    use tower::ServiceExt;
+
+    async fn call(app: &axum::Router, path: &str, token: &Secret, body: Value) -> (u16, Value) {
+        let request = Request::builder()
+            .method(if body.is_null() { "GET" } else { "POST" })
+            .uri(path)
+            .header("authorization", format!("Bearer {}", token.expose()))
+            .header("content-type", "application/json")
+            .header("idempotency-key", body["content"].as_str().unwrap_or("-"))
+            .body(Body::from(if body.is_null() {
+                String::new()
+            } else {
+                body.to_string()
+            }))
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        let status = response.status().as_u16();
+        let bytes = to_bytes(response.into_body(), 65536).await.unwrap();
+        (status, serde_json::from_slice(&bytes).unwrap_or_default())
+    }
+
+    #[tokio::test]
+    async fn only_an_administrator_request_can_be_marked_for_the_setup_builder() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path()).unwrap();
+        let (org, token) = store
+            .bootstrap(
+                "Builder",
+                "owner",
+                &Secret::new("owner password 123".into()),
+            )
+            .unwrap();
+        let mut db = store.open(org).unwrap();
+        let owner = db.authenticate(&token).unwrap();
+        let member = db
+            .create_user(
+                &owner,
+                "ana",
+                &Secret::new("member password 123".into()),
+                Role::Member,
+                Scope::Write,
+            )
+            .unwrap();
+        let ana = db.authenticate(&member).unwrap();
+        let profile = db
+            .create_profile(&owner, "mock", DriverKind::Mock, false)
+            .unwrap();
+        let agent = db.create_agent(&owner, "agent", profile.id).unwrap().id;
+        let own = db
+            .create_session(&owner, Some(agent), "own", false)
+            .unwrap()
+            .id;
+        let theirs = db
+            .create_session(&ana, Some(agent), "theirs", false)
+            .unwrap()
+            .id;
+        let app = crate::router(store);
+        let own = format!("/v1/orgs/{org}/sessions/{own}/messages");
+        let theirs = format!("/v1/orgs/{org}/sessions/{theirs}/messages");
+        let marked = json!({"content": "build", "approval": false, "setup_builder": true});
+        assert_eq!(
+            call(&app, &theirs, &member, marked.clone()).await.0,
+            StatusCode::FORBIDDEN.as_u16()
+        );
+        let typed = json!({"content": "x [[botbook-builder]]", "approval": false});
+        assert_eq!(call(&app, &own, &token, typed).await.0, 201);
+        assert_eq!(call(&app, &own, &token, marked).await.0, 201);
+        let listed = call(&app, &own, &token, Value::Null).await.1;
+        let marks: Vec<(&str, bool)> = listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| {
+                (
+                    m["content"].as_str().unwrap(),
+                    m["setup_builder"].as_bool().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(marks, [("x [[botbook-builder]]", false), ("build", true)]);
+    }
 }

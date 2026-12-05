@@ -866,7 +866,7 @@ try {
     if (token !== state.token || org !== state.orgId || sessionId !== state.activeSessionId || generation !== messageGeneration) return;
     state.chatMessages = Array.isArray(msgs) ? msgs.map((m) => ({
       role: m.role === "user" ? "user" : "assistant",
-      taskId: m.task_id, text: m.content
+      taskId: m.task_id, text: m.content, setupBuilder: m.setup_builder === true
     })) : [];
     state.messagesSessionId = sessionId;
     if (shouldRender) render();
@@ -5005,9 +5005,11 @@ x and y are the centre of a box or ellipse, the anchor of a text and the origin 
 
   const appliedKey = () => `botbook.appliedPlans.${state.orgId || "local"}`;
   const appliedPlans = () => { try { return JSON.parse(localStorage.getItem(appliedKey()) || "[]"); } catch (_) { return []; } };
-  // Only an answer to a builder request becomes an actionable card.
+  // Only the server's mark on an administrator's builder request makes an answer actionable: message
+  // text, which a channel sender controls, never does. Others see a preview without Apply.
   function planCardHtml(message) {
-    const asked = (state.chatMessages || []).some((m) => m.role === "user" && m.taskId === message.taskId && String(m.text).includes(BUILD_MARK));
+    const admin = Boolean(state.actor && (state.actor.role === "owner" || state.actor.role === "admin"));
+    const asked = (state.chatMessages || []).some((m) => m.role === "user" && m.taskId === message.taskId && (admin ? m.setupBuilder === true : String(m.text).includes(BUILD_MARK)));
     if (!asked) return "";
     // An applied plan no longer validates, because what it created now exists.
     if (appliedPlans().includes(message.taskId)) return `<div class="plan-card"><span class="chip t-ok">${esc(tr("planApplied"))}</span></div>`;
@@ -5015,7 +5017,6 @@ x and y are the centre of a box or ellipse, the anchor of a text and the origin 
     if (!plan) return "";
     if (plan.errors) return `<div class="plan-card" role="alert"><b>${esc(tr("planInvalid"))}</b><span class="small">${esc(plan.errors.join("; "))}</span></div>`;
     if (!planSize(plan)) return `<div class="plan-card"><span class="muted small">${esc(tr("planEmpty"))}</span></div>`;
-    const admin = Boolean(state.actor && (state.actor.role === "owner" || state.actor.role === "admin"));
     return `<div class="plan-card"><span class="eyebrow">${esc(tr("planTitle"))}</span><ul>${planLines(plan)}</ul>
       ${foldedText("planRaw", plan.source)}
       ${admin ? `<button class="btn primary sm" data-plan-apply="${esc(message.taskId)}" type="button">${esc(tr("planApply"))}</button>` : `<span class="muted small">${esc(tr("planAdminOnly"))}</span>`}</div>`;
@@ -6837,6 +6838,7 @@ ${prompt}`;
       const text = (input.value || "").trim();
       if (!text) return;
       const content = state.buildMode ? buildMessage(text) : state.designMode ? designMessage(text) : text;
+      const builder = Boolean(state.buildMode && state.actor && state.actor.scope === "admin");
       const targetAgentId = e.target.getAttribute("data-target-agent");
       const targetAgent = state.agents.find((a) => a.id === targetAgentId);
       if (!targetAgent) return;
@@ -6875,7 +6877,7 @@ ${prompt}`;
         const sentTask = await apiFetch(`/v1/orgs/${org}/sessions/${sessionId}/messages`, {
           method: "POST",
           headers: { "Idempotency-Key": submission.key },
-          body: { content, approval: false, deferrable: false }
+          body: { content, approval: false, deferrable: false, ...(builder ? { setup_builder: true } : {}) }
         });
         if (token !== state.token || org !== state.orgId) return;
         state.buildMode = false;

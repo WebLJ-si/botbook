@@ -210,7 +210,7 @@ impl OrgStore {
         for statement in [
             "DELETE FROM collaboration_rooms WHERE kind<>'organization'",
             "DELETE FROM token_budget_policies WHERE scope_kind<>'organization'",
-            "DELETE FROM ui_documents WHERE key='agent_settings' OR key LIKE 'agent_dashboard:%'",
+            "DELETE FROM ui_documents WHERE key='agent_settings' OR key LIKE 'agent_dashboard:%' OR key LIKE 'setup_builder:%'",
         ] {
             tx.execute(statement, []).map_err(storage)?;
         }
