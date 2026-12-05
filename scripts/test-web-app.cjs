@@ -12,7 +12,7 @@ function fixture() {
   const timers = new Map();
   let timerId = 0;
   const context = {
-    console, window: { isSecureContext: true, location: { hostname: 'botbook.test' }, addEventListener(type, fn) { (listeners[`window:${type}`] ||= []).push(fn); } }, TextDecoder, AbortController, setTimeout(fn, delay) { timers.set(++timerId, { fn, delay }); return timerId; }, clearTimeout(id) { timers.delete(id); },
+    console, window: { isSecureContext: true, location: { hostname: 'botbook.test' }, confirm: () => true, addEventListener(type, fn) { (listeners[`window:${type}`] ||= []).push(fn); } }, TextDecoder, AbortController, setTimeout(fn, delay) { timers.set(++timerId, { fn, delay }); return timerId; }, clearTimeout(id) { timers.delete(id); },
     setInterval: () => 1, clearInterval() {},
     document: {
       addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },
@@ -541,6 +541,24 @@ eval "$hook" > "$HOME/hook-out"
   for (const [html, marker] of [[members, 'name="dept_agent"'], [resources, 'name="ed-vaults"'], [resources, 'name="ed-catalog"'], [projects, 'data-code-search']]) {
     const fields = (html.match(/<input[^>]*>/g) || []).filter((tag) => tag.includes(marker));
     assert.ok(fields.length && fields.every((tag) => / id="/.test(tag)), `${marker} keeps its value across redraws`);
+  }
+
+  // Removing and revoking ask first; a refusal sends nothing.
+  for (const attribute of ['data-vm-act', 'data-del-vault', 'data-del-catalog', 'data-letta-del', 'data-plugin-del', 'data-delete-passkey', 'data-revoke-token', 'data-revoke-node']) {
+    for (const agreed of [false, true]) {
+      const destroy = fixture();
+      destroy.context.test.replaceRefresh(async () => {});
+      let asked = 0;
+      destroy.context.window.confirm = () => { asked += 1; return agreed; };
+      const button = {
+        closest(selector) { return selector === `[${attribute}]` ? this : null; },
+        getAttribute: (name) => (name === 'data-vm-act' ? 'delete' : 'item'),
+        hasAttribute: () => false, setAttribute() {}, removeAttribute() {}, classList: { add() {}, remove() {} }
+      };
+      await destroy.emit('click', button);
+      assert.equal(asked, 1, `${attribute} asks`);
+      assert.equal(destroy.requests.length > 0, agreed, `${attribute} obeys the answer`);
+    }
   }
 
   const world = fixture();

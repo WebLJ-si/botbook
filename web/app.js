@@ -63,6 +63,14 @@
       worldTitle: "Agenti & Svet",
       worldSub: "Organiziraj agente, oddelke, vloge, modele in dodeljena namizja na enem mestu.",
       newAgent: "Nov agent",
+      confirmDesktopDelete: "Izbrišem to namizje?",
+      confirmNodeRevoke: "Prekličem to mašino?",
+      confirmTokenRevoke: "Prekličem ta žeton? Brskalnik ali naprava, ki ga uporablja (tudi ta), bo odjavljena.",
+      confirmPasskeyDelete: "Odstranim ta passkey? Z njim se ne bo več mogoče prijaviti.",
+      confirmVaultDelete: "Odstranim ta vault?",
+      confirmCatalogDelete: "Odstranim ta vnos iz kataloga?",
+      confirmLettaDelete: "Odstranim ta strežnik Letta in njegove povezave?",
+      confirmPluginDelete: "Odstranim ta vtičnik in njegove povezave?",
       sandboxActive: "Peskovnik na voljo",
       sandboxUnavailable: "Peskovnik ni na voljo",
       sandboxUnknown: "Stanje peskovnika neznano",
@@ -201,6 +209,14 @@
       worldTitle: "World & agents",
       worldSub: "Active agents, profile bindings, routes, and schedules. Tap any agent to manage.",
       newAgent: "New agent",
+      confirmDesktopDelete: "Delete this desktop?",
+      confirmNodeRevoke: "Revoke this machine?",
+      confirmTokenRevoke: "Revoke this token? The browser or device which uses it, this one included, is signed out.",
+      confirmPasskeyDelete: "Remove this passkey? It can no longer be used to sign in.",
+      confirmVaultDelete: "Remove this vault?",
+      confirmCatalogDelete: "Remove this catalog item?",
+      confirmLettaDelete: "Remove this Letta server and its links?",
+      confirmPluginDelete: "Remove this plugin and its links?",
       sandboxActive: "Sandbox available",
       sandboxUnavailable: "Sandbox unavailable",
       sandboxUnknown: "Sandbox state unknown",
@@ -4379,6 +4395,12 @@ try {
   }
 
   // MODALS
+  // Shared by every action which removes or revokes something, so none runs on a single click.
+  function confirmDestructive(key, name) {
+    return window.confirm(name ? `${tr(key)}\n\n${name}` : tr(key));
+  }
+  const labelIn = (list, id) => { const item = (list || []).find((x) => x.id === id); return item ? item.name || item.label || "" : ""; };
+
   function openModal(html) {
     const root = document.getElementById("modal-root");
     root.innerHTML = `<div class="modal-dialog" role="dialog" aria-modal="true">${html}</div>`;
@@ -6483,6 +6505,7 @@ ${prompt}`;
     const delPkBtn = e.target.closest("[data-delete-passkey]");
     if (delPkBtn && state.token && state.orgId) {
       const id = delPkBtn.getAttribute("data-delete-passkey");
+      if (!confirmDestructive("confirmPasskeyDelete", labelIn(state.passkeys, id))) return;
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/auth/passkeys/${encodeURIComponent(id)}`, { method: "DELETE" });
         showToast("Passkey odstranjen");
@@ -6597,6 +6620,7 @@ ${prompt}`;
     }
     const lettaDelBtn = e.target.closest("[data-letta-del]");
     if (lettaDelBtn && state.token && state.orgId) {
+      if (!confirmDestructive("confirmLettaDelete", labelIn(state.letta && state.letta.servers, lettaDelBtn.getAttribute("data-letta-del")))) return;
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/letta/${lettaDelBtn.getAttribute("data-letta-del")}`, { method: "DELETE" });
         showToast(tr("lettaRemoved")); await refreshFromApi();
@@ -6630,6 +6654,7 @@ ${prompt}`;
     }
     const pluginDelBtn = e.target.closest("[data-plugin-del]");
     if (pluginDelBtn && state.token && state.orgId) {
+      if (!confirmDestructive("confirmPluginDelete", labelIn(state.plugins && state.plugins.plugins, pluginDelBtn.getAttribute("data-plugin-del")))) return;
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/plugins/${pluginDelBtn.getAttribute("data-plugin-del")}`, { method: "DELETE" });
         showToast(tr("pluginRemoved")); await refreshFromApi();
@@ -6678,6 +6703,7 @@ ${prompt}`;
     const delVaultBtn = e.target.closest("[data-del-vault]");
     if (delVaultBtn && state.token && state.orgId) {
       const vid = delVaultBtn.getAttribute("data-del-vault");
+      if (!confirmDestructive("confirmVaultDelete", labelIn(state.vaultsState.vaults, vid))) return;
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/vaults/${vid}`, { method: "DELETE" });
         showToast("Obsidian Vault odstranjen"); await refreshFromApi();
@@ -6719,6 +6745,7 @@ ${prompt}`;
     const delCatBtn = e.target.closest("[data-del-catalog]");
     if (delCatBtn && state.token && state.orgId) {
       const cid = delCatBtn.getAttribute("data-del-catalog");
+      if (!confirmDestructive("confirmCatalogDelete", labelIn(state.catalogItems, cid))) return;
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/catalog/${cid}`, { method: "DELETE" });
         showToast("Element odstranjen iz knjižnice"); await refreshFromApi();
@@ -6813,6 +6840,7 @@ ${prompt}`;
       const name = vmActBtn.getAttribute("data-vm-name");
       const repair = vmActBtn.hasAttribute("data-vm-repair");
       const expose = action === "expose";
+      if (action === "delete" && !confirmDestructive("confirmDesktopDelete", name)) return;
       const verb = expose ? tr("desktopExposed") : repair ? tr("desktopRepairing") : action === "start" ? "Zaganjam..." : action === "stop" ? "Ustavljam..." : "Brišem...";
       const restore = setButtonBusy(vmActBtn, verb);
       try {
@@ -6832,6 +6860,7 @@ ${prompt}`;
     const revNode = e.target.closest("[data-revoke-node]");
     if (revNode && state.token && state.orgId) {
       const nid = revNode.getAttribute("data-revoke-node");
+      if (!confirmDestructive("confirmNodeRevoke", labelIn(state.remoteNodes, nid))) return;
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/remote-desktop/nodes/${nid}/revoke`, { method: "POST" });
         showToast("Mašina preklicana");
@@ -6938,6 +6967,7 @@ ${prompt}`;
     const revBtn = e.target.closest("[data-revoke-token]");
     if (revBtn && state.token && state.orgId) {
       const tid = revBtn.getAttribute("data-revoke-token");
+      if (!confirmDestructive("confirmTokenRevoke", tid.slice(0, 12))) return;
       try { await apiFetch(`/v1/orgs/${state.orgId}/tokens/${tid}`, { method: "DELETE" }); showToast("Žeton preklican"); await refreshFromApi(); }
       catch (err) { showToast(err.message); }
       return;
