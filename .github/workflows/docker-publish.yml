@@ -10,15 +10,26 @@ on:
 
 permissions:
   contents: read
-  packages: write
+
+# One publish per ref at a time, so a slower older run cannot overwrite a newer image.
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: weblj-si/botbook
 
 jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
   build-and-push:
+    needs: checks
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
