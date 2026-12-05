@@ -760,6 +760,25 @@ mod tests {
     use crate::tests::fixture;
     use botbook_core::{EnqueueRequest, Execution};
     #[test]
+    fn deleting_a_department_removes_its_node_binding() {
+        let (_dir, store, org_id, token) = fixture();
+        let mut db = store.open(org_id).unwrap();
+        let owner = db.authenticate(&token).unwrap();
+        let department = db.create_department(&owner, "lab", "Lab", "").unwrap();
+        let node = db.approve_remote_desktop_node(&owner, "desk").unwrap().id;
+        db.set_department_sandbox_node(&owner, department.id, Some(node))
+            .unwrap();
+        db.delete_department(&owner, department.id, department.revision)
+            .unwrap();
+        let left: i64 = db
+            .conn
+            .query_row("SELECT COUNT(*) FROM sandbox_node_bindings", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(left, 0);
+    }
+    #[test]
     fn configured_agents_fit_the_shared_directory_limit() {
         let (_dir, store, id, token) = fixture();
         let mut db = store.open(id).unwrap();

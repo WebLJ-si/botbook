@@ -309,6 +309,11 @@ impl OrgStore {
             [id.to_string()],
         )
         .map_err(storage)?;
+        tx.execute(
+            "DELETE FROM sandbox_node_bindings WHERE target_kind='department' AND target_id=?1",
+            [id.to_string()],
+        )
+        .map_err(storage)?;
         audit(
             &tx,
             &actor.user_id.to_string(),
