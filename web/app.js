@@ -6882,7 +6882,11 @@ ${prompt}`;
       if (!targetAgent) return;
       const token = state.token, org = state.orgId;
       const draftKey = input.dataset.draftKey || chatDraftKey();
-      const boundSession = reusableSession(targetAgentId);
+      // A failed send keeps its session, key and exact body: the same text again is a retry, not a new task.
+      const mode = state.buildMode ? "build" : state.designMode ? "design" : "";
+      const failed = state.chatSendRetries[state.activeSessionId];
+      const boundSession = (failed && failed.text === text && state.sessions.find((s) => s.id === state.activeSessionId && s.agent_id === targetAgentId))
+        || reusableSession(targetAgentId);
       let sessionId = boundSession ? boundSession.id : null;
       state.chatSending = true;
       input.value = "";
@@ -6909,13 +6913,14 @@ ${prompt}`;
           }
         }
         const previousSend = state.chatSendRetries[sessionId];
-        const submission = previousSend && previousSend.text === text ? previousSend
-          : { text, key: `ui-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` };
+        const submission = previousSend && previousSend.text === text && previousSend.mode === mode ? previousSend
+          : { text, mode, key: `ui-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+            body: { content, approval: false, deferrable: false, ...(builder ? { setup_builder: true } : {}) } };
         state.chatSendRetries[sessionId] = submission;
         const sentTask = await apiFetch(`/v1/orgs/${org}/sessions/${sessionId}/messages`, {
           method: "POST",
           headers: { "Idempotency-Key": submission.key },
-          body: { content, approval: false, deferrable: false, ...(builder ? { setup_builder: true } : {}) }
+          body: submission.body
         });
         if (token !== state.token || org !== state.orgId) return;
         state.buildMode = false;

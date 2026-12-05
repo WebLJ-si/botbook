@@ -494,6 +494,28 @@ eval "$hook" > "$HOME/hook-out"
   assert.ok(retrySend.requests[0].headers['Idempotency-Key']);
   assert.equal(retrySend.requests[0].headers['Idempotency-Key'], retrySend.requests[1].headers['Idempotency-Key'], 'unchanged message retry must reuse its idempotency key');
 
+  // A lost reply in a brand new session is retried in that session, with the same key and body.
+  const lost = fixture();
+  Object.assign(lost.state, { activeSessionId: null, buildMode: true, profiles: [], departments: [] });
+  const lostInput = { value: 'plan it', dataset: { draftKey: 'a:new' }, style: {} };
+  lost.elements.set('chat-input', lostInput);
+  lost.context.fetch = async (url, opts) => {
+    lost.requests.push({ url, headers: opts.headers, body: opts.body });
+    if (url.endsWith('/sessions')) return { ok: true, headers: {}, text: async () => JSON.stringify({ id: 'new-a', agent_id: 'a' }) };
+    throw new Error('response lost');
+  };
+  await lost.emit('submit', form);
+  lost.state.agents.push({ id: 'c', name: 'C' }); // the builder inventory has changed meanwhile
+  lostInput.value = 'plan it';
+  await lost.emit('submit', form);
+  assert.deepEqual(lost.requests.map((r) => r.url.split('/org/')[1]), ['sessions', 'sessions/new-a/messages', 'sessions/new-a/messages']);
+  assert.equal(lost.requests[2].headers['Idempotency-Key'], lost.requests[1].headers['Idempotency-Key']);
+  assert.equal(lost.requests[2].body, lost.requests[1].body, 'a reused key never carries a different body');
+  lost.state.buildMode = false;
+  lostInput.value = 'plan it';
+  await lost.emit('submit', form);
+  assert.notEqual(lost.requests[3].headers['Idempotency-Key'], lost.requests[2].headers['Idempotency-Key'], 'another mode is another message');
+
   const typing = fixture();
   typing.state.activeSessionId = null;
   const typingInput = { id: 'chat-input', value: 'first', dataset: { draftKey: 'a:new' }, style: {}, scrollHeight: 20 };
