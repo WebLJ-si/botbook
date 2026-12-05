@@ -3935,7 +3935,7 @@ try {
 
   function lettaEditModalHtml(server) {
     return `
-      <div class="modal-head"><h2>${esc(tr("lettaEdit"))}: ${esc(server.name)}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+      <div class="modal-head"><h2>${esc(tr("lettaEdit"))}: ${esc(server.name)}</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
       <form id="letta-edit-form" data-letta-id="${esc(server.id)}" class="modal-body">
         <input id="le-name" aria-label="${esc(tr("lettaName"))}" class="input" required maxlength="100" value="${esc(server.name)}">
         <input id="le-url" aria-label="${esc(tr("lettaUrl"))}" class="input mono" required type="url" value="${esc(server.base_url)}">
@@ -3961,7 +3961,7 @@ try {
         </select></label>`;
     };
     return `
-      <div class="modal-head"><h2>${esc(tr("lettaLinks"))}: ${esc(server.name)}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+      <div class="modal-head"><h2>${esc(tr("lettaLinks"))}: ${esc(server.name)}</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
       <form id="letta-links-form" data-letta-id="${esc(server.id)}" class="modal-body">
         <div><span class="eyebrow">${esc(tr("lettaAgents"))}</span><div style="display:flex;flex-direction:column;gap:4px;margin-top:4px">${state.agents.map((a) => row("agent", a.id, a.name)).join("")}</div></div>
         ${state.departments.length ? `<div><span class="eyebrow">${esc(tr("lettaDepartments"))}</span><div style="display:flex;flex-direction:column;gap:4px;margin-top:4px">${state.departments.map((d) => row("department", d.id, d.name)).join("")}</div></div>` : ""}
@@ -4031,7 +4031,7 @@ try {
 
   function pluginEditModalHtml(plugin) {
     return `
-      <div class="modal-head"><h2>${esc(tr("pluginEdit"))}: ${esc(plugin.name)}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+      <div class="modal-head"><h2>${esc(tr("pluginEdit"))}: ${esc(plugin.name)}</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
       <form id="plugin-edit-form" data-plugin-id="${esc(plugin.id)}" class="modal-body">
         <input id="pe-name" aria-label="${esc(tr("pluginName"))}" class="input" required maxlength="100" value="${esc(plugin.name)}">
         <select id="pe-provider" aria-label="${esc(tr("pluginProvider"))}" class="input">${pluginProviderOptions(plugin.provider)}</select>
@@ -4050,7 +4050,7 @@ try {
     const current = new Set(state.plugins.links.filter((l) => l.plugin_id === plugin.id).map((l) => `${l.subject}:${l.subject_id}`));
     const row = (kind, id, name) => `<label style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-plugin-kind="${kind}" data-plugin-subject="${esc(id)}" ${current.has(`${kind}:${id}`) ? "checked" : ""}> <span>${esc(name)}</span></label>`;
     return `
-      <div class="modal-head"><h2>${esc(tr("pluginLinks"))}: ${esc(plugin.name)}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+      <div class="modal-head"><h2>${esc(tr("pluginLinks"))}: ${esc(plugin.name)}</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
       <form id="plugin-links-form" data-plugin-id="${esc(plugin.id)}" class="modal-body">
         <div><span class="eyebrow">${esc(tr("pluginAgents"))}</span><div style="display:flex;flex-direction:column;gap:4px;margin-top:4px">${state.agents.map((a) => row("agent", a.id, a.name)).join("")}</div></div>
         ${state.departments.length ? `<div><span class="eyebrow">${esc(tr("pluginDepartments"))}</span><div style="display:flex;flex-direction:column;gap:4px;margin-top:4px">${state.departments.map((d) => row("department", d.id, d.name)).join("")}</div></div>` : ""}
@@ -4359,7 +4359,7 @@ try {
 
   function trashGroupModalHtml() {
     const agents = state.agents.filter((a) => a.name !== "lead");
-    return `<div class="modal-head"><h2>${esc(tr("trashGroup"))}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+    return `<div class="modal-head"><h2>${esc(tr("trashGroup"))}</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
       <form id="trash-group-form" class="modal-body">
         <p style="margin:0">${esc(tr("trashGroupHelp"))}</p>
         ${agents.length ? agents.map((a) => `<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="agent" value="${esc(a.id)}"> ${esc(a.name)}</label>`).join("") : `<p class="muted">${esc(tr("trashGroupNone"))}</p>`}
@@ -4390,7 +4390,7 @@ try {
   }
 
   function freshStartModalHtml() {
-    return `<div class="modal-head"><h2>${esc(tr("freshStart"))}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+    return `<div class="modal-head"><h2>${esc(tr("freshStart"))}</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
       <form id="fresh-start-form" class="modal-body">
         <p style="margin:0">${esc(tr("freshStartHelp"))}</p>
         <p class="muted" style="margin:0">${esc(tr("freshStartBackup"))}</p>
@@ -4422,17 +4422,28 @@ try {
     return window.confirm(name ? `${tr(key)}\n\n${name}` : tr(key));
   }
   const labelIn = (list, id) => { const item = (list || []).find((x) => x.id === id); return item ? item.name || item.label || "" : ""; };
-
-  function openModal(html, { sticky = false } = {}) {
+  let modalOpener = null;
+  const setAppInert = (on) => { const app = document.getElementById("app"); if (app) app.inert = on; };
+  function openModal(html, { sticky = false, style = "" } = {}) {
     const root = document.getElementById("modal-root");
-    root.sticky = sticky; // sticky: a stray backdrop click must not discard what is shown once
-    root.innerHTML = `<div class="modal-dialog" role="dialog" aria-modal="true">${html}</div>`;
+    const redraw = root.hidden === false;
+    if (!redraw) modalOpener = document.activeElement;
+    const keepId = redraw && document.activeElement ? document.activeElement.id : "";
+    root.sticky = sticky; // sticky: a stray click or Escape must not discard what is shown once
+    root.innerHTML = `<div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabindex="-1"${style ? ` style="${style}"` : ""}>${html.replace("<h2", '<h2 id="modal-title"')}</div>`;
     root.hidden = false;
+    setAppInert(true);
+    ((keepId && document.getElementById(keepId)) || root.querySelector?.(".modal-dialog"))?.focus();
   }
   function closeModal() {
     const root = document.getElementById("modal-root");
     root.hidden = true;
     root.innerHTML = "";
+    setAppInert(false);
+    // A re-render may have replaced the button which opened the dialog.
+    const back = modalOpener && (modalOpener.isConnected ? modalOpener : modalOpener.id && document.getElementById(modalOpener.id));
+    modalOpener = null;
+    back?.focus?.();
   }
 
   function recoveryCodesModalHtml(codes) {
@@ -4502,7 +4513,7 @@ try {
     const row = (number, name, controls) => `<div class="kv"><span style="display:flex;gap:10px;align-items:center;min-width:0"><b class="num">${number}.</b><span style="overflow-wrap:anywhere">${esc(name)}</span></span><span style="display:flex;gap:4px">${controls}</span></div>`;
     const move = (index, step, label, text, off) => `<button class="btn ghost sm" data-backup-move="${index}:${step}" type="button" aria-label="${esc(label)}" ${off ? "disabled" : ""}>${text}</button>`;
     return `
-      <div class="modal-head"><h2>${esc(tr("backupTitle"))} · ${esc(agentName(editor.agentId))}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+      <div class="modal-head"><h2>${esc(tr("backupTitle"))} · ${esc(agentName(editor.agentId))}</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
       <div class="modal-body">
         <p class="muted small" style="margin:0">${esc(tr("backupHelp"))}</p>
         ${row(1, profileName(editor.primary), `<span class="chip t-info">${esc(tr("backupPrimary"))}</span>`)}
@@ -4613,7 +4624,7 @@ try {
   function agentAccessModalHtml(agentId) {
     const rules = new Map(accountRules(agentId).map((r) => [r.profile_id, r]));
     return `
-      <div class="modal-head"><h2>${esc(tr("accessTitle"))} · ${esc(agentName(agentId))}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+      <div class="modal-head"><h2>${esc(tr("accessTitle"))} · ${esc(agentName(agentId))}</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
       <form id="agent-access-form" data-agent-id="${esc(agentId)}" class="modal-body">
         <p class="muted small" style="margin:0">${esc(tr("accessHelp"))}</p>
         ${state.profiles.map((p) => {
@@ -4633,7 +4644,7 @@ try {
     const user = state.access && state.access.users.find((u) => u.user_id === userId);
     if (!user) return "";
     return `
-      <div class="modal-head"><h2>${esc(tr("userRights"))} · ${esc(user.username)}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+      <div class="modal-head"><h2>${esc(tr("userRights"))} · ${esc(user.username)}</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
       <form id="user-access-form" data-user-id="${esc(userId)}" class="modal-body">
         <label class="w-toggle"><input type="checkbox" name="all" ${user.all_agents ? "checked" : ""}> ${esc(tr("userAllAgents"))}</label>
         <fieldset class="limit-row"><legend style="font-weight:700">${esc(tr("userSomeAgents"))}</legend>
@@ -5241,7 +5252,7 @@ x and y are the centre of a box or ellipse, the anchor of a text and the origin 
 
   function planModalHtml(taskId, plan) {
     const many = removals(plan) > 3;
-    return `<div class="modal-head"><h2>${esc(tr("planTitle"))}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+    return `<div class="modal-head"><h2>${esc(tr("planTitle"))}</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
       <form id="plan-form" data-task-id="${esc(taskId)}" class="modal-body">
         <ul class="plan-list">${planLines(plan, true)}</ul>
         ${plan.source ? foldedText("planRaw", plan.source) : ""}
@@ -5318,7 +5329,7 @@ x and y are the centre of a box or ellipse, the anchor of a text and the origin 
 
   function removeAgentModalHtml(agentId) {
     const name = agentName(agentId);
-    return `<div class="modal-head"><h2>${esc(tr("removeAgent"))} · ${esc(name)}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+    return `<div class="modal-head"><h2>${esc(tr("removeAgent"))} · ${esc(name)}</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
       <form id="remove-agent-form" data-agent-id="${esc(agentId)}" class="modal-body">
         <p style="margin:0">${esc(tr("removeAgentHelp"))}</p>
         <input class="input" name="confirm" autocomplete="off" required aria-label="${esc(name)}" placeholder="${esc(name)}">
@@ -5662,7 +5673,7 @@ ${prompt}`;
 
   function openMoreSheet() {
     openModal(`
-      <div class="modal-head"><h2>${esc(tr("more"))}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+      <div class="modal-head"><h2>${esc(tr("more"))}</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
       <div class="modal-body">
         <button class="btn" data-nav="coding" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("bolt", 18)} ${esc(tr("codeNav"))}</button>
         <button class="btn" data-nav="chat" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("chat", 18)} ${esc(tr("chat"))}</button>
@@ -5680,7 +5691,7 @@ ${prompt}`;
   function openProfileModal(presetId) {
     const preset = state.presets.find((p) => p.id === presetId);
     openModal(`
-      <div class="modal-head"><h2>${esc(tr("newProfile"))}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+      <div class="modal-head"><h2>${esc(tr("newProfile"))}</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
       <form id="profile-form" class="modal-body">
         <div><label class="eyebrow" for="pf-name">${esc(tr("profileName"))}</label><input id="pf-name" class="input" required value="${esc(preset ? preset.display_name : "")}" placeholder="npr. Claude Pro, Codex, Qwen3 lokalno"></div>
         <div>
@@ -5712,7 +5723,7 @@ ${prompt}`;
     const p = state.profiles.find((x) => x.id === profileId);
     if (!p) return;
     openModal(`
-      <div class="modal-head"><h2>Uredi endpoint · ${esc(p.name)}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+      <div class="modal-head"><h2>Uredi endpoint · ${esc(p.name)}</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
       <form id="endpoint-edit-form" data-profile-id="${esc(p.id)}" data-rev="${esc(p.endpointRev || 0)}" class="modal-body">
         <div><label class="eyebrow" for="ep-origin">${esc(tr("endpointOrigin"))}</label><input id="ep-origin" class="input mono" required value="${esc(p.origin)}"></div>
         <div><label class="eyebrow" for="ep-model">${esc(tr("modelName"))}</label><input id="ep-model" class="input mono" required value="${esc(p.model)}"></div>
@@ -5726,7 +5737,7 @@ ${prompt}`;
 
   function openNewDeptModal() {
     openModal(`
-      <div class="modal-head"><h2>Nov oddelek</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+      <div class="modal-head"><h2>Nov oddelek</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
       <form id="dept-form" class="modal-body">
         <div><label class="eyebrow" for="dp-name">Ime oddelka</label><input id="dp-name" class="input" required placeholder="npr. Razvoj, Prodaja, Podpora"></div>
         <div><label class="eyebrow" for="dp-desc">Opis (neobvezno)</label><input id="dp-desc" class="input" placeholder="Za kaj skrbi ta oddelek?"></div>
@@ -5748,7 +5759,7 @@ ${prompt}`;
   function openNewDesktopVmModal() {
     const nextPort = 3001 + (state.desktopContainers.containers.length || 0);
     openModal(`
-      <div class="modal-head"><h2>Novo virtualno namizje</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+      <div class="modal-head"><h2>Novo virtualno namizje</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
       <form id="desktop-vm-form" class="modal-body">
         <div><label class="eyebrow" for="vm-label">Ime namizja</label><input id="vm-label" class="input" required placeholder="npr. razvoj, pisarna, marketing"></div>
         <div style="display:flex;gap:10px;flex-wrap:wrap">
@@ -5767,7 +5778,7 @@ ${prompt}`;
 
   function openNewMachineModal() {
     openModal(`
-      <div class="modal-head"><h2>Dodaj mašino / namizje</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+      <div class="modal-head"><h2>Dodaj mašino / namizje</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
       <form id="machine-form" class="modal-body">
         <div><label class="eyebrow" for="mc-label">Oznaka mašine</label><input id="mc-label" class="input" required placeholder="npr. MacBook Pro, Windows GPU PC, Linux strežnik"></div>
         <p class="muted small">Deluje enako na macOS, Windows in Linux — registrira odobreno vozlišče mašine v organizaciji.</p>
@@ -5791,7 +5802,7 @@ ${prompt}`;
     const flow = ++cliLoginFlow;
     const prof = state.profiles.find((p) => p.id === profileId) || { id: profileId, name: "CLI Profil", kind: "claude_cli" };
     openModal(`
-      <div class="modal-head"><h2>Prijava v ${esc(prof.name)} (${esc(prof.kind)})</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+      <div class="modal-head"><h2>Prijava v ${esc(prof.name)} (${esc(prof.kind)})</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
       <div id="cli-login-body" class="modal-body">
         <p class="muted">Zaganjam varno prijavno sejo v izoliranem profilu...</p>
       </div>
@@ -5936,7 +5947,7 @@ ${prompt}`;
   function openNewAgentModal(presetProfileId) {
     if (!state.profiles.length) {
       openModal(`
-        <div class="modal-head"><h2>${esc(tr("newAgent"))}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+        <div class="modal-head"><h2>${esc(tr("newAgent"))}</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
         <div class="modal-body">
           <div class="empty-state">
             <div style="font-size:26px">🔌</div>
@@ -5952,7 +5963,7 @@ ${prompt}`;
       ? presetProfileId
       : (state.profiles[0] ? state.profiles[0].id : "");
     openModal(`
-      <div class="modal-head"><h2>${esc(tr("newAgent"))}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+      <div class="modal-head"><h2>${esc(tr("newAgent"))}</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
       <form id="agent-form" class="modal-body">
         <div>
           <label class="eyebrow" for="ag-name">Ime agenta</label>
@@ -6023,7 +6034,7 @@ ${prompt}`;
 
   function openNewTaskModal(presetAgentId) {
     openModal(`
-      <div class="modal-head"><h2>${esc(tr("newTask"))}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+      <div class="modal-head"><h2>${esc(tr("newTask"))}</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
       <form id="task-form" class="modal-body">
         <div><label class="eyebrow" for="tk-input">Opis naloge</label><textarea id="tk-input" class="input" rows="3" required placeholder="Kaj naj agent naredi?"></textarea></div>
         <div>
@@ -6264,22 +6275,18 @@ ${prompt}`;
         tasks: state.tasks.filter((t) => t.agent === ag.name)
       };
       const srcdoc = buildSandboxedReactHtml((doc && doc.code) || REACT_STARTER_TEMPLATE, payload);
-      const root = document.getElementById("modal-root");
-      root.innerHTML = `
-        <div class="modal-dialog" role="dialog" aria-modal="true" style="width:min(960px,96vw);height:min(82dvh,760px)">
+      openModal(`
           <div class="modal-head">
             <div style="display:flex;align-items:center;gap:10px">
               <span class="avatar" style="background:${esc(ag.color)};color:#fff;width:32px;height:32px">${esc(ag.name.slice(0, 1))}</span>
               <div><h2 style="font-size:17px">${esc((doc && doc.title) || `${ag.name} · Dashboard`)}</h2><span class="muted small">${esc(ag.model)}</span></div>
             </div>
-            <button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button>
+            <button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button>
           </div>
           <div style="flex:1;min-height:0;padding:12px">
             ${dashboardFrameHtml(srcdoc, "Dashboard agenta", "height:100%;min-height:0")}
           </div>
-        </div>
-      `;
-      root.hidden = false;
+      `, { style: "width:min(960px,96vw);height:min(82dvh,760px)" });
       return;
     }
     if (e.target.closest("#btn-dash-template")) {
@@ -6703,7 +6710,7 @@ ${prompt}`;
       const v = (state.vaultsState.vaults || []).find((x) => x.id === vid);
       if (!v) return;
       openModal(`
-        <div class="modal-head"><h2>Dostopi za Vault: ${esc(v.name)}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+        <div class="modal-head"><h2>Dostopi za Vault: ${esc(v.name)}</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
         <form id="vault-assign-form" data-vault-id="${esc(v.id)}" class="modal-body">
           <div>
             <label class="eyebrow" for="va-mode">Način dostopa</label>
@@ -6752,7 +6759,7 @@ ${prompt}`;
       const it = (state.catalogItems || []).find((x) => x.id === cid);
       if (!it) return;
       openModal(`
-        <div class="modal-head"><h2>Dodeli: ${esc(it.name)}</h2><button class="btn ghost icon" data-close-modal type="button">${svgIcon("x", 18)}</button></div>
+        <div class="modal-head"><h2>Dodeli: ${esc(it.name)}</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
         <form id="catalog-assign-form" data-catalog-id="${esc(it.id)}" class="modal-body">
           <div>
             <span class="eyebrow">Dodeljeni agenti</span>
@@ -7959,6 +7966,13 @@ ${prompt}`;
     }
   });
 
+  document.addEventListener("keydown", (e) => {
+    const root = document.getElementById("modal-root");
+    if (e.key !== "Escape" || e.isComposing || !root || root.hidden !== false || root.sticky) return;
+    e.preventDefault();
+    stopCliLoginPoll();
+    closeModal();
+  });
   document.addEventListener("keydown", designArrows);
   document.addEventListener("pointerdown", designDragStart);
   document.addEventListener("pointermove", designDragMove);

@@ -1092,5 +1092,21 @@ eval "$hook" > "$HOME/hook-out"
   const page = fs.readFileSync(path.join(__dirname, '../web/index.html'), 'utf8');
   assert.match(page.slice(page.indexOf('id="app"')), /\n  <\/div>\n[^]*id="modal-root"[^]*id="toast"/);
 
+  // A dialog takes focus, makes the page behind it inert, closes on Escape and gives focus back.
+  const keys = fixture();
+  const focusLog = [];
+  const app = {};
+  keys.elements.set('app', app);
+  Object.assign(keys.elements.get('modal-root'), { hidden: true, querySelector: () => ({ focus: () => focusLog.push('dialog') }) });
+  keys.context.document.activeElement = { isConnected: true, focus: () => focusLog.push('opener') };
+  await keys.emit('click', { closest(selector) { return selector === '#btn-fresh-start' ? this : null; } });
+  assert.equal(app.inert, true);
+  assert.match(keys.elements.get('modal-root').innerHTML, /aria-labelledby="modal-title"[^]*<h2 id="modal-title"[^]*aria-label="Zapri"/);
+  for (const fn of keys.listeners.keydown) fn({ key: 'Escape', target: {}, preventDefault() {} });
+  assert.equal(keys.elements.get('modal-root').hidden, true);
+  assert.equal(app.inert, false);
+  assert.deepEqual(focusLog, ['dialog', 'opener']);
+  assert.doesNotMatch(source, /data-close-modal type="button">\$\{svgIcon/, 'every icon-only close button has a name');
+
   console.log('PASS: chat/agent submission, drafts/logout, bounded SSE/reconnect, room question permissions/expiry/retry, budget/schedule/preferences and passkey contracts');
 })().catch(error => { console.error(error); process.exitCode = 1; });
