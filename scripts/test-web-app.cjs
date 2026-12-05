@@ -363,6 +363,7 @@ eval "$hook" > "$HOME/hook-out"
   Object.assign(talk.state, { continueSession: null, chatMessages: [] });
   assert.equal(talk.context.test.reusableSession('a').id, 's1', 'an empty session is filled, not duplicated');
   assert.equal(talk.context.test.sessionTitle('a\n  b ' + 'x'.repeat(80)).length, 60);
+  assert.equal(talk.context.test.sessionTitle('x'.repeat(58) + '\u{1F600}' + 'y'.repeat(9)), 'x'.repeat(58) + '\u{1F600}…', 'an emoji at the cut stays whole');
 
   const rights = fixture();
   Object.assign(rights.state, { agents: [{ id: 'a', name: 'Pisec' }], profiles: [{ id: 'p', name: 'Claude', kind: 'claude_cli' }, { id: 'l', name: 'Lokalni', kind: 'openai_endpoint' }] });

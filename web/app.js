@@ -945,7 +945,9 @@ try {
   }
   const sessionTitle = (text) => {
     const line = String(text).replace(/\s+/g, " ").trim();
-    return line.length > 60 ? `${line.slice(0, 59)}…` : line;
+    // Cut by code point: half of a surrogate pair is not valid text for the server.
+    const chars = [...line];
+    return chars.length > 60 ? `${chars.slice(0, 59).join("")}…` : line;
   };
   function chatModeHtml(agentId) {
     const open = state.sessions.find((s) => s.id === state.activeSessionId && s.agent_id === agentId);
