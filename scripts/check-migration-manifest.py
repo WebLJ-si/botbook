@@ -178,6 +178,10 @@ def validate_manifest(
             findings.append(Finding(True, f"manifest item {position}: proposed version {version} != filename prefix {migration.version}"))
         if migration.pragma_version != version:
             findings.append(Finding(True, f"manifest item {position}: proposed version {version} != SQL PRAGMA {migration.pragma_version}"))
+    omitted = sorted({item.version for item in inventory if item.version > base} - seen_versions)
+    if omitted:
+        listed = ", ".join(map(str, omitted))
+        findings.append(Finding(True, f"manifest omits inventoried versions above base {base}: {listed}"))
     return findings
 
 
@@ -247,6 +251,10 @@ def self_test() -> None:
     labels = {"base", "schedule"}
     if any(finding.fatal for finding in analyze(good_inventory, good_manifest, labels)):
         raise SystemExit("synthetic valid ordered manifest was rejected")
+
+    short_manifest = {**good_manifest, "migrations": good_manifest["migrations"][:1]}
+    if not any("omits inventoried versions above base 39: 41, 42" in f.text and f.fatal for f in analyze(good_inventory, short_manifest, labels)):
+        raise SystemExit("manifest omitting inventoried migrations was accepted")
 
     conflict = good_inventory + [item("node", 40, "040-node-pin.sql", "different")]
     if not any("duplicate conflicting migration prefix 40" in f.text and f.fatal for f in analyze(conflict, good_manifest, labels | {"node"})):

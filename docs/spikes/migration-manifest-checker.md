@@ -4,7 +4,7 @@
 
 ## Input format
 
-Pass each checkout as a distinct `--checkout LABEL=PATH` and a JSON manifest. The manifest declares the known common `base_version` and the proposed ordered migrations after that base:
+Pass each checkout as a distinct `--checkout LABEL=PATH` and a JSON manifest. The manifest declares the known common `base_version` and every inventoried migration after that base, in the proposed order (leaving one out is a blocking finding):
 
 ```json
 {
