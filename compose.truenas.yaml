@@ -10,8 +10,14 @@ services:
   botbook:
     image: ghcr.io/weblj-si/botbook:latest
     container_name: botbook
+    # WARNING: this port speaks plain HTTP and, by default, listens on every address of the NAS.
+    # Passwords, one-time codes and sign-in tokens cross the network unencrypted. Use it only on a
+    # network you trust, or put an HTTPS reverse proxy in front and set BOTBOOK_BIND to the address
+    # that proxy connects to (127.0.0.1 when it runs on the NAS itself). Never forward this port
+    # to the internet.
     ports:
-      - "${BOTBOOK_PORT:-8090}:8090"
+      # An empty BOTBOOK_BIND means every address.
+      - "${BOTBOOK_BIND:-}:${BOTBOOK_PORT:-8090}:8090"
     environment:
       DATA_DIR: /data
       PUID: ${PUID:-568}

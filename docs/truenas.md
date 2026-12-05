@@ -10,7 +10,7 @@ Direct Docker, Compose, UI gateway, Docker collaboration and two-organization Co
 
 DATA_DIR defaults to /data. It contains organization metadata, per-organization databases, the private application key, provider profiles and public UI files. PUID/PGID default to 1000/1000; accepted numeric values are 1–60000. The root entrypoint adjusts ownership below DATA_DIR, then drops identity with setpriv/no-new-privileges. Match the dedicated dataset's intended owner IDs.
 
-Both Compose manifests use ordinary private bridge networking and publish only the gateway at host loopback port8090. The API binds container loopback8080. Host networking, a Docker socket, privileged mode, additional capabilities, GPU mounts and desktop credential directories are not configured.
+Both Compose manifests use ordinary private bridge networking and publish only the gateway at host loopback port8090. The pull-only `compose.truenas.yaml` differs: it publishes the gateway on every host address so that it can be reached over the LAN. That connection is plain HTTP, so passwords, one-time codes and sign-in tokens are readable on the network. Use it only on a trusted network or behind an HTTPS reverse proxy; `BOTBOOK_BIND` limits the listening address (`127.0.0.1` for a proxy on the same host). The API binds container loopback8080. Host networking, a Docker socket, privileged mode, additional capabilities, GPU mounts and desktop credential directories are not configured.
 
 ```sh
 docker compose build
