@@ -169,7 +169,7 @@ impl OrgStore {
         validate_actor(&tx, actor)?;
         let exists: i64 = tx
             .query_row(
-                "SELECT COUNT(*) FROM departments WHERE id=?1",
+                "SELECT COUNT(*) FROM organization_departments WHERE id=?1",
                 [department_id.to_string()],
                 |row| row.get(0),
             )
@@ -227,7 +227,7 @@ impl OrgStore {
         let inherited: Option<String> = self
             .conn
             .query_row(
-                "SELECT b.node_id FROM department_agents da JOIN sandbox_node_bindings b ON b.target_kind='department' AND b.target_id=da.department_id WHERE da.agent_id=?1 LIMIT 1",
+                "SELECT b.node_id FROM organization_department_members da JOIN sandbox_node_bindings b ON b.target_kind='department' AND b.target_id=da.department_id WHERE da.agent_id=?1 ORDER BY da.department_id LIMIT 1",
                 [agent_id.to_string()],
                 |row| row.get(0),
             )
@@ -739,6 +739,24 @@ impl OrgStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_department_node_binding_is_stored_and_inherited_by_its_agents() {
+        let (_dir, store, org_id, token) = crate::tests::fixture();
+        let mut db = store.open(org_id).unwrap();
+        let owner = db.authenticate(&token).unwrap();
+        let agent = db.agents(&owner).unwrap()[0].id;
+        let department = db.create_department(&owner, "lab", "Lab", "").unwrap();
+        db.set_department_members(&owner, department.id, &[agent], department.revision)
+            .unwrap();
+        let node = db.approve_remote_desktop_node(&owner, "desk").unwrap().id;
+        db.set_department_sandbox_node(&owner, department.id, Some(node))
+            .unwrap();
+        assert_eq!(db.effective_agent_sandbox_node(agent).unwrap(), Some(node));
+        db.set_department_sandbox_node(&owner, department.id, None)
+            .unwrap();
+        assert_eq!(db.effective_agent_sandbox_node(agent).unwrap(), None);
+    }
     use crate::tests::fixture;
     use botbook_core::{EnqueueRequest, Execution};
     #[test]
