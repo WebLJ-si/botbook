@@ -527,6 +527,22 @@ eval "$hook" > "$HOME/hook-out"
     if (!caps || !caps.sandbox_available) assert.doesNotMatch(shown, /Landlock/);
   }
 
+  // Unsaved ticks and the project search survive a background redraw: it only keeps fields which have an id.
+  const kept = fixture();
+  Object.assign(kept.state, { token: null, departments: [{ id: 'd', name: 'Razvoj', agents: ['a'] }], rooms: [], selectedWorldNode: 'dept:d',
+    vaultsState: { vaults: [{ id: 'v', name: 'Wiki', path: '/data/v', access_mode: 'read_only', assigned_agent_ids: [], assigned_department_ids: [] }] },
+    catalogItems: [{ id: 'k', name: 'Skill', kind: 'skill', assigned_agent_ids: [], assigned_department_ids: [] }] });
+  for (const agent of kept.state.agents) Object.assign(agent, { model: 'm', status: 'ready', color: '#000' });
+  const members = kept.context.test.viewWorld();
+  kept.state.selectedWorldNode = 'agent:a';
+  const resources = kept.context.test.viewWorld();
+  kept.context.localStorage.getItem = (key) => (key.startsWith('botbook.codingProjects') ? JSON.stringify([{ slug: 's', name: 'S', repo: 'r', team: [], lead: { model: '' } }]) : null);
+  const projects = kept.context.test.viewCoding();
+  for (const [html, marker] of [[members, 'name="dept_agent"'], [resources, 'name="ed-vaults"'], [resources, 'name="ed-catalog"'], [projects, 'data-code-search']]) {
+    const fields = (html.match(/<input[^>]*>/g) || []).filter((tag) => tag.includes(marker));
+    assert.ok(fields.length && fields.every((tag) => / id="/.test(tag)), `${marker} keeps its value across redraws`);
+  }
+
   const world = fixture();
   Object.assign(world.state, { token: null, departments: [{ id: 'd', name: 'Razvoj', agents: ['a'] }],
     rooms: [{ id: 'r', name: 'Kampanje', kind: 'group', members: ['a', 'b'] }],

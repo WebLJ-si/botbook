@@ -2721,7 +2721,7 @@ try {
                 <div>
                   <span class="eyebrow">Obsidian Vaulti agenta</span>
                   <div style="display:flex;flex-direction:column;gap:4px;margin-top:4px">
-                    ${state.vaultsState.vaults.map((v) => `<label style="display:flex;align-items:center;gap:6px;font-size:12px"><input type="checkbox" name="ed-vaults" value="${esc(v.id)}" ${(v.assigned_agent_ids || []).includes(ag.id) ? "checked" : ""}> ${esc(v.name)}</label>`).join("")}
+                    ${state.vaultsState.vaults.map((v) => `<label style="display:flex;align-items:center;gap:6px;font-size:12px"><input type="checkbox" id="ed-vault-${esc(ag.id)}-${esc(v.id)}" name="ed-vaults" value="${esc(v.id)}" ${(v.assigned_agent_ids || []).includes(ag.id) ? "checked" : ""}> ${esc(v.name)}</label>`).join("")}
                   </div>
                 </div>
               ` : ""}
@@ -2729,7 +2729,7 @@ try {
                 <div>
                   <span class="eyebrow">Univerzalni Skilli & Plugini</span>
                   <div style="display:flex;flex-direction:column;gap:4px;margin-top:4px;max-height:130px;overflow:auto">
-                    ${state.catalogItems.map((it) => `<label style="display:flex;align-items:center;gap:6px;font-size:12px"><input type="checkbox" name="ed-catalog" value="${esc(it.id)}" ${(it.assigned_agent_ids || []).includes(ag.id) ? "checked" : ""}> ${esc(it.name)}</label>`).join("")}
+                    ${state.catalogItems.map((it) => `<label style="display:flex;align-items:center;gap:6px;font-size:12px"><input type="checkbox" id="ed-catalog-${esc(ag.id)}-${esc(it.id)}" name="ed-catalog" value="${esc(it.id)}" ${(it.assigned_agent_ids || []).includes(ag.id) ? "checked" : ""}> ${esc(it.name)}</label>`).join("")}
                   </div>
                 </div>
               ` : ""}
@@ -2770,7 +2770,7 @@ try {
             <span class="eyebrow">Agenti v oddelku</span>
             ${state.agents.map((a) => `
               <label style="display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--border-soft);border-radius:10px">
-                <input type="checkbox" name="dept_agent" value="${esc(a.id)}" ${members.includes(a.id) ? "checked" : ""}>
+                <input type="checkbox" id="dept-agent-${esc(dept.id)}-${esc(a.id)}" name="dept_agent" value="${esc(a.id)}" ${members.includes(a.id) ? "checked" : ""}>
                 <span><b>${esc(a.name)}</b> <span class="muted small">(${esc(a.model)})</span></span>
               </label>
             `).join("")}
@@ -5514,7 +5514,7 @@ ${prompt}`;
     const action = (slug, name, label, primary) => `<button class="btn sm ${primary ? "primary" : ""}" data-code-project="${name}" data-slug="${esc(slug)}" type="button">${esc(tr(label))}</button>`;
     return `<section class="card section-card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h2>${esc(tr("codeProjects"))}</h2><button class="btn sm" data-code-project="new" type="button">${svgIcon("plus", 14)} ${esc(tr("codeNewProject"))}</button></div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">${tab(false, "codeMine")}${tab(true, "codeAll")}<input class="input" data-code-search type="search" maxlength="80" placeholder="${esc(tr("codeSearch"))}" aria-label="${esc(tr("codeSearch"))}" style="flex:1 1 180px;min-width:0"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">${tab(false, "codeMine")}${tab(true, "codeAll")}<input class="input" id="code-search" data-code-search type="search" maxlength="80" placeholder="${esc(tr("codeSearch"))}" aria-label="${esc(tr("codeSearch"))}" style="flex:1 1 180px;min-width:0"></div>
       ${shown.length ? "" : `<p class="muted small" style="margin:0">${esc(tr("codeNoMatch"))}</p>`}
       ${shown.map((p) => `<div class="code-project ${p.slug === current ? "sel" : ""}" data-search="${esc(`${p.name} ${p.repo}`.toLowerCase())}">
         <div style="min-width:0;flex:1 1 220px"><b style="overflow-wrap:anywhere">${esc(p.name)}</b>${mine(p) ? "" : ` <span class="chip">${esc(tr("codeOthers"))}</span>`}
@@ -6049,6 +6049,7 @@ ${prompt}`;
       else if (f.value !== f.def) {
         el.value = f.value;
         if (el.id === "rebind-profile" || el.hasAttribute("data-model-select")) el.dispatchEvent(new Event("change", { bubbles: true }));
+        if (el.id === "code-search") el.dispatchEvent(new Event("input", { bubbles: true }));
       }
       if (f.focused) {
         el.focus({ preventScroll: true });
