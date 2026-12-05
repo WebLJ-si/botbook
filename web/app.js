@@ -7585,13 +7585,15 @@ ${prompt}`;
       const inp = document.getElementById("room-msg-input");
       const content = (inp.value || "").trim();
       if (!roomId || !content) return;
-      inp.value = "";
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/collaboration/rooms/${roomId}/messages`, {
           method: "POST",
           headers: { "Idempotency-Key": `ui-rm-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` },
           body: { content }
         });
+        // Cleared only once the server has it; text typed in the meantime stays.
+        const live = document.getElementById("room-msg-input");
+        if (live && live.value.trim() === content) live.value = "";
         state.worldLoadedAt = 0;
         showToast("Sporočilo objavljeno"); await refreshFromApi();
       } catch (err) { showToast(err.message); }

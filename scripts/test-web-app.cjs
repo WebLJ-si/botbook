@@ -781,6 +781,19 @@ eval "$hook" > "$HOME/hook-out"
   await posted.emit('submit', { id: 'room-msg-form', getAttribute: (name) => (name === 'data-room-id' ? 'room-a' : null) });
   assert.match(posted.requests[0].url, /\/collaboration\/rooms\/room-a\/messages$/);
 
+  const roomSend = fixture();
+  const roomInput = { value: 'for the room' };
+  roomSend.elements.set('room-msg-input', roomInput);
+  roomSend.context.test.replaceRefresh(async () => {});
+  const roomForm = { id: 'room-msg-form', getAttribute: (name) => (name === 'data-room-id' ? 'room-a' : null) };
+  const online = roomSend.context.fetch;
+  roomSend.context.fetch = async () => { throw new Error('offline'); };
+  await roomSend.emit('submit', roomForm);
+  assert.equal(roomInput.value, 'for the room', 'a failed room send keeps the text');
+  roomSend.context.fetch = online;
+  await roomSend.emit('submit', roomForm);
+  assert.equal(roomInput.value, '');
+
   const used = fixture();
   used.state.orgBudgetUsage = { observed_tokens: 12345 };
   assert.equal(used.context.test.computeMetrics().tokens7d, 12345);
