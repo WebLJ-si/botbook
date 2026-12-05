@@ -29,7 +29,7 @@ function fixture() {
   vm.runInContext(source.slice(0, source.indexOf('  // Restore persisted session')) + `
     globalThis.test = { state, designProblems, designStageSvg, safeCard, authorName, refresh: () => refreshFromApi(), screenBox, nudgeLayer, errorPacket, designModalHtml, designMessage, parseDesign, designDocument, designCardHtml, lettaSectionHtml, lettaLinksModalHtml, lettaReach, pluginSectionHtml, pluginLinksModalHtml, pluginReach, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, reusableSession, chatModeHtml, sessionTitle, liveActivityHtml, typingStep, parsePlan, planCardHtml, codingScript, viewCoding, openDesktop, apiFetch, backupModalHtml, backupChoices, getModelChoicesForProfile, rememberProject, openProject, newProject, codingProjects, addTeamGroup, coding, setCodingField, buildMessage, withoutBrief, planModalHtml, applyPlan, accessRulesFrom, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, viewAgentDashboard, renderProviderQuotaPills,
       replaceRefresh(fn) { refreshFromApi = fn; },
-      replaceRender(fn) { render = fn; }, viewSecurity, refresh: () => refreshFromApi(), openNewDesktopVmModal, renderChatFeedMessages };
+      replaceRender(fn) { render = fn; }, viewSecurity, refresh: () => refreshFromApi(), openNewDesktopVmModal, renderChatFeedMessages, personName, viewIntegrations };
   })();`, context);
   context.test.replaceRender(() => {});
   const state = context.test.state;
@@ -1187,6 +1187,22 @@ eval "$hook" > "$HOME/hook-out"
   const styled = ['../web/app.css', '../web/index.html'].map((f) => fs.readFileSync(path.join(__dirname, f), 'utf8')).join('') + source;
   const missing = [...new Set([...styled.matchAll(/var\((--[a-z0-9-]+)/g)].map((m) => m[1]))].filter((name) => !styled.includes(`${name}:`));
   assert.deepEqual(missing, []);
+  }
+
+  {
+  // People, mail rules and bridges are named, not printed as raw ids.
+  const named = fixture();
+  const uid = '0f8fad5b-d9cb-469f-a165-70867728950e';
+  named.state.users = [{ id: uid, username: 'ana' }];
+  assert.equal(named.context.test.personName(uid), 'ana');
+  named.state.users = [];
+  assert.equal(named.context.test.personName(uid), 'drug uporabnik');
+  Object.assign(named.state, { mailRules: [{ id: uid, mailbox: 'INBOX', host: 'mail.test' }], bridges: [{ id: uid, destination_organization_id: uid }] });
+  const page = named.context.test.viewIntegrations();
+  assert.match(page, /INBOX · mail\.test[^]*|Organizacija 0f8fad5b/);
+  assert.match(page, /Organizacija 0f8fad5b</);
+  assert.match(page, /INBOX · mail\.test</);
+  assert.ok(!page.includes(`>${uid}<`));
   }
 
   console.log('PASS: chat/agent submission, drafts/logout, bounded SSE/reconnect, room question permissions/expiry/retry, budget/schedule/preferences and passkey contracts');

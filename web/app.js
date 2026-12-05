@@ -150,6 +150,8 @@
       passkeyNeedCode: "Vnesi še kodo iz aplikacije za preverjanje ali obnovitveno kodo.",
       profileHalfSaved: "Profil je ustvarjen, končna točka pa ni shranjena",
       deptHalfSaved: "Oddelek je ustvarjen, namizje pa ni povezano",
+      otherUser: "drug uporabnik",
+      bridgeOrg: "Organizacija",
       recoveryTitle: "Obnovitvene kode",
       recoveryHint: "Prikažejo se samo enkrat. Shrani jih, preden zapreš to okno; vsaka deluje enkrat.",
       recoveryCopy: "Kopiraj kode",
@@ -304,6 +306,8 @@
       passkeyNeedCode: "Also enter an authenticator or recovery code.",
       profileHalfSaved: "Profile created, but its endpoint was not saved",
       deptHalfSaved: "Department created, but the desktop was not linked",
+      otherUser: "another user",
+      bridgeOrg: "Organization",
       recoveryTitle: "Recovery codes",
       recoveryHint: "Shown only once. Save them before closing this window; each works once.",
       recoveryCopy: "Copy codes",
@@ -2329,6 +2333,12 @@ try {
   ];
 
   const agentName = (id) => (state.agents.find((a) => a.id === id) || {}).name || "Neznan agent";
+  // The server records a user id; only administrators have the list which names other people.
+  function personName(id) {
+    if (!/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(String(id))) return id || "";
+    if (state.actor && state.actor.user_id === id && state.userName) return state.userName;
+    return (state.users.find((u) => (u.id || u.user_id) === id) || {}).username || tr("otherUser");
+  }
   const roomName = (id) => {
     const room = state.rooms.find((r) => r.id === id);
     if (!room) return "—";
@@ -3608,7 +3618,7 @@ try {
         <div class="model-grid">
           <section class="card section-card">
             <div style="display:flex;justify-content:space-between;align-items:center"><h2>Mostovi med organizacijami</h2><span class="chip t-info">${state.bridges.length}</span></div>
-            ${state.bridges.length ? state.bridges.map((b) => `<div class="kv"><span>${esc(b.remote_label || b.id)}</span><span class="chip ${b.enabled ? "t-ok" : "t-mute"}">${b.enabled ? "aktiven" : "izklopljen"}</span></div>`).join("") : `<p class="muted small">Ni povezanih mostov.</p>`}
+            ${state.bridges.length ? state.bridges.map((b) => `<div class="kv"><span>${esc(`${tr("bridgeOrg")} ${String(b.destination_organization_id).slice(0, 8)}`)}</span><span class="chip ${b.enabled ? "t-ok" : "t-mute"}">${b.enabled ? "aktiven" : "izklopljen"}</span></div>`).join("") : `<p class="muted small">Ni povezanih mostov.</p>`}
           </section>
           <section class="card section-card">
             <div style="display:flex;justify-content:space-between;align-items:center"><h2>Telegram kanali</h2><span class="chip t-info">${state.telegramChannels.length}</span></div>
@@ -3616,7 +3626,7 @@ try {
           </section>
           <section class="card section-card">
             <div style="display:flex;justify-content:space-between;align-items:center"><h2>E-pošta (IMAP)</h2><span class="chip t-info">${state.mailRules.length}</span></div>
-            ${state.mailRules.length ? state.mailRules.map((m) => `<div class="kv"><span>${esc(m.name || m.id)}</span><span class="chip ${m.enabled ? "t-ok" : "t-mute"}">${m.enabled ? "vklopljen" : "izklopljen"}</span></div>`).join("") : `<p class="muted small">Privzeto izklopljeno.</p>`}
+            ${state.mailRules.length ? state.mailRules.map((m) => `<div class="kv"><span style="overflow-wrap:anywhere">${esc(`${m.mailbox} · ${m.host}`)}</span><span class="chip ${m.enabled ? "t-ok" : "t-mute"}">${m.enabled ? "vklopljen" : "izklopljen"}</span></div>`).join("") : `<p class="muted small">Privzeto izklopljeno.</p>`}
           </section>
           <section class="card section-card">
             <div style="display:flex;justify-content:space-between;align-items:center"><h2>Webhooki</h2><span class="chip t-info">${state.webhooks.length}</span></div>
@@ -4177,7 +4187,7 @@ try {
                   <span class="chip ${it.kind === "plugin" ? "t-info" : "t-ok"}">${esc(it.kind)}</span>
                 </div>
                 ${it.description ? `<div class="small muted">${esc(it.description)}</div>` : ""}
-                <div class="small muted">Dodal: <b>${esc(it.created_by)}</b></div>
+                <div class="small muted">Dodal: <b>${esc(personName(it.created_by))}</b></div>
                 <div style="display:flex;gap:4px;flex-wrap:wrap">
                   ${(it.assigned_agent_ids || []).map((id) => `<span class="chip t-info">${esc(agentName(id))}</span>`).join("")}
                   ${(it.assigned_department_ids || []).map((id) => `<span class="chip t-mute">${esc(deptName(id))}</span>`).join("")}
