@@ -504,6 +504,18 @@ eval "$hook" > "$HOME/hook-out"
     assert.deepEqual(writes, routeReadable ? ['POST profile', 'PUT effort', 'PUT description', 'PUT route'] : []);
   }
 
+  // Enabling TOTP issues a new token, and live updates continue under it.
+  const totp = fixture();
+  totp.context.test.replaceRefresh(async () => {});
+  for (const [id, value] of [['totp-confirm-pass', 'pw'], ['totp-confirm-code', '123456']]) totp.elements.set(id, { value });
+  const streams = [];
+  totp.context.fetch = async (url, opts) => {
+    if (url.endsWith('/dashboard/events')) { streams.push(opts.headers.Authorization); return new Promise(() => {}); }
+    return { ok: true, headers: { get() { return null; } }, text: async () => '{"authentication":{"token":"renewed"}}' };
+  };
+  await totp.emit('click', { closest(selector) { return selector === '#btn-totp-confirm' ? this : null; } });
+  assert.deepEqual(streams, ['Bearer renewed']);
+
   const world = fixture();
   Object.assign(world.state, { token: null, departments: [{ id: 'd', name: 'Razvoj', agents: ['a'] }],
     rooms: [{ id: 'r', name: 'Kampanje', kind: 'group', members: ['a', 'b'] }],

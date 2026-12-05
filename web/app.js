@@ -6553,6 +6553,8 @@ ${prompt}`;
         if (res.data?.authentication?.token) {
           state.token = res.data.authentication.token;
           saveSession();
+          // The open stream belongs to the replaced token and stops by itself.
+          startSse();
         }
         state.totpEnrollment = null;
         const codes = (res.data?.recovery_codes || []).join(", ");
