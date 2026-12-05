@@ -27,7 +27,7 @@ function fixture() {
   };
   vm.createContext(context);
   vm.runInContext(source.slice(0, source.indexOf('  // Restore persisted session')) + `
-    globalThis.test = { state, designProblems, designStageSvg, screenBox, nudgeLayer, errorPacket, designModalHtml, designMessage, parseDesign, designDocument, designCardHtml, lettaSectionHtml, lettaLinksModalHtml, lettaReach, pluginSectionHtml, pluginLinksModalHtml, pluginReach, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, reusableSession, chatModeHtml, sessionTitle, liveActivityHtml, typingStep, parsePlan, planCardHtml, codingScript, viewCoding, openDesktop, apiFetch, backupModalHtml, backupChoices, getModelChoicesForProfile, rememberProject, openProject, newProject, codingProjects, addTeamGroup, coding, setCodingField, buildMessage, withoutBrief, planModalHtml, applyPlan, accessRulesFrom, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, renderProviderQuotaPills,
+    globalThis.test = { state, designProblems, designStageSvg, authorName, screenBox, nudgeLayer, errorPacket, designModalHtml, designMessage, parseDesign, designDocument, designCardHtml, lettaSectionHtml, lettaLinksModalHtml, lettaReach, pluginSectionHtml, pluginLinksModalHtml, pluginReach, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, reusableSession, chatModeHtml, sessionTitle, liveActivityHtml, typingStep, parsePlan, planCardHtml, codingScript, viewCoding, openDesktop, apiFetch, backupModalHtml, backupChoices, getModelChoicesForProfile, rememberProject, openProject, newProject, codingProjects, addTeamGroup, coding, setCodingField, buildMessage, withoutBrief, planModalHtml, applyPlan, accessRulesFrom, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, renderProviderQuotaPills,
       replaceRefresh(fn) { refreshFromApi = fn; },
       replaceRender(fn) { render = fn; }, viewSecurity };
   })();`, context);
@@ -833,6 +833,18 @@ eval "$hook" > "$HOME/hook-out"
   release(); await picking;
   assert.match(loaded[0], /\/rooms\/room-b\/messages$/);
   assert.equal(picked.state.roomMessages[0].content, 'only in B');
+
+  // Room messages carry their real author, not always the signed-in person's name.
+  const authors = fixture();
+  Object.assign(authors.state, { userName: 'me', actor: { user_id: 'u1' }, users: [{ id: 'u2', username: 'maja' }] });
+  const named = (author) => authors.context.test.authorName({ author });
+  assert.equal(named({ kind: 'human', user_id: 'u1' }), 'me');
+  assert.equal(named({ kind: 'human', user_id: 'u2' }), 'maja');
+  assert.equal(named({ kind: 'human', user_id: 'u3' }), 'Drug uporabnik');
+  assert.equal(named({ kind: 'agent', agent_id: 'b' }), 'B');
+  authors.state.lang = 'en';
+  assert.equal(named({ kind: 'mail' }), 'Email');
+  assert.equal(named({ kind: 'bridge' }), 'Unknown source');
 
   const used = fixture();
   used.state.orgBudgetUsage = { observed_tokens: 12345 };

@@ -79,6 +79,10 @@
       questionYes: "Da",
       questionNo: "Ne",
       questionOpen: "Čaka odgovor",
+      authorMail: "E-pošta",
+      authorSelf: "Uporabnik",
+      authorOther: "Drug uporabnik",
+      authorUnknown: "Neznan vir",
       questionAnswered: "Odgovorjeno",
       questionExpired: "Poteklo",
       questionReadOnly: "Za odgovor potrebuješ pravico pisanja v sobo.",
@@ -204,6 +208,10 @@
       questionYes: "Yes",
       questionNo: "No",
       questionOpen: "Awaiting answer",
+      authorMail: "Email",
+      authorSelf: "User",
+      authorOther: "Another user",
+      authorUnknown: "Unknown source",
       questionAnswered: "Answered",
       questionExpired: "Expired",
       questionReadOnly: "Write access to this room is required to answer.",
@@ -2217,8 +2225,12 @@ try {
   function authorName(message) {
     const author = (message && message.author) || {};
     if (author.kind === "agent") return agentName(author.agent_id);
-    if (author.kind === "mail") return "E-pošta";
-    return state.userName || "Uporabnik";
+    if (author.kind === "mail") return tr("authorMail");
+    if (author.kind !== "human") return tr("authorUnknown");
+    if (state.actor && author.user_id === state.actor.user_id) return state.userName || tr("authorSelf");
+    // Only administrators receive the user list.
+    const user = (state.users || []).find((u) => u.id === author.user_id);
+    return user ? user.username : tr("authorOther");
   }
   const shortTime = (unix) => (unix ? new Date(unix * 1000).toLocaleString([], { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" }) : "—");
   function everyText(seconds) {
