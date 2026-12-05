@@ -14,13 +14,15 @@ http://:8090 {
 	# pattern admits nothing but a desktop name, so no other service can be reached.
 	@desktop path_regexp desk ^/desktop/(botbook-desktop-[0-9a-f]{32}-[0-9a-f]+)(/.*)?$
 	handle @desktop {
-		# `route` keeps this order: a visitor's own copy of the header is dropped first, then
-		# Botbook says where the desktop listens.
+		# `route` keeps this order: a visitor's own copies of these headers are dropped first,
+		# then Botbook says where the desktop listens and how to sign in to it.
 		route {
 			request_header -X-Botbook-Desktop
+			request_header -X-Botbook-Desktop-Auth
+			request_header -Authorization
 			forward_auth 127.0.0.1:8080 {
 				uri /desktop-auth/{re.desk.1}
-				copy_headers X-Botbook-Desktop
+				copy_headers X-Botbook-Desktop X-Botbook-Desktop-Auth>Authorization
 			}
 			# A changing upstream takes no scheme; the TLS option below makes it HTTPS.
 			reverse_proxy {http.request.header.X-Botbook-Desktop}:3001 {
@@ -33,6 +35,11 @@ http://:8090 {
 				}
 			}
 		}
+	}
+
+	# Only the forward_auth above asks this: the answer carries a desktop's sign-in.
+	handle /desktop-auth/* {
+		respond 404
 	}
 
 	# An unreachable desktop says so. Not 502: Cloudflare replaces that body with its own page.

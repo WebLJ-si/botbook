@@ -1,7 +1,9 @@
 //! Private DATA_DIR key, atomically published before any encrypted state is written.
 use super::storage;
 use botbook_auth::crypto::VaultKey;
-use botbook_core::{Error, Result, Uuid};
+use botbook_core::{Error, Result, Secret, Uuid};
+use hmac::{Hmac, KeyInit, Mac};
+use sha2::Sha256;
 use std::{
     fs::{self, OpenOptions},
     io::{Read, Write},
@@ -72,4 +74,38 @@ pub(super) fn load(root: &Path) -> Result<Arc<VaultKey>> {
         Err(error) => return Err(storage(error)),
     }
     Ok(Arc::new(key))
+}
+
+impl super::Store {
+    /// The password of one desktop's own sign-in: a keyed hash of its name, so nothing new is
+    /// stored and it stays the same across restarts and restores of this DATA_DIR.
+    pub fn desktop_password(&self, desktop: &str) -> Result<Secret> {
+        let mut mac =
+            Hmac::<Sha256>::new_from_slice(self.key.expose_bytes()).map_err(|_| Error::Storage)?;
+        mac.update(b"botbook.desktop-password.v1\0");
+        mac.update(desktop.as_bytes());
+        let tag = mac.finalize().into_bytes();
+        Ok(Secret::new(
+            tag.iter().take(12).map(|b| format!("{b:02x}")).collect(),
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::Store;
+
+    #[test]
+    fn a_desktop_password_is_stable_and_differs_per_desktop_and_installation() {
+        let (one, two) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let password = |dir: &tempfile::TempDir, name: &str| {
+            let store = Store::new(dir.path()).unwrap();
+            store.desktop_password(name).unwrap().expose().to_owned()
+        };
+        let first = password(&one, "botbook-desktop-a");
+        assert_eq!(first.len(), 24);
+        assert_eq!(password(&one, "botbook-desktop-a"), first);
+        assert_ne!(password(&one, "botbook-desktop-b"), first);
+        assert_ne!(password(&two, "botbook-desktop-a"), first);
+    }
 }

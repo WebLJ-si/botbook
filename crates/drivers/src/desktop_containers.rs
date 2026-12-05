@@ -1,7 +1,8 @@
 //! Opt-in virtual desktop container manager (off by default unless `BOTBOOK_DESKTOP_RUNNER_ENABLED=1`).
 //! Supports both Docker CLI (Docker/Compose hosts) and in-cluster Kubernetes/k3s API (TrueNAS SCALE Dragonfish).
 //! Strictly scoped to `botbook-desktop-*` workloads with resource caps and `/data/desktops/<name>` storage.
-use botbook_core::{Error, Result, Uuid, log};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use botbook_core::{Error, Result, Secret, Uuid, log};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -21,6 +22,18 @@ const K8S_TOKEN_PATH: &str = "/var/run/secrets/kubernetes.io/serviceaccount/toke
 const K8S_CA_PATH: &str = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt";
 const K8S_NS_PATH: &str = "/var/run/secrets/kubernetes.io/serviceaccount/namespace";
 const K8S_LABEL_SELECTOR: &str = "app.botbook.io/desktop=true";
+/// The user name of every desktop's own sign-in; the password differs per desktop.
+pub const DESKTOP_USER: &str = "botbook";
+const USER_ENV: &str = "CUSTOM_USER";
+const PASSWORD_ENV: &str = "PASSWORD";
+/// Marks a Docker desktop which was created with a sign-in.
+const PASSWORD_LABEL: &str = "app.botbook.io/password";
+
+/// The `Authorization` value with which the gateway signs in to a desktop.
+pub fn authorization(password: &Secret) -> Secret {
+    let pair = format!("{DESKTOP_USER}:{}", password.expose());
+    Secret::new(format!("Basic {}", STANDARD.encode(pair)))
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct DesktopContainerInfo {
@@ -35,6 +48,8 @@ pub struct DesktopContainerInfo {
     /// Path under which the desktop serves itself once it can also be opened through Botbook.
     pub web_path: Option<String>,
     pub logs: String,
+    /// False for a desktop created before desktops had their own sign-in.
+    pub has_password: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -414,6 +429,7 @@ fn k8s_list(org: Uuid) -> DesktopContainersStatus {
                 url,
                 web_path: subfolder(dep),
                 logs,
+                has_password: has_password(dep),
             });
         }
     }
@@ -432,24 +448,49 @@ fn web_path(name: &str) -> String {
     format!("/desktop/{name}/")
 }
 
-/// The desktop's own web path, when its container was told about it.
-fn subfolder(deployment: &Value) -> Option<String> {
-    let name = deployment["metadata"]["name"].as_str()?;
+fn env_value<'a>(deployment: &'a Value, name: &str) -> Option<&'a str> {
     deployment["spec"]["template"]["spec"]["containers"]
         .as_array()?
         .iter()
         .flat_map(|container| container["env"].as_array().into_iter().flatten())
-        .find(|variable| variable["name"] == SUBFOLDER_ENV)
+        .find(|variable| variable["name"] == name)
         .and_then(|variable| variable["value"].as_str())
+}
+
+/// The desktop's own web path, when its container was told about it.
+fn subfolder(deployment: &Value) -> Option<String> {
+    let name = deployment["metadata"]["name"].as_str()?;
+    env_value(deployment, SUBFOLDER_ENV)
         .filter(|value| *value == web_path(name))
         .map(str::to_owned)
 }
 
-/// Tells an existing desktop its web path. The container restarts once.
-fn expose_patch(name: &str) -> Value {
-    json!({ "spec": { "template": { "spec": { "containers": [
-        { "name": "webtop", "env": [ { "name": SUBFOLDER_ENV, "value": web_path(name) } ] }
-    ] } } } })
+fn has_password(deployment: &Value) -> bool {
+    env_value(deployment, PASSWORD_ENV).is_some_and(|value| !value.is_empty())
+}
+
+/// What Botbook tells a desktop: the path it is served under and its own sign-in.
+// shortcut: the password is a plain environment value of the Deployment; move it to a cluster
+// Secret once the app's Role is known to allow managing secrets.
+fn desktop_env(name: &str, password: &Secret) -> [Value; 3] {
+    [
+        json!({ "name": SUBFOLDER_ENV, "value": web_path(name) }),
+        json!({ "name": USER_ENV, "value": DESKTOP_USER }),
+        json!({ "name": PASSWORD_ENV, "value": password.expose() }),
+    ]
+}
+
+/// Tells an existing desktop its web path and sign-in. The container restarts once.
+fn expose_patch(name: &str, password: &Secret) -> Value {
+    json!({ "spec": {
+        // The old container ends first: a rolling update would keep it, still without the sign-in,
+        // whenever a small host cannot fit both.
+        "strategy": { "type": "Recreate", "rollingUpdate": null },
+        "template": { "spec": {
+            "automountServiceAccountToken": false,
+            "containers": [ { "name": "webtop", "env": desktop_env(name, password) } ]
+        } }
+    } })
 }
 
 /// Desktops can be reached through Botbook's own port only where the gateway can resolve them.
@@ -464,9 +505,10 @@ fn desktop_requests() -> Value {
 /// Starting also lowers the reservation of a desktop created by an earlier version. A strategic
 /// merge keeps the rest of the container, including its limits and data volume.
 fn start_patch() -> Value {
-    json!({ "spec": { "replicas": 1, "template": { "spec": { "containers": [
-        { "name": "webtop", "resources": { "requests": desktop_requests() } }
-    ] } } } })
+    json!({ "spec": { "replicas": 1, "template": { "spec": {
+        "automountServiceAccountToken": false,
+        "containers": [ { "name": "webtop", "resources": { "requests": desktop_requests() } } ]
+    } } } })
 }
 
 /// The chosen size is a cap. Reserving all of it left a small host unable to schedule a second
@@ -501,18 +543,23 @@ fn accepted(response: reqwest::blocking::Response, kind: &str) -> Result<()> {
     Err(Error::DriverUnavailable)
 }
 
-fn k8s_create(
+fn desktop_deployment(
     org: Uuid,
     name: &str,
     cpus: u8,
     memory_mb: u32,
-    port: u16,
     host_mount: &str,
-) -> Result<()> {
-    let k8s = K8sClient::from_in_cluster().ok_or(Error::DriverUnavailable)?;
+    password: &Secret,
+) -> Value {
     let puid = std::env::var("PUID").unwrap_or_else(|_| "568".to_owned());
     let pgid = std::env::var("PGID").unwrap_or_else(|_| "568".to_owned());
-    let deployment = json!({
+    let mut env = vec![
+        json!({ "name": "PUID", "value": puid }),
+        json!({ "name": "PGID", "value": pgid }),
+        json!({ "name": "TZ", "value": "Europe/Ljubljana" }),
+    ];
+    env.extend(desktop_env(name, password));
+    json!({
         "apiVersion": "apps/v1",
         "kind": "Deployment",
         "metadata": {
@@ -525,6 +572,8 @@ fn k8s_create(
         },
         "spec": {
             "replicas": 1,
+            // One desktop, one data folder: never two containers at once.
+            "strategy": { "type": "Recreate" },
             "selector": {
                 "matchLabels": { "app.botbook.io/desktop-name": name,
                 "app.botbook.io/organization": org.to_string() }
@@ -543,6 +592,8 @@ fn k8s_create(
                     "securityContext": {
                         "seccompProfile": { "type": "Unconfined" }
                     },
+                    // A desktop never calls the cluster, and whoever uses it is root inside it.
+                    "automountServiceAccountToken": false,
                     "containers": [{
                         "name": "webtop",
                         "image": DESKTOP_IMAGE,
@@ -550,12 +601,7 @@ fn k8s_create(
                             { "name": "vnc-https", "containerPort": 3001 },
                             { "name": "vnc-http", "containerPort": 3000 }
                         ],
-                        "env": [
-                            { "name": "PUID", "value": puid },
-                            { "name": "PGID", "value": pgid },
-                            { "name": "TZ", "value": "Europe/Ljubljana" },
-                            { "name": SUBFOLDER_ENV, "value": web_path(name) }
-                        ],
+                        "env": env,
                         "readinessProbe": {
                             "tcpSocket": { "port": 3001 },
                             "initialDelaySeconds": 8,
@@ -588,7 +634,20 @@ fn k8s_create(
                 }
             }
         }
-    });
+    })
+}
+
+fn k8s_create(
+    org: Uuid,
+    name: &str,
+    cpus: u8,
+    memory_mb: u32,
+    port: u16,
+    host_mount: &str,
+    password: &Secret,
+) -> Result<()> {
+    let k8s = K8sClient::from_in_cluster().ok_or(Error::DriverUnavailable)?;
+    let deployment = desktop_deployment(org, name, cpus, memory_mb, host_mount, password);
     let dep_resp = k8s
         .http
         .post(format!(
@@ -673,7 +732,7 @@ fn k8s_create_service(
     accepted(response, "service")
 }
 
-fn k8s_control(org: Uuid, name: &str, action: &str) -> Result<()> {
+fn k8s_control(org: Uuid, name: &str, action: &str, password: &Secret) -> Result<()> {
     let k8s = K8sClient::from_in_cluster().ok_or(Error::DriverUnavailable)?;
     let dep_url = format!(
         "{}/apis/apps/v1/namespaces/{}/deployments/{name}",
@@ -721,7 +780,10 @@ fn k8s_control(org: Uuid, name: &str, action: &str) -> Result<()> {
             let (content_type, patch) = if action == "start" {
                 ("application/strategic-merge-patch+json", start_patch())
             } else if action == "expose" {
-                ("application/strategic-merge-patch+json", expose_patch(name))
+                (
+                    "application/strategic-merge-patch+json",
+                    expose_patch(name, password),
+                )
             } else {
                 (
                     "application/merge-patch+json",
@@ -840,7 +902,7 @@ pub fn list(org: Uuid) -> DesktopContainersStatus {
             "--filter",
             &organization_label,
             "--format",
-            "{{.Names}}\t{{.State}}\t{{.Status}}\t{{.Ports}}",
+            "{{.Names}}\t{{.State}}\t{{.Status}}\t{{.Ports}}\t{{.Label \"app.botbook.io/password\"}}",
         ])
         .output();
     let Ok(ps_out) = ps else {
@@ -913,6 +975,7 @@ pub fn list(org: Uuid) -> DesktopContainersStatus {
             url: parse_desktop_port(cols[3]),
             web_path: None,
             logs: String::new(),
+            has_password: cols.get(4) == Some(&"true"),
         });
     }
 
@@ -948,7 +1011,15 @@ fn resolve_desktop_storage(name: &str) -> Result<(PathBuf, String)> {
     Ok((PathBuf::from(local_mount), host_mount))
 }
 
-pub fn create(org: Uuid, label: &str, cpus: u8, memory_mb: u32, port: u16) -> Result<String> {
+/// `password_for` gives the sign-in of the new desktop once its name is chosen.
+pub fn create(
+    org: Uuid,
+    label: &str,
+    cpus: u8,
+    memory_mb: u32,
+    port: u16,
+    password_for: impl FnOnce(&str) -> Result<Secret>,
+) -> Result<String> {
     if !is_enabled() {
         return Err(Error::DriverUnavailable);
     }
@@ -956,10 +1027,11 @@ pub fn create(org: Uuid, label: &str, cpus: u8, memory_mb: u32, port: u16) -> Re
         return Err(Error::InvalidInput);
     }
     let name = scoped_name(org, label)?;
+    let password = password_for(&name)?;
     let (local_dir, host_mount) = resolve_desktop_storage(&name)?;
     std::fs::create_dir_all(&local_dir).map_err(|_| Error::DriverUnavailable)?;
     if is_k8s_environment() {
-        k8s_create(org, &name, cpus, memory_mb, port, &host_mount)?;
+        k8s_create(org, &name, cpus, memory_mb, port, &host_mount, &password)?;
         return Ok(name);
     }
     let config_volume = format!("{host_mount}:/config");
@@ -994,8 +1066,16 @@ pub fn create(org: Uuid, label: &str, cpus: u8, memory_mb: u32, port: u16) -> Re
             "PGID=1000",
             "-e",
             "TZ=Europe/Ljubljana",
+            "--label",
+            &format!("{PASSWORD_LABEL}=true"),
+            "-e",
+            &format!("{USER_ENV}={DESKTOP_USER}"),
+            // Without a value Docker takes it from its own environment, not the process list.
+            "-e",
+            PASSWORD_ENV,
             DESKTOP_IMAGE,
         ])
+        .env(PASSWORD_ENV, password.expose())
         .output()
         .map_err(|_| Error::DriverUnavailable)?;
     if !out.status.success() {
@@ -1004,7 +1084,7 @@ pub fn create(org: Uuid, label: &str, cpus: u8, memory_mb: u32, port: u16) -> Re
     Ok(name)
 }
 
-pub fn control(org: Uuid, name: &str, action: &str) -> Result<()> {
+pub fn control(org: Uuid, name: &str, action: &str, password: &Secret) -> Result<()> {
     if !owns_container_name(org, name) {
         return Err(Error::Forbidden);
     }
@@ -1020,7 +1100,7 @@ pub fn control(org: Uuid, name: &str, action: &str) -> Result<()> {
         return Err(Error::InvalidInput);
     }
     if is_k8s_environment() {
-        return k8s_control(org, name, action);
+        return k8s_control(org, name, action, password);
     }
     let inspection = Command::new("docker")
         .args([
@@ -1082,7 +1162,7 @@ mod tests {
         );
         assert!(subfolder(&deployment("/desktop/botbook-desktop-b/")).is_none());
         assert!(subfolder(&json!({"metadata": {"name": "botbook-desktop-a"}})).is_none());
-        let patch = expose_patch("botbook-desktop-a");
+        let patch = expose_patch("botbook-desktop-a", &Secret::new("desk-password".into()));
         assert_eq!(
             patch["spec"]["template"]["spec"]["containers"][0]["env"][0]["value"],
             "/desktop/botbook-desktop-a/"
@@ -1105,6 +1185,36 @@ mod tests {
         assert_eq!(
             desktops_without_service(&deployments, &services),
             [(org, own)]
+        );
+    }
+
+    #[test]
+    fn a_desktop_gets_its_own_sign_in_and_no_cluster_credentials() {
+        let password = Secret::new("desk-password".into());
+        let name = "botbook-desktop-a";
+        let created = desktop_deployment(Uuid::nil(), name, 2, 2048, "/data/d", &password);
+        let exposed = expose_patch(name, &password);
+        for deployment in [&created, &exposed] {
+            assert_eq!(env_value(deployment, PASSWORD_ENV), Some("desk-password"));
+            assert_eq!(env_value(deployment, USER_ENV), Some(DESKTOP_USER));
+            assert_eq!(
+                env_value(deployment, SUBFOLDER_ENV),
+                Some("/desktop/botbook-desktop-a/")
+            );
+        }
+        assert!(has_password(&created));
+        assert!(!has_password(&json!({})));
+        assert_eq!(created["spec"]["strategy"]["type"], "Recreate");
+        assert_eq!(exposed["spec"]["strategy"]["type"], "Recreate");
+        for deployment in [created, exposed, start_patch()] {
+            assert_eq!(
+                deployment["spec"]["template"]["spec"]["automountServiceAccountToken"],
+                false
+            );
+        }
+        assert_eq!(
+            authorization(&password).expose(),
+            "Basic Ym90Ym9vazpkZXNrLXBhc3N3b3Jk"
         );
     }
 
@@ -1141,12 +1251,13 @@ mod tests {
         assert!(name.len() <= 63);
         assert!(owns_container_name(org, &name));
         assert!(!owns_container_name(other, &name));
+        let password = Secret::new("desk-password".into());
         assert!(matches!(
-            control(other, &name, "remove"),
+            control(other, &name, "remove", &password),
             Err(Error::Forbidden)
         ));
         assert!(matches!(
-            control(org, "botbook-desktop-legacy", "stop"),
+            control(org, "botbook-desktop-legacy", "stop", &password),
             Err(Error::Forbidden)
         ));
     }

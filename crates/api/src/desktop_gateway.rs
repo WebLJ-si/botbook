@@ -26,6 +26,8 @@ const LIFETIME: Duration = Duration::from_secs(8 * 60 * 60);
 const MAX_TICKETS: usize = 256;
 /// Tells the gateway where to forward an accepted request.
 const UPSTREAM: &str = "x-botbook-desktop";
+/// The desktop's own sign-in, which the gateway presents in the visitor's place.
+const UPSTREAM_SIGN_IN: &str = "x-botbook-desktop-auth";
 
 struct Ticket {
     org: Uuid,
@@ -51,6 +53,13 @@ fn remember(value: String, ticket: Ticket) -> Result<(), Error> {
     }
     all.insert(value, ticket);
     Ok(())
+}
+
+/// A removed desktop's cluster address may be given to another service, so its tickets end with it.
+pub(super) fn forget(desktop: &str) {
+    if let Ok(mut all) = tickets().lock() {
+        all.retain(|_, ticket| ticket.desktop != desktop);
+    }
 }
 
 fn cookie_value(headers: &HeaderMap) -> impl Iterator<Item = &str> {
@@ -149,9 +158,18 @@ pub(super) async fn check(
         };
         return Ok(refuse(&name, Error::Unauthorized, reason));
     };
+    let sign_in =
+        botbook_drivers::desktop_containers::authorization(&state.store.desktop_password(&name)?);
     match db(state.store, org, session, |_, actor| actor.admin()).await {
         Ok(()) => Ok(match upstream {
-            Some(upstream) => (StatusCode::NO_CONTENT, [(UPSTREAM, upstream)]).into_response(),
+            Some(upstream) => (
+                StatusCode::NO_CONTENT,
+                [
+                    (UPSTREAM, upstream),
+                    (UPSTREAM_SIGN_IN, sign_in.expose().to_owned()),
+                ],
+            )
+                .into_response(),
             None => refuse(&name, Error::DriverUnavailable, "no_desktop_service"),
         }),
         Err(ApiError(Error::Unauthorized | Error::Forbidden)) => {
@@ -204,7 +222,7 @@ mod tests {
                 Scope::Write,
             )
             .unwrap();
-        let app = crate::router(store);
+        let app = crate::router(store.clone());
         let name = format!("botbook-desktop-{}-abc123", org.simple());
         let ticket = |name: &str, bearer: &str| {
             let request = Request::post(format!("/v1/orgs/{org}/desktop-containers/{name}/ticket"))
@@ -251,6 +269,13 @@ mod tests {
         let accepted = check(&name, Some(cookie)).await.unwrap();
         assert_eq!(accepted.status(), StatusCode::NO_CONTENT);
         assert_eq!(accepted.headers()[super::UPSTREAM], "10.43.7.9");
+        assert_eq!(
+            accepted.headers()[super::UPSTREAM_SIGN_IN],
+            botbook_drivers::desktop_containers::authorization(
+                &store.desktop_password(&name).unwrap()
+            )
+            .expose()
+        );
         for (name, cookie, reason) in [
             (name.as_str(), None, "no_cookie"),
             (
@@ -262,6 +287,22 @@ mod tests {
         ] {
             refused(check(name, cookie).await.unwrap(), reason).await;
         }
+        let second = ticket(&name, token.expose()).await.unwrap();
+        let second = second.headers()["set-cookie"].to_str().unwrap();
+        let second = second.split(';').next().unwrap().to_owned();
+        // Removing a desktop ends its tickets, even when the cluster then refuses the removal.
+        let remove = Request::post(format!("/v1/orgs/{org}/desktop-containers/{name}/remove"))
+            .header("authorization", format!("Bearer {}", token.expose()));
+        app.clone()
+            .oneshot(remove.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        for old in [cookie, second.as_str()] {
+            refused(check(&name, Some(old)).await.unwrap(), "unknown_ticket").await;
+        }
+        let renewed = ticket(&name, token.expose()).await.unwrap();
+        let renewed = renewed.headers()["set-cookie"].to_str().unwrap();
+        let cookie = renewed.split(';').next().unwrap();
         db.revoke_token(&owner, owner.token_id).unwrap();
         refused(check(&name, Some(cookie)).await.unwrap(), "session_refused").await;
     }

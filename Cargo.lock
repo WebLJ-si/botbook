@@ -407,6 +407,7 @@ name = "botbook-drivers"
 version = "0.1.0"
 dependencies = [
  "agent-client-protocol",
+ "base64",
  "botbook-core",
  "futures",
  "io-imap",

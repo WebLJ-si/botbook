@@ -18,14 +18,16 @@ const places = { 'who=ok': '127.0.0.1', 'who=down': '127.0.0.9' };
 http.createServer((req, res) => {
   const upstream = places[req.headers.cookie];
   if (!upstream) { res.writeHead(401); return res.end('{"error":"unauthorized"}'); }
-  res.writeHead(204, { 'X-Botbook-Desktop': upstream }); res.end();
+  res.writeHead(204, { 'X-Botbook-Desktop': upstream, 'X-Botbook-Desktop-Auth': 'Basic stand-in' }); res.end();
 }).listen(8080, '127.0.0.1');
 
 const tls = { key: fs.readFileSync('/fixture/key.pem'), cert: fs.readFileSync('/fixture/cert.pem') };
-const desktop = https.createServer(tls, (req, res) =>
-  res.end(JSON.stringify({ path: req.url, cookie: req.headers.cookie || null })));
-desktop.on('upgrade', (req, socket) =>
-  socket.end('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n'));
+const desktop = https.createServer(tls, (req, res) => res.end(JSON.stringify({ path: req.url,
+  cookie: req.headers.cookie || null, authorization: req.headers.authorization || null,
+  injected: req.headers['x-botbook-desktop-auth'] || null })));
+desktop.on('upgrade', (req, socket) => socket.end(req.headers.authorization === 'Basic stand-in'
+  ? 'HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n'
+  : 'HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n'));
 desktop.listen(3001, '127.0.0.1');
 
 const gateway = spawn('caddy', ['run', '--config', '/etc/botbook/Caddyfile', '--adapter', 'caddyfile'],
@@ -45,9 +47,12 @@ const get = (path, headers) => new Promise((resolve, reject) => {
   for (let i = 0; ; i++) {
     try { await get(path, {}); break; } catch (error) { if (i > 100) throw error; await new Promise((r) => setTimeout(r, 100)); }
   }
-  const open = await get(path, { cookie: 'who=ok', 'X-Botbook-Desktop': '127.0.0.9' });
+  const open = await get(path, { cookie: 'who=ok', 'X-Botbook-Desktop': '127.0.0.9',
+    Authorization: 'Basic visitor', 'X-Botbook-Desktop-Auth': 'Basic visitor' });
   assert.strictEqual(open.status, 200, 'accepted desktop request: ' + open.status);
-  assert.deepStrictEqual(JSON.parse(open.body), { path, cookie: null });
+  assert.deepStrictEqual(JSON.parse(open.body), { path, cookie: null, authorization: 'Basic stand-in', injected: null });
+  const asked = await get(`/desktop-auth/${name}`, { cookie: 'who=ok' });
+  assert.strictEqual(asked.status, 404, 'a visitor cannot ask for a desktop sign-in: ' + asked.status);
   const socket = await get(path + 'websocket', { cookie: 'who=ok', Connection: 'Upgrade', Upgrade: 'websocket' });
   assert.strictEqual(socket.status, 101, 'desktop websocket: ' + socket.status);
   const refused = await get(path, { 'X-Botbook-Desktop': '127.0.0.1' });

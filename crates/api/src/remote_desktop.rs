@@ -1,14 +1,16 @@
 //! Organization-local remote-desktop approval metadata. No screen transport exists here.
-use super::{ApiError, ApiState, bearer, db};
+use super::{ApiError, ApiState, bearer, db, desktop_gateway};
 use axum::{
     Json, Router,
     extract::{Path, State, rejection::JsonRejection},
-    http::{HeaderMap, StatusCode},
+    http::{HeaderMap, StatusCode, header},
+    response::IntoResponse,
     routing::{get, post},
 };
 use botbook_core::{Error, Uuid, remote_desktop::*};
+use botbook_drivers::desktop_containers::{DESKTOP_USER, DesktopContainerInfo};
 use botbook_store::{
-    MAX_REMOTE_DESKTOP_CONTROL_TTL_SECONDS, MAX_REMOTE_DESKTOP_SESSION_TTL_SECONDS,
+    MAX_REMOTE_DESKTOP_CONTROL_TTL_SECONDS, MAX_REMOTE_DESKTOP_SESSION_TTL_SECONDS, Store,
 };
 use serde::Deserialize;
 use utoipa::ToSchema;
@@ -265,13 +267,47 @@ pub(super) struct DesktopContainerView {
     url: Option<String>,
     web_path: Option<String>,
     logs: String,
+    has_password: bool,
+    /// The desktop's own sign-in, sent to administrators only.
+    username: Option<String>,
+    password: Option<String>,
 }
 
 #[derive(serde::Serialize, ToSchema)]
 pub(super) struct DesktopContainersView {
     enabled: bool,
     docker_reachable: bool,
+    /// Whether the caller may open and control desktops.
+    manage: bool,
+    /// Whether an existing desktop can be restarted to receive a web path and a sign-in.
+    can_restart: bool,
     containers: Vec<DesktopContainerView>,
+}
+
+/// Only an administrator may open a desktop, so only they get its address, logs and sign-in.
+fn container_view(
+    store: &Store,
+    c: DesktopContainerInfo,
+    manage: bool,
+) -> botbook_core::Result<DesktopContainerView> {
+    let password = (manage && c.has_password)
+        .then(|| store.desktop_password(&c.name))
+        .transpose()?;
+    Ok(DesktopContainerView {
+        name: c.name,
+        state: c.state,
+        status: c.status,
+        cpu_percent: c.cpu_percent,
+        mem_usage: c.mem_usage,
+        mem_percent: c.mem_percent,
+        net_io: c.net_io,
+        url: c.url.filter(|_| manage),
+        web_path: c.web_path.filter(|_| manage),
+        logs: if manage { c.logs } else { String::new() },
+        has_password: c.has_password,
+        username: password.as_ref().map(|_| DESKTOP_USER.to_owned()),
+        password: password.map(|value| value.expose().to_owned()),
+    })
 }
 
 #[utoipa::path(get,path="/v1/orgs/{org}/desktop-containers",params(("org"=Uuid,Path)),responses((status=200,body=DesktopContainersView),(status=401),(status=403)),security(("bearer"=[])))]
@@ -279,34 +315,28 @@ pub(super) async fn desktop_containers(
     State(state): State<ApiState>,
     Path(org): Path<Uuid>,
     headers: HeaderMap,
-) -> Result<Json<DesktopContainersView>, ApiError> {
-    db(state.store, org, bearer(&headers)?, |_, actor| {
-        actor.read(false)
+) -> Result<impl IntoResponse, ApiError> {
+    let store = state.store.clone();
+    let manage = db(state.store, org, bearer(&headers)?, |_, actor| {
+        actor.read(false)?;
+        Ok(actor.admin().is_ok())
     })
     .await?;
     let res = tokio::task::spawn_blocking(move || botbook_drivers::desktop_containers::list(org))
         .await
         .map_err(|_| Error::DriverUnavailable)?;
-    Ok(Json(DesktopContainersView {
+    let view = DesktopContainersView {
         enabled: res.enabled,
         docker_reachable: res.docker_reachable,
+        manage,
+        can_restart: botbook_drivers::desktop_containers::proxy_available(),
         containers: res
             .containers
             .into_iter()
-            .map(|c| DesktopContainerView {
-                name: c.name,
-                state: c.state,
-                status: c.status,
-                cpu_percent: c.cpu_percent,
-                mem_usage: c.mem_usage,
-                mem_percent: c.mem_percent,
-                net_io: c.net_io,
-                url: c.url,
-                web_path: c.web_path,
-                logs: c.logs,
-            })
-            .collect(),
-    }))
+            .map(|c| container_view(&store, c, manage))
+            .collect::<botbook_core::Result<_>>()?,
+    };
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(view)))
 }
 
 #[utoipa::path(post,path="/v1/orgs/{org}/desktop-containers",params(("org"=Uuid,Path)),request_body=CreateDesktopContainer,responses((status=201,body=RemoteDesktopNode),(status=400),(status=401),(status=403),(status=503)),security(("bearer"=[])))]
@@ -323,13 +353,21 @@ pub(super) async fn create_desktop_container(
     let mem = body.memory_mb;
     let port = body.port;
     let token = bearer(&headers)?;
+    let store = state.store.clone();
     let audit_label = label.clone();
     db(state.store.clone(), org, token.clone(), move |db, actor| {
         db.record_desktop_container_action(&actor, &audit_label, "create")
     })
     .await?;
     tokio::task::spawn_blocking(move || {
-        botbook_drivers::desktop_containers::create(org, &label_for_docker, cpus, mem, port)
+        botbook_drivers::desktop_containers::create(
+            org,
+            &label_for_docker,
+            cpus,
+            mem,
+            port,
+            |name| store.desktop_password(name),
+        )
     })
     .await
     .map_err(|_| Error::DriverUnavailable)??;
@@ -348,6 +386,7 @@ pub(super) async fn control_desktop_container(
 ) -> Result<StatusCode, ApiError> {
     let audit_name = name.clone();
     let audit_action = action.clone();
+    let password = state.store.desktop_password(&name)?;
     db(state.store, org, bearer(&headers)?, move |db, actor| {
         actor.admin()?;
         if !botbook_drivers::desktop_containers::owns_container_name(org, &audit_name) {
@@ -356,8 +395,11 @@ pub(super) async fn control_desktop_container(
         db.record_desktop_container_action(&actor, &audit_name, &audit_action)
     })
     .await?;
+    if action == "remove" {
+        desktop_gateway::forget(&name);
+    }
     tokio::task::spawn_blocking(move || {
-        botbook_drivers::desktop_containers::control(org, &name, &action)
+        botbook_drivers::desktop_containers::control(org, &name, &action, &password)
     })
     .await
     .map_err(|_| Error::DriverUnavailable)??;
@@ -428,6 +470,45 @@ mod tests {
     use botbook_store::Store;
     use serde_json::{Value, json};
     use tower::ServiceExt;
+
+    #[test]
+    fn only_an_administrator_gets_a_desktops_address_logs_and_sign_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path()).unwrap();
+        let desktop = |has_password| DesktopContainerInfo {
+            name: "botbook-desktop-a".into(),
+            state: "running".into(),
+            status: "ready".into(),
+            cpu_percent: String::new(),
+            mem_usage: String::new(),
+            mem_percent: String::new(),
+            net_io: String::new(),
+            url: Some("https://0.0.0.0:31000".into()),
+            web_path: Some("/desktop/botbook-desktop-a/".into()),
+            logs: "pod log".into(),
+            has_password,
+        };
+        let view = |has_password, manage| {
+            serde_json::to_value(container_view(&store, desktop(has_password), manage).unwrap())
+                .unwrap()
+        };
+        let reader = view(true, false);
+        for hidden in ["url", "web_path", "username", "password"] {
+            assert!(reader[hidden].is_null(), "{hidden}");
+        }
+        assert_eq!(reader["logs"], "");
+        let admin = view(true, true);
+        assert_eq!(admin["logs"], "pod log");
+        assert_eq!(admin["username"], DESKTOP_USER);
+        assert_eq!(
+            admin["password"],
+            store
+                .desktop_password("botbook-desktop-a")
+                .unwrap()
+                .expose()
+        );
+        assert!(view(false, true)["password"].is_null());
+    }
 
     fn request(
         method: &str,

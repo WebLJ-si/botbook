@@ -88,6 +88,16 @@ function fixture() {
   assert.doesNotMatch(through('https:', '/desktop/botbook-desktop-a/'), /31000/, 'a domain visitor is never sent to a direct port');
   assert.match(through('https:', null), /data-vm-act="expose"/);
   desktops.context.window.location.protocol = 'http:';
+  const signedIn = (manage, extra) => {
+    desktops.state.desktopContainers = { enabled: true, docker_reachable: true, manage, can_restart: true, containers: [
+      { name: 'botbook-desktop-a', state: 'running', status: 'k3s 1/1', url: manage ? 'https://0.0.0.0:31000' : null, ...extra } ] };
+    return desktops.context.test.viewMachines();
+  };
+  assert.match(signedIn(true, { has_password: true, username: 'botbook', password: 'a1b2c3' }), /<code>botbook<\/code>[^]*<code>a1b2c3<\/code>/);
+  assert.match(signedIn(true, { has_password: false }), /nima gesla[^]*data-vm-act="expose"/);
+  const reader = signedIn(false, { has_password: true });
+  assert.match(reader, /samo skrbnik/);
+  assert.doesNotMatch(reader, /data-vm-act|data-desktop-open|nima omrežnega naslova/, 'a reader gets no desktop controls');
 
   const ticket = fixture();
   const sent = [];
