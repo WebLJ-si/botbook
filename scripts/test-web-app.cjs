@@ -1081,5 +1081,12 @@ eval "$hook" > "$HOME/hook-out"
   await mfa.emit('click', { id: 'modal-root', sticky: codesBox.sticky, closest: () => null });
   assert.equal(codesBox.hidden, false, 'a backdrop click keeps the codes');
 
+  // A Telegram bot is listed as a trigger of the agent whose session it feeds.
+  const tgWorld = fixture();
+  Object.assign(tgWorld.state, { telegramChannels: [{ id: 'tg', name: 'Bot', enabled: true, session_id: 'sa' }], selectedWorldNode: 'agent:a' });
+  assert.match(tgWorld.context.test.viewWorld(), /class="w-alert" data-world-node="auto:telegram"/);
+  tgWorld.state.selectedWorldNode = 'agent:b';
+  assert.doesNotMatch(tgWorld.context.test.viewWorld(), /class="w-alert" data-world-node="auto:telegram"/);
+
   console.log('PASS: chat/agent submission, drafts/logout, bounded SSE/reconnect, room question permissions/expiry/retry, budget/schedule/preferences and passkey contracts');
 })().catch(error => { console.error(error); process.exitCode = 1; });

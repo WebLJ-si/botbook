@@ -2295,7 +2295,9 @@ try {
       what: "Zunanja storitev pošlje podpisan zahtevek; Botbook preveri podpis, vsebino zapiše v sobo in ustvari nalogo za agenta." },
     { key: "auto:mail", title: "E-pošta (IMAP)", icon: "send", list: () => state.mailRules,
       what: "Botbook bere izbrani nabiralnik. Novo sporočilo pride v sobo kot nezaupanja vredna vsebina in ustvari nalogo za agenta." },
-    { key: "auto:telegram", title: "Telegram", icon: "chat", list: () => state.telegramChannels,
+    { key: "auto:telegram", title: "Telegram", icon: "chat",
+      // A bot feeds a session, so the agent it can start is the session's agent.
+      list: () => state.telegramChannels.map((c) => ({ ...c, agent_id: (state.sessions.find((s) => s.id === c.session_id) || {}).agent_id })),
       what: "Dovoljeni uporabniki pišejo botu; sporočilo gre v izbrano sejo agenta, odgovor se vrne v klepet." }
   ];
 
@@ -2886,7 +2888,7 @@ try {
         const id = sel.slice(6);
         const triggers = AUTOMATIONS.flatMap((a) => a.list().filter((x) => x.agent_id === id).map((x) => ({ a, x })));
         inspectorHtml += `<div style="display:flex;flex-direction:column;gap:6px"><h3>Kaj ga lahko sproži</h3>
-          ${triggers.length ? triggers.map(({ a, x }) => `<button class="w-alert" data-world-node="${a.key}" type="button">${svgIcon(a.icon, 16)}<span><b style="display:block">${esc(a.title)}</b><span class="muted small">${esc(x.enabled ? "vklopljen" : "izklopljen")} · soba ${esc(roomName(x.room_id))}</span></span></button>`).join("") : `<p class="muted small">Samo tvoja sporočila in naloge.</p>`}</div>`;
+          ${triggers.length ? triggers.map(({ a, x }) => `<button class="w-alert" data-world-node="${a.key}" type="button">${svgIcon(a.icon, 16)}<span><b style="display:block">${esc(a.title)}</b><span class="muted small">${esc(x.enabled ? "vklopljen" : "izklopljen")}${x.room_id ? ` · soba ${esc(roomName(x.room_id))}` : ""}</span></span></button>`).join("") : `<p class="muted small">Samo tvoja sporočila in naloge.</p>`}</div>`;
       }
       inspectorHtml += backToOverview;
     }
