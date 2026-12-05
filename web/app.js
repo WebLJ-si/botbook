@@ -1216,6 +1216,16 @@ try {
     `;
   }
 
+  // One point per minute for the last 12 minutes, from the attempt times rather than from page refreshes.
+  function tokensPerMinute(attempts, nowSec) {
+    const series = Array(12).fill(0);
+    for (const a of attempts) {
+      const age = Math.max(0, Math.floor((nowSec - (a.finished_at || a.started_at || nowSec)) / 60));
+      if (a.tokens && age < 12) series[11 - age] += Number(a.tokens.input || 0) + Number(a.tokens.output || 0);
+    }
+    return series;
+  }
+
   function computeMetrics() {
     const now = Math.floor(Date.now() / 1000);
     let recentTokens = 0, tokens5h = 0, tokens7d = 0, totalInput = 0, totalCached = 0, totalOutput = 0, tpsSum = 0, tpsCount = 0;
@@ -1777,7 +1787,7 @@ try {
       // Per-profile usage -> real TPM & tok/s (fetched in parallel for speed)
       const attempts = [];
       const nowSec = Math.floor(Date.now() / 1000);
-      await Promise.all(state.profiles.slice(0, 10).map(async (p) => {
+      await Promise.all(state.profiles.map(async (p) => {
         const u = await safeGet(`/v1/orgs/${o}/profiles/${p.id}/usage`, null);
         if (u && Array.isArray(u.attempts)) {
           let recentTok = 0, tpsSum = 0, tpsCnt = 0;
@@ -1803,8 +1813,7 @@ try {
         const prof = state.profiles.find((p) => p.id === a.profileId);
         if (prof) a.tps = prof.tps;
       }
-      const m = computeMetrics();
-      state.tpmSeries = state.tpmSeries.slice(1).concat([m.tpm]);
+      state.tpmSeries = tokensPerMinute(attempts, nowSec);
       render();
       if (!state.limitsLoading) {
         state.limitsLoading = true;
@@ -2099,7 +2108,7 @@ try {
               <button class="btn sm" data-nav="profiles" type="button">${esc(tr("profiles"))}</button>
             </div>
             ${state.profiles.length ? state.profiles.slice(0, 5).map((p) => {
-              const pct = Math.min(100, Math.max(8, Math.round(((p.tps || 12) / 90) * 100)));
+              const pct = p.tps ? Math.min(100, Math.max(8, Math.round((p.tps / 90) * 100))) : 0;
               const cls = p.tps >= 60 ? "ok" : (p.tps >= 30 ? "" : "warn");
               const st = fmtProfileStatus(p.status);
               return `
@@ -2338,7 +2347,8 @@ try {
     if (!token || !org || state.worldLoading || Date.now() - state.worldLoadedAt < 15000) return;
     state.worldLoading = true;
     try {
-      const rooms = state.rooms.slice(0, 8);
+      // shortcut: one request per room; add a bulk feed endpoint when organizations reach hundreds of rooms.
+      const rooms = state.rooms;
       const [policy, ...pages] = await Promise.all([
         safeGet(`/v1/orgs/${org}/collaboration/proactive-policy`, null),
         ...rooms.map((r) => safeGet(`/v1/orgs/${org}/collaboration/rooms/${r.id}/messages?limit=20`, { messages: [] }))
@@ -3119,7 +3129,7 @@ try {
           <div class="hw-grid">
             <div class="hw-tile">
               <span class="hw-tile-label">RAM</span>
-              <span class="hw-tile-val">${ramTotalGb ? `${ramUsedGb} / ${ramTotalGb} GB` : "—"}</span>
+              <span class="hw-tile-val">${ramTotalGb ? `${ramUsedGb || "—"} / ${ramTotalGb} GB` : "—"}</span>
               <span class="hw-tile-sub">${ramTotalGb ? `${ramPct}% porabe` : "Ni podatka"}</span>
               ${ramTotalGb ? `<div class="hw-bar"><div class="hw-bar-fill ${ramTone}" style="width:${Math.min(100, ramPct)}%"></div></div>` : ""}
             </div>
@@ -3136,7 +3146,7 @@ try {
             </div>
             <div class="hw-tile">
               <span class="hw-tile-label">GPU / VRAM</span>
-              <span class="hw-tile-val">${vramTotalGb ? `${vramUsedGb || "0.0"} / ${vramTotalGb} GB` : (vramUsedGb ? `${vramUsedGb} GB v VRAM` : (rt.gpu_detected ? (rt.gpu_vendor || "GPU").toUpperCase() : "Ni GPU"))}</span>
+              <span class="hw-tile-val">${vramTotalGb ? `${vramUsedGb || "—"} / ${vramTotalGb} GB` : (vramUsedGb ? `${vramUsedGb} GB v VRAM` : (rt.gpu_detected ? (rt.gpu_vendor || "GPU").toUpperCase() : "Ni GPU"))}</span>
               <span class="hw-tile-sub">${vramUsedGb ? `Aktivno v VRAM: ${vramUsedGb} GB` : (gpuActive ? "GPU passthrough aktiven" : "0 GB v VRAM")}</span>
             </div>
             <div class="hw-tile">
@@ -3832,7 +3842,7 @@ try {
     const doc = loaded ? state.agentDashboardDoc : { title: "", code: "" };
     const off = loaded ? "" : "disabled";
     const m = computeMetrics();
-    const agentTasks = ag ? state.tasks.filter((t) => t.agent === ag.name) : [];
+    const agentTasks = ag ? state.tasks.filter((t) => t.agentId === ag.id) : [];
     const code = doc.code || REACT_STARTER_TEMPLATE;
     const payload = {
       orgName: state.orgName,
@@ -6289,7 +6299,7 @@ ${prompt}`;
         usage5h: m.tokens5h,
         usage7d: m.tokens7d,
         providers: m.providers,
-        tasks: state.tasks.filter((t) => t.agent === ag.name)
+        tasks: state.tasks.filter((t) => t.agentId === ag.id)
       };
       const srcdoc = buildSandboxedReactHtml((doc && doc.code) || REACT_STARTER_TEMPLATE, payload);
       openModal(`

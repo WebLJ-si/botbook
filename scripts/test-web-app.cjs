@@ -1131,5 +1131,23 @@ eval "$hook" > "$HOME/hook-out"
   assert.equal(chosen.state.mainChatAgentId, 'b');
   }
 
+  {
+  // Usage covers every profile, the chart is per minute, and no speed is invented.
+  const nums = fixture();
+  const now = Math.floor(Date.now() / 1000);
+  const many = Array.from({ length: 12 }, (_, i) => ({ id: `p${i}`, name: `P${i}`, kind: 'claude_cli' }));
+  const asked = [];
+  nums.context.fetch = async (url) => {
+    asked.push(url);
+    const body = url.endsWith('/orgs/org/profiles') ? many : url.endsWith('/profiles/p11/usage') ? { attempts: [{ started_at: now - 200, finished_at: now - 190, tokens: { input: 5, output: 5 } }] } : [];
+    return { ok: true, headers: { get() { return null; } }, text: async () => JSON.stringify(body) };
+  };
+  await nums.context.test.refresh();
+  await nums.context.test.refresh();
+  assert.ok(asked.some((u) => u.endsWith('/profiles/p11/usage')));
+  assert.deepEqual([...nums.state.tpmSeries], [0, 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0]);
+  assert.match(nums.context.test.viewOverview(), /style="width:0%"/);
+  }
+
   console.log('PASS: chat/agent submission, drafts/logout, bounded SSE/reconnect, room question permissions/expiry/retry, budget/schedule/preferences and passkey contracts');
 })().catch(error => { console.error(error); process.exitCode = 1; });
