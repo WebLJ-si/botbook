@@ -817,11 +817,11 @@ try {
     }
   }
 
-  function startChatThinking(agentName, sessionId, taskId) {
+  function startChatThinking(agent, sessionId, taskId) {
     stopChatThinking();
     state.followTimer = setInterval(followActivity, 600);
     const prevBotCount = state.chatMessages.filter((m) => m.role !== "user").length;
-    state.chatThinking = { startedAt: Date.now(), agentName: agentName || "Agent", sessionId, prevBotCount, taskId };
+    state.chatThinking = { startedAt: Date.now(), agentId: agent.id, agentName: agent.name || "Agent", sessionId, prevBotCount, taskId };
     state.chatThinkingTimer = setInterval(() => {
       const el = document.getElementById("chat-thinking-elapsed");
       if (el && state.chatThinking) {
@@ -1370,7 +1370,7 @@ try {
   function workingAgents(activeTasks) {
     const ordered = [...activeTasks].sort((a, b) => (a.state === "running" ? 0 : 1) - (b.state === "running" ? 0 : 1));
     const ids = ordered.map((t) => t.agentId);
-    if (state.chatThinking) ids.push(currentChatAgentId());
+    if (state.chatThinking) ids.push(state.chatThinking.agentId);
     return [...new Set(ids.filter(Boolean))];
   }
 
@@ -1640,13 +1640,15 @@ try {
       await loadActiveSessionMessages(false);
       if (!current()) return;
 
-      if (state.chatThinking && state.chatThinking.sessionId === state.activeSessionId) {
+      // Settled by its task whichever session is open; the reply count only means something in its own session.
+      if (state.chatThinking) {
         const botCount = state.chatMessages.filter((m) => m.role !== "user").length;
         const elapsedMs = Date.now() - state.chatThinking.startedAt;
         const anyRunning = state.tasks.some((t) => t.state === "running" || t.state === "queued");
         const sent = state.tasks.find((t) => t.id === state.chatThinking.taskId);
         const sentSettled = Boolean(sent && sent.state !== "running" && sent.state !== "queued");
-        if (sentSettled || botCount > state.chatThinking.prevBotCount || (!anyRunning && elapsedMs > 5000)) {
+        const replied = state.chatThinking.sessionId === state.activeSessionId && botCount > state.chatThinking.prevBotCount;
+        if (sentSettled || replied || (!anyRunning && elapsedMs > 5000)) {
           stopChatThinking();
         }
       }
@@ -6981,7 +6983,7 @@ ${prompt}`;
         state.buildMode = false;
         delete state.chatSendRetries[sessionId];
         if (state.activeSessionId === sessionId && currentChatAgentId() === targetAgentId) {
-          startChatThinking(targetAgent.name, sessionId, sentTask.data && sentTask.data.id);
+          startChatThinking(targetAgent, sessionId, sentTask.data && sentTask.data.id);
         }
         refreshFromApi();
       } catch (err) {

@@ -27,7 +27,7 @@ function fixture() {
   };
   vm.createContext(context);
   vm.runInContext(source.slice(0, source.indexOf('  // Restore persisted session')) + `
-    globalThis.test = { state, designProblems, designStageSvg, authorName, screenBox, nudgeLayer, errorPacket, designModalHtml, designMessage, parseDesign, designDocument, designCardHtml, lettaSectionHtml, lettaLinksModalHtml, lettaReach, pluginSectionHtml, pluginLinksModalHtml, pluginReach, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, reusableSession, chatModeHtml, sessionTitle, liveActivityHtml, typingStep, parsePlan, planCardHtml, codingScript, viewCoding, openDesktop, apiFetch, backupModalHtml, backupChoices, getModelChoicesForProfile, rememberProject, openProject, newProject, codingProjects, addTeamGroup, coding, setCodingField, buildMessage, withoutBrief, planModalHtml, applyPlan, accessRulesFrom, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, renderProviderQuotaPills,
+    globalThis.test = { state, designProblems, designStageSvg, authorName, refresh: () => refreshFromApi(), screenBox, nudgeLayer, errorPacket, designModalHtml, designMessage, parseDesign, designDocument, designCardHtml, lettaSectionHtml, lettaLinksModalHtml, lettaReach, pluginSectionHtml, pluginLinksModalHtml, pluginReach, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, reusableSession, chatModeHtml, sessionTitle, liveActivityHtml, typingStep, parsePlan, planCardHtml, codingScript, viewCoding, openDesktop, apiFetch, backupModalHtml, backupChoices, getModelChoicesForProfile, rememberProject, openProject, newProject, codingProjects, addTeamGroup, coding, setCodingField, buildMessage, withoutBrief, planModalHtml, applyPlan, accessRulesFrom, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, renderProviderQuotaPills,
       replaceRefresh(fn) { refreshFromApi = fn; },
       replaceRender(fn) { render = fn; }, viewSecurity };
   })();`, context);
@@ -845,6 +845,20 @@ eval "$hook" > "$HOME/hook-out"
   authors.state.lang = 'en';
   assert.equal(named({ kind: 'mail' }), 'Email');
   assert.equal(named({ kind: 'bridge' }), 'Unknown source');
+
+  // "Agent is working" ends when its task does, even with another session open.
+  const away = fixture();
+  const thinking = { startedAt: Date.now(), agentId: 'a', agentName: 'A', sessionId: 'sa', prevBotCount: 0, taskId: 't1' };
+  Object.assign(away.state, { chatThinking: thinking, activeSessionId: 'sb', mainChatAgentId: 'b', view: 'overview' });
+  assert.deepEqual([...away.context.test.workingAgents([])], ['a'], 'the pill names the agent the message went to');
+  let sentState = 'running';
+  away.context.fetch = async (url) => ({ ok: true, headers: { get() { return null; } }, text: async () => JSON.stringify(
+    /\/tasks(\?|$)/.test(url) ? { tasks: [{ id: 't1', agent_id: 'a', state: sentState }] } : {}) });
+  await away.context.test.refresh();
+  assert.ok(away.state.chatThinking, 'still waiting while the task runs');
+  sentState = 'completed';
+  await away.context.test.refresh();
+  assert.equal(away.state.chatThinking, null);
 
   const used = fixture();
   used.state.orgBudgetUsage = { observed_tokens: 12345 };
