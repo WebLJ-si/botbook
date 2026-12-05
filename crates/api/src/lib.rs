@@ -296,7 +296,7 @@ async fn task_events(
                     for event in events {
                         cursor=event.id;
                         let terminal=event.kind=="completed" || event.kind=="failed";
-                        yield Ok(Event::default().id(event.id.to_string()).event(&event.kind).data(event.data));
+                        yield Ok(Event::default().id(event.id.to_string()).event(&event.kind).data(event.data.replace("\r\n", "\n")));
                         if terminal { return; }
                     }
                     if empty {
@@ -619,7 +619,9 @@ mod tests {
             StatusCode::CONFLICT
         );
         let claimed = database.claim().unwrap().unwrap();
-        database.complete(claimed.id, "mock: hello").unwrap();
+        database
+            .complete(claimed.id, "mock: hello\r\nworld")
+            .unwrap();
         let event_path = format!("{path}/{}/events", task.id);
         let event_request = |token: &str| {
             Request::builder()
@@ -651,7 +653,8 @@ mod tests {
         )
         .unwrap();
         assert!(data.contains("event: answer"));
-        assert!(data.contains("data: mock: hello"));
+        // A CRLF line break arrives as one line break, without an added blank line.
+        assert!(data.contains("data: mock: hello\ndata: world"));
         let cursor = database.events(&principal, task.id, 0).unwrap()[0].id;
         let replay = Request::builder()
             .uri(&event_path)
