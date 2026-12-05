@@ -481,6 +481,8 @@ eval "$hook" > "$HOME/hook-out"
   const retrySend = fixture();
   const retryInput = { value: 'uncertain send', dataset: { draftKey: 'a:sa' }, style: {}, scrollHeight: 20 };
   retrySend.elements.set('chat-input', retryInput);
+  // A continued session, so both submits reach the message POST and not session creation.
+  Object.assign(retrySend.state, { messagesSessionId: 'sa', continueSession: 'sa', chatMessages: [{ role: 'user', text: 'earlier' }] });
   retrySend.context.fetch = async (url, opts) => {
     retrySend.requests.push({ url, headers: opts.headers });
     throw new Error('response lost');
@@ -488,6 +490,8 @@ eval "$hook" > "$HOME/hook-out"
   await retrySend.emit('submit', form);
   retryInput.value = 'uncertain send';
   await retrySend.emit('submit', form);
+  assert.deepEqual(retrySend.requests.map((r) => r.url), Array(2).fill('/v1/orgs/org/sessions/sa/messages'));
+  assert.ok(retrySend.requests[0].headers['Idempotency-Key']);
   assert.equal(retrySend.requests[0].headers['Idempotency-Key'], retrySend.requests[1].headers['Idempotency-Key'], 'unchanged message retry must reuse its idempotency key');
 
   const typing = fixture();
