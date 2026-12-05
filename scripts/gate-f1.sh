@@ -6,6 +6,7 @@ docker build -t botbook:dev .
 python3 scripts/smoke-docker.py
 python3 scripts/smoke-compose.py
 python3 scripts/smoke-ui.py
+python3 scripts/smoke-desktop-proxy.py
 python3 scripts/smoke-collaboration-docker.py
 python3 scripts/smoke-organization-compose.py
 python3 scripts/smoke-endpoints-docker.py
