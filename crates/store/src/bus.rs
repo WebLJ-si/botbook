@@ -227,12 +227,12 @@ impl OrgStore {
         let source_actor = collaboration::token_actor(&tx, actor.token_id)?
             .filter(|current| current.user_id == actor.user_id && current.write().is_ok())
             .ok_or(Error::Forbidden)?;
-        let Some((recipient_actor, profile_id, _paid)) =
+        let Some((recipient_actor, profile_id, paid)) =
             collaboration::execution_authority(&tx, recipient_agent_id, &source_actor)?
         else {
             return Err(Error::Forbidden);
         };
-        if recipient_actor.user_id != actor.user_id {
+        if recipient_actor.user_id != actor.user_id || paid && !paid_requests_allowed(&tx)? {
             return Err(Error::Forbidden);
         }
         let agent: String = tx
@@ -449,15 +449,20 @@ pub(super) fn authorized_bus_request(
     if agent_id != recipient.to_string() {
         return Ok(false);
     }
-    Ok(
-        collaboration::execution_authority(tx, recipient, &actor)?.is_some_and(
-            |(recipient_actor, profile, _)| {
-                recipient_actor.user_id.to_string() == creator
-                    && recipient_actor.user_id == actor.user_id
-                    && profile.to_string() == profile_id
-            },
-        ),
-    )
+    let Some((recipient_actor, profile, paid)) =
+        collaboration::execution_authority(tx, recipient, &actor)?
+    else {
+        return Ok(false);
+    };
+    Ok(recipient_actor.user_id.to_string() == creator
+        && recipient_actor.user_id == actor.user_id
+        && profile.to_string() == profile_id
+        && (!paid || paid_requests_allowed(tx)?))
+}
+
+/// A request carries no quota reading, so paid work needs the consent to run without one.
+fn paid_requests_allowed(tx: &Transaction<'_>) -> Result<bool> {
+    Ok(collaboration::policy(tx)?.allow_unknown_subscription_quota)
 }
 
 pub(super) fn on_claim(tx: &Transaction<'_>, task: Uuid) -> Result<()> {
@@ -1394,6 +1399,76 @@ mod tests {
         assert_eq!(stored.state, "failed");
         assert_eq!(stored.response, None);
         assert_eq!(org.task(&actor, recipient_task.id).unwrap().state, "failed");
+    }
+
+    #[test]
+    fn a_free_sender_cannot_start_paid_work_without_quota_consent() {
+        let (_dir, store, id, token) = crate::tests::fixture();
+        let mut org = store.open(id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let lead = org.agents(&actor).unwrap()[0].id;
+        let profile = org
+            .create_profile(&actor, "paid", DriverKind::ClaudeCli, false)
+            .unwrap();
+        let paid = org.create_agent(&actor, "paid", profile.id).unwrap().id;
+        org.set_agent_collaboration_consent(&actor, paid, true)
+            .unwrap();
+        let room = org
+            .create_group_room(&actor, "Mixed", &[lead, paid])
+            .unwrap()
+            .id;
+        let consent = |org: &mut OrgStore, allowed: bool| {
+            let mut policy = org.proactive_collaboration_policy(&actor).unwrap();
+            policy.enabled = true;
+            policy.allow_unknown_subscription_quota = allowed;
+            org.set_proactive_collaboration_policy(&actor, &policy)
+                .unwrap();
+        };
+        consent(&mut org, false);
+        org.conn
+            .execute(
+                "UPDATE proactive_collaboration_policy SET last_proactive_at=?1 WHERE singleton=1",
+                [now().unwrap()],
+            )
+            .unwrap();
+        org.set_lead_delegation_permissions(
+            &actor,
+            &botbook_core::collaboration::LeadDelegationPermissions {
+                lead_agent_id: lead,
+                allow_create: false,
+                allow_remove: false,
+                allow_call: true,
+                max_children: 0,
+                revision: 0,
+            },
+        )
+        .unwrap();
+        org.post_human_message(&actor, room, "mixed-root", "Start", None)
+            .unwrap();
+        assert_eq!(org.dispatch_collaboration(None).unwrap(), 1);
+        let source = org.claim().unwrap().unwrap();
+        assert_eq!(source.agent_id, lead);
+        let send = |org: &mut OrgStore| {
+            org.send_agent_request(
+                &actor,
+                source.id,
+                paid,
+                "paid-work",
+                &serde_json::json!({"kind":"work"}),
+                300,
+            )
+        };
+        assert!(matches!(send(&mut org), Err(Error::Forbidden)));
+        consent(&mut org, true);
+        send(&mut org).unwrap();
+        consent(&mut org, false);
+        assert!(org.claim().unwrap().is_none());
+        assert_eq!(
+            org.agent_bus_request(&actor, source.id, "paid-work")
+                .unwrap()
+                .state,
+            "failed"
+        );
     }
 
     #[test]
