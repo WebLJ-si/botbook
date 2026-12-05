@@ -1108,5 +1108,18 @@ eval "$hook" > "$HOME/hook-out"
   assert.deepEqual(focusLog, ['dialog', 'opener']);
   assert.doesNotMatch(source, /data-close-modal type="button">\$\{svgIcon/, 'every icon-only close button has a name');
 
+  // Signing out leaves nothing for the next user: no late state keys, and the coding form is per user.
+  const shared = fixture();
+  const browserKv = new Map([['botbook.coding.org', JSON.stringify({ prompt: 'legacy prompt' })]]);
+  shared.context.localStorage = { getItem: (k) => (browserKv.has(k) ? browserKv.get(k) : null), setItem: (k, v) => browserKv.set(k, String(v)), removeItem: (k) => browserKv.delete(k) };
+  shared.state.userName = 'Ana';
+  assert.equal(shared.context.test.coding().prompt, 'legacy prompt');
+  assert.deepEqual([...browserKv.keys()], ['botbook.coding.org.ana']);
+  Object.assign(shared.state, { buildMode: true, designMode: true, continueSession: 'sa' });
+  shared.context.test.clearSession();
+  for (const key of ['buildMode', 'designMode', 'continueSession', 'coding', 'codingKey']) assert.equal(shared.state[key], undefined, key);
+  Object.assign(shared.state, { orgId: 'org', userName: 'bor' });
+  assert.equal(shared.context.test.coding().prompt, '');
+
   console.log('PASS: chat/agent submission, drafts/logout, bounded SSE/reconnect, room question permissions/expiry/retry, budget/schedule/preferences and passkey contracts');
 })().catch(error => { console.error(error); process.exitCode = 1; });

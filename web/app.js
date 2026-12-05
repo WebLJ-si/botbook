@@ -518,7 +518,10 @@
     if (state.ollamaPollTimer) clearTimeout(state.ollamaPollTimer);
     if (state.questionExpiryTimer) clearTimeout(state.questionExpiryTimer);
     const { lang, setupInitialized } = state;
-    Object.assign(state, JSON.parse(initialState), { lang, setupInitialized, previewMode: false });
+    const fresh = JSON.parse(initialState);
+    // Keys added after start (builder mode, open design, coding form) must not reach the next user.
+    for (const key of Object.keys(state)) if (!(key in fresh)) delete state[key];
+    Object.assign(state, fresh, { lang, setupInitialized, previewMode: false });
     refreshGeneration += 1;
     messageGeneration += 1;
     questionGeneration += 1;
@@ -5342,10 +5345,22 @@ x and y are the centre of a box or ellipse, the anchor of a text and the origin 
   const CODE_MODELS = [["claude-sonnet-5-5", "Sonnet 5.5"], ["claude-opus-5-5", "Opus 5.5"], ["claude-haiku-5-5", "Haiku 5.5"], ["claude-fable-5-2", "Fable 5.2"]];
   const CODE_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
   const modelLabel = (id) => (CODE_MODELS.find((m) => m[0] === id) || [id, id])[1];
-  const codingKey = () => `botbook.coding.${state.orgId || "local"}`;
+  // The unfinished coding form holds a prompt, so it is kept per user.
+  const codingKey = () => `botbook.coding.${state.orgId || "local"}.${String(state.userName || "").toLowerCase()}`;
+  // A form saved per organization by an older version moves to whoever opens it first.
+  function adoptCodingForm(key) {
+    const old = `botbook.coding.${state.orgId || "local"}`;
+    try {
+      const value = localStorage.getItem(old);
+      if (value === null) return;
+      if (localStorage.getItem(key) === null) localStorage.setItem(key, value);
+      localStorage.removeItem(old);
+    } catch (_) {}
+  }
   function coding() {
     if (state.codingKey !== codingKey()) {
       state.codingKey = codingKey();
+      adoptCodingForm(state.codingKey);
       let saved = null;
       try { saved = JSON.parse(localStorage.getItem(state.codingKey) || "null"); } catch (_) {}
       state.coding = { name: "", repo: "", prompt: "", profile: "", ownBranches: false, autoPush: true, lead: { model: "claude-opus-5-5", effort: "high" }, team: [], draft: { count: 1, model: "claude-sonnet-5-5", custom: "", effort: "medium", role: "" }, ...(saved || {}) };
