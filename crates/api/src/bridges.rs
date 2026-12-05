@@ -636,8 +636,9 @@ mod tests {
         assert_eq!(history.messages.len(), 1);
         assert_eq!(
             history.messages[0].author,
-            botbook_core::collaboration::CollaborationAuthor::Human {
-                user_id: actor.user_id
+            botbook_core::collaboration::CollaborationAuthor::Bridge {
+                bridge_id: f.bridge,
+                reviewed_by: actor.user_id
             }
         );
         assert_eq!(

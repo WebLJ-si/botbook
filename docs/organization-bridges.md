@@ -24,7 +24,7 @@ An administrator chooses the target network destination. Room content cannot sel
 | `GET /bridges/outbox` | Inspect the latest 100 outgoing entries. |
 | `POST /bridges/outbox/{message}/send` | Explicitly claim and attempt one HTTPS delivery. At most four send jobs run concurrently per process. |
 | `GET /bridges/inbox` | Inspect the latest 100 incoming entries. |
-| `POST /bridges/inbox/{message}/review` with `{"room_id":"<local room UUID>"}` | Atomically accept and publish one local human-authored room message with a foreign provenance link. |
+| `POST /bridges/inbox/{message}/review` with `{"room_id":"<local room UUID>"}` | Atomically accept and publish one room message with author kind `bridge` (`bridge_id`, `reviewed_by`) and a foreign provenance link. Agent work it starts receives the text marked as untrusted. |
 | The same review request with `{"room_id":null}` | Reject the message without publishing it. |
 | `POST /bridges/grants/{token}/revoke` | Revoke the dedicated receiver credential. |
 

@@ -517,6 +517,12 @@ mod tests {
             )
             .unwrap();
         assert!(input.starts_with("Untrusted external webhook payload follows."));
+        let posted = org.room_messages(&actor, room, None, 10).unwrap().messages;
+        assert!(matches!(
+            posted[0].author,
+            botbook_core::collaboration::CollaborationAuthor::Webhook { webhook_id, .. }
+                if webhook_id == config.id
+        ));
         let durable_events: i64 = org
             .conn
             .query_row(

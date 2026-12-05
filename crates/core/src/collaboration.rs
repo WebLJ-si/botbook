@@ -88,6 +88,16 @@ pub enum CollaborationAuthor {
         rule_id: Uuid,
         configured_by: Uuid,
     },
+    /// Untrusted payload delivered to a signed inbound webhook which an administrator configured.
+    Webhook {
+        webhook_id: Uuid,
+        configured_by: Uuid,
+    },
+    /// Text from another organization which an administrator accepted into the room.
+    Bridge {
+        bridge_id: Uuid,
+        reviewed_by: Uuid,
+    },
     Agent {
         agent_id: Uuid,
         task_id: Uuid,

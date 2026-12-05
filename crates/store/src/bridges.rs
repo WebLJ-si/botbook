@@ -244,7 +244,7 @@ impl OrgStore {
             .map_err(storage)?;
         ids.into_iter().map(|id| inbox(&tx, uuid(id)?)).collect()
     }
-    /// Acceptance and local human authorship are one transaction, including foreign provenance.
+    /// Acceptance and publication are one transaction. The message keeps its foreign origin.
     pub fn review_bridge_message(
         &mut self,
         actor: &Principal,
@@ -274,8 +274,9 @@ impl OrgStore {
                 super::collaboration::post(
                     &tx,
                     room,
-                    CollaborationAuthor::Human {
-                        user_id: actor.user_id,
+                    CollaborationAuthor::Bridge {
+                        bridge_id: item.bridge_id,
+                        reviewed_by: actor.user_id,
                     },
                     &format!("bridge:{id}"),
                     &item.envelope.content,
@@ -863,8 +864,9 @@ mod tests {
         assert_eq!(Some(history.messages[0].id), accepted.room_message_id);
         assert_eq!(
             history.messages[0].author,
-            CollaborationAuthor::Human {
-                user_id: f.destination_owner.user_id
+            CollaborationAuthor::Bridge {
+                bridge_id: accepted.bridge_id,
+                reviewed_by: f.destination_owner.user_id
             }
         );
         assert_eq!(
