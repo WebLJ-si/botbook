@@ -1662,7 +1662,7 @@ try {
         state.ollamaPollTimer = null;
       }
 
-      if (!state.rooms.some((room) => room.id === state.activeRoomId)) state.activeRoomId = state.rooms.length ? state.rooms[0].id : null;
+      if (!state.rooms.some((room) => room.id === state.activeRoomId)) setActiveRoom(state.rooms.length ? state.rooms[0].id : null);
       if (state.activeRoomId) {
         const roomId = state.activeRoomId;
         const rPage = await safeGet(`/v1/orgs/${o}/collaboration/rooms/${roomId}/messages`, { messages: [] });
@@ -3305,6 +3305,25 @@ try {
 
   function questionIsOpen(question) {
     return question.status === "open" && question.expires_at * 1000 > Date.now();
+  }
+
+  // The one way to change the open room: the previous room's messages and questions must not stay under it.
+  function setActiveRoom(id) {
+    if (id === state.activeRoomId) return false;
+    state.activeRoomId = id;
+    state.roomMessages = [];
+    state.roomQuestions = [];
+    state.questionsLoadedRoom = null;
+    return true;
+  }
+
+  async function loadRoomMessages() {
+    const token = state.token, org = state.orgId, room = state.activeRoomId;
+    if (!token || !org || !room) return;
+    const page = await safeGet(`/v1/orgs/${org}/collaboration/rooms/${room}/messages`, { messages: [] });
+    if (token !== state.token || org !== state.orgId || room !== state.activeRoomId) return;
+    state.roomMessages = (page && Array.isArray(page.messages)) ? page.messages : [];
+    await loadRoomQuestions();
   }
 
   async function loadRoomQuestions(shouldRender = true, before = state.roomQuestionsBefore) {
@@ -6125,8 +6144,9 @@ ${prompt}`;
     const worldNode = e.target.closest("[data-world-node]");
     if (worldNode) {
       state.selectedWorldNode = worldNode.getAttribute("data-world-node");
-      if (state.selectedWorldNode.startsWith("room:")) state.activeRoomId = state.selectedWorldNode.slice(5);
+      const changed = state.selectedWorldNode.startsWith("room:") && setActiveRoom(state.selectedWorldNode.slice(5));
       render();
+      if (changed) await loadRoomMessages();
       return;
     }
     const zoomBtn = e.target.closest("[data-world-zoom]");
@@ -6742,7 +6762,7 @@ ${prompt}`;
           method: "POST",
           body: { name: `Soba ${state.rooms.length + 1}`, members: state.agents.map((a) => a.id) }
         });
-        state.activeRoomId = res.data.id;
+        setActiveRoom(res.data.id);
         showToast("Soba ustvarjena");
         await refreshFromApi();
       } catch (err) { showToast(err.message); }
@@ -6751,7 +6771,7 @@ ${prompt}`;
 
     const selRoom = e.target.closest("[data-select-room]");
     if (selRoom) {
-      state.activeRoomId = selRoom.getAttribute("data-select-room");
+      if (setActiveRoom(selRoom.getAttribute("data-select-room"))) render();
       await refreshFromApi();
       return;
     }
@@ -7033,7 +7053,7 @@ ${prompt}`;
         state.userName = username;
         state.previewMode = false;
         state.activeSessionId = null;
-        state.activeRoomId = null;
+        setActiveRoom(null);
         if (isMain) document.getElementById("lg-pass").value = "";
         showToast(tr("signedIn"));
         state.view = "overview";

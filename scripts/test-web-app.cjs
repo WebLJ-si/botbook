@@ -816,6 +816,24 @@ eval "$hook" > "$HOME/hook-out"
     assert.equal(twice.requests[1], twice.requests[0], `${id} retry keeps its key`);
   }
 
+  // Picking a room in the world replaces the previous room's messages.
+  const picked = fixture();
+  Object.assign(picked.state, { activeRoomId: 'room-a', roomMessages: [{ content: 'only in A' }] });
+  const loaded = [];
+  let release;
+  picked.context.fetch = (url) => new Promise((resolve) => {
+    loaded.push(url);
+    const reply = () => resolve({ ok: true, headers: { get() { return null; } }, text: async () => JSON.stringify(url.includes('/questions') ? { questions: [] } : { messages: [{ content: 'only in B' }] }) });
+    if (url.includes('/questions')) reply(); else release = reply;
+  });
+  const node = { getAttribute: () => 'room:room-b' };
+  const picking = picked.emit('click', { closest: (selector) => (selector === '[data-world-node]' ? node : null) });
+  assert.equal(picked.state.activeRoomId, 'room-b');
+  assert.equal(picked.state.roomMessages.length, 0, 'no message of the previous room is shown under the new one');
+  release(); await picking;
+  assert.match(loaded[0], /\/rooms\/room-b\/messages$/);
+  assert.equal(picked.state.roomMessages[0].content, 'only in B');
+
   const used = fixture();
   used.state.orgBudgetUsage = { observed_tokens: 12345 };
   assert.equal(used.context.test.computeMetrics().tokens7d, 12345);
