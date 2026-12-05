@@ -27,7 +27,7 @@ function fixture() {
   };
   vm.createContext(context);
   vm.runInContext(source.slice(0, source.indexOf('  // Restore persisted session')) + `
-    globalThis.test = { state, designProblems, designStageSvg, safeCard, authorName, refresh: () => refreshFromApi(), screenBox, nudgeLayer, errorPacket, designModalHtml, designMessage, parseDesign, designDocument, designCardHtml, lettaSectionHtml, lettaLinksModalHtml, lettaReach, pluginSectionHtml, pluginLinksModalHtml, pluginReach, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, reusableSession, chatModeHtml, sessionTitle, liveActivityHtml, typingStep, parsePlan, planCardHtml, codingScript, viewCoding, openDesktop, apiFetch, backupModalHtml, backupChoices, getModelChoicesForProfile, rememberProject, openProject, newProject, codingProjects, addTeamGroup, coding, setCodingField, buildMessage, withoutBrief, planModalHtml, applyPlan, accessRulesFrom, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, renderProviderQuotaPills,
+    globalThis.test = { state, designProblems, designStageSvg, safeCard, authorName, refresh: () => refreshFromApi(), screenBox, nudgeLayer, errorPacket, designModalHtml, designMessage, parseDesign, designDocument, designCardHtml, lettaSectionHtml, lettaLinksModalHtml, lettaReach, pluginSectionHtml, pluginLinksModalHtml, pluginReach, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, reusableSession, chatModeHtml, sessionTitle, liveActivityHtml, typingStep, parsePlan, planCardHtml, codingScript, viewCoding, openDesktop, apiFetch, backupModalHtml, backupChoices, getModelChoicesForProfile, rememberProject, openProject, newProject, codingProjects, addTeamGroup, coding, setCodingField, buildMessage, withoutBrief, planModalHtml, applyPlan, accessRulesFrom, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, viewAgentDashboard, renderProviderQuotaPills,
       replaceRefresh(fn) { refreshFromApi = fn; },
       replaceRender(fn) { render = fn; }, viewSecurity };
   })();`, context);
@@ -429,6 +429,29 @@ eval "$hook" > "$HOME/hook-out"
   await loginOne;
   assert.match(twoBox.innerHTML, /data-profile-id="two" data-conn-id="conn-two"/, 'the newer sign-in keeps its dialog');
   assert.equal([...twoLogins.timers.values()].filter((t) => t.delay === 1200).length, 1, 'only the newer sign-in polls');
+
+  // The dashboard editor never shows or saves one agent's code under another agent.
+  const editor = fixture();
+  const docs = [];
+  editor.context.fetch = (url) => new Promise((resolve) => docs.push({ url, answer: (body) => resolve({ ok: true, headers: { get() { return null; } }, text: async () => JSON.stringify(body) }) }));
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const editorOf = (id) => { editor.state.dashboardAgentId = id; return editor.context.test.viewAgentDashboard(); };
+  assert.match(editorOf('a'), /type="submit" disabled/, 'nothing can be saved before the document arrived');
+  docs[0].answer({ title: 'Title of A', enabled: true, code: 'code of A' });
+  await settle();
+  assert.match(editorOf('a'), /code of A[^]*type="submit" >/);
+  const other = editorOf('b');
+  assert.doesNotMatch(other, /code of A|Title of A/);
+  assert.match(other, /type="submit" disabled/);
+  editorOf('a'); editorOf('b');
+  docs[3].answer({ title: 'Title of B', enabled: true, code: 'code of B' });
+  docs[2].answer({ title: 'Title of A', enabled: true, code: 'code of A' });
+  await settle();
+  assert.match(editorOf('b'), /code of B/, 'a late answer for another agent is ignored');
+  editor.elements.set('dash-title', { value: 't' }); editor.elements.set('dash-code', { value: 'c' });
+  const sentBefore = docs.length;
+  await editor.emit('submit', { id: 'agent-dash-form', getAttribute: () => 'a' });
+  assert.equal(docs.length, sentBefore, 'a form for an agent without a loaded document sends nothing');
 
   const world = fixture();
   Object.assign(world.state, { token: null, departments: [{ id: 'd', name: 'Razvoj', agents: ['a'] }],

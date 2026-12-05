@@ -3717,16 +3717,29 @@ try {
   // 8C. CUSTOM REACT DASHBOARD PER AGENT (Sandboxed null-origin iframe)
   function viewAgentDashboard() {
     const ag = state.agents.find((a) => a.id === state.dashboardAgentId) || state.agents[0];
+    // Pinned so a reordered agent list cannot move an open editor to another agent.
+    if (ag) state.dashboardAgentId = ag.id;
     if (ag && state.token && state.orgId && state.agentDashboardLoadedFor !== ag.id) {
       state.agentDashboardLoadedFor = ag.id;
-      safeGet(`/v1/orgs/${state.orgId}/agents/${ag.id}/dashboard`, { title: "", enabled: false, code: "" }).then((doc) => {
-        state.agentDashboardDoc = doc || { title: "", enabled: false, code: "" };
+      const token = state.token;
+      const current = () => token === state.token && state.agentDashboardLoadedFor === ag.id;
+      apiFetch(`/v1/orgs/${state.orgId}/agents/${ag.id}/dashboard`).then(({ data }) => {
+        if (!current()) return;
+        state.agentDashboardDoc = Object.assign({ title: "", enabled: false, code: "" }, data, { agentId: ag.id });
         if (state.view === "agent_dashboard") render();
+      }).catch((err) => {
+        if (!current()) return;
+        // Not marked as loaded, so saving stays off and the next redraw tries again.
+        state.agentDashboardLoadedFor = null;
+        showToast(err.message, "bad");
       });
     }
+    const loaded = Boolean(ag) && state.agentDashboardDoc.agentId === ag.id;
+    const doc = loaded ? state.agentDashboardDoc : { title: "", code: "" };
+    const off = loaded ? "" : "disabled";
     const m = computeMetrics();
     const agentTasks = ag ? state.tasks.filter((t) => t.agent === ag.name) : [];
-    const code = (state.agentDashboardDoc && state.agentDashboardDoc.code) || REACT_STARTER_TEMPLATE;
+    const code = doc.code || REACT_STARTER_TEMPLATE;
     const payload = {
       orgName: state.orgName,
       agent: ag || { id: "none", name: "Agent", model: "—", status: "active" },
@@ -3749,7 +3762,7 @@ try {
             <select id="dash-agent-select" class="input" style="width:auto;min-height:38px;padding:4px 10px">
               ${state.agents.map((a) => `<option value="${esc(a.id)}" ${ag && a.id === ag.id ? "selected" : ""}>${esc(a.name)} (${esc(a.model)})</option>`).join("")}
             </select>
-            <button id="btn-dash-template" class="btn sm" type="button">Naloži React predlogo</button>
+            <button id="btn-dash-template" class="btn sm" type="button" ${off}>Naloži React predlogo</button>
           </div>
         </div>
 
@@ -3765,11 +3778,11 @@ try {
           <section class="card" style="padding:14px;display:flex;flex-direction:column;gap:10px">
             <span class="eyebrow">React koda (function App({ data }))</span>
             <form id="agent-dash-form" data-agent-id="${esc(ag ? ag.id : "")}" style="display:flex;flex-direction:column;gap:10px">
-              <input id="dash-title" class="input" placeholder="Ime dashboarda" value="${esc((state.agentDashboardDoc && state.agentDashboardDoc.title) || (ag ? `${ag.name} Dashboard` : ""))}">
+              <input id="dash-title" class="input" placeholder="Ime dashboarda" value="${esc(doc.title || (ag ? `${ag.name} Dashboard` : ""))}">
               <textarea id="dash-code" class="code-editor" spellcheck="false">${esc(code)}</textarea>
               <div style="display:flex;gap:8px;flex-wrap:wrap">
-                <button id="btn-dash-preview" class="btn sm" type="button">Osveži predogled</button>
-                <button class="btn primary sm" type="submit" ${state.token ? "" : "disabled"}>Shrani na strežnik</button>
+                <button id="btn-dash-preview" class="btn sm" type="button" ${off}>Osveži predogled</button>
+                <button class="btn primary sm" type="submit" ${off}>Shrani na strežnik</button>
               </div>
             </form>
           </section>
@@ -7691,6 +7704,7 @@ ${prompt}`;
     if (e.target.id === "agent-dash-form" && state.token && state.orgId) {
       e.preventDefault();
       const aid = e.target.getAttribute("data-agent-id");
+      if (state.agentDashboardDoc.agentId !== aid) return;
       const title = document.getElementById("dash-title").value.trim() || "Custom Dashboard";
       const code = document.getElementById("dash-code").value;
       try {
@@ -7698,7 +7712,7 @@ ${prompt}`;
           method: "PUT",
           body: { title, enabled: true, code }
         });
-        state.agentDashboardDoc = res.data;
+        if (state.agentDashboardLoadedFor === aid) state.agentDashboardDoc = Object.assign({}, res.data, { agentId: aid });
         showToast("React Dashboard shranjen na strežnik");
         render();
       } catch (err) { showToast(err.message); }
