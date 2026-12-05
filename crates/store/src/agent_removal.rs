@@ -63,11 +63,7 @@ impl OrgStore {
         )
         .map_err(storage)?;
         // The name becomes free for a new agent.
-        tx.execute(
-            "UPDATE agents SET name=name||' ~'||substr(id,1,8) WHERE id=?1",
-            [&id],
-        )
-        .map_err(storage)?;
+        super::profiles::retire_name(&tx, &id)?;
         for table in ["organization_department_members", "user_agent_access"] {
             tx.execute(&format!("DELETE FROM {table} WHERE agent_id=?1"), [&id])
                 .map_err(storage)?;
@@ -138,6 +134,9 @@ impl OrgStore {
             .map_err(storage)?
             .ok_or(Error::NotFound)?;
         let original = original_name(&name, &id).to_owned();
+        if super::profiles::live_agents(&tx)? >= botbook_core::MAX_ORGANIZATION_AGENTS {
+            return Err(Error::Conflict);
+        }
         let taken: bool = tx
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM agents WHERE name=?1 AND id!=?2)",

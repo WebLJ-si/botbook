@@ -1681,7 +1681,8 @@ impl OrgStore {
             return Ok(0);
         }
         let mut stmt = tx
-            .prepare("SELECT a.id FROM agents a LEFT JOIN (SELECT agent_id,MAX(created_at) last_dispatch FROM collaboration_dispatch GROUP BY agent_id) d ON d.agent_id=a.id ORDER BY COALESCE(d.last_dispatch,0),a.id LIMIT 128")
+            // Removed agents are unbounded in number and must not fill the page.
+            .prepare("SELECT a.id FROM agents a LEFT JOIN (SELECT agent_id,MAX(created_at) last_dispatch FROM collaboration_dispatch GROUP BY agent_id) d ON d.agent_id=a.id WHERE a.id NOT IN (SELECT agent_id FROM removed_agents) AND a.id NOT IN (SELECT child_agent_id FROM lead_delegation_children WHERE active=0) ORDER BY COALESCE(d.last_dispatch,0),a.id LIMIT 128")
             .map_err(storage)?;
         let agents = stmt
             .query_map([], |r| r.get::<_, String>(0))

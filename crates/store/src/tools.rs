@@ -572,7 +572,7 @@ impl OrgStore {
         validate_lead_delegation_grant(&tx, &grant_user, &grant_token)?;
         let existing_child: Option<String> = tx
             .query_row(
-                "SELECT c.child_agent_id FROM lead_delegation_children c JOIN agents a ON a.id=c.child_agent_id WHERE c.lead_agent_id=?1 AND c.created_by_task_id=?2 AND a.name=?3",
+                "SELECT c.child_agent_id FROM lead_delegation_children c JOIN agents a ON a.id=c.child_agent_id WHERE c.lead_agent_id=?1 AND c.created_by_task_id=?2 AND a.name=?3 AND c.active=1 AND a.id NOT IN (SELECT agent_id FROM removed_agents)",
                 params![lead.as_str(), task_id.to_string(), name.trim()],
                 |r| r.get(0),
             )
@@ -589,12 +589,10 @@ impl OrgStore {
         if count >= i64::from(max) {
             return Err(Error::RateLimited);
         }
-        let total: i64 = tx
-            .query_row("SELECT COUNT(*) FROM agents", [], |r| r.get(0))
-            .map_err(storage)?;
-        if usize::try_from(total).map_err(storage)? >= botbook_core::MAX_ORGANIZATION_AGENTS {
+        if crate::profiles::live_agents(&tx)? >= botbook_core::MAX_ORGANIZATION_AGENTS {
             return Err(Error::RateLimited);
         }
+        crate::profiles::release_removed_child_name(&tx, name.trim())?;
         if tx
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM agents WHERE name=?1)",
@@ -690,6 +688,7 @@ impl OrgStore {
             }
             return Err(Error::Forbidden);
         }
+        crate::profiles::retire_name(&tx, &child.to_string())?;
         crate::audit(
             &tx,
             &actor.user_id.to_string(),

@@ -936,6 +936,44 @@ mod tests {
     }
 
     #[test]
+    fn removed_agents_free_their_place_and_name() {
+        let (_dir, store, id, token) = crate::tests::fixture();
+        let mut org = store.open(id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let (lead_task, _, _) = prepare_source(&mut org, &actor);
+        let mut seen = std::collections::HashSet::new();
+        for _ in 0..=botbook_core::MAX_ORGANIZATION_AGENTS {
+            let TaskToolResult::AgentCreated { agent_id, .. } = org
+                .execute_task_tool(
+                    lead_task,
+                    TaskToolCall::CreateAgent {
+                        name: "helper".into(),
+                    },
+                )
+                .unwrap()
+            else {
+                panic!("unexpected creation result")
+            };
+            assert!(seen.insert(agent_id), "a removed child was reported again");
+            org.execute_task_tool(lead_task, TaskToolCall::RemoveAgent { agent_id })
+                .unwrap();
+        }
+        let profile = org.agents(&actor).unwrap()[0].profile_id;
+        let first = org.create_agent(&actor, "helper", profile).unwrap().id;
+        for index in org.agents(&actor).unwrap().len()..botbook_core::MAX_ORGANIZATION_AGENTS {
+            org.create_agent(&actor, &format!("filler-{index}"), profile)
+                .unwrap();
+        }
+        org.remove_agent(&actor, first, "helper").unwrap();
+        org.create_agent(&actor, "helper", profile).unwrap();
+        assert!(matches!(
+            org.restore_agent(&actor, first),
+            Err(Error::Conflict)
+        ));
+        org.verify_audit().unwrap();
+    }
+
+    #[test]
     fn tool_intent_replay_after_send_side_effect_reuses_one_request() {
         let (_dir, store, id, token) = crate::tests::fixture();
         let mut org = store.open(id).unwrap();

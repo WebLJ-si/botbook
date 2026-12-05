@@ -20,6 +20,38 @@ pub(super) fn agent_is_active(tx: &Transaction<'_>, agent: Uuid) -> Result<bool>
     )
     .map_err(storage)
 }
+/// Agents which take a place under the organization cap: those neither binned nor removed by a lead.
+pub(super) fn live_agents(tx: &Transaction<'_>) -> Result<usize> {
+    let count: i64 = tx
+        .query_row(
+            "SELECT COUNT(*) FROM agents WHERE id NOT IN (SELECT agent_id FROM removed_agents) AND id NOT IN (SELECT child_agent_id FROM lead_delegation_children WHERE active=0)",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(storage)?;
+    usize::try_from(count).map_err(storage)
+}
+/// Frees the name of an agent which leaves: ` ~` and the start of its id keep it unique.
+pub(super) fn retire_name(tx: &Transaction<'_>, agent: &str) -> Result<()> {
+    tx.execute(
+        "UPDATE agents SET name=name||' ~'||substr(id,1,8) WHERE id=?1 AND name NOT LIKE '% ~'||substr(id,1,8)",
+        [agent],
+    )
+    .map_err(storage)?;
+    Ok(())
+}
+/// Frees `name` when its holder is a child removed before removal renamed it.
+pub(super) fn release_removed_child_name(tx: &Transaction<'_>, name: &str) -> Result<()> {
+    let holder: Option<String> = tx
+        .query_row(
+            "SELECT a.id FROM agents a JOIN lead_delegation_children c ON c.child_agent_id=a.id WHERE a.name=?1 AND c.active=0",
+            [name],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(storage)?;
+    holder.map_or(Ok(()), |id| retire_name(tx, &id))
+}
 pub(super) fn resolve_agent(tx: &Transaction<'_>, requested: Option<Uuid>) -> Result<(Uuid, Uuid)> {
     let row: Option<(String, String)> = match requested {
         Some(id) => tx
@@ -659,12 +691,10 @@ impl OrgStore {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage)?;
         validate_actor(&tx, actor)?;
-        let count: i64 = tx
-            .query_row("SELECT COUNT(*) FROM agents", [], |row| row.get(0))
-            .map_err(storage)?;
-        if usize::try_from(count).map_err(storage)? >= botbook_core::MAX_ORGANIZATION_AGENTS {
+        if live_agents(&tx)? >= botbook_core::MAX_ORGANIZATION_AGENTS {
             return Err(Error::InvalidInput);
         }
+        release_removed_child_name(&tx, name)?;
         let exists: bool = tx
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM agents WHERE name=?1)",
