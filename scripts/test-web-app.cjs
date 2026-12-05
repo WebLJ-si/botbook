@@ -794,6 +794,28 @@ eval "$hook" > "$HOME/hook-out"
   await roomSend.emit('submit', roomForm);
   assert.equal(roomInput.value, '');
 
+  // Room messages, tasks and departments: one request while pending, the same key on an unchanged retry.
+  for (const [id, fields] of [['room-msg-form', { 'room-msg-input': 'hi' }],
+    ['task-form', { 'tk-input': 'do it', 'tk-agent': 'a', 'tk-approval': '' }],
+    ['dept-form', { 'dp-name': 'Sales', 'dp-desc': '' }]]) {
+    const twice = fixture();
+    twice.context.test.replaceRefresh(async () => {});
+    for (const [field, value] of Object.entries(fields)) twice.elements.set(field, { value });
+    const button = {};
+    const target = { id, querySelector: () => button, getAttribute: () => 'room-a' };
+    let lose;
+    twice.context.fetch = (url, opts) => new Promise((_, reject) => { twice.requests.push(opts.headers['Idempotency-Key']); lose = () => reject(new Error('response lost')); });
+    const pending = twice.emit('submit', target);
+    assert.equal(button.disabled, true, `${id} is disabled while pending`);
+    await twice.emit('submit', target);
+    assert.equal(twice.requests.length, 1, `${id} double submit`);
+    lose(); await pending;
+    assert.equal(button.disabled, false);
+    const again = twice.emit('submit', target);
+    lose(); await again;
+    assert.equal(twice.requests[1], twice.requests[0], `${id} retry keeps its key`);
+  }
+
   const used = fixture();
   used.state.orgBudgetUsage = { observed_tokens: 12345 };
   assert.equal(used.context.test.computeMetrics().tokens7d, 12345);

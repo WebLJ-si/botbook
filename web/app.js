@@ -700,6 +700,29 @@ try {
     };
   }
 
+  // One create per form at a time. An unchanged body keeps its Idempotency-Key until the whole step succeeds,
+  // so a retry after a lost reply cannot create a second item.
+  const busyForms = new Set(), formKeys = {};
+  async function createOnce(form, body, create) {
+    const name = form.id;
+    if (busyForms.has(name)) return false;
+    const signature = JSON.stringify(body);
+    if (!formKeys[name] || formKeys[name].signature !== signature) {
+      formKeys[name] = { signature, key: `ui-${name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` };
+    }
+    const button = form.querySelector && form.querySelector('[type="submit"]');
+    busyForms.add(name);
+    if (button) button.disabled = true;
+    try {
+      await create(formKeys[name].key);
+      delete formKeys[name];
+      return true;
+    } finally {
+      busyForms.delete(name);
+      if (button) button.disabled = false;
+    }
+  }
+
   function getModelChoicesForProfile(profile) {
     const kind = profile ? profile.kind : "";
     const choices = [];
@@ -7121,12 +7144,11 @@ ${prompt}`;
       const description = document.getElementById("dp-desc").value.trim();
       const deskId = (document.getElementById("dp-desk") || {}).value || "";
       try {
-        const res = await apiFetch(`/v1/orgs/${state.orgId}/departments`, {
-          method: "POST",
-          headers: { "Idempotency-Key": `ui-dept-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` },
-          body: { name, description }
-        });
-        if (res.data && res.data.id) {
+        const created = await createOnce(e.target, [state.orgId, name, description], async (key) => {
+          const res = await apiFetch(`/v1/orgs/${state.orgId}/departments`, {
+            method: "POST", headers: { "Idempotency-Key": key }, body: { name, description }
+          });
+          if (!res.data || !res.data.id) return;
           state.selectedWorldNode = `dept:${res.data.id}`;
           if (deskId) {
             await apiFetch(`/v1/orgs/${state.orgId}/departments/${res.data.id}/sandbox-node`, {
@@ -7134,7 +7156,8 @@ ${prompt}`;
               body: { node_id: deskId }
             });
           }
-        }
+        });
+        if (!created) return;
         closeModal(); showToast("Oddelek ustvarjen"); await refreshFromApi();
       } catch (err) { showToast(err.message); }
       return;
@@ -7553,12 +7576,12 @@ ${prompt}`;
       const input = document.getElementById("tk-input").value.trim();
       const agent_id = document.getElementById("tk-agent").value || null;
       const approval = document.getElementById("tk-approval").checked;
+      const body = { input, agent_id, approval, shared: false, deferrable: false };
       try {
-        await apiFetch(`/v1/orgs/${state.orgId}/tasks`, {
-          method: "POST",
-          headers: { "Idempotency-Key": `ui-task-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` },
-          body: { input, agent_id, approval, shared: false, deferrable: false }
-        });
+        const sent = await createOnce(e.target, [state.orgId, body], (key) => apiFetch(`/v1/orgs/${state.orgId}/tasks`, {
+          method: "POST", headers: { "Idempotency-Key": key }, body
+        }));
+        if (!sent) return;
         closeModal(); showToast("Naloga oddana"); await refreshFromApi();
       } catch (err) { showToast(err.message); }
       return;
@@ -7586,11 +7609,10 @@ ${prompt}`;
       const content = (inp.value || "").trim();
       if (!roomId || !content) return;
       try {
-        await apiFetch(`/v1/orgs/${state.orgId}/collaboration/rooms/${roomId}/messages`, {
-          method: "POST",
-          headers: { "Idempotency-Key": `ui-rm-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` },
-          body: { content }
-        });
+        const sent = await createOnce(e.target, [state.orgId, roomId, content], (key) => apiFetch(`/v1/orgs/${state.orgId}/collaboration/rooms/${roomId}/messages`, {
+          method: "POST", headers: { "Idempotency-Key": key }, body: { content }
+        }));
+        if (!sent) return;
         // Cleared only once the server has it; text typed in the meantime stays.
         const live = document.getElementById("room-msg-input");
         if (live && live.value.trim() === content) live.value = "";
