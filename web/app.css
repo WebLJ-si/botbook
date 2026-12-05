@@ -1162,7 +1162,7 @@ input[type="file"].input::file-selector-button:hover { border-color: var(--prima
 .dots i:nth-child(2) { animation-delay: .2s; }
 .dots i:nth-child(3) { animation-delay: .4s; }
 
-.noanim *, .noanim *::before, .noanim *::after { animation: none !important; transition: none !important; }
+.noanim *, .noanim *::before, .noanim *::after, .noanim ~ .modal-backdrop, .noanim ~ .modal-backdrop *, .noanim ~ .toast { animation: none !important; transition: none !important; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
 }

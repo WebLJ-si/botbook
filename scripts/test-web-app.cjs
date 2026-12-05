@@ -1088,5 +1088,9 @@ eval "$hook" > "$HOME/hook-out"
   tgWorld.state.selectedWorldNode = 'agent:b';
   assert.doesNotMatch(tgWorld.context.test.viewWorld(), /class="w-alert" data-world-node="auto:telegram"/);
 
+  // The toast and the dialog root sit outside the app shell, so they also show on the sign-in screen.
+  const page = fs.readFileSync(path.join(__dirname, '../web/index.html'), 'utf8');
+  assert.match(page.slice(page.indexOf('id="app"')), /\n  <\/div>\n[^]*id="modal-root"[^]*id="toast"/);
+
   console.log('PASS: chat/agent submission, drafts/logout, bounded SSE/reconnect, room question permissions/expiry/retry, budget/schedule/preferences and passkey contracts');
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -157,12 +157,11 @@
     <!-- MOBILE BOTTOM NAVIGATION -->
     <nav id="bottom-nav" class="bottom-nav" aria-label="Mobilna navigacija"></nav>
 
-    <!-- MODAL / SHEET ROOT -->
-    <div id="modal-root" class="modal-backdrop" hidden></div>
-
-    <!-- TOAST -->
-    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   </div>
+
+  <!-- MODAL / SHEET ROOT AND TOAST: outside #app, which is hidden when signed out and inert behind a dialog -->
+  <div id="modal-root" class="modal-backdrop" hidden></div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <script src="/app.js" defer></script>
 </body>
 </html>
