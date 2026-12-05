@@ -688,6 +688,46 @@ mod tests {
     }
 
     #[test]
+    fn a_recipient_task_follows_the_rules_of_its_room() {
+        let (_dir, store, id, token) = crate::tests::fixture();
+        let mut org = store.open(id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let (source, recipient, _) = prepare_source(&mut org, &actor);
+        let outsider = org
+            .create_user(
+                &actor,
+                "outsider",
+                &botbook_core::Secret::new("outsider password 123".into()),
+                botbook_core::Role::Reader,
+                botbook_core::Scope::Read,
+            )
+            .unwrap();
+        let outsider = org.authenticate(&outsider).unwrap();
+        let request = org
+            .send_agent_request(
+                &actor,
+                source,
+                recipient,
+                "private",
+                &serde_json::json!({"k": "v"}),
+                300,
+            )
+            .unwrap();
+        assert!(matches!(
+            org.task(&outsider, request.task_id),
+            Err(Error::Forbidden)
+        ));
+        assert!(matches!(
+            org.events(&outsider, request.task_id, 0),
+            Err(Error::Forbidden)
+        ));
+        let listed = org.list_tasks(&outsider, None, None, 100).unwrap();
+        assert!(listed.tasks.iter().all(|t| t.id != request.task_id));
+        let listed = org.list_tasks(&actor, None, None, 100).unwrap();
+        assert!(listed.tasks.iter().any(|t| t.id == request.task_id));
+    }
+
+    #[test]
     fn room_request_and_recipient_task_commit_atomically_and_deduplicate_payload() {
         let (_dir, store, id, token) = crate::tests::fixture();
         let mut org = store.open(id).unwrap();

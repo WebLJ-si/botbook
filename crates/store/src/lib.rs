@@ -1655,6 +1655,7 @@ impl OrgStore {
                 .map_err(storage)?
                 .ok_or(Error::NotFound)?;
             actor.read(shared)?;
+            sessions::authorize_session(&tx, actor, session)?;
             let bound = uuid(bound)?;
             if agent_id.is_some_and(|requested| requested != bound) {
                 return Err(Error::InvalidInput);
@@ -1754,6 +1755,9 @@ impl OrgStore {
             deferrable,
         };
         actor.read(task.shared)?;
+        if let Some(session) = task.session_id {
+            sessions::authorize_session(&self.conn, actor, session)?;
+        }
         self.authorize_collaboration_task_read(actor, id)?;
         Ok(task)
     }

@@ -359,7 +359,7 @@ impl OrgStore {
         let room: Option<String> = self
             .conn
             .query_row(
-                "SELECT room_id FROM collaboration_dispatch WHERE task_id=?1",
+                "SELECT room_id FROM collaboration_dispatch WHERE task_id=?1 UNION ALL SELECT room_id FROM agent_bus_requests WHERE task_id=?1 LIMIT 1",
                 [task.to_string()],
                 |row| row.get(0),
             )

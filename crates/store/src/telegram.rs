@@ -50,7 +50,8 @@ impl OrgStore {
         if service.role != Role::Member || service.scope != Scope::Write {
             return Err(Error::Forbidden);
         }
-        self.session(&service, setup.session_id)?;
+        // The channel's service user gains access to this conversation through the binding.
+        self.session(actor, setup.session_id)?;
         let users = setup
             .allowed_users
             .iter()

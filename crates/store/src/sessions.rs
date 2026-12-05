@@ -69,12 +69,16 @@ impl OrgStore {
         let tx = self.conn.unchecked_transaction().map_err(storage)?;
         validate_actor(&tx, actor)?;
         let mut stmt = tx
-            .prepare("SELECT id FROM sessions WHERE shared=1 OR ?1=1 ORDER BY rowid DESC LIMIT 200")
+            .prepare(&format!(
+                "SELECT s.id FROM sessions s WHERE {} ORDER BY s.rowid DESC LIMIT 200",
+                visible_to("?1", "?2")
+            ))
             .map_err(storage)?;
         let ids = stmt
-            .query_map([actor.role != botbook_core::Role::Guest], |r| {
-                r.get::<_, String>(0)
-            })
+            .query_map(
+                params![actor.user_id.to_string(), actor.role.can_admin()],
+                |r| r.get::<_, String>(0),
+            )
             .map_err(storage)?;
         let sessions = ids
             .map(|id| read_session(&tx, actor, uuid(id.map_err(storage)?)?))
@@ -99,7 +103,8 @@ impl OrgStore {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage)?;
         validate_actor(&tx, actor)?;
-        read_session(&tx, actor, id)?;
+        let current = read_session(&tx, actor, id)?;
+        super::access_rules::require_agent(&tx, actor.user_id, current.agent_id)?;
         if tx
             .execute(
                 "UPDATE sessions SET summary=?1,revision=revision+1 WHERE id=?2 AND revision=?3",
@@ -226,6 +231,41 @@ impl OrgStore {
         Ok(expired.len())
     }
 }
+/// SQL condition on a session row `s`: it is shared, or the reader is its creator, an
+/// administrator, or the service user of a channel bound to it. The arguments are placeholders.
+pub(super) fn visible_to(user: &str, admin: &str) -> String {
+    format!(
+        "(s.shared=1 OR {admin}=1 OR s.created_by={user} OR EXISTS(SELECT 1 FROM telegram_channels c WHERE c.session_id=s.id AND c.service_user_id={user}))"
+    )
+}
+/// A private conversation, with its tasks and summary, is closed to other members.
+pub(super) fn authorize_session(
+    conn: &rusqlite::Connection,
+    actor: &Principal,
+    id: Uuid,
+) -> Result<()> {
+    let visible: bool = conn
+        .query_row(
+            &format!(
+                "SELECT {} FROM sessions s WHERE s.id=?1",
+                visible_to("?2", "?3")
+            ),
+            params![
+                id.to_string(),
+                actor.user_id.to_string(),
+                actor.role.can_admin()
+            ],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(storage)?
+        .ok_or(Error::NotFound)?;
+    if visible {
+        Ok(())
+    } else {
+        Err(Error::Forbidden)
+    }
+}
 fn read_session(conn: &rusqlite::Connection, actor: &Principal, id: Uuid) -> Result<Session> {
     let (agent, title, shared, summary, revision, number) = conn
         .query_row(
@@ -246,6 +286,7 @@ fn read_session(conn: &rusqlite::Connection, actor: &Principal, id: Uuid) -> Res
         .map_err(storage)?
         .ok_or(Error::NotFound)?;
     actor.read(shared)?;
+    authorize_session(conn, actor, id)?;
     Ok(Session {
         id,
         agent_id: uuid(agent)?,
@@ -379,6 +420,70 @@ mod tests {
     use super::*;
     use crate::tests::fixture;
     use botbook_core::{EnqueueRequest, Execution, Role, Scope};
+    #[test]
+    fn a_private_conversation_is_closed_to_other_members() {
+        let (_dir, store, id, token) = fixture();
+        let mut db = store.open(id).unwrap();
+        let owner = db.authenticate(&token).unwrap();
+        let member = |db: &mut OrgStore, name: &str| {
+            let token = db
+                .create_user(
+                    &owner,
+                    name,
+                    &botbook_core::Secret::new("member password 123".into()),
+                    Role::Member,
+                    Scope::Write,
+                )
+                .unwrap();
+            db.authenticate(&token).unwrap()
+        };
+        let ana = member(&mut db, "ana");
+        let bor = member(&mut db, "bor");
+        let session = db.create_session(&ana, None, "mine", false).unwrap();
+        fn turn(session: Uuid, key: &str) -> EnqueueRequest<'_> {
+            EnqueueRequest {
+                input: "private question",
+                shared: false,
+                approval: false,
+                key,
+                execution: &Execution::Mock,
+                agent_id: None,
+                session_id: Some(session),
+                channel_id: None,
+            }
+        }
+        let task = db.enqueue_request(&ana, &turn(session.id, "ana")).unwrap();
+        for result in [
+            db.session(&bor, session.id).map(drop),
+            db.messages(&bor, session.id, None).map(drop),
+            db.session_context(&bor, session.id).map(drop),
+            db.update_summary(&bor, session.id, "not yours", 1)
+                .map(drop),
+            db.enqueue_request(&bor, &turn(session.id, "bor")).map(drop),
+            db.task(&bor, task.id).map(drop),
+            db.events(&bor, task.id, 0).map(drop),
+            db.task_context(&bor, task.id).map(drop),
+        ] {
+            assert!(matches!(result, Err(Error::Forbidden)), "{result:?}");
+        }
+        assert!(db.sessions(&bor).unwrap().is_empty());
+        assert!(
+            db.list_tasks(&bor, None, None, 10)
+                .unwrap()
+                .tasks
+                .is_empty()
+        );
+        for reader in [&ana, &owner] {
+            assert_eq!(db.sessions(reader).unwrap().len(), 1);
+            assert_eq!(
+                db.list_tasks(reader, None, None, 10).unwrap().tasks.len(),
+                1
+            );
+            db.task(reader, task.id).unwrap();
+        }
+        db.update_summary(&ana, session.id, "kept", 1).unwrap();
+    }
+
     #[test]
     fn session_operations_revalidate_revoked_foreign_and_changed_principals() {
         let (_dir, store, id, token) = fixture();
