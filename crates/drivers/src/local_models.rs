@@ -743,10 +743,7 @@ pub fn start_runtime(use_gpu: bool, gpu_vendor: &str) -> Result<()> {
                 "selector": { "matchLabels": { "app.botbook.io/ollama": "true" } },
                 "template": {
                     "metadata": { "labels": { "app.botbook.io/ollama": "true" } },
-                    "spec": {
-                        "containers": [container],
-                        "volumes": volumes
-                    }
+                    "spec": ollama_pod_spec(&container, &volumes)
                 }
             }
         });
@@ -763,12 +760,7 @@ pub fn start_runtime(use_gpu: bool, gpu_vendor: &str) -> Result<()> {
                 .json(&json!({
                     "spec": {
                         "replicas": 1,
-                        "template": {
-                            "spec": {
-                                "containers": [container],
-                                "volumes": volumes
-                            }
-                        }
+                        "template": { "spec": ollama_pod_spec(&container, &volumes) }
                     }
                 }))
                 .send()
@@ -1596,9 +1588,24 @@ fn cpu_percent() -> Option<u8> {
     busy_percent(before, now)
 }
 
+/// The model pod never calls the cluster, so it gets no service account token.
+fn ollama_pod_spec(container: &Value, volumes: &[Value]) -> Value {
+    json!({
+        "automountServiceAccountToken": false,
+        "containers": [container],
+        "volumes": volumes
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_model_pod_gets_no_cluster_credentials() {
+        let spec = ollama_pod_spec(&json!({ "name": "ollama" }), &[]);
+        assert_eq!(spec["automountServiceAccountToken"], false);
+    }
 
     #[test]
     fn cpu_usage_is_the_busy_share_between_two_readings() {
