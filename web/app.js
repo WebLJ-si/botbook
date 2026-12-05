@@ -5022,13 +5022,20 @@ x and y are the centre of a box or ellipse, the anchor of a text and the origin 
   }
 
   // Steps the animation on the stage and measures every layer. Needs a real browser.
-  function measureStage(stage, scene, screen) {
+  // Scenes come from agents, so it gives the tab a turn now and then; null means the stage was replaced meanwhile.
+  async function measureStage(stage, scene, screen) {
     const animations = stage.getAnimations({ subtree: true });
     animations.forEach((a) => a.pause());
     const end = scene.duration * 1000 - 1;
     const steps = Math.min(600, Math.ceil(scene.duration * 30));
     const samples = [];
+    let since = Date.now();
     for (let n = 0; n <= steps; n += 1) {
+      if (Date.now() - since > 40) {
+        await new Promise((resume) => setTimeout(resume, 0));
+        if (!stage.isConnected) return null;
+        since = Date.now();
+      }
       const ms = (end * n) / steps;
       animations.forEach((a) => { a.currentTime = ms; });
       const frame = stage.getBoundingClientRect();
@@ -5093,7 +5100,7 @@ x and y are the centre of a box or ellipse, the anchor of a text and the origin 
     return `<b class="small">${esc(tr("checkFound"))}: ${groups.length}</b><ul class="plan-list design-issues">${groups.map((p, n) => `<li><button type="button" class="design-issue" data-design-issue="${n}">${esc(problemLine(view.scene, p))}</button></li>`).join("")}</ul>`;
   }
   // Shows every screen once on the stage, measures it, then restores the chosen one.
-  function checkDesign() {
+  async function checkDesign() {
     const view = designView();
     const box = document.getElementById("design-box");
     if (!view || !box) return;
@@ -5104,7 +5111,9 @@ x and y are the centre of a box or ellipse, the anchor of a text and the origin 
       // A stage which is not on screen measures as empty and must not read as "no problems".
       if (!stage || !stage.getAnimations || !stage.getBoundingClientRect().width) return;
       const full = screenOf(view.scene, screen.id);
-      problems.push(...designProblems(measureStage(stage, view.scene, full), full, view.scene.loop));
+      const samples = await measureStage(stage, view.scene, full);
+      if (!samples || designView() !== view) return;
+      problems.push(...designProblems(samples, full, view.scene.loop));
     }
     view.problems = problems;
     document.getElementById("design-problems").innerHTML = problemsHtml(view);
@@ -5152,7 +5161,7 @@ x and y are the centre of a box or ellipse, the anchor of a text and the origin 
     state.design = { taskId, scene, screen: "scene", layer: 0, problems: [], playing: true, time: 0, drag: null };
     openModal(designModalHtml(taskId, scene));
     showStage(0, true);
-    if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => { checkDesign(); watchFps(); });
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => { checkDesign().then(watchFps); });
   }
   function designDragStart(e) {
     const view = designView();

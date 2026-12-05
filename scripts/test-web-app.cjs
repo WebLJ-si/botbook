@@ -29,7 +29,7 @@ function fixture() {
   vm.runInContext(source.slice(0, source.indexOf('  // Restore persisted session')) + `
     globalThis.test = { state, designProblems, designStageSvg, safeCard, authorName, refresh: () => refreshFromApi(), screenBox, nudgeLayer, errorPacket, designModalHtml, designMessage, parseDesign, designDocument, designCardHtml, lettaSectionHtml, lettaLinksModalHtml, lettaReach, pluginSectionHtml, pluginLinksModalHtml, pluginReach, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, reusableSession, chatModeHtml, sessionTitle, liveActivityHtml, typingStep, parsePlan, planCardHtml, codingScript, viewCoding, openDesktop, apiFetch, backupModalHtml, backupChoices, getModelChoicesForProfile, rememberProject, openProject, newProject, codingProjects, addTeamGroup, coding, setCodingField, buildMessage, withoutBrief, planModalHtml, applyPlan, accessRulesFrom, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, viewAgentDashboard, renderProviderQuotaPills,
       replaceRefresh(fn) { refreshFromApi = fn; },
-      replaceRender(fn) { render = fn; }, viewSecurity, refresh: () => refreshFromApi(), openNewDesktopVmModal, renderChatFeedMessages, personName, viewIntegrations };
+      replaceRender(fn) { render = fn; }, viewSecurity, refresh: () => refreshFromApi(), openNewDesktopVmModal, renderChatFeedMessages, personName, viewIntegrations, measureStage };
   })();`, context);
   context.test.replaceRender(() => {});
   const state = context.test.state;
@@ -1219,6 +1219,18 @@ eval "$hook" > "$HOME/hook-out"
   await edit.emit('submit', form);
   const sentBody = edit.requests[0].body;
   assert.deepEqual([sentBody.source, sentBody.enabled, sentBody.api_key_opt_in, sentBody.api_key], ['api_key', false, true, 'test-key']);
+  }
+
+  {
+  // Measuring a long scene yields, and stops once its stage is gone.
+  const heavy = fixture();
+  let clock = 0;
+  heavy.context.Date = { now: () => (clock += 100) };
+  let turns = 0;
+  heavy.context.setTimeout = (fn) => { turns += 1; fn(); };
+  const stage = { isConnected: false, getAnimations: () => [], getBoundingClientRect: () => ({ width: 100 }) };
+  assert.equal(await heavy.context.test.measureStage(stage, { duration: 20, width: 100, height: 100, layers: [] }, { id: 'scene', w: 100, h: 100 }), null);
+  assert.equal(turns, 1);
   }
 
   console.log('PASS: chat/agent submission, drafts/logout, bounded SSE/reconnect, room question permissions/expiry/retry, budget/schedule/preferences and passkey contracts');
