@@ -585,27 +585,30 @@ pub(super) fn wake_expired_task_questions(tx: &Transaction<'_>, clock: i64) -> R
         .collect::<Result<Vec<_>>>()?;
     drop(statement);
     for (task, question) in expired {
-        let task_id = uuid(task.clone())?;
-        let updated = tx
-            .execute(
-                "UPDATE tasks SET not_before=?1,wake_reason='' WHERE id=?2 AND state='queued'",
-                params![clock, task],
+        super::isolated(tx, "expired_question", &question.clone(), || {
+            let task_id = uuid(task.clone())?;
+            let updated = tx
+                .execute(
+                    "UPDATE tasks SET not_before=?1,wake_reason='' WHERE id=?2 AND state='queued'",
+                    params![clock, task],
+                )
+                .map_err(storage)?;
+            tx.execute(
+                "DELETE FROM task_chat_question_suspensions WHERE task_id=?1",
+                [task],
             )
             .map_err(storage)?;
-        tx.execute(
-            "DELETE FROM task_chat_question_suspensions WHERE task_id=?1",
-            [task],
-        )
-        .map_err(storage)?;
-        if updated == 1 {
-            audit(
-                tx,
-                "daemon",
-                "collaboration.question_task_expired",
-                &question,
-            )?;
-            super::event(tx, task_id, "queued", "collaboration_question_expired")?;
-        }
+            if updated == 1 {
+                audit(
+                    tx,
+                    "daemon",
+                    "collaboration.question_task_expired",
+                    &question,
+                )?;
+                super::event(tx, task_id, "queued", "collaboration_question_expired")?;
+            }
+            Ok(())
+        })?;
     }
     Ok(())
 }

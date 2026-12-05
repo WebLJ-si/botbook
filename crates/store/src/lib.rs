@@ -40,6 +40,8 @@ mod preferences;
 mod profiles;
 pub mod remote_artifacts;
 mod remote_desktop;
+#[cfg(test)]
+mod resilience_tests;
 mod results;
 mod routes;
 pub mod runner_lease_ledger;
@@ -69,6 +71,36 @@ const SCHEMA_VERSION: i64 = 65;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
+}
+fn log_skipped_row(kind: &str, id: &str, error: &Error) {
+    botbook_core::log::emit(
+        botbook_core::log::Level::Error,
+        "store_row_skipped",
+        serde_json::json!({"kind": kind, "id": id, "error": error.to_string()}),
+    );
+}
+/// Runs one row of a batch under a savepoint: a row which fails is rolled back, logged and
+/// skipped (`None`), so it cannot stop the rows after it.
+fn isolated<T>(
+    tx: &Transaction<'_>,
+    kind: &str,
+    id: &str,
+    row: impl FnOnce() -> Result<T>,
+) -> Result<Option<T>> {
+    tx.execute_batch("SAVEPOINT batch_row").map_err(storage)?;
+    match row() {
+        Ok(value) => {
+            tx.execute_batch("RELEASE batch_row").map_err(storage)?;
+            Ok(Some(value))
+        }
+        Err(error) if error.stops_server() => Err(error),
+        Err(error) => {
+            tx.execute_batch("ROLLBACK TO batch_row; RELEASE batch_row")
+                .map_err(storage)?;
+            log_skipped_row(kind, id, &error);
+            Ok(None)
+        }
+    }
 }
 fn now() -> Result<i64> {
     let value = SystemTime::now()
@@ -1001,6 +1033,15 @@ fn fail_repeatedly_interrupted(tx: &Transaction<'_>) -> Result<()> {
     Ok(())
 }
 
+/// Idempotency keys of tasks the server creates itself; a caller's key may not take one.
+const SERVER_TASK_KEYS: [&str; 5] = [
+    "agent-bus:",
+    "collaboration:",
+    "mail:",
+    "scheduled:",
+    "webhook:",
+];
+
 struct StoredTaskRequest {
     id: String,
     input: String,
@@ -1575,7 +1616,14 @@ impl OrgStore {
         } = *request;
         let execution = serde_json::to_string(execution).map_err(storage)?;
         actor.write()?;
-        if input.is_empty() || input.len() > 32768 || key.is_empty() || key.len() > 200 {
+        if input.is_empty()
+            || input.len() > 32768
+            || key.is_empty()
+            || key.len() > 200
+            || SERVER_TASK_KEYS
+                .iter()
+                .any(|prefix| key.starts_with(prefix))
+        {
             return Err(Error::InvalidInput);
         }
         if shared && session_id.is_none() {
@@ -1782,6 +1830,31 @@ impl OrgStore {
     /// Claim work with its non-serialized execution-attempt identity for the
     /// internal daemon worker. The attempt is created in the same transaction.
     pub fn claim_for_worker(&mut self) -> Result<Option<WorkerTaskClaim>> {
+        let mut selected = None;
+        let claimed = self.claim_next(&mut selected);
+        if let (Err(error), Some(task)) = (&claimed, selected)
+            && !error.stops_server()
+        {
+            // The failed claim rolled back. Postpone that task so it cannot hold up the queue.
+            log_skipped_row("task", &task, error);
+            self.postpone_failed_claim(&task)?;
+        }
+        claimed
+    }
+    fn postpone_failed_claim(&mut self, task: &str) -> Result<()> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        tx.execute(
+            "UPDATE tasks SET not_before=?1 WHERE id=?2 AND state='queued'",
+            params![now()?.saturating_add(60), task],
+        )
+        .map_err(storage)?;
+        audit(&tx, "daemon", "task.claim_failed", task)?;
+        tx.commit().map_err(storage)
+    }
+    fn claim_next(&mut self, selected: &mut Option<String>) -> Result<Option<WorkerTaskClaim>> {
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -1807,6 +1880,7 @@ impl OrgStore {
             tx.commit().map_err(storage)?;
             return Ok(None);
         };
+        *selected = Some(id.clone());
         let id = uuid(id)?;
         let route: botbook_core::routing::AgentRouteConfig =
             serde_json::from_str(&route_snapshot).map_err(storage)?;

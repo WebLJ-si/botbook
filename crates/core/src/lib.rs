@@ -228,6 +228,14 @@ pub enum Error {
 }
 pub type Result<T> = std::result::Result<T, Error>;
 
+impl Error {
+    /// A broken audit chain or an incompatible database stops the server. Every other failure
+    /// concerns one task, row or cycle and is retried.
+    pub fn stops_server(&self) -> bool {
+        matches!(self, Self::AuditInvalid | Self::MigrationCompatibility)
+    }
+}
+
 /// Explicit exposure is required; Debug and Display cannot reveal credentials.
 #[derive(Clone)]
 pub struct Secret(zeroize::Zeroizing<String>);

@@ -513,169 +513,180 @@ impl OrgStore {
         };
         let mut dispatched = 0;
         for raw_id in ids {
-            let id = uuid(raw_id)?;
-            let tx = self
-                .conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(storage)?;
-            let value = schedule(&tx, id)?;
-            if !value.enabled || value.next_run_at > clock {
-                tx.commit().map_err(storage)?;
-                continue;
+            match self.dispatch_schedule(&raw_id, clock) {
+                Ok(true) => dispatched += 1,
+                Ok(false) => {}
+                Err(error) if error.stops_server() => return Err(error),
+                // Its transaction rolled back; the other due schedules still run.
+                Err(error) => super::log_skipped_row("scheduled_task", &raw_id, &error),
             }
-            let recent_runs: i64 = tx
+        }
+        Ok(dispatched)
+    }
+
+    /// True when this due schedule produced a task.
+    fn dispatch_schedule(&mut self, raw_id: &str, clock: i64) -> Result<bool> {
+        let id = uuid(raw_id.to_owned())?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        let value = schedule(&tx, id)?;
+        if !value.enabled || value.next_run_at > clock {
+            tx.commit().map_err(storage)?;
+            return Ok(false);
+        }
+        let recent_runs: i64 = tx
                 .query_row(
                     "SELECT COUNT(*) FROM scheduled_agent_occurrences WHERE schedule_id=?1 AND created_at>?2-3600",
                     params![id.to_string(), clock],
                     |row| row.get(0),
                 )
                 .map_err(storage)?;
-            if recent_runs >= i64::from(value.max_runs_per_hour) {
-                tx.commit().map_err(storage)?;
-                continue;
-            }
-            let Some(creator) = collaboration::token_actor(
-                &tx,
-                uuid(
-                    tx.query_row(
-                        "SELECT authorization_token_id FROM scheduled_agent_tasks WHERE id=?1",
-                        [id.to_string()],
-                        |row| row.get(0),
-                    )
-                    .map_err(storage)?,
-                )?,
-            )?
-            else {
-                disable_stale_schedule(&tx, id)?;
-                tx.commit().map_err(storage)?;
-                continue;
-            };
-            let (created_by, _) = creator_record(&tx, id)?;
-            if creator.user_id.to_string() != created_by || creator.admin().is_err() {
-                disable_stale_schedule(&tx, id)?;
-                tx.commit().map_err(storage)?;
-                continue;
-            }
-            let Ok((execution_actor, route, paid)) = validate_binding(
-                &tx,
-                &creator,
-                value.room_id,
-                value.agent_id,
-                value.profile_id,
-            ) else {
-                disable_stale_schedule(&tx, id)?;
-                tx.commit().map_err(storage)?;
-                continue;
-            };
-            if paid && !value.allow_unknown_budget {
-                tx.commit().map_err(storage)?;
-                continue;
-            }
-
-            let scheduled_for: i64 = tx
-                .query_row(
-                    "SELECT next_run_at FROM scheduled_agent_tasks WHERE id=?1",
+        if recent_runs >= i64::from(value.max_runs_per_hour) {
+            tx.commit().map_err(storage)?;
+            return Ok(false);
+        }
+        let Some(creator) = collaboration::token_actor(
+            &tx,
+            uuid(
+                tx.query_row(
+                    "SELECT authorization_token_id FROM scheduled_agent_tasks WHERE id=?1",
                     [id.to_string()],
                     |row| row.get(0),
                 )
-                .map_err(storage)?;
-            let key = format!("scheduled:{}:{}", id, scheduled_for);
-            let trigger = collaboration::post(
-                &tx,
-                value.room_id,
-                CollaborationAuthor::Human {
-                    user_id: creator.user_id,
-                },
-                &key,
-                &value.prompt,
-                None,
-                Some(creator.token_id),
-            )?;
-            tx.execute(
-                "UPDATE collaboration_messages SET expires_at=?1 WHERE id=?2",
-                params![
-                    clock.saturating_add(TRIGGER_RETENTION_SECONDS),
-                    trigger.id.to_string()
-                ],
+                .map_err(storage)?,
+            )?,
+        )?
+        else {
+            disable_stale_schedule(&tx, id)?;
+            tx.commit().map_err(storage)?;
+            return Ok(false);
+        };
+        let (created_by, _) = creator_record(&tx, id)?;
+        if creator.user_id.to_string() != created_by || creator.admin().is_err() {
+            disable_stale_schedule(&tx, id)?;
+            tx.commit().map_err(storage)?;
+            return Ok(false);
+        }
+        let Ok((execution_actor, route, paid)) = validate_binding(
+            &tx,
+            &creator,
+            value.room_id,
+            value.agent_id,
+            value.profile_id,
+        ) else {
+            disable_stale_schedule(&tx, id)?;
+            tx.commit().map_err(storage)?;
+            return Ok(false);
+        };
+        if paid && !value.allow_unknown_budget {
+            tx.commit().map_err(storage)?;
+            return Ok(false);
+        }
+
+        let scheduled_for: i64 = tx
+            .query_row(
+                "SELECT next_run_at FROM scheduled_agent_tasks WHERE id=?1",
+                [id.to_string()],
+                |row| row.get(0),
             )
             .map_err(storage)?;
-            let task_id = Uuid::new_v4();
-            let route_link_approval = route
-                .links
-                .first()
-                .is_some_and(|link| link.mode == LinkMode::Ask);
-            let route_json = serde_json::to_string(&route).map_err(storage)?;
-            let state = if route_link_approval {
-                "awaiting_approval"
-            } else {
-                "queued"
-            };
-            tx.execute(
+        let key = format!("scheduled:{}:{}", id, scheduled_for);
+        let trigger = collaboration::post(
+            &tx,
+            value.room_id,
+            CollaborationAuthor::Human {
+                user_id: creator.user_id,
+            },
+            &key,
+            &value.prompt,
+            None,
+            Some(creator.token_id),
+        )?;
+        tx.execute(
+            "UPDATE collaboration_messages SET expires_at=?1 WHERE id=?2",
+            params![
+                clock.saturating_add(TRIGGER_RETENTION_SECONDS),
+                trigger.id.to_string()
+            ],
+        )
+        .map_err(storage)?;
+        let task_id = Uuid::new_v4();
+        let route_link_approval = route
+            .links
+            .first()
+            .is_some_and(|link| link.mode == LinkMode::Ask);
+        let route_json = serde_json::to_string(&route).map_err(storage)?;
+        let state = if route_link_approval {
+            "awaiting_approval"
+        } else {
+            "queued"
+        };
+        tx.execute(
                 "INSERT INTO tasks(id,input,state,shared,created_by,idempotency_key,created_at,requires_approval,execution,agent_id,profile_id,context_summary,enqueue_seq,route_snapshot,route_index) VALUES(?1,?2,?3,0,?4,?5,?6,?7,'{\"kind\":\"agent\"}',?8,?9,'',(SELECT COALESCE(MAX(enqueue_seq),0)+1 FROM tasks),?10,0)",
                 params![task_id.to_string(),value.prompt,state,creator.user_id.to_string(),key,clock,route_link_approval,value.agent_id.to_string(),value.profile_id.to_string(),route_json],
             )
             .map_err(storage)?;
-            super::skills::snapshot_for_task(&tx, task_id, value.agent_id, clock)?;
-            let mut organization_context = collaboration::context(&tx, Some(value.agent_id))?;
-            let room_context = collaboration::dispatch_context(&tx, &trigger)?;
-            organization_context.collaboration = Some(room_context.clone());
-            let encoded = serde_json::to_string(&organization_context).map_err(storage)?;
-            tx.execute(
-                "UPDATE tasks SET organization_context=?1 WHERE id=?2",
-                params![encoded, task_id.to_string()],
+        super::skills::snapshot_for_task(&tx, task_id, value.agent_id, clock)?;
+        let mut organization_context = collaboration::context(&tx, Some(value.agent_id))?;
+        let room_context = collaboration::dispatch_context(&tx, &trigger)?;
+        organization_context.collaboration = Some(room_context.clone());
+        let encoded = serde_json::to_string(&organization_context).map_err(storage)?;
+        tx.execute(
+            "UPDATE tasks SET organization_context=?1 WHERE id=?2",
+            params![encoded, task_id.to_string()],
+        )
+        .map_err(storage)?;
+        let endpoint_revision: Option<i64> = tx
+            .query_row(
+                "SELECT revision FROM profile_endpoints WHERE profile_id=?1",
+                [value.profile_id.to_string()],
+                |row| row.get(0),
             )
+            .optional()
             .map_err(storage)?;
-            let endpoint_revision: Option<i64> = tx
-                .query_row(
-                    "SELECT revision FROM profile_endpoints WHERE profile_id=?1",
-                    [value.profile_id.to_string()],
-                    |row| row.get(0),
-                )
-                .optional()
-                .map_err(storage)?;
-            tx.execute(
+        tx.execute(
                 "INSERT INTO collaboration_dispatch(message_id,agent_id,task_id,root_message_id,room_id,authorization_token_id,context,created_at,quota_remaining_percent,endpoint_revision) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,NULL,?9)",
                 params![trigger.id.to_string(),value.agent_id.to_string(),task_id.to_string(),trigger.root_message_id.to_string(),value.room_id.to_string(),execution_actor.token_id.to_string(),serde_json::to_string(&room_context).map_err(storage)?,clock,endpoint_revision],
             )
             .map_err(storage)?;
-            tx.execute(
+        tx.execute(
                 "INSERT INTO collaboration_message_owners(message_id,task_id,agent_id,root_message_id,room_id,assigned_at) VALUES(?1,?2,?3,?4,?5,?6)",
                 params![trigger.id.to_string(),task_id.to_string(),value.agent_id.to_string(),trigger.root_message_id.to_string(),value.room_id.to_string(),clock],
             )
             .map_err(storage)?;
-            tx.execute(
+        tx.execute(
                 "INSERT INTO scheduled_agent_occurrences(schedule_id,schedule_revision,scheduled_for,task_id,trigger_message_id,created_at) VALUES(?1,?2,?3,?4,?5,?6)",
                 params![id.to_string(),value.revision,scheduled_for,task_id.to_string(),trigger.id.to_string(),clock],
             )
             .map_err(storage)?;
-            audit(
-                &tx,
-                &creator.user_id.to_string(),
-                "scheduled_task.occurrence_dispatched",
-                &task_id.to_string(),
-            )?;
-            super::event(&tx, task_id, state, "scheduled")?;
-            let interval = i64::from(value.interval_seconds);
-            let next_due = if scheduled_for <= clock {
-                let steps = (clock - scheduled_for)
-                    .checked_div(interval)
-                    .and_then(|q| q.checked_add(1))
-                    .ok_or(Error::Storage)?;
-                scheduled_for
-                    .checked_add(steps.checked_mul(interval).ok_or(Error::Storage)?)
-                    .ok_or(Error::Storage)?
-            } else {
-                scheduled_for
-            };
-            tx.execute(
-                "UPDATE scheduled_agent_tasks SET next_run_at=?1 WHERE id=?2",
-                params![next_due, id.to_string()],
-            )
-            .map_err(storage)?;
-            tx.commit().map_err(storage)?;
-            dispatched += 1;
-        }
-        Ok(dispatched)
+        audit(
+            &tx,
+            &creator.user_id.to_string(),
+            "scheduled_task.occurrence_dispatched",
+            &task_id.to_string(),
+        )?;
+        super::event(&tx, task_id, state, "scheduled")?;
+        let interval = i64::from(value.interval_seconds);
+        let next_due = if scheduled_for <= clock {
+            let steps = (clock - scheduled_for)
+                .checked_div(interval)
+                .and_then(|q| q.checked_add(1))
+                .ok_or(Error::Storage)?;
+            scheduled_for
+                .checked_add(steps.checked_mul(interval).ok_or(Error::Storage)?)
+                .ok_or(Error::Storage)?
+        } else {
+            scheduled_for
+        };
+        tx.execute(
+            "UPDATE scheduled_agent_tasks SET next_run_at=?1 WHERE id=?2",
+            params![next_due, id.to_string()],
+        )
+        .map_err(storage)?;
+        tx.commit().map_err(storage)?;
+        Ok(true)
     }
 }
 

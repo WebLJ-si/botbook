@@ -382,29 +382,32 @@ pub(super) fn expire_pending(tx: &Transaction<'_>, timestamp: i64) -> Result<()>
         .collect::<Result<Vec<_>>>()?;
     drop(stmt);
     for (id, raw_task, sender_task, raw_recipient, raw_room, deadline) in pending {
-        let task = uuid(raw_task)?;
-        let recipient = uuid(raw_recipient)?;
-        let room = uuid(raw_room)?;
-        let (state, error_key, action) = if deadline <= timestamp {
-            ("expired", "agent_bus_expired", "agent_bus.request_expired")
-        } else if !authorized_bus_request(tx, uuid(sender_task)?, recipient, room, task)? {
-            (
-                "failed",
-                "agent_bus_authority_revoked",
-                "agent_bus.authority_revoked",
+        super::isolated(tx, "agent_bus_request", &id.clone(), || {
+            let task = uuid(raw_task)?;
+            let recipient = uuid(raw_recipient)?;
+            let room = uuid(raw_room)?;
+            let (state, error_key, action) = if deadline <= timestamp {
+                ("expired", "agent_bus_expired", "agent_bus.request_expired")
+            } else if !authorized_bus_request(tx, uuid(sender_task)?, recipient, room, task)? {
+                (
+                    "failed",
+                    "agent_bus_authority_revoked",
+                    "agent_bus.authority_revoked",
+                )
+            } else {
+                return Ok(());
+            };
+            tx.execute("UPDATE tasks SET state='failed',error_key=?1 WHERE id=?2 AND state IN ('awaiting_approval','queued')",params![error_key,task.to_string()]).map_err(storage)?;
+            tx.execute(
+                "UPDATE agent_bus_requests SET state=?1,updated_at=?2 WHERE id=?3",
+                params![state, timestamp, id],
             )
-        } else {
-            continue;
-        };
-        tx.execute("UPDATE tasks SET state='failed',error_key=?1 WHERE id=?2 AND state IN ('awaiting_approval','queued')",params![error_key,task.to_string()]).map_err(storage)?;
-        tx.execute(
-            "UPDATE agent_bus_requests SET state=?1,updated_at=?2 WHERE id=?3",
-            params![state, timestamp, id],
-        )
-        .map_err(storage)?;
-        wake_sender(tx, uuid(id)?)?;
-        audit(tx, "daemon", action, &task.to_string())?;
-        event(tx, task, "failed", error_key)?;
+            .map_err(storage)?;
+            wake_sender(tx, uuid(id)?)?;
+            audit(tx, "daemon", action, &task.to_string())?;
+            event(tx, task, "failed", error_key)?;
+            Ok(())
+        })?;
     }
     Ok(())
 }
@@ -435,7 +438,8 @@ pub(super) fn authorized_bus_request(
     }
     match collaboration::authorize_collaboration_task(tx, sender_task) {
         Ok(()) => {}
-        Err(Error::Forbidden | Error::NotFound) => return Ok(false),
+        // `Unauthorized`: a webhook or mail rule token behind the sender was revoked or expired.
+        Err(Error::Unauthorized | Error::Forbidden | Error::NotFound) => return Ok(false),
         Err(error) => return Err(error),
     }
     if !collaboration::member_agent(tx, room, recipient)? {

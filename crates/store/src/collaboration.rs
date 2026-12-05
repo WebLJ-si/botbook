@@ -1616,8 +1616,11 @@ impl OrgStore {
         let mut eligible = Vec::new();
         for agent in agents {
             let agent = uuid(agent)?;
-            let Some((actor, profile, paid)) = execution_authority(&tx, agent, &policy_actor)?
-            else {
+            let authority =
+                super::isolated(&tx, "collaboration_agent", &agent.to_string(), || {
+                    execution_authority(&tx, agent, &policy_actor)
+                })?;
+            let Some((actor, profile, paid)) = authority.flatten() else {
                 continue;
             };
             if paid
@@ -1656,30 +1659,40 @@ impl OrgStore {
                 settings.revision,
                 clock / i64::from(settings.interval_seconds)
             );
-            post(
-                &tx,
-                uuid(org_room)?,
-                CollaborationAuthor::Human {
-                    user_id: policy_actor.user_id,
-                },
-                &key,
-                "{\"kind\":\"scheduled_organization_collaboration\"}",
-                None,
-                Some(policy_actor.token_id),
-            )?;
-            tx.execute(
-                "UPDATE proactive_collaboration_policy SET last_proactive_at=?1 WHERE singleton=1",
-                [clock],
-            )
-            .map_err(storage)?;
+            super::isolated(&tx, "proactive_message", &key, || {
+                post(
+                    &tx,
+                    uuid(org_room)?,
+                    CollaborationAuthor::Human {
+                        user_id: policy_actor.user_id,
+                    },
+                    &key,
+                    "{\"kind\":\"scheduled_organization_collaboration\"}",
+                    None,
+                    Some(policy_actor.token_id),
+                )?;
+                tx.execute(
+                    "UPDATE proactive_collaboration_policy SET last_proactive_at=?1 WHERE singleton=1",
+                    [clock],
+                )
+                .map_err(storage)
+            })?;
         }
         let mut stmt = tx.prepare(&format!("SELECT {MESSAGE_COLUMNS} FROM collaboration_messages m LEFT JOIN collaboration_mail_message_sources p ON p.message_id=m.id WHERE m.expires_at>?1 AND m.hop<?2 ORDER BY m.sequence DESC LIMIT 128")).map_err(storage)?;
-        let mut messages = stmt
+        let stored = stmt
             .query_map(params![clock, settings.max_turns], StoredMessage::read)
             .map_err(storage)?
-            .map(|row| row.map_err(storage)?.decode())
-            .collect::<Result<Vec<_>>>()?;
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(storage)?;
         drop(stmt);
+        let mut messages = stored
+            .into_iter()
+            .filter_map(|row| {
+                row.decode()
+                    .inspect_err(|error| super::log_skipped_row("collaboration_message", "", error))
+                    .ok()
+            })
+            .collect::<Vec<_>>();
         messages.reverse();
         let mut dispatched = 0;
         let mut used_agents = std::collections::HashSet::new();
@@ -1697,7 +1710,13 @@ impl OrgStore {
             if has_owner {
                 continue;
             }
-            if !origin_authorized(&tx, trigger.root_message_id)? {
+            let authorized = super::isolated(
+                &tx,
+                "collaboration_message",
+                &trigger.id.to_string(),
+                || origin_authorized(&tx, trigger.root_message_id),
+            )?;
+            if authorized != Some(true) {
                 continue;
             }
             let turns: u8 = tx
@@ -1717,49 +1736,62 @@ impl OrgStore {
                 {
                     continue;
                 }
-                let task = Uuid::new_v4();
-                let room_context = dispatch_context(&tx, &trigger)?;
-                let encoded_context = serde_json::to_string(&room_context).map_err(storage)?;
-                let route_snapshot = super::routes::snapshot_for_agent(&tx, *agent)?;
-                let route_index = route_snapshot
-                    .links
-                    .iter()
-                    .position(|link| link.mode != botbook_core::routing::LinkMode::Never)
-                    .unwrap_or(0);
-                let route_approval = route_snapshot
-                    .links
-                    .get(route_index)
-                    .is_some_and(|link| link.mode == botbook_core::routing::LinkMode::Ask);
-                let route_json = serde_json::to_string(&route_snapshot).map_err(storage)?;
-                let state = if route_approval {
-                    "awaiting_approval"
-                } else {
-                    "queued"
-                };
-                let key = format!("collaboration:{}:{}", trigger.id, agent);
-                tx.execute("INSERT INTO tasks(id,input,state,shared,created_by,idempotency_key,created_at,requires_approval,execution,agent_id,profile_id,context_summary,enqueue_seq,route_snapshot,route_index) VALUES(?1,?2,?3,0,?4,?5,?6,0,'{\"kind\":\"agent\"}',?7,?8,'',(SELECT COALESCE(MAX(enqueue_seq),0)+1 FROM tasks),?9,?10)",params![task.to_string(),trigger.content,state,actor.user_id.to_string(),key,clock,agent.to_string(),profile.to_string(),route_json,route_index as i64]).map_err(storage)?;
-                super::skills::snapshot_for_task(&tx, task, *agent, clock)?;
-                let mut organization_context = context(&tx, Some(*agent))?;
-                organization_context.collaboration = Some(room_context);
-                let snapshot = serde_json::to_string(&organization_context).map_err(storage)?;
-                tx.execute(
-                    "UPDATE tasks SET organization_context=?1 WHERE id=?2",
-                    params![snapshot, task.to_string()],
-                )
-                .map_err(storage)?;
-                tx.execute("INSERT INTO collaboration_dispatch(message_id,agent_id,task_id,root_message_id,room_id,authorization_token_id,context,created_at,quota_remaining_percent,endpoint_revision) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,(SELECT revision FROM profile_endpoints WHERE profile_id=?10))",params![trigger.id.to_string(),agent.to_string(),task.to_string(),trigger.root_message_id.to_string(),trigger.room_id.to_string(),actor.token_id.to_string(),encoded_context,clock,remaining_budget_percent,profile.to_string()]).map_err(storage)?;
-                tx.execute(
+                let queued = super::isolated(
+                    &tx,
+                    "collaboration_dispatch",
+                    &trigger.id.to_string(),
+                    || {
+                        let task = Uuid::new_v4();
+                        let room_context = dispatch_context(&tx, &trigger)?;
+                        let encoded_context =
+                            serde_json::to_string(&room_context).map_err(storage)?;
+                        let route_snapshot = super::routes::snapshot_for_agent(&tx, *agent)?;
+                        let route_index = route_snapshot
+                            .links
+                            .iter()
+                            .position(|link| link.mode != botbook_core::routing::LinkMode::Never)
+                            .unwrap_or(0);
+                        let route_approval = route_snapshot
+                            .links
+                            .get(route_index)
+                            .is_some_and(|link| link.mode == botbook_core::routing::LinkMode::Ask);
+                        let route_json = serde_json::to_string(&route_snapshot).map_err(storage)?;
+                        let state = if route_approval {
+                            "awaiting_approval"
+                        } else {
+                            "queued"
+                        };
+                        let key = format!("collaboration:{}:{}", trigger.id, agent);
+                        tx.execute("INSERT INTO tasks(id,input,state,shared,created_by,idempotency_key,created_at,requires_approval,execution,agent_id,profile_id,context_summary,enqueue_seq,route_snapshot,route_index) VALUES(?1,?2,?3,0,?4,?5,?6,0,'{\"kind\":\"agent\"}',?7,?8,'',(SELECT COALESCE(MAX(enqueue_seq),0)+1 FROM tasks),?9,?10)",params![task.to_string(),trigger.content,state,actor.user_id.to_string(),key,clock,agent.to_string(),profile.to_string(),route_json,route_index as i64]).map_err(storage)?;
+                        super::skills::snapshot_for_task(&tx, task, *agent, clock)?;
+                        let mut organization_context = context(&tx, Some(*agent))?;
+                        organization_context.collaboration = Some(room_context);
+                        let snapshot =
+                            serde_json::to_string(&organization_context).map_err(storage)?;
+                        tx.execute(
+                            "UPDATE tasks SET organization_context=?1 WHERE id=?2",
+                            params![snapshot, task.to_string()],
+                        )
+                        .map_err(storage)?;
+                        tx.execute("INSERT INTO collaboration_dispatch(message_id,agent_id,task_id,root_message_id,room_id,authorization_token_id,context,created_at,quota_remaining_percent,endpoint_revision) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,(SELECT revision FROM profile_endpoints WHERE profile_id=?10))",params![trigger.id.to_string(),agent.to_string(),task.to_string(),trigger.root_message_id.to_string(),trigger.room_id.to_string(),actor.token_id.to_string(),encoded_context,clock,remaining_budget_percent,profile.to_string()]).map_err(storage)?;
+                        tx.execute(
                     "INSERT INTO collaboration_message_owners(message_id,task_id,agent_id,root_message_id,room_id,assigned_at) VALUES(?1,?2,?3,?4,?5,?6)",
                     params![trigger.id.to_string(), task.to_string(), agent.to_string(), trigger.root_message_id.to_string(), trigger.room_id.to_string(), clock],
                 )
                 .map_err(storage)?;
-                audit(
-                    &tx,
-                    &actor.user_id.to_string(),
-                    "collaboration.task_dispatched",
-                    &task.to_string(),
+                        audit(
+                            &tx,
+                            &actor.user_id.to_string(),
+                            "collaboration.task_dispatched",
+                            &task.to_string(),
+                        )?;
+                        super::event(&tx, task, state, "collaboration")?;
+                        Ok(())
+                    },
                 )?;
-                super::event(&tx, task, state, "collaboration")?;
+                if queued.is_none() {
+                    continue;
+                }
                 used_agents.insert(*agent);
                 dispatched += 1;
                 break;
@@ -3337,10 +3369,8 @@ mod tests {
             .unwrap();
         enable_dispatch(&mut org, &owner);
         org.conn.execute_batch("CREATE TRIGGER reject_dispatch_audit BEFORE INSERT ON audit WHEN NEW.action='collaboration.task_dispatched' BEGIN SELECT RAISE(ABORT,'fixture_audit_failure'); END;").unwrap();
-        assert!(matches!(
-            org.dispatch_collaboration(None),
-            Err(Error::Storage)
-        ));
+        // The failing dispatch is rolled back and skipped; it does not end the pass with an error.
+        assert_eq!(org.dispatch_collaboration(None).unwrap(), 0);
         let count: i64 = org
             .conn
             .query_row("SELECT COUNT(*) FROM tasks", [], |r| r.get(0))
