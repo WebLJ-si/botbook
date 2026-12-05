@@ -2,8 +2,8 @@
 use crate::webhooks::InboundWebhookSetup;
 use crate::*;
 use botbook_core::{
-    CreateScheduledAgentTask, DriverKind, EnqueueRequest, Error, Execution, Principal, Role, Scope,
-    Secret, SetScheduledAgentTaskEnabled, Uuid,
+    CreateScheduledAgentTask, EnqueueRequest, Error, Execution, Principal, Role, Scope, Secret,
+    SetScheduledAgentTaskEnabled, Uuid,
 };
 use hmac::{KeyInit, Mac};
 use rusqlite::params;
@@ -318,4 +318,18 @@ fn a_failing_schedule_does_not_stop_the_other_due_schedules() {
             .unwrap(),
         1
     );
+}
+
+#[test]
+fn an_unreadable_profile_status_is_waited_out_only_so_often() {
+    let mut f = fixture();
+    let task = f.org.enqueue(&f.owner, "x", false, false, "x").unwrap();
+    for deferred in [true, true, true, true, true, false] {
+        f.org
+            .conn
+            .execute("UPDATE tasks SET not_before=0", [])
+            .unwrap();
+        f.org.claim_for_worker().unwrap().unwrap();
+        assert_eq!(f.org.defer_unprobed_profile(task.id).unwrap(), deferred);
+    }
 }

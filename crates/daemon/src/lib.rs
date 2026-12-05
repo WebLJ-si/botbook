@@ -132,8 +132,19 @@ pub fn run_contained(
     use botbook_core::diagnostics::{DiagnosticKind, Severity};
     let (error, panicked) = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)) {
         Ok(Ok(())) => return Ok(()),
-        Ok(Err(error @ (Error::AuditInvalid | Error::MigrationCompatibility))) => {
-            return Err(error);
+        Ok(Err(error)) if error.stops_server() => return Err(error),
+        // Interrupted by the shutdown, so the task did not fail. If it cannot be put back now,
+        // it stays `running` and `recover` queues it at the next start.
+        Ok(Err(Error::ServiceStopping)) => {
+            let requeued = store
+                .open(organization_id)
+                .and_then(|mut database| database.requeue_stopped(task_id));
+            botbook_core::log::emit(
+                botbook_core::log::Level::Info,
+                "task_interrupted_by_shutdown",
+                serde_json::json!({"task_id": task_id, "requeued": requeued.is_ok()}),
+            );
+            return Ok(());
         }
         Ok(Err(error)) => (error, false),
         Err(_) => (Error::DriverUnavailable, true),
@@ -161,6 +172,31 @@ pub fn run_contained(
     // A task which could not be marked stays `running`: it is never claimed again until a restart,
     // and `recover` limits how often that may repeat.
     Ok(())
+}
+
+/// Pause before a worker retries a cycle which failed.
+pub const RETRY_DELAY: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// A worker cycle which failed without `Error::stops_server` is logged and retried.
+pub fn report_cycle_failure(
+    store: &Store,
+    organization_id: botbook_core::Uuid,
+    worker: &str,
+    error: &Error,
+) {
+    use botbook_core::diagnostics::{DiagnosticKind, Severity};
+    botbook_core::log::emit(
+        botbook_core::log::Level::Error,
+        "worker_cycle_failed",
+        serde_json::json!({"worker": worker, "error": error.to_string()}),
+    );
+    store.diagnostics().record(
+        DiagnosticKind::TaskFailure,
+        Severity::Warning,
+        Some(error),
+        Some(organization_id),
+        None,
+    );
 }
 
 /// Serialized tool observations stay bounded before being returned to a driver.
@@ -847,6 +883,28 @@ mod task_tool_tests {
             org.verify_audit().unwrap() - audit_before,
             MAX_TASK_TOOL_CALLS
         );
+    }
+
+    #[test]
+    fn a_task_interrupted_by_shutdown_is_queued_again_however_often() {
+        let directory = tempdir().unwrap();
+        let store = Store::new(directory.path()).unwrap();
+        let (org_id, token) = store
+            .bootstrap(
+                "stop org",
+                "owner",
+                &Secret::new("correct horse battery staple".into()),
+            )
+            .unwrap();
+        let mut org = store.open(org_id).unwrap();
+        let actor = org.authenticate(&token).unwrap();
+        let task = org.enqueue(&actor, "long", false, false, "long").unwrap();
+        for _ in 0..3 {
+            org.claim_for_worker().unwrap().unwrap();
+            super::run_contained(&store, org_id, task.id, || Err(Error::ServiceStopping)).unwrap();
+            assert_eq!(org.task(&actor, task.id).unwrap().state, "queued");
+            org.recover().unwrap();
+        }
     }
 
     #[test]

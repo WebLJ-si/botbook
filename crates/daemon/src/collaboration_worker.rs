@@ -22,12 +22,16 @@ where
     while !requested(&stop) {
         // Do not select against this future: a database transaction already issued must finish
         // before the daemon can release its exclusive lifecycle lock, even after stop is signalled.
-        dispatch(stop.clone()).await?;
+        let pause = match dispatch(stop.clone()).await {
+            Ok(_) => POLL_INTERVAL,
+            Err(error) if error.stops_server() => return Err(error),
+            Err(_) => crate::RETRY_DELAY,
+        };
         if requested(&stop) {
             break;
         }
         tokio::select! {
-            _ = tokio::time::sleep(POLL_INTERVAL) => {},
+            _ = tokio::time::sleep(pause) => {},
             _ = stop.changed() => {},
         }
     }
@@ -37,12 +41,13 @@ where
 /// Dispatch at most the store's per-cycle limit, only after explicit local policy activation.
 /// Unknown provider quota is reported honestly; the store requires explicit limited consent for
 /// paid work in that case. Mock profiles remain deterministic.
-/// A storage/policy error exits the worker for the daemon's cooperative fatal supervision.
+/// Only an error which `stops_server` exits the worker; other failures are logged and retried.
 pub async fn run(store: Store, org: Uuid, stop: watch::Receiver<bool>) -> Result<()> {
     run_dispatch(stop, move |stop| {
         let store = store.clone();
         async move {
-            tokio::task::spawn_blocking(move || {
+            let log_store = store.clone();
+            let outcome = tokio::task::spawn_blocking(move || {
                 // A queued blocking job may start after shutdown. Do not issue new work then.
                 if requested(&stop) {
                     return Ok(0);
@@ -57,7 +62,13 @@ pub async fn run(store: Store, org: Uuid, stop: watch::Receiver<bool>) -> Result
                 database.dispatch_collaboration(None)
             })
             .await
-            .map_err(|_| Error::Storage)?
+            .map_err(|_| Error::Storage)?;
+            if let Err(error) = &outcome
+                && !error.stops_server()
+            {
+                crate::report_cycle_failure(&log_store, org, "collaboration", error);
+            }
+            outcome
         }
     })
     .await
@@ -212,15 +223,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn dispatch_error_is_fatal_without_retry() {
+    async fn only_a_server_stopping_error_ends_the_worker() {
         let (_stop, receiver) = watch::channel(false);
         let calls = AtomicUsize::new(0);
-        let outcome = run_dispatch(receiver, |_| async {
-            calls.fetch_add(1, Ordering::SeqCst);
-            Err(Error::Storage)
+        let outcome = run_dispatch(receiver, |_| {
+            let first = calls.fetch_add(1, Ordering::SeqCst) == 0;
+            async move {
+                Err(if first {
+                    Error::Storage
+                } else {
+                    Error::AuditInvalid
+                })
+            }
         })
         .await;
-        assert!(matches!(outcome, Err(Error::Storage)));
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert!(matches!(outcome, Err(Error::AuditInvalid)));
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
     }
 }

@@ -60,8 +60,12 @@ async fn cooldown(stop: &mut watch::Receiver<bool>, duration: Duration) {
         _=stop.changed()=>{},
     }
 }
-fn fatal(error: &Error) -> bool {
-    matches!(error, Error::Storage | Error::AuditInvalid)
+/// Ignores a failure which is retried anyway; only `Error::stops_server` is passed on.
+fn tolerate<T>(result: Result<T>) -> Result<()> {
+    match result {
+        Err(error) if error.stops_server() => Err(error),
+        _ => Ok(()),
+    }
 }
 
 async fn worker(
@@ -72,8 +76,18 @@ async fn worker(
     mut stop: watch::Receiver<bool>,
 ) -> Result<()> {
     let mut client = None;
+    let mut unsettled = false;
     loop {
         let cycle = complete_cycle(&stop, async {
+            // This worker is the only sender: after a failed cycle, a delivery still in flight is
+            // one whose result was never stored. Mark it uncertain so an admin can resolve it.
+            if unsettled {
+                database(store.clone(), org, move |db| {
+                    db.recover_telegram_channel(channel)
+                })
+                .await?;
+                unsettled = false;
+            }
             // No transport exists until an explicitly enabled channel with live attenuated
             // authority is loaded. Recheck before each complete cycle, including cached clients.
             let runtime =
@@ -97,10 +111,12 @@ async fn worker(
                 // An idle delivery check must not erase a concurrent poll error. Actual
                 // successful operations may clear the generic last-operation status.
                 if worked {
-                    database(store.clone(), org, move |db| {
-                        db.record_telegram_error(channel, None)
-                    })
-                    .await?;
+                    tolerate(
+                        database(store.clone(), org, move |db| {
+                            db.record_telegram_error(channel, None)
+                        })
+                        .await,
+                    )?;
                 }
                 match kind {
                     WorkerKind::Delivery if worked => Duration::from_secs(1),
@@ -120,18 +136,21 @@ async fn worker(
                     )
                 })
                 .await;
-                if fatal(&error) {
-                    return Err(Error::Storage);
+                if error.stops_server() {
+                    return Err(error);
                 }
+                unsettled = matches!(kind, WorkerKind::Delivery);
                 let delay = if matches!(error, Error::RateLimited) {
                     Duration::from_secs(60)
                 } else {
                     Duration::from_secs(30)
                 };
-                database(store.clone(), org, move |db| {
-                    db.record_telegram_error(channel, Some(&error))
-                })
-                .await?;
+                tolerate(
+                    database(store.clone(), org, move |db| {
+                        db.record_telegram_error(channel, Some(&error))
+                    })
+                    .await,
+                )?;
                 delay
             }
         };
@@ -157,12 +176,19 @@ fn start_group(store: Store, org: Uuid, channel: Uuid) -> Group {
     }
 }
 
-async fn stop_groups(groups: BTreeMap<Uuid, Group>, store: Store, org: Uuid) -> Result<()> {
+/// Joins the groups and recovers their channels. Returns the channels whose recovery failed for a
+/// passing reason and has to be repeated before they may start again.
+async fn stop_groups(
+    groups: BTreeMap<Uuid, Group>,
+    store: Store,
+    org: Uuid,
+) -> Result<BTreeSet<Uuid>> {
     // Signal everybody first; do not make a later group keep issuing work while awaiting an earlier one.
     for group in groups.values() {
         let _ = group.stop.send(true);
     }
     let mut failed = false;
+    let mut unrecovered = BTreeSet::new();
     for (channel, group) in groups {
         // Await BOTH even if the first result reports a panic/error. Never detach its sibling.
         let poll = group.poll.await;
@@ -172,22 +198,35 @@ async fn stop_groups(groups: BTreeMap<Uuid, Group>, store: Store, org: Uuid) -> 
         }
         // Recovery is permitted only after every old request/claim/finalization for this channel
         // has conclusively stopped. Disabled groups cannot race new groups for the same ID.
-        if database(store.clone(), org, move |db| {
-            db.recover_telegram_channel(channel)
-        })
-        .await
-        .is_err()
-        {
-            failed = true;
+        match recover(store.clone(), org, channel).await {
+            Ok(true) => {}
+            Ok(false) => {
+                unrecovered.insert(channel);
+            }
+            Err(_) => failed = true,
         }
     }
-    if failed { Err(Error::Storage) } else { Ok(()) }
+    if failed {
+        Err(Error::Storage)
+    } else {
+        Ok(unrecovered)
+    }
+}
+
+/// `Ok(false)` means try again later. A channel which no longer exists needs no recovery.
+async fn recover(store: Store, org: Uuid, channel: Uuid) -> Result<bool> {
+    match database(store, org, move |db| db.recover_telegram_channel(channel)).await {
+        Ok(_) | Err(Error::NotFound) => Ok(true),
+        Err(error) if error.stops_server() => Err(error),
+        Err(_) => Ok(false),
+    }
 }
 
 /// Reconcile at most eight explicitly enabled channels until cooperatively stopped.
 /// Startup inflight recovery must be completed by the daemon before calling this supervisor.
 pub async fn run(store: Store, org: Uuid, mut stop: watch::Receiver<bool>) -> Result<()> {
     let mut groups = BTreeMap::<Uuid, Group>::new();
+    let mut unrecovered = BTreeSet::<Uuid>::new();
     let mut failed = false;
     loop {
         if requested(&stop) {
@@ -204,6 +243,11 @@ pub async fn run(store: Store, org: Uuid, mut stop: watch::Receiver<bool>) -> Re
         let enabled = match database(store.clone(), org, |db| db.enabled_telegram_channels()).await
         {
             Ok(enabled) if enabled.len() <= 8 => enabled.into_iter().collect::<BTreeSet<_>>(),
+            Err(error) if !error.stops_server() => {
+                crate::report_cycle_failure(&store, org, "channels", &error);
+                cooldown(&mut stop, crate::RETRY_DELAY).await;
+                continue;
+            }
             _ => {
                 failed = true;
                 break;
@@ -228,19 +272,29 @@ pub async fn run(store: Store, org: Uuid, mut stop: watch::Receiver<bool>) -> Re
             })
             .collect::<Vec<_>>();
         for id in finished {
-            if let Some(group) = groups.remove(&id)
-                && stop_groups(BTreeMap::from([(id, group)]), store.clone(), org)
-                    .await
-                    .is_err()
-            {
-                failed = true;
-                break;
+            if let Some(group) = groups.remove(&id) {
+                match stop_groups(BTreeMap::from([(id, group)]), store.clone(), org).await {
+                    Ok(left) => unrecovered.extend(left),
+                    Err(_) => {
+                        failed = true;
+                        break;
+                    }
+                }
+            }
+        }
+        for id in unrecovered.clone() {
+            match recover(store.clone(), org, id).await {
+                Ok(true) => {
+                    unrecovered.remove(&id);
+                }
+                Ok(false) => {}
+                Err(_) => failed = true,
             }
         }
         if failed {
             break;
         }
-        for id in enabled {
+        for id in enabled.difference(&unrecovered).copied() {
             // A rapid disable/re-enable cannot start new work before the old group was joined/recovered.
             groups
                 .entry(id)
@@ -251,7 +305,8 @@ pub async fn run(store: Store, org: Uuid, mut stop: watch::Receiver<bool>) -> Re
             _=stop.changed()=>{},
         }
     }
-    let cleanup = stop_groups(groups, store, org).await;
+    // Anything left unrecovered is recovered by the daemon at its next start.
+    let cleanup = stop_groups(groups, store, org).await.map(|_| ());
     if failed { Err(Error::Storage) } else { cleanup }
 }
 
@@ -301,6 +356,19 @@ mod tests {
         assert!(committed.load(Ordering::SeqCst));
         assert!(finalized.load(Ordering::SeqCst));
     }
+    #[tokio::test]
+    async fn a_store_error_does_not_end_the_supervisor() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::new(directory.path()).unwrap();
+        let (stop, receiver) = watch::channel(false);
+        // No such organization: every cycle fails in the store.
+        let supervisor = tokio::spawn(run(store, Uuid::new_v4(), receiver));
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(!supervisor.is_finished());
+        stop.send(true).unwrap();
+        supervisor.await.unwrap().unwrap();
+    }
+
     #[tokio::test]
     async fn already_stopped_cycle_is_never_issued() {
         let (stop, receiver) = watch::channel(false);

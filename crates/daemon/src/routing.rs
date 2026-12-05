@@ -26,9 +26,14 @@ pub fn select_agent_route(
     router::decide(config.policy, &config.links, profiles, current_hour)
 }
 
+/// Profiles which could not be observed, with the reason.
+pub type Unsettled = Vec<(Uuid, Error)>;
+
 /// Collect only status facts the local server can verify for a frozen route candidate.
 /// Provider quota and usage remain unknown unless a future provider-specific observer supplies
 /// them; observed execution token counts are deliberately not used as quota percentages.
+/// The second list names profiles which could not be observed for a passing reason: busy, or a
+/// status check which failed.
 pub fn observe_route_profiles(
     org: &mut OrgStore,
     task: Uuid,
@@ -36,7 +41,8 @@ pub fn observe_route_profiles(
     primary_profile: Uuid,
     runtime: &CliRuntime,
     data_dir: &Path,
-) -> Result<Vec<ProfileRuntime>> {
+) -> Result<(Vec<ProfileRuntime>, Unsettled)> {
+    let mut unsettled = Vec::new();
     let candidates: Vec<Uuid> = if config.links.is_empty() {
         vec![primary_profile]
     } else {
@@ -95,16 +101,22 @@ pub fn observe_route_profiles(
                     && (profile.kind != DriverKind::ClaudeCli || profile.subscription_opt_in)
                 {
                     let paths = org.route_profile_paths_for_task(task, profile_id)?;
-                    if let Ok(runner) = runtime.runner(
-                        data_dir,
-                        &profile,
-                        paths.home,
-                        paths.config,
-                        paths.workspace,
-                    ) && let Ok(status) = runner.check_status()
-                    {
-                        apply_login_status(&mut observed, status);
-                        observed.available = true;
+                    let status = runtime
+                        .runner(
+                            data_dir,
+                            &profile,
+                            paths.home,
+                            paths.config,
+                            paths.workspace,
+                        )
+                        .and_then(|runner| runner.check_status());
+                    match status {
+                        Ok(status) => {
+                            apply_login_status(&mut observed, status);
+                            observed.available = true;
+                        }
+                        Err(Error::ServiceStopping) => return Err(Error::ServiceStopping),
+                        Err(error) => unsettled.push((profile_id, error)),
                     }
                 } else if !runtime.sandbox_available()
                     && botbook_drivers::k3s_cli_sandbox::is_available()
@@ -133,7 +145,39 @@ pub fn observe_route_profiles(
         }
         profiles.push(observed);
     }
-    Ok(profiles)
+    Ok((profiles, unsettled))
+}
+
+/// Set when nothing can run now and a candidate was skipped as unavailable only for a passing
+/// reason. A busy profile is reported before a failed status check.
+pub fn temporary_obstacle<'a>(
+    decision: &RoutingDecision,
+    unsettled: &'a [(Uuid, Error)],
+) -> Option<&'a Error> {
+    if matches!(
+        decision.action,
+        RoutingAction::Execute(_) | RoutingAction::NeedsApproval(_)
+    ) {
+        return None;
+    }
+    let mut errors = unsettled
+        .iter()
+        .filter(|(profile, _)| {
+            decision
+                .skipped
+                .iter()
+                .any(|link| link.profile_id == *profile && link.reason == SkipReason::Unavailable)
+        })
+        .map(|(_, error)| error);
+    let first = errors.next()?;
+    if matches!(first, Error::ProfileBusy) {
+        return Some(first);
+    }
+    Some(
+        errors
+            .find(|error| matches!(error, Error::ProfileBusy))
+            .unwrap_or(first),
+    )
 }
 
 fn apply_login_status(observed: &mut ProfileRuntime, status: CliLoginStatus) {
@@ -266,6 +310,28 @@ mod tests {
             selection: RouteSelection::Fixed,
             revision: 1,
         }
+    }
+
+    #[test]
+    fn a_busy_or_unreadable_profile_only_delays_a_route_with_nothing_else_to_run() {
+        let mut unseen = observed(1, ProfileSource::SubscriptionCli(DriverKind::CodexCli));
+        unseen.available = false;
+        let other = observed(2, ProfileSource::Local);
+        let link = |profile: &ProfileRuntime| ChainLink::new(profile.profile_id, LinkMode::Auto);
+        let mut config = AgentRouteConfig {
+            links: vec![link(&unseen)],
+            ..Default::default()
+        };
+        let unsettled = vec![(unseen.profile_id, Error::ProfileBusy)];
+        let decision = select_agent_route(&config, std::slice::from_ref(&unseen), 12);
+        assert!(matches!(
+            temporary_obstacle(&decision, &unsettled),
+            Some(Error::ProfileBusy)
+        ));
+        assert!(temporary_obstacle(&decision, &[]).is_none());
+        config.links.push(link(&other));
+        let decision = select_agent_route(&config, &[unseen.clone(), other], 12);
+        assert!(temporary_obstacle(&decision, &unsettled).is_none());
     }
 
     #[test]

@@ -76,7 +76,7 @@ fn log_skipped_row(kind: &str, id: &str, error: &Error) {
     botbook_core::log::emit(
         botbook_core::log::Level::Error,
         "store_row_skipped",
-        serde_json::json!({"kind": kind, "id": id, "error": error.to_string()}),
+        serde_json::json!({"row": kind, "id": id, "error": error.to_string()}),
     );
 }
 /// Runs one row of a batch under a savepoint: a row which fails is rolled back, logged and
@@ -1008,6 +1008,8 @@ impl Store {
 /// How many times one task may be found `running` after a restart. The first time it is run again;
 /// after that it fails, so a task which takes the daemon down cannot call a provider forever.
 const MAX_INTERRUPTED_ATTEMPTS: i64 = 2;
+/// Thirty seconds apart: how long an unreadable provider status is waited out.
+const MAX_PROBE_DEFERRALS: i64 = 5;
 
 fn fail_repeatedly_interrupted(tx: &Transaction<'_>) -> Result<()> {
     let tasks = tx
@@ -2217,15 +2219,62 @@ impl OrgStore {
     pub fn defer_unavailable_route(&mut self, task: Uuid) -> Result<()> {
         self.defer_unavailable_route_until(task, now()?.saturating_add(30))
     }
+    /// Defers a task whose profile status could not be read. `false`, without deferring, once that
+    /// has happened `MAX_PROBE_DEFERRALS` times; the caller then treats the route as unavailable.
+    pub fn defer_unprobed_profile(&mut self, task: Uuid) -> Result<bool> {
+        let seen: i64 = self
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM events WHERE task_id=?1 AND data='profile_probe_failed'",
+                [task.to_string()],
+                |row| row.get(0),
+            )
+            .map_err(storage)?;
+        if seen >= MAX_PROBE_DEFERRALS {
+            return Ok(false);
+        }
+        self.defer_route_until(task, now()?.saturating_add(30), "", "profile_probe_failed")?;
+        Ok(true)
+    }
+    /// Puts back a task which a server shutdown interrupted. Unlike an attempt cut off by a crash,
+    /// this does not count toward the repeated-interruption limit.
+    pub fn requeue_stopped(&mut self, task: Uuid) -> Result<()> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        if tx
+            .execute(
+                "UPDATE tasks SET state='queued' WHERE id=?1 AND state='running'",
+                [task.to_string()],
+            )
+            .map_err(storage)?
+            != 1
+        {
+            return Err(Error::Conflict);
+        }
+        bus::recover(&tx)?;
+        audit(&tx, "daemon", "task.requeued_on_stop", &task.to_string())?;
+        usage::finish(&tx, task, "deferred")?;
+        runner_lease_ledger::revoke_active_for_task(&tx, task)?;
+        event(&tx, task, "waiting", "service_stopping")?;
+        tx.commit().map_err(storage)
+    }
     /// Keep a route queued until a known future eligibility time, such as a configured hour-window opening.
     pub fn defer_unavailable_route_until(&mut self, task: Uuid, not_before: i64) -> Result<()> {
-        self.defer_route_until(task, not_before, "")
+        self.defer_route_until(task, not_before, "", "route_unavailable")
     }
     /// Keep a route queued until its known UTC hour window opens and notify task-event consumers once.
     pub fn defer_route_until_window_open(&mut self, task: Uuid, not_before: i64) -> Result<()> {
-        self.defer_route_until(task, not_before, "utc_hour_window")
+        self.defer_route_until(task, not_before, "utc_hour_window", "route_unavailable")
     }
-    fn defer_route_until(&mut self, task: Uuid, not_before: i64, wake_reason: &str) -> Result<()> {
+    fn defer_route_until(
+        &mut self,
+        task: Uuid,
+        not_before: i64,
+        wake_reason: &str,
+        why: &str,
+    ) -> Result<()> {
         if not_before < 0 {
             return Err(Error::InvalidInput);
         }
@@ -2246,7 +2295,7 @@ impl OrgStore {
         audit(&tx, "daemon", "task.route_deferred", &task.to_string())?;
         usage::finish(&tx, task, "deferred")?;
         runner_lease_ledger::revoke_active_for_task(&tx, task)?;
-        event(&tx, task, "waiting", "route_unavailable")?;
+        event(&tx, task, "waiting", why)?;
         tx.commit().map_err(storage)
     }
     pub fn fail(&mut self, task: Uuid, error: &Error) -> Result<()> {

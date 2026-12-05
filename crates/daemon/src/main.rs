@@ -425,8 +425,11 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                 return Ok::<(), Error>(());
             }
             let store = store.clone();
+            let cycle_store = store.clone();
             let runtime = runtime.clone();
-            tokio::task::spawn_blocking(move || -> botbook_core::Result<()> {
+            let stop_seen = receiver.clone();
+            let cycle = tokio::task::spawn_blocking(move || -> botbook_core::Result<()> {
+                let stopping = || *stop_seen.borrow() || stop_seen.has_changed().is_err();
                 let organization_id = org;
                 let mut org = store.open(org)?;
                 if let Some(claim) = org.claim_for_worker()? {
@@ -465,20 +468,45 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                             policy_route.links =
                                 policy_route.links.into_iter().skip(current_index).collect();
                         }
-                        let observations = botbook_daemon::routing::observe_route_profiles(
-                            &mut org,
-                            task.id,
-                            &frozen_route,
-                            task.profile_id,
-                            &runtime,
-                            store.root(),
-                        )?;
+                        let (observations, unsettled) =
+                            botbook_daemon::routing::observe_route_profiles(
+                                &mut org,
+                                task.id,
+                                &frozen_route,
+                                task.profile_id,
+                                &runtime,
+                                store.root(),
+                            )?;
+                        // A probe cut short by the shutdown says nothing about the profile.
+                        if stopping() {
+                            return Err(Error::ServiceStopping);
+                        }
                         let observed_at = botbook_daemon::routing::utc_now_seconds()?;
                         let decision = botbook_daemon::routing::select_agent_route(
                             &policy_route,
                             &observations,
                             botbook_daemon::routing::utc_hour_at(observed_at)?,
                         );
+                        if let Some(error) =
+                            botbook_daemon::routing::temporary_obstacle(&decision, &unsettled)
+                        {
+                            log(
+                                Level::Warn,
+                                "task_profile_unsettled",
+                                serde_json::json!({
+                                    "task_id": task.id,
+                                    "profile_id": task.profile_id,
+                                    "error": error.to_string(),
+                                }),
+                            );
+                            if matches!(error, Error::ProfileBusy) {
+                                org.defer_busy_profile(task.id)?;
+                                return Ok(());
+                            }
+                            if org.defer_unprobed_profile(task.id)? {
+                                return Ok(());
+                            }
+                        }
                         match decision.action {
                             botbook_drivers::router::RoutingAction::Execute(route)
                             | botbook_drivers::router::RoutingAction::NeedsApproval(route) => {
@@ -914,6 +942,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                         Err(Error::Conflict) => return Ok(()),
                         Err(error) => return Err(error),
                     }
+                    // The shutdown cancels running drivers; that is not the task's failure.
+                    if result.is_err() && stopping() {
+                        return Err(Error::ServiceStopping);
+                    }
                     let elapsed_ms = task_started_instant.elapsed().as_millis() as u64;
                     log(
                         if result.is_err() { Level::Error } else { Level::Info },
@@ -1119,9 +1151,17 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                 Ok(())
             })
             .await
-            .map_err(|_| Error::Storage)??;
+            .map_err(|_| Error::Storage)?;
+            let pause = match cycle {
+                Ok(()) => Duration::from_millis(interval),
+                Err(error) if error.stops_server() => return Err(error),
+                Err(error) => {
+                    botbook_daemon::report_cycle_failure(&cycle_store, org, "task", &error);
+                    botbook_daemon::RETRY_DELAY
+                }
+            };
             tokio::select! {
-                _=tokio::time::sleep(Duration::from_millis(interval)) => {},
+                _=tokio::time::sleep(pause) => {},
                 _=receiver.changed() => return Ok::<(),Error>(()),
             }
         }

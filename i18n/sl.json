@@ -21,6 +21,7 @@
   "provider_login_required": "Poveži svoj račun ponudnika za ta profil",
   "runtime_check_required": "Preveri povezavo in stanje izvajanja tega profila",
   "profile_busy": "Ta profil se povezuje ali izvaja drugo opravilo",
+  "profile_probe_failed": "Stanja profila ni bilo mogoče prebrati; opravilo bo poskusilo znova",
   "approval_rejected": "Odobritev opravila je bila zavrnjena",
   "wizard_intro": "Začetna nastavitev. Geslo mora vsebovati od 12 do 1024 bajtov. Vrstice pri cevnem vhodu: organizacija, lastnik, geslo, potrditev, gonilnik.",
   "wizard_organization": "Ime organizacije:",
