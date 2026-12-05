@@ -488,6 +488,22 @@ eval "$hook" > "$HOME/hook-out"
   await flaky.emit('submit', { id: 'agent-access-form', getAttribute: () => 'a', querySelectorAll: () => [] });
   assert.deepEqual(sentFlaky.filter((r) => !r.startsWith('GET')), [], 'no rules are written from a list which never loaded');
 
+  // Moving an agent keeps its backup queue when a later step fails, and changes nothing when the queue cannot be read.
+  for (const routeReadable of [true, false]) {
+    const move = fixture();
+    move.context.test.replaceRefresh(async () => {});
+    move.state.agents = [{ id: 'a', name: 'A', profileId: 'p1', description: '' }];
+    for (const [id, value] of [['rebind-desc', 'new'], ['rebind-profile', 'p2']]) move.elements.set(id, { value });
+    const writes = [];
+    move.context.fetch = async (url, opts) => {
+      if (opts.method !== 'GET') writes.push(`${opts.method} ${url.split('/').pop()}`);
+      const ok = !url.endsWith('/description') && (routeReadable || !url.endsWith('/route'));
+      return { ok, status: ok ? 200 : 409, headers: { get() { return null; } }, text: async () => JSON.stringify(url.endsWith('/route') ? { links: [{ profile_id: 'p1' }, { profile_id: 'p3', model: 'm' }], policy: {}, revision: 1 } : {}) };
+    };
+    await move.emit('submit', { id: 'rebind-form', getAttribute: (name) => (name === 'data-agent-id' ? 'a' : '0'), querySelector: () => null });
+    assert.deepEqual(writes, routeReadable ? ['POST profile', 'PUT effort', 'PUT description', 'PUT route'] : []);
+  }
+
   const world = fixture();
   Object.assign(world.state, { token: null, departments: [{ id: 'd', name: 'Razvoj', agents: ['a'] }],
     rooms: [{ id: 'r', name: 'Kampanje', kind: 'group', members: ['a', 'b'] }],

@@ -7641,27 +7641,26 @@ ${prompt}`;
       const curAgent = state.agents.find((a) => a.id === agentId);
       const restore = setButtonBusy(e.target.querySelector('button[type="submit"]'), "Shranjujem...");
       try {
-        // Changing the profile clears the route, so the backup queue is carried over.
+        // Changing the profile clears the route, so the backup queue is read first and carried over.
+        // A failed read stops here, before anything has changed.
         const moved = !curAgent || curAgent.profileId !== profile_id;
         const routePath = `/v1/orgs/${state.orgId}/agents/${agentId}/route`;
-        const before = moved ? await safeGet(routePath, null) : null;
-        const ops = [
-          apiFetch(`/v1/orgs/${state.orgId}/agents/${agentId}/effort`, { method: "PUT", body: { effort, model } })
-        ];
-        if (!curAgent || curAgent.profileId !== profile_id) {
-          ops.push(apiFetch(`/v1/orgs/${state.orgId}/agents/${agentId}/profile`, { method: "POST", body: { profile_id } }));
-        }
-        if (!curAgent || (curAgent.description || "") !== description) {
-          ops.push(apiFetch(`/v1/orgs/${state.orgId}/agents/${agentId}/description`, {
-            method: "PUT",
-            body: { description, expected_revision: descRev }
-          }));
-        }
-        await Promise.all(ops);
+        const before = moved ? (await apiFetch(routePath)).data : null;
         const queue = before && Array.isArray(before.links) ? before.links.slice(1) : [];
-        if (queue.length) {
-          const after = (await apiFetch(routePath)).data || {};
-          await apiFetch(routePath, { method: "PUT", body: routeBody(profile_id, queue, Boolean(before.policy && before.policy.api_key_opt_in), after.revision || 0) });
+        if (moved) await apiFetch(`/v1/orgs/${state.orgId}/agents/${agentId}/profile`, { method: "POST", body: { profile_id } });
+        try {
+          await apiFetch(`/v1/orgs/${state.orgId}/agents/${agentId}/effort`, { method: "PUT", body: { effort, model } });
+          if (!curAgent || (curAgent.description || "") !== description) {
+            await apiFetch(`/v1/orgs/${state.orgId}/agents/${agentId}/description`, {
+              method: "PUT",
+              body: { description, expected_revision: descRev }
+            });
+          }
+        } finally {
+          if (queue.length) {
+            const after = (await apiFetch(routePath)).data || {};
+            await apiFetch(routePath, { method: "PUT", body: routeBody(profile_id, queue, Boolean(before.policy && before.policy.api_key_opt_in), after.revision || 0) });
+          }
         }
         state.agentEfforts[agentId] = effort;
         if (model) state.agentModels[agentId] = model; else delete state.agentModels[agentId];
