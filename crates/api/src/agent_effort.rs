@@ -51,6 +51,7 @@ pub struct AgentActivitySnapshot {
 
 impl AgentActivitySnapshot {
     fn hide_content(&mut self) {
+        self.phase.clear();
         self.thinking = None;
         self.answer = None;
         self.error_hint = None;
@@ -228,6 +229,7 @@ mod tests {
     fn hidden_activity_keeps_only_the_state() {
         let mut snapshot = AgentActivitySnapshot {
             state: "working".into(),
+            phase: "Read: secret.txt".into(),
             thinking: Some("private".into()),
             answer: Some("private".into()),
             steps: vec!["Read: secret.txt".into()],
