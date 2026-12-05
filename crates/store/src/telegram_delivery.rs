@@ -324,7 +324,7 @@ impl OrgStore {
     ) -> Result<Vec<TelegramDelivery>> {
         actor.admin()?;
         self.read_telegram(channel)?;
-        let mut stmt=self.conn.prepare("SELECT id,task_id,part,state,remote_message_id,error_key FROM telegram_deliveries WHERE channel_id=?1 ORDER BY rowid DESC LIMIT 100").map_err(storage)?;
+        let mut stmt=self.conn.prepare("SELECT id,task_id,part,state,remote_message_id,error_key FROM telegram_deliveries WHERE channel_id=?1 ORDER BY state IN ('inflight','uncertain') DESC, rowid DESC LIMIT 100").map_err(storage)?;
         let rows = stmt
             .query_map([channel.to_string()], |r| {
                 Ok((
@@ -702,6 +702,26 @@ mod tests {
         db.finish_telegram_delivery(fixture.channel, retried.id, Ok(303))
             .unwrap();
         assert!(db.verify_audit().is_ok());
+    }
+
+    #[test]
+    fn blocking_uncertain_delivery_stays_listed_behind_many_newer_ones() {
+        let fixture = Fixture::new();
+        let mut db = fixture.db();
+        let task = fixture.completed_task(&mut db, 36);
+        db.stage_telegram_reply(fixture.channel, task, &vec!["part".to_owned(); 102])
+            .unwrap();
+        let first = db
+            .claim_telegram_delivery(fixture.channel)
+            .unwrap()
+            .unwrap();
+        db.finish_telegram_delivery(fixture.channel, first.id, Err(&Error::ChannelUnavailable))
+            .unwrap();
+        let listed = db
+            .telegram_deliveries(&fixture.owner, fixture.channel)
+            .unwrap();
+        assert_eq!(listed.len(), 100);
+        assert_eq!(listed[0].id, first.id);
     }
 
     #[test]
