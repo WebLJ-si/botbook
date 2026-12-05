@@ -226,6 +226,11 @@ pub fn keep_warm(data_dir: PathBuf) -> Result<()> {
         .map_err(|_| Error::DriverUnavailable)
 }
 
+/// True once shutdown has begun.
+pub(super) fn stopping() -> bool {
+    STOPPING.load(Ordering::Acquire)
+}
+
 /// Removes every sandbox on shutdown, so stopping the app does not wait for them to end.
 pub fn stop_sandboxes() {
     STOPPING.store(true, Ordering::Release);

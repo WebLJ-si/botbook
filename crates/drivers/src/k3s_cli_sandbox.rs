@@ -225,21 +225,59 @@ fn spawn_pod(
 }
 
 fn pod_phase_and_reason(pod_name: &str) -> (Option<String>, Option<String>) {
+    pod_status(pod_name).unwrap_or((None, None))
+}
+
+/// A pod being waited for which no longer exists has ended; it will never report a phase.
+fn awaited_pod_status(pod_name: &str) -> (Option<String>, Option<String>) {
+    pod_status(pod_name).unwrap_or_else(|| {
+        (
+            Some("Failed".to_owned()),
+            Some("pod no longer exists".to_owned()),
+        )
+    })
+}
+
+/// Polls a sandbox until it ends or the time is up; `Ok(true)` means it succeeded. A stopping
+/// server ends the wait at once, so a sandbox never holds up the shutdown.
+fn wait_for_end(
+    timeout: Duration,
+    stopping: impl Fn() -> bool,
+    mut phase: impl FnMut() -> Option<String>,
+) -> Result<bool> {
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        match phase().as_deref() {
+            Some("Succeeded") => return Ok(true),
+            _ if stopping() => return Err(Error::ServiceStopping),
+            Some("Failed") => return Ok(false),
+            _ => std::thread::sleep(Duration::from_millis(600)),
+        }
+    }
+    Ok(false)
+}
+
+/// `None` only when the cluster says the pod does not exist; unreadable answers have no phase.
+fn pod_status(pod_name: &str) -> Option<(Option<String>, Option<String>)> {
+    let unknown = Some((None, None));
     let Some((http, base, ns, token)) = k8s_client() else {
-        return (None, None);
+        return unknown;
     };
     let Ok(resp) = http
         .get(format!("{base}/api/v1/namespaces/{ns}/pods/{pod_name}"))
         .bearer_auth(&token)
         .send()
     else {
-        return (None, None);
+        return unknown;
     };
+    if resp.status() == reqwest::StatusCode::NOT_FOUND {
+        return None;
+    }
     if !resp.status().is_success() {
-        return (None, None);
+        return unknown;
     }
     let Ok(val) = resp.json::<Value>() else {
-        return (None, None);
+        return unknown;
     };
     let phase = val
         .pointer("/status/phase")
@@ -270,7 +308,7 @@ fn pod_phase_and_reason(pod_name: &str) -> (Option<String>, Option<String>) {
             .and_then(|c| c["message"].as_str())
             .map(redact_error_preview);
     }
-    (phase, reason)
+    Some((phase, reason))
 }
 
 fn pod_names(list: &Value) -> Vec<String> {
@@ -616,19 +654,14 @@ pub fn read_limits(
     );
     let pod_name = format!("botbook-limits-{short}");
     spawn_profile_pod(&pod_name, org_id, profile_id, &script, Vec::new())?;
-    let deadline = Instant::now() + Duration::from_secs(60);
-    while Instant::now() < deadline
-        && !matches!(
-            pod_phase_and_reason(&pod_name).0.as_deref(),
-            Some("Succeeded" | "Failed")
-        )
-    {
-        std::thread::sleep(Duration::from_millis(600));
-    }
+    let ended = wait_for_end(Duration::from_secs(60), warm::stopping, || {
+        awaited_pod_status(&pod_name).0
+    });
     delete_pod(&pod_name);
     let out_path = workspace_dir.join(&out_file);
     let output = read_bounded_output(&out_path, 64 * 1024).unwrap_or_default();
     let _ = fs::remove_file(&out_path);
+    ended?;
     let output = String::from_utf8_lossy(&output);
     let report = if kind == DriverKind::ClaudeCli {
         limits::parse_claude_usage(&output)
@@ -1199,6 +1232,10 @@ where
         }
     };
 
+    if warm::stopping() {
+        let _ = fs::remove_file(&local_prompt);
+        return Err((Error::ServiceStopping, None));
+    }
     let warm_script = format!("{}{script}", job_exports(&extra_env));
     let warm_job = warm::Job::submit(profile_id, workspace_dir, short, &warm_script);
     if warm_job.is_none() {
@@ -1218,7 +1255,7 @@ where
     );
     let status = || match &warm_job {
         Some(job) => job.phase(),
-        None => pod_phase_and_reason(&pod_name),
+        None => awaited_pod_status(&pod_name),
     };
 
     let mut last_progress = LiveCliProgress {
@@ -1232,9 +1269,7 @@ where
     };
     on_progress(&last_progress);
 
-    let deadline = Instant::now() + Duration::from_secs(180);
-    let mut succeeded = false;
-    while Instant::now() < deadline {
+    let ended = wait_for_end(Duration::from_secs(180), warm::stopping, || {
         let (phase_now, _) = status();
         if kind == DriverKind::ClaudeCli
             && let Ok(bytes) = read_bounded_output(&local_out, MAX_STREAM_BYTES)
@@ -1255,16 +1290,8 @@ where
             last_progress.phase = "Agent razmišlja...".to_owned();
             on_progress(&last_progress);
         }
-
-        match phase_now.as_deref() {
-            Some("Succeeded") => {
-                succeeded = true;
-                break;
-            }
-            Some("Failed") => break,
-            _ => std::thread::sleep(Duration::from_millis(600)),
-        }
-    }
+        phase_now
+    });
     let (last_phase_opt, pod_reason) = status();
     let last_phase = last_phase_opt.unwrap_or_else(|| "Unknown".to_owned());
     match &warm_job {
@@ -1290,6 +1317,9 @@ where
     let _ = fs::remove_file(&local_prompt);
     let _ = fs::remove_file(&local_out);
     let _ = fs::remove_file(&local_err);
+
+    // Interrupted by this server, not failed: the daemon leaves the task to be run again.
+    let succeeded = ended.map_err(|error| (error, None))?;
 
     // A truncated JSON transcript or plain-text answer must never be reported as success.
     output.map_err(|error| (error, None))?;
@@ -1347,6 +1377,29 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn waiting_for_a_sandbox_ends_on_its_result_or_when_the_server_stops() {
+        let long = Duration::from_secs(180);
+        let phase = |name: &'static str| move || Some(name.to_owned());
+        assert!(matches!(
+            wait_for_end(long, || false, phase("Succeeded")),
+            Ok(true)
+        ));
+        assert!(matches!(
+            wait_for_end(long, || false, phase("Failed")),
+            Ok(false)
+        ));
+        // A finished answer is kept; a sandbox removed by the shutdown is not a failure.
+        assert!(matches!(
+            wait_for_end(long, || true, phase("Succeeded")),
+            Ok(true)
+        ));
+        for last in ["Running", "Failed"] {
+            let ended = wait_for_end(long, || true, phase(last));
+            assert!(matches!(ended, Err(Error::ServiceStopping)));
+        }
+    }
 
     #[test]
     fn only_provider_sign_in_pages_are_offered_to_the_user() {
