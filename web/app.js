@@ -730,7 +730,27 @@
       ixAnimTitle: "Vklopi ali izklopi animacije",
       ixAnimAria: "Animacije",
       ixMainNav: "Glavna navigacija",
-      ixMobileNav: "Mobilna navigacija"
+      ixMobileNav: "Mobilna navigacija",
+      err_unauthorized: "Potrebna je prijava",
+      err_second_factor_required: "Potreben je drugi korak: Passkey, koda iz aplikacije za preverjanje ali obnovitvena koda",
+      err_forbidden: "Dostop ni dovoljen",
+      err_not_found: "Ni najdeno",
+      err_conflict: "Zahteva je v sporu z obstoječimi podatki",
+      err_invalid_input: "Neveljaven vnos",
+      err_storage_error: "Napaka shrambe",
+      err_audit_invalid: "Preverjanje revizijske sledi ni uspelo",
+      err_driver_unavailable: "Gonilnik agenta ni na voljo",
+      err_quota_exhausted: "Izbrani profil je porabil razpoložljivo kvoto",
+      err_rate_limited: "Preveč poskusov; poskusite pozneje",
+      err_channel_unavailable: "Kanal ni na voljo",
+      err_service_stopping: "Strežnik se ustavlja",
+      err_sandbox_unavailable: "Ta gostitelj ne zagotavlja zahtevane izolacije izvajanja",
+      err_subscription_required: "Omogoči uporabo naročnine za svoj profil ponudnika",
+      err_provider_login_required: "Poveži svoj račun ponudnika za ta profil",
+      err_runtime_check_required: "Preveri povezavo in stanje izvajanja tega profila",
+      err_profile_busy: "Ta profil se povezuje ali izvaja drugo opravilo",
+      err_profile_probe_failed: "Stanja profila ni bilo mogoče prebrati; opravilo bo poskusilo znova",
+      err_approval_rejected: "Odobritev opravila je bila zavrnjena"
     },
     en: {
       navWork: "Work",
@@ -1435,7 +1455,27 @@
       ixAnimTitle: "Turn animations on or off",
       ixAnimAria: "Animations",
       ixMainNav: "Main navigation",
-      ixMobileNav: "Mobile navigation"
+      ixMobileNav: "Mobile navigation",
+      err_unauthorized: "Authentication required",
+      err_second_factor_required: "A second step is required: a passkey, an authenticator code or a recovery code",
+      err_forbidden: "Access denied",
+      err_not_found: "Not found",
+      err_conflict: "Conflicting request",
+      err_invalid_input: "Invalid input",
+      err_storage_error: "Storage error",
+      err_audit_invalid: "Audit verification failed",
+      err_driver_unavailable: "Agent driver unavailable",
+      err_quota_exhausted: "The selected profile has exhausted its available quota",
+      err_rate_limited: "Too many attempts; try later",
+      err_channel_unavailable: "Channel unavailable",
+      err_service_stopping: "The server is stopping",
+      err_sandbox_unavailable: "This host does not provide the required execution isolation",
+      err_subscription_required: "Enable subscription access for your own provider profile",
+      err_provider_login_required: "Connect your provider account for this profile",
+      err_runtime_check_required: "Check this profile's connection and runtime status",
+      err_profile_busy: "This profile is connecting or running another task",
+      err_profile_probe_failed: "The profile status could not be read; the task will be tried again",
+      err_approval_rejected: "The task approval was rejected"
     }
   };
 
@@ -2448,7 +2488,7 @@ try {
       const res = await apiFetch(`/v1/orgs/${org}/profiles/${profileId}/limits`, { method: "POST" });
       if (token === state.token && org === state.orgId) state.limits[profileId] = res.data;
     } catch (err) {
-      if (token === state.token && err.status !== 429) showToast(tr("toLimitsFail", { err: err.message }), "bad");
+      if (token === state.token && err.status !== 429) showToast(tr("toLimitsFail", { err: errText(err) }), "bad");
     } finally {
       delete state.limitsPending[profileId];
       if (token === state.token) render();
@@ -2614,6 +2654,12 @@ try {
     return { data: json, headers: res.headers };
   }
 
+  // Server errors arrive as codes; show the text of the chosen language when there is one.
+  function errText(err) {
+    const code = String((err && err.message) || "");
+    return T.sl[`err_${code}`] ? tr(`err_${code}`) : code;
+  }
+
   async function safeGet(path, fallback) {
     const key = `${state.token} ${path}`;
     try {
@@ -2624,7 +2670,7 @@ try {
     } catch (err) {
       // 403 and 404 are answers: there is nothing here for this caller.
       if (err.status === 403 || err.status === 404) { lastRead.delete(key); neverRead.delete(key); return fallback; }
-      if (Date.now() - readWarnedAt > 15000) { readWarnedAt = Date.now(); showToast(`${tr("loadFailed")} (${err.message})`, "bad"); }
+      if (Date.now() - readWarnedAt > 15000) { readWarnedAt = Date.now(); showToast(`${tr("loadFailed")} (${errText(err)})`, "bad"); }
       if (lastRead.has(key)) return lastRead.get(key);
       neverRead.add(key);
       return fallback;
@@ -2967,7 +3013,7 @@ try {
         render();
         return;
       }
-      showToast(err.message);
+      showToast(errText(err));
     }
   }
 
@@ -4679,7 +4725,7 @@ try {
       showToast(tr("questionAnswerSaved"), "ok");
     } catch (err) {
       if (token !== state.token || org !== state.orgId) return;
-      showToast(err.message, "bad");
+      showToast(errText(err), "bad");
       if (err.status && room === state.activeRoomId) await loadRoomQuestions(false);
     } finally {
       if (token === state.token && org === state.orgId) {
@@ -4981,7 +5027,7 @@ try {
         if (!current()) return;
         // Not marked as loaded, so saving stays off and the next redraw tries again.
         state.agentDashboardLoadedFor = null;
-        showToast(err.message, "bad");
+        showToast(errText(err), "bad");
       });
     }
     const loaded = Boolean(ag) && state.agentDashboardDoc.agentId === ag.id;
@@ -5532,7 +5578,7 @@ try {
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/agents/${id}/remove`, { method: "POST", body: { confirm_name: agent.name } });
         done += 1;
-      } catch (err) { failed.push(`${agent.name}: ${err.status === 409 ? "dela" : err.message}`); }
+      } catch (err) { failed.push(`${agent.name}: ${err.status === 409 ? "dela" : errText(err)}`); }
     }
     restore();
     closeModal();
@@ -5565,7 +5611,7 @@ try {
       setTimeout(() => window.location.reload(), 4000);
     } catch (err) {
       restore();
-      showToast(err.status === 409 ? tr("freshStartBusy") : err.status === 400 ? tr("freshStartName") : err.message, "bad");
+      showToast(err.status === 409 ? tr("freshStartBusy") : err.status === 400 ? tr("freshStartName") : errText(err), "bad");
     }
   }
 
@@ -5690,7 +5736,7 @@ try {
     const editor = state.fallbackEditor;
     if (button.hasAttribute("data-agent-backups")) {
       try { await openBackupModal(button.getAttribute("data-agent-backups")); }
-      catch (err) { showToast(err.message, "bad"); }
+      catch (err) { showToast(errText(err), "bad"); }
       return;
     }
     if (!editor) return;
@@ -5704,7 +5750,7 @@ try {
         state.fallbackEditor = null;
         closeModal();
         showToast(tr("backupSaved"), "ok");
-      } catch (err) { showToast(err.message, "bad"); }
+      } catch (err) { showToast(errText(err), "bad"); }
       return;
     }
     if (button.hasAttribute("data-backup-add")) {
@@ -5841,7 +5887,7 @@ try {
     try {
       await apiFetch(path, { method: "PUT", body });
       closeModal(); showToast(done, "ok"); await refreshFromApi();
-    } catch (err) { showToast(err.message, "bad"); }
+    } catch (err) { showToast(errText(err), "bad"); }
   }
 
   async function downloadHistory(agentId) {
@@ -6432,7 +6478,7 @@ x and y are the centre of a box or ellipse, the anchor of a text and the origin 
     const call = async (path, options) => (await apiFetch(path, options)).data;
     const key = () => `ui-plan-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const step = async (label, work) => {
-      try { await work(); report(label, true); } catch (err) { report(`${label}: ${err.message}`, false); }
+      try { await work(); report(label, true); } catch (err) { report(`${label}: ${errText(err)}`, false); }
     };
     for (const d of plan.departments) await step(`${tr("planNewDept")} ${d.name}`, () => call(`${o}/departments`, { method: "POST", headers: { "Idempotency-Key": key() }, body: { name: d.name, description: d.description } }));
     for (const v of plan.new_vaults) await step(`${tr("planNewVault")} ${v.name}`, () => call(`${o}/vaults`, { method: "POST", body: { name: v.name, path: null, description: v.description, access_mode: v.access } }));
@@ -7115,7 +7161,7 @@ ${prompt}`;
       const box = document.getElementById("cli-login-body");
       if (box) {
         box.innerHTML = `
-          <div class="chip t-bad" style="white-space:normal">${esc(tr("mdLoginFail", { err: err.message }))}</div>
+          <div class="chip t-bad" style="white-space:normal">${esc(tr("mdLoginFail", { err: errText(err) }))}</div>
           <p class="muted small">${esc(tr("mdSandboxNote"))}</p>
           <div class="modal-foot" style="padding:10px 0 0;border-top:0">
             <button class="btn ghost" data-close-modal type="button">${esc(tr("close"))}</button>
@@ -7618,7 +7664,7 @@ ${prompt}`;
       const id = approveBtn.getAttribute("data-approve-task");
       if (state.token && state.orgId) {
         try { await apiFetch(`/v1/orgs/${state.orgId}/tasks/${id}/approve`, { method: "POST" }); showToast(tr("toTaskApproved")); await refreshFromApi(); }
-        catch (err) { showToast(err.message); }
+        catch (err) { showToast(errText(err)); }
       }
       return;
     }
@@ -7626,7 +7672,7 @@ ${prompt}`;
     if (rejectBtn && state.token && state.orgId) {
       const id = rejectBtn.getAttribute("data-reject-task");
       try { await apiFetch(`/v1/orgs/${state.orgId}/tasks/${id}/reject`, { method: "POST" }); showToast(tr("toTaskRejected")); await refreshFromApi(); }
-      catch (err) { showToast(err.message); }
+      catch (err) { showToast(errText(err)); }
       return;
     }
 
@@ -7648,7 +7694,7 @@ ${prompt}`;
         });
         showToast(tr("toAutoOllama", { gpu: detectedVendor.toUpperCase() }));
         setTimeout(() => refreshFromApi(), 4000);
-      } catch (err) { showToast(tr("toAutoGpuFail", { err: err.message })); }
+      } catch (err) { showToast(tr("toAutoGpuFail", { err: errText(err) })); }
       finally { state.localModelBusy = null; await refreshFromApi(); }
       return;
     }
@@ -7668,7 +7714,7 @@ ${prompt}`;
         });
         showToast(state.useGpu ? `Lokalni AI strežnik (Ollama + ${state.gpuVendor.toUpperCase()} GPU) se zaganja...` : "Lokalni AI strežnik (Ollama CPU/RAM) se zaganja...");
         setTimeout(() => refreshFromApi(), 4000);
-      } catch (err) { showToast(tr("toOllamaFail", { err: err.message })); }
+      } catch (err) { showToast(tr("toOllamaFail", { err: errText(err) })); }
       finally { state.localModelBusy = null; await refreshFromApi(); }
       return;
     }
@@ -7679,7 +7725,7 @@ ${prompt}`;
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/local-models/runtime/stop`, { method: "POST" });
         showToast(tr("toOllamaStopped"));
-      } catch (err) { showToast(err.message); }
+      } catch (err) { showToast(errText(err)); }
       finally { state.localModelBusy = null; await refreshFromApi(); }
       return;
     }
@@ -7730,7 +7776,7 @@ ${prompt}`;
         showToast(tr("toPasskeyAdded"));
         await refreshFromApi();
       } catch (err) {
-        showToast(err.message === "second_factor_required" ? tr("passkeyNeedCode") : err.message === "unauthorized" ? tr("passkeyDenied") : `Passkey napaka: ${err.message}`);
+        showToast(err.message === "second_factor_required" ? tr("passkeyNeedCode") : err.message === "unauthorized" ? tr("passkeyDenied") : `Passkey napaka: ${errText(err)}`);
       }
       return;
     }
@@ -7743,7 +7789,7 @@ ${prompt}`;
         await apiFetch(`/v1/orgs/${state.orgId}/auth/passkeys/${encodeURIComponent(id)}`, { method: "DELETE" });
         showToast(tr("toPasskeyRemoved"));
         await refreshFromApi();
-      } catch (err) { showToast(err.message); }
+      } catch (err) { showToast(errText(err)); }
       return;
     }
 
@@ -7800,7 +7846,7 @@ ${prompt}`;
           rememberDevice(username, "");
           fail(tr("passkeyDeviceGone"));
         } else {
-          fail(`${tr("passkeyFailed")}: ${err.message}`);
+          fail(`${tr("passkeyFailed")}: ${errText(err)}`);
         }
       }
       return;
@@ -7813,7 +7859,7 @@ ${prompt}`;
         const res = await apiFetch(`/v1/orgs/${state.orgId}/auth/totp/enroll`, { method: "POST", body: { password } });
         state.totpEnrollment = res.data;
         render();
-      } catch (err) { showToast(err.message); }
+      } catch (err) { showToast(errText(err)); }
       return;
     }
 
@@ -7834,7 +7880,7 @@ ${prompt}`;
         showToast(tr("totpEnabled"), "ok");
         if (codes.length) openModal(recoveryCodesModalHtml(codes), { sticky: true });
         await refreshFromApi();
-      } catch (err) { showToast(err.message); }
+      } catch (err) { showToast(errText(err)); }
       return;
     }
 
@@ -7856,7 +7902,7 @@ ${prompt}`;
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/letta/${lettaDelBtn.getAttribute("data-letta-del")}`, { method: "DELETE" });
         showToast(tr("lettaRemoved")); await refreshFromApi();
-      } catch (err) { showToast(err.message); }
+      } catch (err) { showToast(errText(err)); }
       return;
     }
 
@@ -7880,7 +7926,7 @@ ${prompt}`;
         try {
           await apiFetch(`/v1/orgs/${state.orgId}/plugins/${plugin.id}`, { method: "PUT", body: { enabled: !plugin.enabled } });
           showToast(tr("pluginSaved")); await refreshFromApi();
-        } catch (err) { showToast(err.message); }
+        } catch (err) { showToast(errText(err)); }
       }
       return;
     }
@@ -7890,7 +7936,7 @@ ${prompt}`;
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/plugins/${pluginDelBtn.getAttribute("data-plugin-del")}`, { method: "DELETE" });
         showToast(tr("pluginRemoved")); await refreshFromApi();
-      } catch (err) { showToast(err.message); }
+      } catch (err) { showToast(errText(err)); }
       return;
     }
 
@@ -7939,7 +7985,7 @@ ${prompt}`;
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/vaults/${vid}`, { method: "DELETE" });
         showToast(tr("toVaultRemoved")); await refreshFromApi();
-      } catch (err) { showToast(err.message); }
+      } catch (err) { showToast(errText(err)); }
       return;
     }
 
@@ -7981,7 +8027,7 @@ ${prompt}`;
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/catalog/${cid}`, { method: "DELETE" });
         showToast(tr("toLibRemoved")); await refreshFromApi();
-      } catch (err) { showToast(err.message); }
+      } catch (err) { showToast(errText(err)); }
       return;
     }
 
@@ -8003,7 +8049,7 @@ ${prompt}`;
           "ok"
         );
       } catch (err) {
-        showToast(err.message, "bad");
+        showToast(errText(err), "bad");
       } finally {
         restore();
         state.localModelBusy = null;
@@ -8020,7 +8066,7 @@ ${prompt}`;
         await apiFetch(`/v1/orgs/${state.orgId}/backups`, { method: "POST" });
         showToast(tr("toBackupDone"));
         await refreshFromApi();
-      } catch (err) { showToast(err.message); }
+      } catch (err) { showToast(errText(err)); }
       return;
     }
     if (e.target.closest("#btn-new-desktop-vm")) { openNewDesktopVmModal(); return; }
@@ -8042,7 +8088,7 @@ ${prompt}`;
         refreshFromApi();
       } catch (err) {
         restore();
-        showToast(err.message, "bad");
+        showToast(errText(err), "bad");
       }
       return;
     }
@@ -8057,7 +8103,7 @@ ${prompt}`;
         await apiFetch(`/v1/orgs/${state.orgId}/remote-desktop/nodes/${nid}/revoke`, { method: "POST" });
         showToast(tr("toMachineRevoked"));
         await refreshFromApi();
-      } catch (err) { showToast(err.message); }
+      } catch (err) { showToast(errText(err)); }
       return;
     }
 
@@ -8074,7 +8120,7 @@ ${prompt}`;
         state.messagesSessionId = res.data.id;
         showToast(tr("toSessionCreated"));
         await refreshFromApi();
-      } catch (err) { showToast(err.message); }
+      } catch (err) { showToast(errText(err)); }
       return;
     }
 
@@ -8087,7 +8133,7 @@ ${prompt}`;
         setActiveRoom(res.data.id);
         showToast(tr("roomsCreated"));
         await refreshFromApi();
-      } catch (err) { showToast(err.message); }
+      } catch (err) { showToast(errText(err)); }
       return;
     }
 
@@ -8108,7 +8154,7 @@ ${prompt}`;
         await apiFetch(`/v1/orgs/${state.orgId}/scheduled-agent-tasks/${sid}/enabled`, { method: "PUT", body: { enabled, expected_revision: schedule.revision } });
         showToast(enabled ? tr("worldSchedOnToast") : tr("worldSchedOffToast"));
         await refreshFromApi();
-      } catch (err) { showToast(err.message); }
+      } catch (err) { showToast(errText(err)); }
       return;
     }
 
@@ -8126,7 +8172,7 @@ ${prompt}`;
         await refreshFromApi();
       } catch (err) {
         restore();
-        showToast(err.message, "bad");
+        showToast(errText(err), "bad");
       }
       return;
     }
@@ -8151,7 +8197,7 @@ ${prompt}`;
         render();
       } catch (err) {
         restore();
-        showToast(err.message, "bad");
+        showToast(errText(err), "bad");
       }
       return;
     }
@@ -8161,7 +8207,7 @@ ${prompt}`;
       const tid = revBtn.getAttribute("data-revoke-token");
       if (!confirmDestructive("confirmTokenRevoke", tid.slice(0, 12))) return;
       try { await apiFetch(`/v1/orgs/${state.orgId}/tokens/${tid}`, { method: "DELETE" }); showToast(tr("toTokenRevoked")); await refreshFromApi(); }
-      catch (err) { showToast(err.message); }
+      catch (err) { showToast(errText(err)); }
       return;
     }
 
@@ -8188,7 +8234,7 @@ ${prompt}`;
         showToast(tr("trashRestored"), "ok");
         await refreshFromApi();
         await loadTrash();
-      } catch (err) { showToast(err.message, "bad"); }
+      } catch (err) { showToast(errText(err), "bad"); }
       return;
     }
     if (e.target.closest("#btn-logout")) {
@@ -8219,7 +8265,7 @@ ${prompt}`;
         await apiFetch(url, { method: "PUT", body: { node_id: nodeId } });
         showToast(tr("toDeskSaved"));
         await refreshFromApi();
-      } catch (err) { showToast(err.message); }
+      } catch (err) { showToast(errText(err)); }
     }
     if (e.target && e.target.id === "main-agent-select") {
       state.mainChatAgentId = e.target.value;
@@ -8303,7 +8349,7 @@ ${prompt}`;
         const restored = nextDraft && nextDraft !== text ? `${text}\n\n${nextDraft}` : text;
         state.chatDrafts[key] = restored;
         state.chatDrafts[draftKey] = restored;
-        showToast(err.message, "bad");
+        showToast(errText(err), "bad");
       } finally {
         if (token === state.token && org === state.orgId) {
           state.chatSending = false;
@@ -8337,7 +8383,7 @@ ${prompt}`;
         await refreshFromApi();
         startSse();
       } catch (err) {
-        if (errBox) { errBox.textContent = `Napaka nastavitve: ${err.message}`; errBox.hidden = false; }
+        if (errBox) { errBox.textContent = `Napaka nastavitve: ${errText(err)}`; errBox.hidden = false; }
       }
       return;
     }
@@ -8354,7 +8400,7 @@ ${prompt}`;
         document.getElementById("nu-pass").value = "";
         showToast(tr("toUserAdded", { name: username, role }));
         await refreshFromApi();
-      } catch (err) { showToast(err.message); }
+      } catch (err) { showToast(errText(err)); }
       return;
     }
 
@@ -8384,7 +8430,7 @@ ${prompt}`;
       } catch (err) {
         const needsSecond = err.message === "second_factor_required";
         if (errBox && isMain) {
-          errBox.textContent = needsSecond ? tr("secondFactorNeeded") : `${tr("signInFailed")}: ${err.message}`;
+          errBox.textContent = needsSecond ? tr("secondFactorNeeded") : `${tr("signInFailed")}: ${errText(err)}`;
           errBox.hidden = false;
         }
         if (needsSecond && isMain) {
@@ -8392,7 +8438,7 @@ ${prompt}`;
           if (details) details.open = true;
           document.getElementById("btn-lg-passkey")?.focus?.();
         }
-        showToast(needsSecond ? tr("secondFactorNeeded") : err.message);
+        showToast(needsSecond ? tr("secondFactorNeeded") : errText(err));
       } finally {
         if (submitBtn && isMain) submitBtn.disabled = false;
       }
@@ -8410,7 +8456,7 @@ ${prompt}`;
         if (inp) inp.value = "";
         showToast(tr("toPullBg", { model }), "ok");
         refreshFromApi();
-      } catch (err) { showToast(tr("toPullErr", { err: err.message }), "bad"); }
+      } catch (err) { showToast(tr("toPullErr", { err: errText(err) }), "bad"); }
       finally { restore(); }
       return;
     }
@@ -8429,7 +8475,7 @@ ${prompt}`;
         showToast(tr("toCodeSent"));
         const sent = e.target.querySelector?.('button[type="submit"]');
         if (sent) { sent.disabled = true; sent.textContent = "Preverjam prijavo..."; }
-      } catch (err) { showToast(err.message); }
+      } catch (err) { showToast(errText(err)); }
       return;
     }
 
@@ -8458,7 +8504,7 @@ ${prompt}`;
             });
           } catch (err) {
             // The profile exists, so sending this form again would make a second one.
-            closeModal(); showToast(`${tr("profileHalfSaved")}: ${err.message}`, "bad"); await refreshFromApi();
+            closeModal(); showToast(`${tr("profileHalfSaved")}: ${errText(err)}`, "bad"); await refreshFromApi();
             return;
           }
         }
@@ -8467,7 +8513,7 @@ ${prompt}`;
         if (isCli && !needsConsent && profileId) {
           startCliLoginFlow(profileId);
         }
-      } catch (err) { restore(); showToast(err.message, "bad"); }
+      } catch (err) { restore(); showToast(errText(err), "bad"); }
       return;
     }
 
@@ -8487,7 +8533,7 @@ ${prompt}`;
           body: { origin, model, source: saved.source, api_key: key, api_key_opt_in: saved.api_key_opt_in, enabled: saved.enabled, expected_revision: rev }
         });
         closeModal(); showToast(tr("toEndpointUpdated")); await refreshFromApi();
-      } catch (err) { showToast(err.message); }
+      } catch (err) { showToast(errText(err)); }
       return;
     }
 
@@ -8510,14 +8556,14 @@ ${prompt}`;
                 body: { node_id: deskId }
               });
             } catch (err) {
-              closeModal(); showToast(`${tr("deptHalfSaved")}: ${err.message}`, "bad"); await refreshFromApi();
+              closeModal(); showToast(`${tr("deptHalfSaved")}: ${errText(err)}`, "bad"); await refreshFromApi();
               return;
             }
           }
         });
         if (!created) return;
         closeModal(); showToast(tr("toDeptCreated")); await refreshFromApi();
-      } catch (err) { showToast(err.message); }
+      } catch (err) { showToast(errText(err)); }
       return;
     }
 
@@ -8532,7 +8578,7 @@ ${prompt}`;
           body: { agents, expected_revision: rev }
         });
         showToast(tr("toMembersSaved")); await refreshFromApi();
-      } catch (err) { showToast(err.message); }
+      } catch (err) { showToast(errText(err)); }
       return;
     }
 
@@ -8552,7 +8598,7 @@ ${prompt}`;
         closeModal();
         showToast(tr("toDeskStarting", { label }), "ok");
         refreshFromApi();
-      } catch (err) { restore(); showToast(err.message, "bad"); }
+      } catch (err) { restore(); showToast(errText(err), "bad"); }
       return;
     }
 
@@ -8578,7 +8624,7 @@ ${prompt}`;
         await apiFetch(`/v1/orgs/${state.orgId}/agents/${agentId}/remove`, { method: "POST", body: { confirm_name: e.target.querySelector('[name="confirm"]').value } });
         state.selectedWorldNode = "";
         closeModal(); showToast(tr("removeAgentDone"), "ok"); await refreshFromApi(); loadTrash();
-      } catch (err) { showToast(err.message, "bad"); }
+      } catch (err) { showToast(errText(err), "bad"); }
       return;
     }
 
@@ -8598,7 +8644,7 @@ ${prompt}`;
         });
         if (res.data && res.data.id) state.selectedWorldNode = `node:${res.data.id}`;
         closeModal(); showToast(tr("toMachineAdded")); await refreshFromApi();
-      } catch (err) { showToast(err.message); }
+      } catch (err) { showToast(errText(err)); }
       return;
     }
 
@@ -8610,7 +8656,7 @@ ${prompt}`;
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/letta`, { method: "POST", body });
         showToast(tr("lettaAdded")); await refreshFromApi();
-      } catch (err) { showToast(err.message); }
+      } catch (err) { showToast(errText(err)); }
       return;
     }
 
@@ -8624,7 +8670,7 @@ ${prompt}`;
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/letta/${e.target.getAttribute("data-letta-id")}`, { method: "PUT", body });
         closeModal(); showToast(tr("lettaSaved")); await refreshFromApi();
-      } catch (err) { showToast(err.message); }
+      } catch (err) { showToast(errText(err)); }
       return;
     }
 
@@ -8645,7 +8691,7 @@ ${prompt}`;
           await apiFetch(`/v1/orgs/${state.orgId}/letta/links/${kind}/${id}`, { method: "PUT", body: { links } });
         }
         closeModal(); showToast(tr("lettaLinksSaved"));
-      } catch (err) { showToast(err.message); }
+      } catch (err) { showToast(errText(err)); }
       await refreshFromApi();
       return;
     }
@@ -8656,7 +8702,7 @@ ${prompt}`;
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/plugins`, { method: "POST", body });
         showToast(tr("pluginAdded")); await refreshFromApi();
-      } catch (err) { showToast(err.message); }
+      } catch (err) { showToast(errText(err)); }
       return;
     }
 
@@ -8666,7 +8712,7 @@ ${prompt}`;
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/plugins/${e.target.getAttribute("data-plugin-id")}`, { method: "PUT", body });
         closeModal(); showToast(tr("pluginSaved")); await refreshFromApi();
-      } catch (err) { showToast(err.message); }
+      } catch (err) { showToast(errText(err)); }
       return;
     }
 
@@ -8685,7 +8731,7 @@ ${prompt}`;
           await apiFetch(`/v1/orgs/${state.orgId}/plugins/links/${kind}/${id}`, { method: "PUT", body: { plugin_ids: ids } });
         }
         closeModal(); showToast(tr("pluginLinksSaved"));
-      } catch (err) { showToast(err.message); }
+      } catch (err) { showToast(errText(err)); }
       await refreshFromApi();
       return;
     }
@@ -8699,7 +8745,7 @@ ${prompt}`;
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/vaults`, { method: "POST", body: { name, path, description, access_mode } });
         showToast(tr("toVaultCreated")); await refreshFromApi();
-      } catch (err) { showToast(err.message); }
+      } catch (err) { showToast(errText(err)); }
       return;
     }
 
@@ -8712,7 +8758,7 @@ ${prompt}`;
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/vaults/${vid}`, { method: "PUT", body: { access_mode, assigned_agent_ids, assigned_department_ids } });
         closeModal(); showToast(tr("toVaultAccessSaved")); await refreshFromApi();
-      } catch (err) { showToast(err.message); }
+      } catch (err) { showToast(errText(err)); }
       return;
     }
 
@@ -8730,7 +8776,7 @@ ${prompt}`;
         if (!content) { showToast(tr("toSkillNeeded")); return; }
         await apiFetch(`/v1/orgs/${state.orgId}/vaults/universal-skill`, { method: "PUT", body: { name, filename, content } });
         showToast(tr("toSkillSaved")); await refreshFromApi();
-      } catch (err) { showToast(err.message); }
+      } catch (err) { showToast(errText(err)); }
       return;
     }
 
@@ -8751,7 +8797,7 @@ ${prompt}`;
           body: { kind, name, description, content, created_by: state.userName || "admin" }
         });
         showToast(tr("toLibAdded")); await refreshFromApi();
-      } catch (err) { showToast(err.message); }
+      } catch (err) { showToast(errText(err)); }
       return;
     }
 
@@ -8763,7 +8809,7 @@ ${prompt}`;
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/catalog/${cid}`, { method: "PUT", body: { assigned_agent_ids, assigned_department_ids } });
         closeModal(); showToast(tr("toAssignSaved")); await refreshFromApi();
-      } catch (err) { showToast(err.message); }
+      } catch (err) { showToast(errText(err)); }
       return;
     }
 
@@ -8794,7 +8840,7 @@ ${prompt}`;
         await Promise.all(ops);
         showToast(tr("toAgentVaultsUpdated"), "ok");
         refreshFromApi();
-      } catch (err) { showToast(err.message, "bad"); }
+      } catch (err) { showToast(errText(err), "bad"); }
       finally { restore(); }
       return;
     }
@@ -8879,7 +8925,7 @@ ${prompt}`;
           delete e.target.dataset.submitting;
           restore();
         }
-        showToast(err.message, "bad");
+        showToast(errText(err), "bad");
       }
       return;
     }
@@ -8921,7 +8967,7 @@ ${prompt}`;
         showToast(tr("toAgentSettingsSaved"), "ok");
         refreshFromApi();
       } catch (err) {
-        showToast(err.message, "bad");
+        showToast(errText(err), "bad");
       } finally {
         restore();
       }
@@ -8940,7 +8986,7 @@ ${prompt}`;
         }));
         if (!sent) return;
         closeModal(); showToast(tr("toTaskSubmitted")); await refreshFromApi();
-      } catch (err) { showToast(err.message); }
+      } catch (err) { showToast(errText(err)); }
       return;
     }
 
@@ -8954,7 +9000,7 @@ ${prompt}`;
           body: { purpose, instructions, expected_revision: state.charter.revision || 0 }
         });
         showToast(tr("toCharterSaved")); await refreshFromApi();
-      } catch (err) { showToast(err.message); }
+      } catch (err) { showToast(errText(err)); }
       return;
     }
 
@@ -8975,7 +9021,7 @@ ${prompt}`;
         if (live && live.value.trim() === content) live.value = "";
         state.worldLoadedAt = 0;
         showToast(tr("toMessagePosted")); await refreshFromApi();
-      } catch (err) { showToast(err.message); }
+      } catch (err) { showToast(errText(err)); }
       return;
     }
 
@@ -8992,7 +9038,7 @@ ${prompt}`;
         });
         showToast(tr("toBudgetSaved"));
         await refreshFromApi();
-      } catch (err) { showToast(err.message); }
+      } catch (err) { showToast(errText(err)); }
       return;
     }
 
@@ -9010,7 +9056,7 @@ ${prompt}`;
         if (state.agentDashboardLoadedFor === aid) state.agentDashboardDoc = Object.assign({}, res.data, { agentId: aid });
         showToast(tr("toDashSaved"));
         render();
-      } catch (err) { showToast(err.message); }
+      } catch (err) { showToast(errText(err)); }
       return;
     }
 
@@ -9024,7 +9070,7 @@ ${prompt}`;
           body: { preferred_language, response_detail, expected_revision: state.preferences.revision || 0 }
         });
         showToast(tr("toSettingsSaved")); await refreshFromApi();
-      } catch (err) { showToast(err.message); }
+      } catch (err) { showToast(errText(err)); }
     }
   });
 
@@ -9087,7 +9133,7 @@ ${prompt}`;
         await apiFetch(`/v1/orgs/${state.orgId}/agents/${aid}/effort`, { method: "PUT", body: { effort } });
         state.agentEfforts[aid] = effort;
         showToast(tr("toEffortSet", { effort }), "ok");
-      } catch (err) { showToast(err.message, "bad"); }
+      } catch (err) { showToast(errText(err), "bad"); }
       return;
     }
   });
