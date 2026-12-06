@@ -215,7 +215,67 @@
       chatNewSession: "Nova",
       edit: "Uredi",
       chatEmptySession: "Seja je prazna. Napiši sporočilo spodaj.",
-      chatEffortTitle: "Stopnja razmišljanja (Effort)"
+      chatEffortTitle: "Stopnja razmišljanja (Effort)",
+      roomsCharter: "Listina organizacije",
+      roomsPurpose: "Namen",
+      roomsPurposeHint: "Kaj je glavni cilj tvoje ekipe ali organizacije?",
+      roomsInstr: "Skupna navodila za vse agente",
+      roomsInstrHint: "Splošna pravila, slog komunikacije, omejitve...",
+      roomsSaveCharter: "Shrani listino",
+      roomsCollab: "Sobe za sodelovanje",
+      roomsNew: "Nova soba",
+      roomsNoMessages: "Ni sporočil v tej sobi.",
+      roomsMsgPlaceholder: "Sporočilo v sobo...",
+      roomsNone: "Ni ustvarjenih sob. Klikni \"+ Nova soba\".",
+      roomsDefaultName: "Soba {n}",
+      roomsCreated: "Soba ustvarjena",
+      worldNoRoomChats: "V sobah še ni pogovorov.",
+      worldNothingWaits: "Nič ne čaka nate.",
+      worldRepeat: "Ponavljanje",
+      worldMaxPerHour: "Največ na uro",
+      worldNextRun: "Naslednji zagon",
+      worldSchedOff: "Izklopi urnik",
+      worldSchedOn: "Vklopi urnik",
+      worldSchedOnToast: "Urnik vklopljen",
+      worldSchedOffToast: "Urnik izklopljen",
+      worldRoom: "Soba",
+      worldTrigger: "Sprožilec",
+      worldTriggerIdle: "Dokler ne dodaš pravila, ta sprožilec ne naredi ničesar. Vsi so privzeto izklopljeni.",
+      worldOpenIntegrations: "Odpri integracije",
+      worldNoMembers: "Brez članov",
+      worldMsgAsYou: "Sporočilo v sobo (kot ti)",
+      worldMsgNote: "Agenti sporočilo preberejo ob svojem naslednjem opravilu; samo od sebe ne odgovorijo.",
+      worldOnCap: "Vključeno",
+      worldOffCap: "Izključeno",
+      worldUnknown: "Neznano",
+      worldLoopText: "Agenti se lahko v sobah sami odzivajo drug drugemu, vendar znotraj strogih mej. Privzeto je izključeno.",
+      worldPolCheck: "Preverjanje",
+      worldPolBudget: "Najmanjši preostali proračun",
+      worldPolTurns: "Največ obratov",
+      worldPolCooldown: "Premor med odzivi",
+      worldPolTasks: "Največ nalog na uro",
+      worldPolQuota: "Neznana kvota naročnine",
+      worldAllowed: "dovoljena",
+      worldNotAllowed: "ni dovoljena",
+      worldPolicyAdmin: "Politiko lahko vidi le skrbnik.",
+      worldOrgRoom: "Soba organizacije",
+      worldLoopChip: "Zanka: {state}",
+      worldEntryPoints: "Vstopne točke",
+      worldLinkOrgs: "Poveži organizaciji",
+      worldZoomOut: "Pomanjšaj",
+      worldZoomIn: "Povečaj",
+      worldKeyRoom: "Soba (pogovor agentov)",
+      worldKeyBridge: "Most med organizacijama",
+      worldKeyTrigger: "Vklopljen sprožilec",
+      worldMailImap: "E-pošta (IMAP)",
+      worldWhatsUp: "Kaj se dogaja",
+      worldPickHint: "Izberi agenta, sobo, organizacijo ali sprožilec. Spodaj je to, kar čaka nate.",
+      autoSchedules: "Urniki",
+      autoWebhooks: "Webhooki",
+      autoSchedulesWhat: "Urnik v nastavljenem razmiku sam ustvari nalogo za izbranega agenta. Odgovor se zapiše v izbrano sobo.",
+      autoWebhooksWhat: "Zunanja storitev pošlje podpisan zahtevek; Botbook preveri podpis, vsebino zapiše v sobo in ustvari nalogo za agenta.",
+      autoMailWhat: "Botbook bere izbrani nabiralnik. Novo sporočilo pride v sobo kot nezaupanja vredna vsebina in ustvari nalogo za agenta.",
+      autoTelegramWhat: "Dovoljeni uporabniki pišejo botu; sporočilo gre v izbrano sejo agenta, odgovor se vrne v klepet."
     },
     en: {
       navWork: "Work",
@@ -405,7 +465,67 @@
       chatNewSession: "New",
       edit: "Edit",
       chatEmptySession: "The session is empty. Write a message below.",
-      chatEffortTitle: "Reasoning level (effort)"
+      chatEffortTitle: "Reasoning level (effort)",
+      roomsCharter: "Organization charter",
+      roomsPurpose: "Purpose",
+      roomsPurposeHint: "What is the main goal of your team or organization?",
+      roomsInstr: "Shared instructions for all agents",
+      roomsInstrHint: "General rules, communication style, limits...",
+      roomsSaveCharter: "Save charter",
+      roomsCollab: "Collaboration rooms",
+      roomsNew: "New room",
+      roomsNoMessages: "No messages in this room.",
+      roomsMsgPlaceholder: "Message to the room...",
+      roomsNone: "No rooms yet. Click \"+ New room\".",
+      roomsDefaultName: "Room {n}",
+      roomsCreated: "Room created",
+      worldNoRoomChats: "No conversations in the rooms yet.",
+      worldNothingWaits: "Nothing is waiting for you.",
+      worldRepeat: "Repeats",
+      worldMaxPerHour: "At most per hour",
+      worldNextRun: "Next run",
+      worldSchedOff: "Turn the schedule off",
+      worldSchedOn: "Turn the schedule on",
+      worldSchedOnToast: "Schedule turned on",
+      worldSchedOffToast: "Schedule turned off",
+      worldRoom: "Room",
+      worldTrigger: "Trigger",
+      worldTriggerIdle: "Until you add a rule, this trigger does nothing. All are off by default.",
+      worldOpenIntegrations: "Open integrations",
+      worldNoMembers: "No members",
+      worldMsgAsYou: "Message to the room (as you)",
+      worldMsgNote: "Agents read the message on their next task; they do not answer by themselves.",
+      worldOnCap: "On",
+      worldOffCap: "Off",
+      worldUnknown: "Unknown",
+      worldLoopText: "Agents can answer each other in rooms by themselves, within strict limits. Off by default.",
+      worldPolCheck: "Check interval",
+      worldPolBudget: "Minimum remaining budget",
+      worldPolTurns: "Maximum turns",
+      worldPolCooldown: "Pause between replies",
+      worldPolTasks: "Most tasks per hour",
+      worldPolQuota: "Unknown subscription quota",
+      worldAllowed: "allowed",
+      worldNotAllowed: "not allowed",
+      worldPolicyAdmin: "Only an administrator can see the policy.",
+      worldOrgRoom: "Organization room",
+      worldLoopChip: "Loop: {state}",
+      worldEntryPoints: "Entry points",
+      worldLinkOrgs: "Link organizations",
+      worldZoomOut: "Zoom out",
+      worldZoomIn: "Zoom in",
+      worldKeyRoom: "Room (agent conversation)",
+      worldKeyBridge: "Bridge between organizations",
+      worldKeyTrigger: "Enabled trigger",
+      worldMailImap: "Email (IMAP)",
+      worldWhatsUp: "What is going on",
+      worldPickHint: "Pick an agent, room, organization or trigger. Below is what waits for you.",
+      autoSchedules: "Schedules",
+      autoWebhooks: "Webhooks",
+      autoSchedulesWhat: "At the set interval a schedule creates a task for the chosen agent by itself. The answer is written to the chosen room.",
+      autoWebhooksWhat: "An outside service sends a signed request; Botbook checks the signature, writes the content to the room and creates a task for the agent.",
+      autoMailWhat: "Botbook reads the chosen mailbox. A new message arrives in the room as untrusted content and creates a task for the agent.",
+      autoTelegramWhat: "Allowed users write to the bot; the message goes to the chosen agent session and the answer returns to the chat."
     }
   };
 
@@ -994,7 +1114,7 @@ try {
     if (s === "endpoint_disabled" || s === "disabled") return { label: "Izklopljen", tone: "t-mute", ready: false };
     if (s === "sandbox_unavailable") return { label: "Sandbox ni na voljo", tone: "t-bad", ready: false };
     if (s === "runtime_check_required") return { label: "Preveri stanje", tone: "t-info", ready: false };
-    return { label: status || "Neznano", tone: "t-mute", ready: false };
+    return { label: status || tr("worldUnknown"), tone: "t-mute", ready: false };
   }
 
   function fmtTaskState(st) {
@@ -2404,16 +2524,16 @@ try {
   // 3. WORLD: organization, its agents, the rooms between them and what can start work
   const WORLD = { cardW: 188, cardH: 64, gapX: 14, gapY: 24, pad: 14, folderHead: 32, orgHead: 62, chipRow: 40 };
   const AUTOMATIONS = [
-    { key: "auto:schedules", title: "Urniki", icon: "bolt", list: () => state.scheduledTasks,
-      what: "Urnik v nastavljenem razmiku sam ustvari nalogo za izbranega agenta. Odgovor se zapiše v izbrano sobo." },
-    { key: "auto:webhooks", title: "Webhooki", icon: "link", list: () => state.webhooks,
-      what: "Zunanja storitev pošlje podpisan zahtevek; Botbook preveri podpis, vsebino zapiše v sobo in ustvari nalogo za agenta." },
-    { key: "auto:mail", title: "E-pošta (IMAP)", icon: "send", list: () => state.mailRules,
-      what: "Botbook bere izbrani nabiralnik. Novo sporočilo pride v sobo kot nezaupanja vredna vsebina in ustvari nalogo za agenta." },
+    { key: "auto:schedules", get title() { return tr("autoSchedules"); }, icon: "bolt", list: () => state.scheduledTasks,
+      get what() { return tr("autoSchedulesWhat"); } },
+    { key: "auto:webhooks", get title() { return tr("autoWebhooks"); }, icon: "link", list: () => state.webhooks,
+      get what() { return tr("autoWebhooksWhat"); } },
+    { key: "auto:mail", get title() { return tr("worldMailImap"); }, icon: "send", list: () => state.mailRules,
+      get what() { return tr("autoMailWhat"); } },
     { key: "auto:telegram", title: "Telegram", icon: "chat",
       // A bot feeds a session, so the agent it can start is the session's agent.
       list: () => state.telegramChannels.map((c) => ({ ...c, agent_id: (state.sessions.find((s) => s.id === c.session_id) || {}).agent_id })),
-      what: "Dovoljeni uporabniki pišejo botu; sporočilo gre v izbrano sejo agenta, odgovor se vrne v klepet." }
+      get what() { return tr("autoTelegramWhat"); } }
   ];
 
   const agentName = (id) => (state.agents.find((a) => a.id === id) || {}).name || "Neznan agent";
@@ -2426,7 +2546,7 @@ try {
   const roomName = (id) => {
     const room = state.rooms.find((r) => r.id === id);
     if (!room) return "—";
-    return room.kind === "organization" ? "Soba organizacije" : room.name;
+    return room.kind === "organization" ? tr("worldOrgRoom") : room.name;
   };
   function authorName(message) {
     const author = (message && message.author) || {};
@@ -2683,14 +2803,14 @@ try {
       .flatMap(([roomId, messages]) => messages.map((m) => ({ roomId, m })))
       .sort((a, b) => (b.m.created_at || 0) - (a.m.created_at || 0)).slice(0, 6);
     return `
-      <div><h2>Kaj se dogaja</h2><p class="muted small">Izberi agenta, sobo, organizacijo ali sprožilec. Spodaj je to, kar čaka nate.</p></div>
+      <div><h2>${esc(tr("worldWhatsUp"))}</h2><p class="muted small">${esc(tr("worldPickHint"))}</p></div>
       <div style="display:flex;flex-direction:column;gap:8px">
         <h3>Potrebuje pozornost</h3>
         ${attention.length ? attention.map((a) => `
           <button class="w-alert" ${a.node ? `data-world-node="${esc(a.node)}"` : `data-nav="${esc(a.nav)}"`} type="button">
             <span class="${a.tone}" style="display:inline-flex;padding:6px;border-radius:10px">${svgIcon(a.icon, 16)}</span>
             <span style="min-width:0"><b style="display:block">${esc(a.title)}</b><span class="muted small">${esc(a.text)}</span></span>
-          </button>`).join("") : `<p class="muted small">Nič ne čaka nate.</p>`}
+          </button>`).join("") : `<p class="muted small">${esc(tr("worldNothingWaits"))}</p>`}
       </div>
       <div style="display:flex;flex-direction:column;gap:10px">
         <h3>Zadnji pogovori</h3>
@@ -2701,7 +2821,7 @@ try {
               <span style="display:flex;justify-content:space-between;gap:8px;font-size:12px"><span><b>${esc(authorName(m))}</b> <span class="muted">· ${esc(roomName(roomId))}</span></span><span class="muted">${esc(shortTime(m.created_at))}</span></span>
               <span style="display:block">${esc(String(m.content || "").slice(0, 160))}</span>
             </span>
-          </button>`).join("") : `<p class="muted small">V sobah še ni pogovorov.</p>`}
+          </button>`).join("") : `<p class="muted small">${esc(tr("worldNoRoomChats"))}</p>`}
       </div>`;
   }
 
@@ -2712,36 +2832,36 @@ try {
       if (automation.key === "auto:schedules") {
         return `<div style="display:flex;flex-direction:column;gap:6px">
           <p style="margin:0;white-space:pre-wrap">${esc(String(item.prompt || "").slice(0, 300))}</p>
-          ${rows([["Agent", agentName(item.agent_id)], ["Soba", roomName(item.room_id)], ["Ponavljanje", everyText(item.interval_seconds)], ["Največ na uro", item.max_runs_per_hour], ["Naslednji zagon", item.enabled ? shortTime(item.next_run_at) : "izklopljen"]])}
-          <button class="btn sm" data-toggle-sched="${esc(item.id)}" data-sched-next="${item.enabled ? "0" : "1"}" type="button" style="align-self:flex-start">${item.enabled ? "Izklopi urnik" : "Vklopi urnik"}</button>
+          ${rows([["Agent", agentName(item.agent_id)], [tr("worldRoom"), roomName(item.room_id)], [tr("worldRepeat"), everyText(item.interval_seconds)], [tr("worldMaxPerHour"), item.max_runs_per_hour], [tr("worldNextRun"), item.enabled ? shortTime(item.next_run_at) : "izklopljen"]])}
+          <button class="btn sm" data-toggle-sched="${esc(item.id)}" data-sched-next="${item.enabled ? "0" : "1"}" type="button" style="align-self:flex-start">${item.enabled ? tr("worldSchedOff") : tr("worldSchedOn")}</button>
         </div>`;
       }
       const pairs = [];
       if (item.mailbox) pairs.push(["Nabiralnik", `${item.mailbox} na ${item.host}`]);
       if (item.agent_id) pairs.push(["Agent", agentName(item.agent_id)]);
-      if (item.room_id) pairs.push(["Soba", roomName(item.room_id)]);
+      if (item.room_id) pairs.push([tr("worldRoom"), roomName(item.room_id)]);
       pairs.push(["Stanje", item.enabled ? "vklopljen" : "izklopljen"]);
       return `<div style="display:flex;flex-direction:column;gap:6px"><b>${esc(item.name || item.mailbox || String(item.id).slice(0, 8))}</b>${rows(pairs)}</div>`;
     };
     return `
-      <div><span class="muted small">Sprožilec</span><h2>${esc(automation.title)}</h2>
+      <div><span class="muted small">${esc(tr("worldTrigger"))}</span><h2>${esc(automation.title)}</h2>
         <span class="chip ${active ? "t-ok" : "t-mute"}">${list.length ? `${active} od ${list.length} vklopljenih` : "ni nastavljen"}</span></div>
       <p>${esc(automation.what)}</p>
-      ${list.length ? list.map(entry).join("") : `<p class="muted small">Dokler ne dodaš pravila, ta sprožilec ne naredi ničesar. Vsi so privzeto izklopljeni.</p>`}
-      <button class="btn sm" data-nav="integrations" type="button" style="align-self:flex-start">Odpri integracije</button>
+      ${list.length ? list.map(entry).join("") : `<p class="muted small">${esc(tr("worldTriggerIdle"))}</p>`}
+      <button class="btn sm" data-nav="integrations" type="button" style="align-self:flex-start">${esc(tr("worldOpenIntegrations"))}</button>
       ${backToOverview}`;
   }
 
   function renderRoomInspector(room) {
     const members = room.kind === "organization" ? state.agents.map((a) => a.id) : room.members || [];
     return `
-      <div><span class="muted small">Soba</span><h2>${esc(roomName(room.id))}</h2><p class="muted small">${esc(members.map(agentName).join(", ") || "Brez članov")}</p></div>
+      <div><span class="muted small">Soba</span><h2>${esc(roomName(room.id))}</h2><p class="muted small">${esc(members.map(agentName).join(", ") || tr("worldNoMembers"))}</p></div>
       <div style="display:flex;flex-direction:column;gap:10px">${roomMessageList((state.worldFeed || {})[room.id] || [])}</div>
       ${canWriteRoom() ? `<form id="room-msg-form" data-room-id="${esc(room.id)}" style="display:flex;flex-direction:column;gap:8px">
-        <label class="small" for="room-msg-input">Sporočilo v sobo (kot ti)</label>
+        <label class="small" for="room-msg-input">${esc(tr("worldMsgAsYou"))}</label>
         <textarea id="room-msg-input" class="input" rows="3" maxlength="8000"></textarea>
         <button class="btn primary sm" type="submit" style="align-self:flex-end">${esc(tr("send"))}</button>
-        <p class="muted small">Agenti sporočilo preberejo ob svojem naslednjem opravilu; samo od sebe ne odgovorijo.</p>
+        <p class="muted small">${esc(tr("worldMsgNote"))}</p>
       </form>` : ""}
       ${backToOverview}`;
   }
@@ -2750,9 +2870,9 @@ try {
     const policy = state.proactivePolicy;
     return `
       <div><span class="muted small">Samodejno sodelovanje</span><h2>${esc(state.orgName)}</h2>
-        <span class="chip ${policy && policy.enabled ? "t-ok" : "t-mute"}">${policy ? (policy.enabled ? "Vključeno" : "Izključeno") : "Neznano"}</span></div>
-      <p>Agenti se lahko v sobah sami odzivajo drug drugemu, vendar znotraj strogih mej. Privzeto je izključeno.</p>
-      ${policy ? rows([["Preverjanje", everyText(policy.interval_seconds)], ["Najmanjši preostali proračun", `${policy.min_budget_percent} %`], ["Največ obratov", policy.max_turns], ["Premor med odzivi", `${policy.cooldown_seconds} s`], ["Največ nalog na uro", policy.max_tasks_per_hour], ["Neznana kvota naročnine", policy.allow_unknown_subscription_quota ? "dovoljena" : "ni dovoljena"]]) : `<p class="muted small">Politiko lahko vidi le skrbnik.</p>`}
+        <span class="chip ${policy && policy.enabled ? "t-ok" : "t-mute"}">${policy ? (policy.enabled ? tr("worldOnCap") : tr("worldOffCap")) : tr("worldUnknown")}</span></div>
+      <p>${esc(tr("worldLoopText"))}</p>
+      ${policy ? rows([[tr("worldPolCheck"), everyText(policy.interval_seconds)], [tr("worldPolBudget"), `${policy.min_budget_percent} %`], [tr("worldPolTurns"), policy.max_turns], [tr("worldPolCooldown"), `${policy.cooldown_seconds} s`], [tr("worldPolTasks"), policy.max_tasks_per_hour], [tr("worldPolQuota"), policy.allow_unknown_subscription_quota ? tr("worldAllowed") : tr("worldNotAllowed")]]) : `<p class="muted small">${esc(tr("worldPolicyAdmin"))}</p>`}
       ${backToOverview}`;
   }
 
@@ -2786,8 +2906,8 @@ try {
               <svg class="w-lines" width="${layout.width}" height="${layout.height}" aria-hidden="true">${roomLines}${bridgeLines}${vaultLines}${entryLines}</svg>
               <button class="w-org-name ${sel === "org:main" ? "sel" : ""}" data-world-node="org:main" type="button" style="${at(layout.org.x + 10, layout.org.y + 8)}"><span class="org-dot"></span><span><b>${esc(state.orgName)}</b><span class="muted small" style="display:block">${state.agents.length} agentov · ${state.departments.length} oddelkov</span></span></button>
               <div class="w-org-chips" style="left:${layout.org.x + 250}px;top:${layout.org.y + 16}px;width:${layout.org.w - 262}px">
-                ${orgRoom ? chipButton(`room:${orgRoom.id}`, "", "chat", "Soba organizacije", count(orgRoom.id)) : ""}
-                ${chipButton("policy", "", "net", `Zanka: ${policy ? (policy.enabled ? "vključena" : "izključena") : "—"}`)}
+                ${orgRoom ? chipButton(`room:${orgRoom.id}`, "", "chat", tr("worldOrgRoom"), count(orgRoom.id)) : ""}
+                ${chipButton("policy", "", "net", tr("worldLoopChip", { state: policy ? tr(policy.enabled ? "worldLoopOn" : "worldLoopOff") : "—" }))}
                 ${chipButton("mach:vram", "", "cpu", "Lokalni modeli")}
               </div>
               ${layout.chips.map((c) => chipButton(`room:${c.room.id}`, `${at(c.x, c.y)}position:absolute;transform:translateX(-50%)`, "chat", c.room.name, count(c.room.id), `room:${c.room.id}`)).join("")}
@@ -2806,7 +2926,7 @@ try {
                   <span class="avatar w-vault-icon">${svgIcon("book", 16)}</span>
                   <span style="min-width:0;flex:1"><span class="w-clip" style="font-weight:600">${esc(vault ? vault.name : tr("vaultAdd"))}</span><span class="w-clip muted" style="font-size:12px">${esc(vault ? `${vaultReaders(vault).length} ${tr("vaultWithAccess")} · ${tr(vault.access_mode === "read_only" ? "vaultRead" : "vaultWrite")}` : tr("vaultNone"))}</span></span>
                 </button>`).join("")}
-              <h3 style="position:absolute;${at(layout.org.x, layout.entries[0].y - 28)}">Vstopne točke</h3>
+              <h3 style="position:absolute;${at(layout.org.x, layout.entries[0].y - 28)}">${esc(tr("worldEntryPoints"))}</h3>
               ${layout.entries.map(({ automation, x, y }) => {
                 const list = automation.list();
                 const active = list.filter((i) => i.enabled).length;
@@ -2949,7 +3069,7 @@ try {
     } else if (sel === "org:main") {
       inspectorHtml = `
         <div><span class="muted small">Organizacija</span><h2>${esc(state.orgName)}</h2></div>
-        <div><h3>Namen</h3><p>${esc(state.charter.purpose || "Ni nastavljen.")}</p></div>
+        <div><h3>${esc(tr("roomsPurpose"))}</h3><p>${esc(state.charter.purpose || "Ni nastavljen.")}</p></div>
         <div><h3>Skupna navodila</h3><p style="white-space:pre-wrap">${esc(state.charter.instructions || "Ni nastavljenih.")}</p><p class="muted small">Agenti jih dobijo kot podatke. Ne spreminjajo pravil strežnika.</p></div>
         <div><h3>Agenti (${state.agents.length})</h3><div style="display:flex;gap:8px;flex-wrap:wrap">${state.agents.map((a) => `<button class="btn sm" data-world-node="agent:${esc(a.id)}" type="button">${esc(a.name)}</button>`).join("")}</div></div>
         ${rows([["Strežnik", state.node.label || "primarni"], ["Oddelki", state.departments.length], ["Sobe", state.rooms.length]])}
@@ -3027,7 +3147,7 @@ try {
             <button id="btn-new-agent" class="btn sm" type="button">${svgIcon("plus", 15)} Agent</button>
             <button id="btn-new-dept" class="btn sm" type="button">${svgIcon("plus", 15)} Oddelek</button>
             <button id="btn-new-room" class="btn sm" type="button">${svgIcon("plus", 15)} Skupinska soba</button>
-            <button class="btn sm" data-nav="integrations" type="button">${svgIcon("link", 15)} Poveži organizaciji</button>
+            <button class="btn sm" data-nav="integrations" type="button">${svgIcon("link", 15)} ${esc(tr("worldLinkOrgs"))}</button>
             <label class="w-toggle"><input type="checkbox" id="chk-world-desks" data-world-desks ${state.worldDesks ? "checked" : ""}> Namizja</label>
             <button class="btn ghost sm" data-world-arrange="reset" type="button" ${Object.keys(worldPositions()).length ? "" : "disabled"}>${esc(tr("worldResetLayout"))}</button>
           </div>
@@ -3044,15 +3164,15 @@ try {
               ${worldLayerHtml(layout, sel)}
             </div>
             <div class="world-zoom-bar">
-              <button class="btn ghost sm" data-world-zoom="-0.15" type="button" aria-label="Pomanjšaj">−</button>
+              <button class="btn ghost sm" data-world-zoom="-0.15" type="button" aria-label="${esc(tr("worldZoomOut"))}">−</button>
               <span id="world-zoom-label" class="num small" style="min-width:44px;text-align:center;font-weight:700">${Math.round(state.worldZoom * 100)}%</span>
-              <button class="btn ghost sm" data-world-zoom="0.15" type="button" aria-label="Povečaj">+</button>
+              <button class="btn ghost sm" data-world-zoom="0.15" type="button" aria-label="${esc(tr("worldZoomIn"))}">+</button>
               <button class="btn ghost sm" data-world-zoom="reset" type="button">Prilagodi</button>
             </div>
             <div class="world-legend">
-              <div class="w-key"><span style="border-top:2px solid #B5BCCB"></span>Soba (pogovor agentov)</div>
-              <div class="w-key"><span style="border-top:3px dashed #6B7487"></span>Most med organizacijama</div>
-              <div class="w-key"><span style="border-top:2px dotted #3D63DD"></span>Vklopljen sprožilec</div>
+              <div class="w-key"><span style="border-top:2px solid #B5BCCB"></span>${esc(tr("worldKeyRoom"))}</div>
+              <div class="w-key"><span style="border-top:3px dashed #6B7487"></span>${esc(tr("worldKeyBridge"))}</div>
+              <div class="w-key"><span style="border-top:2px dotted #3D63DD"></span>${esc(tr("worldKeyTrigger"))}</div>
               <div class="w-key"><span style="border-top:2px solid #0F766E"></span>${esc(tr("vaultLine"))}</div>
               <div class="muted">${esc(tr("worldDragHint"))}</div>
             </div>
@@ -3659,32 +3779,32 @@ try {
         </div>
         <div class="two-col">
           <section class="card section-card">
-            <div style="display:flex;justify-content:space-between;align-items:center"><h2>Listina organizacije</h2><span class="chip t-mute">Rev. ${esc(state.charter.revision || 0)}</span></div>
+            <div style="display:flex;justify-content:space-between;align-items:center"><h2>${esc(tr("roomsCharter"))}</h2><span class="chip t-mute">Rev. ${esc(state.charter.revision || 0)}</span></div>
             <form id="charter-form" style="display:flex;flex-direction:column;gap:10px">
-              <div><label class="eyebrow" for="ch-purpose">Namen</label><textarea id="ch-purpose" class="input" rows="2" placeholder="Kaj je glavni cilj tvoje ekipe ali organizacije?">${esc(state.charter.purpose || "")}</textarea></div>
-              <div><label class="eyebrow" for="ch-instr">Skupna navodila za vse agente</label><textarea id="ch-instr" class="input" rows="3" placeholder="Splošna pravila, slog komunikacije, omejitve...">${esc(state.charter.instructions || "")}</textarea></div>
-              <div><button class="btn primary sm" type="submit">Shrani listino</button></div>
+              <div><label class="eyebrow" for="ch-purpose">${esc(tr("roomsPurpose"))}</label><textarea id="ch-purpose" class="input" rows="2" placeholder=tr("roomsPurposeHint")>${esc(state.charter.purpose || "")}</textarea></div>
+              <div><label class="eyebrow" for="ch-instr">${esc(tr("roomsInstr"))}</label><textarea id="ch-instr" class="input" rows="3" placeholder=tr("roomsInstrHint")>${esc(state.charter.instructions || "")}</textarea></div>
+              <div><button class="btn primary sm" type="submit">${esc(tr("roomsSaveCharter"))}</button></div>
             </form>
           </section>
 
           <section class="card section-card">
             <div style="display:flex;justify-content:space-between;align-items:center">
-              <h2>Sobe za sodelovanje</h2>
-              <button id="btn-new-room" class="btn sm" type="button">${svgIcon("plus", 15)} Nova soba</button>
+              <h2>${esc(tr("roomsCollab"))}</h2>
+              <button id="btn-new-room" class="btn sm" type="button">${svgIcon("plus", 15)} ${esc(tr("roomsNew"))}</button>
             </div>
             ${state.rooms.length ? `
               <div style="display:flex;gap:6px;flex-wrap:wrap">
                 ${state.rooms.map((r) => `<button class="btn sm ${r.id === state.activeRoomId ? "primary" : ""}" data-select-room="${esc(r.id)}" type="button">${esc(r.name)}</button>`).join("")}
               </div>
               <div style="max-height:220px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:8px 0">
-                ${state.roomMessages.length ? state.roomMessages.map((rm) => `<div style="padding:8px 10px;background:var(--surface-soft);border-radius:10px"><div class="small muted">${esc(authorName(rm))}</div><div>${esc(rm.content || "")}</div></div>`).join("") : `<p class="muted small">Ni sporočil v tej sobi.</p>`}
+                ${state.roomMessages.length ? state.roomMessages.map((rm) => `<div style="padding:8px 10px;background:var(--surface-soft);border-radius:10px"><div class="small muted">${esc(authorName(rm))}</div><div>${esc(rm.content || "")}</div></div>`).join("") : `<p class="muted small">${esc(tr("roomsNoMessages"))}</p>`}
               </div>
               ${renderRoomQuestions()}
               <form id="room-msg-form" data-room-id="${esc(state.activeRoomId || "")}" style="display:flex;gap:8px">
-                <input id="room-msg-input" class="input" placeholder="Sporočilo v sobo...">
+                <input id="room-msg-input" class="input" placeholder="${esc(tr("roomsMsgPlaceholder"))}">
                 <button class="btn primary sm" type="submit">${esc(tr("send"))}</button>
               </form>
-            ` : `<p class="muted small">Ni ustvarjenih sob. Klikni "+ Nova soba".</p>`}
+            ` : `<p class="muted small">${esc(tr("roomsNone"))}</p>`}
           </section>
         </div>
       </div></div>
@@ -3709,7 +3829,7 @@ try {
             ${state.telegramChannels.length ? state.telegramChannels.map((c) => `<div class="kv"><span>${esc(c.name || c.id)}</span><span class="chip ${c.enabled ? "t-ok" : "t-mute"}">${c.enabled ? "vklopljen" : "izklopljen"}</span></div>`).join("") : `<p class="muted small">Privzeto izklopljeno.</p>`}
           </section>
           <section class="card section-card">
-            <div style="display:flex;justify-content:space-between;align-items:center"><h2>E-pošta (IMAP)</h2><span class="chip t-info">${state.mailRules.length}</span></div>
+            <div style="display:flex;justify-content:space-between;align-items:center"><h2>${esc(tr("worldMailImap"))}</h2><span class="chip t-info">${state.mailRules.length}</span></div>
             ${state.mailRules.length ? state.mailRules.map((m) => `<div class="kv"><span style="overflow-wrap:anywhere">${esc(`${m.mailbox} · ${m.host}`)}</span><span class="chip ${m.enabled ? "t-ok" : "t-mute"}">${m.enabled ? "vklopljen" : "izklopljen"}</span></div>`).join("") : `<p class="muted small">Privzeto izklopljeno.</p>`}
           </section>
           <section class="card section-card">
@@ -7034,10 +7154,10 @@ ${prompt}`;
       try {
         const res = await apiFetch(`/v1/orgs/${state.orgId}/collaboration/rooms`, {
           method: "POST",
-          body: { name: `Soba ${state.rooms.length + 1}`, members: state.agents.map((a) => a.id) }
+          body: { name: tr("roomsDefaultName", { n: state.rooms.length + 1 }), members: state.agents.map((a) => a.id) }
         });
         setActiveRoom(res.data.id);
-        showToast("Soba ustvarjena");
+        showToast(tr("roomsCreated"));
         await refreshFromApi();
       } catch (err) { showToast(err.message); }
       return;
@@ -7058,7 +7178,7 @@ ${prompt}`;
       if (!schedule) return;
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/scheduled-agent-tasks/${sid}/enabled`, { method: "PUT", body: { enabled, expected_revision: schedule.revision } });
-        showToast(enabled ? "Urnik vklopljen" : "Urnik izklopljen");
+        showToast(enabled ? tr("worldSchedOnToast") : tr("worldSchedOffToast"));
         await refreshFromApi();
       } catch (err) { showToast(err.message); }
       return;
