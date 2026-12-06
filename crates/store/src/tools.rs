@@ -53,7 +53,7 @@ impl OrgStore {
             return Err(Error::RateLimited);
         }
         let (actor, access) = self.task_tool_actor(task_id)?;
-        if !tool_allowed(access, call) {
+        if !self.tool_allowed_for_task(task_id, access, call)? {
             return Err(Error::Forbidden);
         }
         let encoded = serde_json::to_vec(call).map_err(storage)?;
@@ -444,7 +444,7 @@ impl OrgStore {
         call: TaskToolCall,
     ) -> Result<TaskToolResult> {
         let (actor, access) = self.task_tool_actor(task_id)?;
-        if !tool_allowed(access, &call) {
+        if !self.tool_allowed_for_task(task_id, access, &call)? {
             return Err(Error::Forbidden);
         }
         match call {
@@ -699,6 +699,37 @@ impl OrgStore {
         Ok(TaskToolResult::AgentRemoved { agent_id: child })
     }
 
+    /// A task started by a webhook or a mailbox rule carries outside text. It may not manage
+    /// agents, schedule work or grant artifacts, whatever its owner token could otherwise do.
+    fn tool_allowed_for_task(
+        &self,
+        task_id: Uuid,
+        access: TaskToolAccess,
+        call: &TaskToolCall,
+    ) -> Result<bool> {
+        if !tool_allowed(access, call) {
+            return Ok(false);
+        }
+        if !matches!(
+            call,
+            TaskToolCall::CreateAgent { .. }
+                | TaskToolCall::RemoveAgent { .. }
+                | TaskToolCall::GrantArtifact { .. }
+                | TaskToolCall::RequestScheduledTrigger { .. }
+        ) {
+            return Ok(true);
+        }
+        let external: bool = self
+            .conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM inbound_webhook_events WHERE task_id=?1) OR EXISTS(SELECT 1 FROM mailbox_rule_receipts WHERE task_id=?1)",
+                [task_id.to_string()],
+                |row| row.get(0),
+            )
+            .map_err(storage)?;
+        Ok(!external)
+    }
+
     pub(super) fn task_tool_actor(&self, task_id: Uuid) -> Result<(Principal, TaskToolAccess)> {
         let tx = self.conn.unchecked_transaction().map_err(storage)?;
         let owner_provenance: Option<(String, String)> = tx
@@ -871,5 +902,31 @@ fn tool_allowed(access: TaskToolAccess, call: &TaskToolCall) -> bool {
             call,
             TaskToolCall::ReadArtifact { .. } | TaskToolCall::SubmitResult { .. }
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn webhook_started_tasks_cannot_manage_agents_or_grant_artifacts() {
+        let (_dir, store, id, _token) = crate::tests::fixture();
+        let db = store.open(id).unwrap();
+        let task = Uuid::new_v4();
+        let other = Uuid::new_v4();
+        let create = TaskToolCall::CreateAgent { name: "x".into() };
+        let owner = TaskToolAccess::CollaborationOwner;
+        assert!(db.tool_allowed_for_task(task, owner, &create).unwrap());
+        db.conn.pragma_update(None, "foreign_keys", false).unwrap();
+        let digest = "0".repeat(64);
+        db.conn
+            .execute(
+                "INSERT INTO inbound_webhook_events(webhook_id,event_digest,body_digest,message_id,task_id,accepted_at) VALUES('w',?1,?1,'m',?2,1)",
+                params![digest, task.to_string()],
+            )
+            .unwrap();
+        assert!(!db.tool_allowed_for_task(task, owner, &create).unwrap());
+        assert!(db.tool_allowed_for_task(other, owner, &create).unwrap());
     }
 }
