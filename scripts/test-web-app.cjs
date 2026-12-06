@@ -1246,5 +1246,19 @@ eval "$hook" > "$HOME/hook-out"
     assert.equal(meCalls(), 3, 'three overlapping refreshes coalesce into two runs, then a new one runs');
   }
 
+  {
+    // F-30: sign-in folders follow the profile id; a stale save lock expires.
+    const gen = fixture();
+    gen.state.profiles = [{ id: 'p1', name: 'Šola', kind: 'claude_cli' }, { id: 'p2', name: 'Ščola', kind: 'claude_cli' }];
+    gen.state.desktopContainers = { containers: [] };
+    gen.context.test.coding();
+    Object.assign(gen.state.coding, { name: 'Zaklep', prompt: 'x', repo: 'https://github.com/example/repo.git', autoPush: true, ownBranches: true, team: [{ count: 1, model: 'claude-sonnet-5-5', effort: 'low', role: '' }] });
+    const one = gen.context.test.codingScript({ ...gen.state.coding, profile: 'p1' }).script;
+    const two = gen.context.test.codingScript({ ...gen.state.coding, profile: 'p2' }).script;
+    assert.match(one, /\.botbook-profiles\/p1"/);
+    assert.match(two, /\.botbook-profiles\/p2"/);
+    assert.match(one, /\.save-lock" -maxdepth 0 -mmin \+10/, 'stale save lock expires');
+  }
+
   console.log('PASS: chat/agent submission, drafts/logout, bounded SSE/reconnect, room question permissions/expiry/retry, budget/schedule/preferences and passkey contracts');
 })().catch(error => { console.error(error); process.exitCode = 1; });

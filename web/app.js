@@ -5419,8 +5419,9 @@ x and y are the centre of a box or ellipse, the anchor of a text and the origin 
   // A named profile gets its own Claude Code sign-in folder in the desktop, so accounts never mix.
   const codeProfileDir = (project) => {
     const prof = state.profiles.find((p) => p.id === project.profile && p.kind === "claude_cli");
-    const slug = prof ? projectSlug(prof.name) || "profile" : "";
-    return slug ? `export CLAUDE_CONFIG_DIR="$HOME/.botbook-profiles/${slug}"; mkdir -p "$CLAUDE_CONFIG_DIR"` : "";
+    // Keyed by profile id: names that slug alike (or non-Latin names) must not share a sign-in folder.
+    const key = prof ? String(prof.id).replace(/[^A-Za-z0-9_-]/g, "_") : "";
+    return key ? `export CLAUDE_CONFIG_DIR="$HOME/.botbook-profiles/${key}"; mkdir -p "$CLAUDE_CONFIG_DIR"` : "";
   };
 
   function teamAgents(team, slug, ownBranches, autoPush) {
@@ -5459,7 +5460,8 @@ if [ "\${1:-}" = "--check" ]; then
   exit 0
 fi
 if [ "\${1:-}" = "--if-due" ] && [ -n "$(find "$base/.last-save" -mmin -5 2>/dev/null)" ]; then exit 0; fi
-mkdir "$base/.save-lock" 2>/dev/null || exit 0
+# A lock left by a killed hook expires after 10 minutes.
+mkdir "$base/.save-lock" 2>/dev/null || { [ -n "$(find "$base/.save-lock" -maxdepth 0 -mmin +10 2>/dev/null)" ] && rm -rf "$base/.save-lock" && mkdir "$base/.save-lock" 2>/dev/null || exit 0; }
 trap 'rmdir "$base/.save-lock"' EXIT
 export GIT_TERMINAL_PROMPT=0
 while IFS= read -r dir; do
