@@ -1282,6 +1282,7 @@ eval "$hook" > "$HOME/hook-out"
     screens.newTask = modal(() => en.context.test.openNewTaskModal());
     screens.newAgentNoProfile = modal(() => { en.state.profiles = []; en.context.test.openNewAgentModal(); });
     screens.newAgent = modal(() => { en.state.profiles = [{ id: 'p', name: 'P', kind: 'claude_cli', status: 'ready', model: 'm' }]; try { en.context.test.openNewAgentModal(); } finally { en.state.profiles = []; } });
+    screens.security = () => { en.state.users = [{ username: 'u', role: 'member' }]; en.state.preferences = {}; en.state.passkeys = []; return en.context.test.viewSecurity(); };
     for (const node of ['org:main', 'agent:a', 'policy', 'auto:mail', 'room:r']) screens[`world ${node}`] = () => { en.state.selectedWorldNode = node; return en.context.test.viewWorld(); };
     for (const [name, view] of Object.entries(screens)) {
       for (const agents of [[], [{ id: 'a', name: 'A', model: 'm', color: '#000', description: '' }]]) {

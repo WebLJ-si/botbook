@@ -121,7 +121,7 @@
       integrationsTitle: "Integracije & Kanali",
       integrationsSub: "Zunanji sprožilci in kanali — privzeto izklopljeni, dokler jih skrbnik ne vklopi.",
       securityTitle: "Nastavitve, uporabniki & varnost",
-      securitySub: "Seja ostane aktivna do ročne odjave. Podprta sta Passkey (WebAuthn) in TOTP 2FA.",
+      securitySub: "Prijava ostane v tem brskalniku do odjave ali izteka žetona. Na zaupani napravi zadošča Passkey; podprta sta tudi Passkey (WebAuthn) in TOTP 2FA.",
       username: "Uporabniško ime",
       password: "Geslo",
       mfaCode: "MFA koda (neobvezno)",
@@ -494,7 +494,46 @@
       toBudgetSaved: "Tedenski proračun shranjen na strežniku",
       toDashSaved: "React Dashboard shranjen na strežnik",
       toSettingsSaved: "Nastavitve shranjene",
-      toEffortSet: "Effort nastavljen na {effort}"
+      toEffortSet: "Effort nastavljen na {effort}",
+      seOrg: "Organizacija",
+      seRole: "Vloga",
+      seMainSettings: "Glavni chat & Nastavitve",
+      seDefaultAgent: "Privzeti agent (Glavni chat)",
+      seAnswerLang: "Jezik odgovorov",
+      seLangSl: "Slovenščina (sl)",
+      seDetail: "Podrobnost odgovorov",
+      seBrief: "Kratko (brief)",
+      seBalanced: "Uravnoteženo (balanced)",
+      seDetailed: "Podrobno (detailed)",
+      seSave: "Shrani nastavitve",
+      seAddPasskey: "Dodaj Passkey",
+      seHttpNote: "Opomba: Brskalnik zahteva HTTPS (ali localhost) za WebAuthn Passkey. Prek navadnega HTTP lahko uporabiš TOTP 2FA desno.",
+      seRemove: "Odstrani",
+      seNoPasskey: "Nimaš še dodanega Passkey ključa. Klikni <b>+ Dodaj Passkey</b> za prijavo s prstnim odtisom, Face ID ali YubiKey kot 2FA.",
+      seTotpTitle: "TOTP 2FA (Authenticator aplikacija)",
+      seTotpNote: "Deluje tudi prek lokalnega HTTP (npr. Google Authenticator, 1Password, Apple Passwords).",
+      seSecretKey: "<b>Skrivni ključ (vnesi v Authenticator):</b>",
+      seYourPassword: "Tvoje geslo",
+      seSixDigit: "6-mestna koda iz aplikacije",
+      seTotpConfirm: "Potrdi in vklopi TOTP 2FA",
+      seTotpPass: "Geslo za vklop TOTP 2FA",
+      seTotpOn: "Vklopi TOTP 2FA",
+      seNoUsers: "Seznam uporabnikov ni na voljo.",
+      seUsers: "Uporabniki in pravice",
+      seAddUserTitle: "Dodaj novega uporabnika",
+      seUserHint: "Uporabniško ime (npr. ana)",
+      sePassHint: "Geslo (vsaj 12 znakov)",
+      seRoleMember: "member (član)",
+      seRoleAdmin: "admin (skrbnik)",
+      seRoleReader: "reader (bralec)",
+      seRoleGuest: "guest (gost)",
+      seScopeWrite: "write (pisanje)",
+      seScopeAdmin: "admin (polni dostop)",
+      seScopeRead: "read (samo branje)",
+      seAddUser: "Dodaj uporabnika",
+      seTokens: "Aktivni prijavni žetoni",
+      seRevoke: "Prekliči",
+      seNoTokens: "Ni podatkov o žetonih."
     },
     en: {
       navWork: "Work",
@@ -590,7 +629,7 @@
       integrationsTitle: "Integrations, bridges & desktops",
       integrationsSub: "All optional modules are off by default and administrator-controlled.",
       securityTitle: "Security, tokens & preferences",
-      securitySub: "Sign-in lasts 30 days. On a trusted device the passkey is enough.",
+      securitySub: "The sign-in stays in this browser until you sign out or the token expires. On a trusted device a passkey is enough; passkeys (WebAuthn) and TOTP 2FA are supported.",
       username: "Username",
       password: "Password",
       mfaCode: "MFA code (optional)",
@@ -963,7 +1002,46 @@
       toBudgetSaved: "Weekly budget saved on the server",
       toDashSaved: "React dashboard saved on the server",
       toSettingsSaved: "Settings saved",
-      toEffortSet: "Effort set to {effort}"
+      toEffortSet: "Effort set to {effort}",
+      seOrg: "Organization",
+      seRole: "Role",
+      seMainSettings: "Main chat & settings",
+      seDefaultAgent: "Default agent (main chat)",
+      seAnswerLang: "Answer language",
+      seLangSl: "Slovenian (sl)",
+      seDetail: "Answer detail",
+      seBrief: "Short (brief)",
+      seBalanced: "Balanced",
+      seDetailed: "Detailed",
+      seSave: "Save settings",
+      seAddPasskey: "Add passkey",
+      seHttpNote: "Note: the browser needs HTTPS (or localhost) for a WebAuthn passkey. Over plain HTTP you can use TOTP 2FA on the right.",
+      seRemove: "Remove",
+      seNoPasskey: "You have no passkey yet. Click <b>+ Add passkey</b> to sign in with a fingerprint, Face ID or YubiKey as 2FA.",
+      seTotpTitle: "TOTP 2FA (authenticator app)",
+      seTotpNote: "Also works over local HTTP (e.g. Google Authenticator, 1Password, Apple Passwords).",
+      seSecretKey: "<b>Secret key (enter it in the authenticator):</b>",
+      seYourPassword: "Your password",
+      seSixDigit: "6-digit code from the app",
+      seTotpConfirm: "Confirm and turn on TOTP 2FA",
+      seTotpPass: "Password to turn on TOTP 2FA",
+      seTotpOn: "Turn on TOTP 2FA",
+      seNoUsers: "The user list is not available.",
+      seUsers: "Users and permissions",
+      seAddUserTitle: "Add a new user",
+      seUserHint: "Username (e.g. ana)",
+      sePassHint: "Password (at least 12 characters)",
+      seRoleMember: "member",
+      seRoleAdmin: "admin",
+      seRoleReader: "reader",
+      seRoleGuest: "guest",
+      seScopeWrite: "write",
+      seScopeAdmin: "admin (full access)",
+      seScopeRead: "read (read only)",
+      seAddUser: "Add user",
+      seTokens: "Active sign-in tokens",
+      seRevoke: "Revoke",
+      seNoTokens: "No token data."
     }
   };
 
@@ -3506,7 +3584,7 @@ try {
       }
     } else if (sel === "org:main") {
       inspectorHtml = `
-        <div><span class="muted small">Organizacija</span><h2>${esc(state.orgName)}</h2></div>
+        <div><span class="muted small">${esc(tr("seOrg"))}</span><h2>${esc(state.orgName)}</h2></div>
         <div><h3>${esc(tr("roomsPurpose"))}</h3><p>${esc(state.charter.purpose || tr("wiNotSet1"))}</p></div>
         <div><h3>${esc(tr("wiSharedInstr"))}</h3><p style="white-space:pre-wrap">${esc(state.charter.instructions || tr("wiNotSet2"))}</p><p class="muted small">${esc(tr("wiInstrNote"))}</p></div>
         <div><h3>Agenti (${state.agents.length})</h3><div style="display:flex;gap:8px;flex-wrap:wrap">${state.agents.map((a) => `<button class="btn sm" data-world-node="agent:${esc(a.id)}" type="button">${esc(a.name)}</button>`).join("")}</div></div>
@@ -3557,7 +3635,7 @@ try {
       } else {
         inspectorHtml = `
           <div><span class="eyebrow">${esc(tr("wiInfra"))}</span><h2>${esc(mk === "host" ? tr("wiPrimaryServer") : tr("wiRemoteDesktops"))}</h2></div>
-          <div class="kv"><span class="muted">Organizacija</span><b>${esc(state.orgName)}</b></div>
+          <div class="kv"><span class="muted">${esc(tr("seOrg"))}</span><b>${esc(state.orgName)}</b></div>
           <div class="kv"><span class="muted">${esc(tr("wiTasks"))}</span><b>${state.tasks.length}</b></div>
           <div class="kv"><span class="muted">${esc(tr("wiRemoteNodes"))}</span><b>${state.remoteNodes.length}</b></div>
           <button class="btn sm" data-nav="integrations" type="button">${esc(tr("wiOpenIntegrations"))}</button>
@@ -4776,7 +4854,7 @@ try {
                 </div>
                 <div style="display:flex;gap:6px;margin-top:4px">
                   <button class="btn sm" data-edit-vault="${esc(v.id)}" type="button">Uredi dostope</button>
-                  <button class="btn sm" data-del-vault="${esc(v.id)}" type="button">Odstrani</button>
+                  <button class="btn sm" data-del-vault="${esc(v.id)}" type="button">${esc(tr("seRemove"))}</button>
                 </div>
               </div>
             `).join("") : `<p class="muted small">Nimaš še dodanega Obsidian vaulta. Ustvari ga spodaj — shranjen bo v <code>/data/vaults/...</code> ali na izbrani poti pod <code>/hdd/...</code>.</p>`}
@@ -4836,7 +4914,7 @@ try {
                 </div>
                 <div style="display:flex;gap:6px;margin-top:auto">
                   <button class="btn sm" data-edit-catalog="${esc(it.id)}" type="button">Dodeli agentom</button>
-                  <button class="btn sm" data-del-catalog="${esc(it.id)}" type="button">Odstrani</button>
+                  <button class="btn sm" data-del-catalog="${esc(it.id)}" type="button">${esc(tr("seRemove"))}</button>
                 </div>
               </div>
             `).join("") : `<p class="muted small">Knjižnica je še prazna — dodaj prvi univerzalni skill ali plugin spodaj.</p>`}
@@ -4872,38 +4950,38 @@ try {
         <div class="two-col">
           <section class="card" style="padding:20px;display:flex;flex-direction:column;gap:14px">
               <div class="kv"><span class="muted">${esc(tr("stateLbl"))}</span><span class="chip t-ok">${esc(tr("liveBadge"))}</span></div>
-              <div class="kv"><span class="muted">Organizacija</span><span class="mono">${esc(state.orgId)}</span></div>
-              <div class="kv"><span class="muted">Vloga</span><span>${esc(state.roleLabel)}</span></div>
+              <div class="kv"><span class="muted">${esc(tr("seOrg"))}</span><span class="mono">${esc(state.orgId)}</span></div>
+              <div class="kv"><span class="muted">${esc(tr("seRole"))}</span><span>${esc(state.roleLabel)}</span></div>
               <div><button id="btn-logout" class="btn" type="button">${esc(tr("logout"))}</button></div>
           </section>
 
           <section class="card section-card">
-            <h2>Glavni chat & Nastavitve</h2>
+            <h2>${esc(tr("seMainSettings"))}</h2>
             <div>
-              <label class="eyebrow" for="main-agent-select">Privzeti agent (Glavni chat)</label>
+              <label class="eyebrow" for="main-agent-select">${esc(tr("seDefaultAgent"))}</label>
               <select id="main-agent-select" class="input">
                 ${state.agents.map((a) => `<option value="${esc(a.id)}" ${(state.mainChatAgentId ? a.id === state.mainChatAgentId : a === state.agents[0]) ? "selected" : ""}>${esc(a.name)} (${esc(a.model)})</option>`).join("")}
               </select>
             </div>
             <form id="prefs-form" style="display:flex;flex-direction:column;gap:10px">
               <div>
-                <label class="eyebrow" for="pref-lang">Jezik odgovorov</label>
+                <label class="eyebrow" for="pref-lang">${esc(tr("seAnswerLang"))}</label>
                 <select id="pref-lang" class="input">
                   <option value="auto" ${state.preferences.preferred_language === "auto" ? "selected" : ""}>Auto</option>
-                  <option value="sl" ${state.preferences.preferred_language === "sl" ? "selected" : ""}>Slovenščina (sl)</option>
+                  <option value="sl" ${state.preferences.preferred_language === "sl" ? "selected" : ""}>${esc(tr("seLangSl"))}</option>
                   <option value="en" ${state.preferences.preferred_language === "en" ? "selected" : ""}>English (en)</option>
                 </select>
               </div>
               <div>
-                <label class="eyebrow" for="pref-detail">Podrobnost odgovorov</label>
+                <label class="eyebrow" for="pref-detail">${esc(tr("seDetail"))}</label>
                 <select id="pref-detail" class="input">
                   <option value="auto" ${state.preferences.response_detail === "auto" ? "selected" : ""}>Auto</option>
-                  <option value="brief" ${state.preferences.response_detail === "brief" ? "selected" : ""}>Kratko (brief)</option>
-                  <option value="balanced" ${state.preferences.response_detail === "balanced" ? "selected" : ""}>Uravnoteženo (balanced)</option>
-                  <option value="detailed" ${state.preferences.response_detail === "detailed" ? "selected" : ""}>Podrobno (detailed)</option>
+                  <option value="brief" ${state.preferences.response_detail === "brief" ? "selected" : ""}>${esc(tr("seBrief"))}</option>
+                  <option value="balanced" ${state.preferences.response_detail === "balanced" ? "selected" : ""}>${esc(tr("seBalanced"))}</option>
+                  <option value="detailed" ${state.preferences.response_detail === "detailed" ? "selected" : ""}>${esc(tr("seDetailed"))}</option>
                 </select>
               </div>
-              <div><button class="btn primary sm" type="submit" ${state.token ? "" : "disabled"}>Shrani nastavitve</button></div>
+              <div><button class="btn primary sm" type="submit" ${state.token ? "" : "disabled"}>${esc(tr("seSave"))}</button></div>
             </form>
           </section>
         </div>
@@ -4913,18 +4991,18 @@ try {
             <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
                 <h2>Passkey za 2FA (Touch ID / Face ID / YubiKey)</h2>
-                <button id="btn-add-passkey" class="btn primary sm" type="button">${svgIcon("plus", 14)} Dodaj Passkey</button>
+                <button id="btn-add-passkey" class="btn primary sm" type="button">${svgIcon("plus", 14)} ${esc(tr("seAddPasskey"))}</button>
               </div>
-              ${!window.isSecureContext ? `<div class="chip t-warn" style="white-space:normal">Opomba: Brskalnik zahteva HTTPS (ali localhost) za WebAuthn Passkey. Prek navadnega HTTP lahko uporabiš TOTP 2FA desno.</div>` : ""}
+              ${!window.isSecureContext ? `<div class="chip t-warn" style="white-space:normal">${esc(tr("seHttpNote"))}</div>` : ""}
               ${state.passkeys.length ? state.passkeys.map((k) => `
                 <div class="kv">
                   <div>
                     <b>${esc(k.label)}</b>
                     <div class="small muted mono">${esc(k.id.slice(0, 18))}…</div>
                   </div>
-                  <button class="btn sm" data-delete-passkey="${esc(k.id)}" type="button">Odstrani</button>
+                  <button class="btn sm" data-delete-passkey="${esc(k.id)}" type="button">${esc(tr("seRemove"))}</button>
                 </div>
-              `).join("") : `<p class="muted small">Nimaš še dodanega Passkey ključa. Klikni <b>+ Dodaj Passkey</b> za prijavo s prstnim odtisom, Face ID ali YubiKey kot 2FA.</p>`}
+              `).join("") : `<p class="muted small">${esc(tr("seNoPasskey"))}</p>`}
               <p class="muted small">${esc(tr("passkeyReauth"))}</p>
               <div style="display:flex;gap:8px;flex-wrap:wrap">
                 <input id="passkey-pass" class="input" type="password" autocomplete="current-password" aria-label="${esc(tr("passkeyPassword"))}" placeholder="${esc(tr("passkeyPassword"))}" style="flex:1;min-width:180px">
@@ -4933,20 +5011,20 @@ try {
             </section>
 
             <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px">
-              <h2>TOTP 2FA (Authenticator aplikacija)</h2>
-              <p class="muted small">Deluje tudi prek lokalnega HTTP (npr. Google Authenticator, 1Password, Apple Passwords).</p>
+              <h2>${esc(tr("seTotpTitle"))}</h2>
+              <p class="muted small">${esc(tr("seTotpNote"))}</p>
               ${state.totpEnrollment ? `
                 <div class="card" style="padding:12px;background:#F9FAFF;display:flex;flex-direction:column;gap:8px">
-                  <div class="small"><b>Skrivni ključ (vnesi v Authenticator):</b></div>
+                  <div class="small">${esc(tr("seSecretKey"))}</div>
                   <code class="mono" style="word-break:break-all;font-size:12px">${esc(state.totpEnrollment.secret)}</code>
-                  <input id="totp-confirm-pass" class="input" type="password" placeholder="Tvoje geslo">
-                  <input id="totp-confirm-code" class="input mono" inputmode="numeric" placeholder="6-mestna koda iz aplikacije">
-                  <button id="btn-totp-confirm" class="btn primary sm" type="button">Potrdi in vklopi TOTP 2FA</button>
+                  <input id="totp-confirm-pass" class="input" type="password" placeholder="${esc(tr("seYourPassword"))}">
+                  <input id="totp-confirm-code" class="input mono" inputmode="numeric" placeholder="${esc(tr("seSixDigit"))}">
+                  <button id="btn-totp-confirm" class="btn primary sm" type="button">${esc(tr("seTotpConfirm"))}</button>
                 </div>
               ` : `
                 <div style="display:flex;gap:8px;flex-wrap:wrap">
-                  <input id="totp-enroll-pass" class="input" type="password" placeholder="Geslo za vklop TOTP 2FA" style="flex:1;min-width:180px">
-                  <button id="btn-totp-enroll" class="btn sm" type="button">Vklopi TOTP 2FA</button>
+                  <input id="totp-enroll-pass" class="input" type="password" placeholder="${esc(tr("seTotpPass"))}" style="flex:1;min-width:180px">
+                  <button id="btn-totp-enroll" class="btn sm" type="button">${esc(tr("seTotpOn"))}</button>
                 </div>
               `}
             </section>
@@ -4954,7 +5032,7 @@ try {
 
           <div class="two-col">
             <section class="card section-card">
-              <h2>Uporabniki in pravice</h2>
+              <h2>${esc(tr("seUsers"))}</h2>
               ${state.users.length ? state.users.map((u) => {
                 const elevated = u.role === "owner" || u.role === "admin";
                 const rights = state.access && state.access.users.find((r) => r.username === (u.username || u.name));
@@ -4966,37 +5044,37 @@ try {
                     ${rights && !elevated ? `<button class="btn sm" data-user-access="${esc(rights.user_id)}" type="button">${esc(tr("userRights"))}</button>` : ""}
                   </span>
                 </div>
-              `; }).join("") : `<p class="muted small">Seznam uporabnikov ni na voljo.</p>`}
+              `; }).join("") : `<p class="muted small">${esc(tr("seNoUsers"))}</p>`}
               <p class="muted small" style="margin:0">${esc(tr("userUnrestricted"))}</p>
               <form id="add-user-form" style="display:flex;flex-direction:column;gap:8px;padding-top:8px;border-top:1px solid var(--border-soft)">
-                <span class="eyebrow">Dodaj novega uporabnika</span>
-                <input id="nu-name" class="input" required placeholder="Uporabniško ime (npr. ana)">
-                <input id="nu-pass" class="input" type="password" minlength="12" required placeholder="Geslo (vsaj 12 znakov)">
+                <span class="eyebrow">${esc(tr("seAddUserTitle"))}</span>
+                <input id="nu-name" class="input" required placeholder="${esc(tr("seUserHint"))}">
+                <input id="nu-pass" class="input" type="password" minlength="12" required placeholder="${esc(tr("sePassHint"))}">
                 <div style="display:flex;gap:8px;flex-wrap:wrap">
                   <select id="nu-role" class="input" style="flex:1">
-                    <option value="member">member (član)</option>
-                    <option value="admin">admin (skrbnik)</option>
-                    <option value="reader">reader (bralec)</option>
-                    <option value="guest">guest (gost)</option>
+                    <option value="member">${esc(tr("seRoleMember"))}</option>
+                    <option value="admin">${esc(tr("seRoleAdmin"))}</option>
+                    <option value="reader">${esc(tr("seRoleReader"))}</option>
+                    <option value="guest">${esc(tr("seRoleGuest"))}</option>
                   </select>
                   <select id="nu-scope" class="input" style="flex:1">
-                    <option value="write">write (pisanje)</option>
-                    <option value="admin">admin (polni dostop)</option>
-                    <option value="read">read (samo branje)</option>
+                    <option value="write">${esc(tr("seScopeWrite"))}</option>
+                    <option value="admin">${esc(tr("seScopeAdmin"))}</option>
+                    <option value="read">${esc(tr("seScopeRead"))}</option>
                   </select>
                 </div>
-                <button class="btn primary sm" type="submit">Dodaj uporabnika</button>
+                <button class="btn primary sm" type="submit">${esc(tr("seAddUser"))}</button>
               </form>
             </section>
 
             <section class="card section-card">
-              <h2>Aktivni prijavni žetoni <span class="muted num">${activeTokens().length}</span></h2>
-              ${activeTokens().length ? `<div class="scroll-list" tabindex="0" role="region" aria-label="Aktivni prijavni žetoni">${activeTokens().map((tk) => `
+              <h2>${esc(tr("seTokens"))} <span class="muted num">${activeTokens().length}</span></h2>
+              ${activeTokens().length ? `<div class="scroll-list" tabindex="0" role="region" aria-label="${esc(tr("seTokens"))}">${activeTokens().map((tk) => `
                 <div class="kv">
                   <div><span class="mono">${esc(String(tk.id).slice(0, 12))}…</span> <span class="chip t-mute">${esc(tk.scope || "")}</span></div>
-                  <button class="btn sm" data-revoke-token="${esc(tk.id)}" type="button">Prekliči</button>
+                  <button class="btn sm" data-revoke-token="${esc(tk.id)}" type="button">${esc(tr("seRevoke"))}</button>
                 </div>
-              `).join("")}</div>` : `<p class="muted small">Ni podatkov o žetonih.</p>`}
+              `).join("")}</div>` : `<p class="muted small">${esc(tr("seNoTokens"))}</p>`}
             </section>
           </div>
         ` : ""}
@@ -6777,7 +6855,7 @@ ${prompt}`;
     setTxt("lbl-lg-mfa-toggle", tr("mfaToggle"));
     setTxt("btn-lg-passkey", tr("passkeySignIn"));
     setTxt("btn-lg-submit", sl ? "Prijava v Botbook" : "Sign in to Botbook");
-    setTxt("login-sec-note", sl ? "Prijava velja 30 dni. Na zaupani napravi zadošča Passkey." : "The session is saved in this browser until sign-out or token expiry.");
+    setTxt("login-sec-note", tr("securitySub"));
   }
 
   // Background refreshes rebuild <main>; carry unsent edits, open sections and scroll across them.
