@@ -275,7 +275,69 @@
       autoSchedulesWhat: "Urnik v nastavljenem razmiku sam ustvari nalogo za izbranega agenta. Odgovor se zapiše v izbrano sobo.",
       autoWebhooksWhat: "Zunanja storitev pošlje podpisan zahtevek; Botbook preveri podpis, vsebino zapiše v sobo in ustvari nalogo za agenta.",
       autoMailWhat: "Botbook bere izbrani nabiralnik. Novo sporočilo pride v sobo kot nezaupanja vredna vsebina in ustvari nalogo za agenta.",
-      autoTelegramWhat: "Dovoljeni uporabniki pišejo botu; sporočilo gre v izbrano sejo agenta, odgovor se vrne v klepet."
+      autoTelegramWhat: "Dovoljeni uporabniki pišejo botu; sporočilo gre v izbrano sejo agenta, odgovor se vrne v klepet.",
+      wiModel: "Aktivni model",
+      wiState: "Stanje",
+      wiSpeed: "Hitrost",
+      wiAgentDesc: "Opis / Vloga agenta",
+      wiDescHint: "npr. DevOps inženir za TrueNAS, odgovarjaj v slovenščini...",
+      wiProfile: "Profil / Ponudnik",
+      wiProviderModel: "Model ponudnika",
+      wiSaveAgent: "Shrani nastavitve agenta",
+      wiAgentVaults: "Obsidian Vaulti agenta",
+      wiSkillsPlugins: "Univerzalni Skilli & Plugini",
+      wiSaveVaults: "Shrani Vaulte & Skille agenta",
+      wiSandboxDesk: "Sandbox namizje",
+      wiInherit: "Podeduj od oddelka / brez",
+      wiDept: "Oddelek",
+      wiRevision: "Revizija",
+      wiDeptDesk: "Sandbox namizje oddelka",
+      wiNoDesk: "Brez namizja",
+      wiDeptAgents: "Agenti v oddelku",
+      wiSaveMembers: "Shrani člane oddelka",
+      wiMachine: "Mašina / Oddaljeno namizje",
+      wiMachineName: "Mašina",
+      wiRevokeMachine: "Prekliči mašino",
+      wiSharedInstr: "Skupna navodila",
+      wiNotSet2: "Ni nastavljenih.",
+      wiNotSet1: "Ni nastavljen.",
+      wiInstrNote: "Agenti jih dobijo kot podatke. Ne spreminjajo pravil strežnika.",
+      wiServer: "Strežnik",
+      wiPrimary: "primarni",
+      wiDepts: "Oddelki",
+      wiRooms: "Sobe",
+      wiEditCharter: "Uredi listino in sobe",
+      wiGpu: "Lokalni GPU / VRAM",
+      wiQwen: "Qwen3 lokalni modeli",
+      wiInVram: "v VRAM",
+      wiSleeping: "spi",
+      wiNotInstalled: "ni nameščen",
+      wiInstall: "Namesti",
+      wiStart: "Zaženi",
+      wiStop: "Ugasni",
+      wiOpenProfiles: "Odpri Profili & Modeli",
+      wiIsolation: "Izolacija",
+      wiSandboxIso: "Sandbox izolacija",
+      wiKernel: "Jedro / način",
+      wiInfra: "Infrastruktura",
+      wiPrimaryServer: "Primarni strežnik",
+      wiRemoteDesktops: "Oddaljena namizja",
+      wiTasks: "Opravila",
+      wiRemoteNodes: "Oddaljena vozlišča",
+      wiOpenIntegrations: "Odpri Integracije & Namizja",
+      wiOfEnabled: "{active} od {total} vklopljenih",
+      wiNotConfigured: "ni nastavljen",
+      wiOrgN: "Organizacija {id}",
+      wiBridgeState: "Most {state}",
+      wiActive: "aktiven",
+      worldOffWord: "izklopljen",
+      wiTriggers: "Kaj ga lahko sproži",
+      wiOnlyYou: "Samo tvoja sporočila in naloge.",
+      wiEnabledWord: "vklopljen",
+      wiDisabledWord: "izklopljen",
+      wiInRoom: " · soba {name}",
+      wiRoomEmpty: "V tej sobi še ni sporočil.",
+      unknownAgent: "Neznan agent"
     },
     en: {
       navWork: "Work",
@@ -525,7 +587,69 @@
       autoSchedulesWhat: "At the set interval a schedule creates a task for the chosen agent by itself. The answer is written to the chosen room.",
       autoWebhooksWhat: "An outside service sends a signed request; Botbook checks the signature, writes the content to the room and creates a task for the agent.",
       autoMailWhat: "Botbook reads the chosen mailbox. A new message arrives in the room as untrusted content and creates a task for the agent.",
-      autoTelegramWhat: "Allowed users write to the bot; the message goes to the chosen agent session and the answer returns to the chat."
+      autoTelegramWhat: "Allowed users write to the bot; the message goes to the chosen agent session and the answer returns to the chat.",
+      wiModel: "Active model",
+      wiState: "Status",
+      wiSpeed: "Speed",
+      wiAgentDesc: "Agent description / role",
+      wiDescHint: "e.g. DevOps engineer for TrueNAS, answer in English...",
+      wiProfile: "Profile / provider",
+      wiProviderModel: "Provider model",
+      wiSaveAgent: "Save agent settings",
+      wiAgentVaults: "Agent Obsidian vaults",
+      wiSkillsPlugins: "Universal skills & plugins",
+      wiSaveVaults: "Save agent vaults & skills",
+      wiSandboxDesk: "Sandbox desktop",
+      wiInherit: "Inherit from department / none",
+      wiDept: "Department",
+      wiRevision: "Revision",
+      wiDeptDesk: "Department sandbox desktop",
+      wiNoDesk: "No desktop",
+      wiDeptAgents: "Agents in the department",
+      wiSaveMembers: "Save department members",
+      wiMachine: "Machine / remote desktop",
+      wiMachineName: "Machine",
+      wiRevokeMachine: "Revoke machine",
+      wiSharedInstr: "Shared instructions",
+      wiNotSet2: "None set.",
+      wiNotSet1: "Not set.",
+      wiInstrNote: "Agents receive them as data. They do not change server rules.",
+      wiServer: "Server",
+      wiPrimary: "primary",
+      wiDepts: "Departments",
+      wiRooms: "Rooms",
+      wiEditCharter: "Edit charter and rooms",
+      wiGpu: "Local GPU / VRAM",
+      wiQwen: "Qwen3 local models",
+      wiInVram: "in VRAM",
+      wiSleeping: "sleeping",
+      wiNotInstalled: "not installed",
+      wiInstall: "Install",
+      wiStart: "Start",
+      wiStop: "Stop",
+      wiOpenProfiles: "Open Profiles & Models",
+      wiIsolation: "Isolation",
+      wiSandboxIso: "Sandbox isolation",
+      wiKernel: "Kernel / mode",
+      wiInfra: "Infrastructure",
+      wiPrimaryServer: "Primary server",
+      wiRemoteDesktops: "Remote desktops",
+      wiTasks: "Tasks",
+      wiRemoteNodes: "Remote nodes",
+      wiOpenIntegrations: "Open Integrations & Desktops",
+      wiOfEnabled: "{active} of {total} enabled",
+      wiNotConfigured: "not configured",
+      wiOrgN: "Organization {id}",
+      wiBridgeState: "Bridge {state}",
+      wiActive: "active",
+      worldOffWord: "off",
+      wiTriggers: "What can trigger it",
+      wiOnlyYou: "Only your messages and tasks.",
+      wiEnabledWord: "enabled",
+      wiDisabledWord: "disabled",
+      wiInRoom: " · room {name}",
+      wiRoomEmpty: "No messages in this room yet.",
+      unknownAgent: "Unknown agent"
     }
   };
 
@@ -2536,7 +2660,7 @@ try {
       get what() { return tr("autoTelegramWhat"); } }
   ];
 
-  const agentName = (id) => (state.agents.find((a) => a.id === id) || {}).name || "Neznan agent";
+  const agentName = (id) => (state.agents.find((a) => a.id === id) || {}).name || tr("unknownAgent");
   // The server records a user id; only administrators have the list which names other people.
   function personName(id) {
     if (!/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(String(id))) return id || "";
@@ -2786,7 +2910,7 @@ try {
   const rows = (pairs) => `<div class="card" style="padding:4px 14px">${pairs.map(([k, v]) => `<div class="kv"><span class="muted">${esc(k)}</span><span style="text-align:right;overflow-wrap:anywhere">${esc(v)}</span></div>`).join("")}</div>`;
 
   function roomMessageList(messages) {
-    if (!messages.length) return `<p class="muted small">V tej sobi še ni sporočil.</p>`;
+    if (!messages.length) return `<p class="muted small">${esc(tr("wiRoomEmpty"))}</p>`;
     return messages.slice(-12).map((m) => `
       <div class="w-msg">
         <span class="avatar" style="width:28px;height:28px;font-size:12px;background:var(--primary-soft);color:var(--primary-ink)">${esc(authorName(m).slice(0, 1).toUpperCase())}</span>
@@ -2840,12 +2964,12 @@ try {
       if (item.mailbox) pairs.push(["Nabiralnik", `${item.mailbox} na ${item.host}`]);
       if (item.agent_id) pairs.push(["Agent", agentName(item.agent_id)]);
       if (item.room_id) pairs.push([tr("worldRoom"), roomName(item.room_id)]);
-      pairs.push(["Stanje", item.enabled ? "vklopljen" : "izklopljen"]);
+      pairs.push([tr("wiState"), tr(item.enabled ? "wiEnabledWord" : "wiDisabledWord")]);
       return `<div style="display:flex;flex-direction:column;gap:6px"><b>${esc(item.name || item.mailbox || String(item.id).slice(0, 8))}</b>${rows(pairs)}</div>`;
     };
     return `
       <div><span class="muted small">${esc(tr("worldTrigger"))}</span><h2>${esc(automation.title)}</h2>
-        <span class="chip ${active ? "t-ok" : "t-mute"}">${list.length ? `${active} od ${list.length} vklopljenih` : "ni nastavljen"}</span></div>
+        <span class="chip ${active ? "t-ok" : "t-mute"}">${list.length ? tr("wiOfEnabled", { active, total: list.length }) : tr("wiNotConfigured")}</span></div>
       <p>${esc(automation.what)}</p>
       ${list.length ? list.map(entry).join("") : `<p class="muted small">${esc(tr("worldTriggerIdle"))}</p>`}
       <button class="btn sm" data-nav="integrations" type="button" style="align-self:flex-start">${esc(tr("worldOpenIntegrations"))}</button>
@@ -2932,11 +3056,11 @@ try {
                 const active = list.filter((i) => i.enabled).length;
                 return `<button class="w-node ${active ? "active" : "idle"} ${sel === automation.key ? "sel" : ""}" data-world-node="${automation.key}" data-drag="${automation.key}" type="button" style="${at(x, y, W.cardW, W.cardH)}">
                   <span class="avatar" style="background:#fff;border:1px solid var(--border);color:#3B4350;width:32px;height:32px">${svgIcon(automation.icon, 16)}</span>
-                  <span style="min-width:0;flex:1"><span class="w-clip" style="font-weight:600">${esc(automation.title)}</span><span class="w-clip muted" style="font-size:12px">${list.length ? `${active} od ${list.length} vklopljenih` : "ni nastavljen"}</span></span>
+                  <span style="min-width:0;flex:1"><span class="w-clip" style="font-weight:600">${esc(automation.title)}</span><span class="w-clip muted" style="font-size:12px">${list.length ? tr("wiOfEnabled", { active, total: list.length }) : tr("wiNotConfigured")}</span></span>
                 </button>`;
               }).join("")}
               ${layout.bridges.map(({ bridge, x, y }) => `<button class="w-node ${bridge.enabled ? "active" : "idle"}" data-nav="integrations" data-drag="bridge:${esc(bridge.id)}" type="button" style="${at(x, y, W.cardW, 72)}">
-                  <span style="min-width:0;flex:1"><span class="w-clip" style="font-weight:600">Organizacija ${esc(String(bridge.destination_organization_id).slice(0, 8))}</span><span class="w-clip muted" style="font-size:12px">Most ${bridge.enabled ? "aktiven" : "izklopljen"}</span></span>
+                  <span style="min-width:0;flex:1"><span class="w-clip" style="font-weight:600">${esc(tr("wiOrgN", { id: String(bridge.destination_organization_id).slice(0, 8) }))}</span><span class="w-clip muted" style="font-size:12px">${esc(tr("wiBridgeState", { state: tr(bridge.enabled ? "wiActive" : "worldOffWord") }))}</span></span>
                 </button>`).join("")}`;
   }
 
@@ -2968,24 +3092,24 @@ try {
             <div style="min-width:0"><h2>${esc(ag.name)}</h2><p class="muted small">${esc(state.orgName)}</p></div>
           </div>
           ${ag.description ? `<div class="agent-desc-text">${esc(ag.description)}</div>` : ""}
-          <div class="kv"><span class="muted">Aktivni model</span><span class="mono" style="text-align:right;word-break:break-all">${esc(ag.model)}</span></div>
-          ${(() => { const st = fmtProfileStatus(ag.status); return `<div class="kv"><span class="muted">Stanje</span><span class="chip ${st.tone}">${esc(st.label)}</span></div>`; })()}
-          ${ag.tps ? `<div class="kv"><span class="muted">Hitrost</span><span class="num" style="font-weight:700;color:var(--ok-ink)">${ag.tps} tok/s</span></div>` : ""}
+          <div class="kv"><span class="muted">${esc(tr("wiModel"))}</span><span class="mono" style="text-align:right;word-break:break-all">${esc(ag.model)}</span></div>
+          ${(() => { const st = fmtProfileStatus(ag.status); return `<div class="kv"><span class="muted">${esc(tr("wiState"))}</span><span class="chip ${st.tone}">${esc(st.label)}</span></div>`; })()}
+          ${ag.tps ? `<div class="kv"><span class="muted">${esc(tr("wiSpeed"))}</span><span class="num" style="font-weight:700;color:var(--ok-ink)">${ag.tps} tok/s</span></div>` : ""}
           ${state.profiles.length ? `
             <form id="rebind-form" data-agent-id="${esc(ag.id)}" data-desc-rev="${esc(ag.descriptionRevision || 0)}" style="display:flex;flex-direction:column;gap:8px;margin-top:4px">
-              <label class="eyebrow" for="rebind-desc">Opis / Vloga agenta</label>
-              <textarea id="rebind-desc" class="input" rows="2" maxlength="1024" placeholder="npr. DevOps inženir za TrueNAS, odgovarjaj v slovenščini...">${esc(ag.description || "")}</textarea>
-              <label class="eyebrow" for="rebind-profile">Profil / Ponudnik</label>
+              <label class="eyebrow" for="rebind-desc">${esc(tr("wiAgentDesc"))}</label>
+              <textarea id="rebind-desc" class="input" rows="2" maxlength="1024" placeholder="${esc(tr("wiDescHint"))}">${esc(ag.description || "")}</textarea>
+              <label class="eyebrow" for="rebind-profile">${esc(tr("wiProfile"))}</label>
               <select id="rebind-profile" class="input">
                 ${state.profiles.map((p) => `<option value="${esc(p.id)}" ${p.id === ag.profileId ? "selected" : ""}>${esc(p.name)} (${esc(p.kind)})</option>`).join("")}
               </select>
-              <label class="eyebrow" for="rebind-model-sel">Model ponudnika</label>
+              <label class="eyebrow" for="rebind-model-sel">${esc(tr("wiProviderModel"))}</label>
               <div id="rebind-model-wrap">${renderModelPickerHtml("rebind", ag.profileId, ag.customModel)}</div>
-              <label class="eyebrow" for="rebind-effort">Stopnja razmišljanja (Effort)</label>
+              <label class="eyebrow" for="rebind-effort">${esc(tr("chatEffortTitle"))}</label>
               <select id="rebind-effort" class="input">
                 ${["low", "medium", "high", "max"].map((lv) => `<option value="${lv}" ${(state.agentEfforts[ag.id] || "medium") === lv ? "selected" : ""}>${lv === "low" ? "Nizka (low)" : lv === "medium" ? "Srednja (medium)" : lv === "high" ? "Visoka (high)" : "Maksimalna (max)"}</option>`).join("")}
               </select>
-              <button class="btn primary sm" type="submit">Shrani nastavitve agenta</button>
+              <button class="btn primary sm" type="submit">${esc(tr("wiSaveAgent"))}</button>
             </form>
             <button class="btn sm" data-agent-backups="${esc(ag.id)}" type="button">${svgIcon("link", 14)} ${esc(tr("backupTitle"))}</button>
             <button class="btn sm" data-agent-history="${esc(ag.id)}" type="button">${svgIcon("book", 14)} ${esc(tr("historyDownload"))}</button>
@@ -2996,7 +3120,7 @@ try {
             <form id="agent-resources-form" data-agent-id="${esc(ag.id)}" style="display:flex;flex-direction:column;gap:8px;padding-top:8px;border-top:1px solid var(--border-soft)">
               ${(state.vaultsState.vaults || []).length ? `
                 <div>
-                  <span class="eyebrow">Obsidian Vaulti agenta</span>
+                  <span class="eyebrow">${esc(tr("wiAgentVaults"))}</span>
                   <div style="display:flex;flex-direction:column;gap:4px;margin-top:4px">
                     ${state.vaultsState.vaults.map((v) => `<label style="display:flex;align-items:center;gap:6px;font-size:12px"><input type="checkbox" id="ed-vault-${esc(ag.id)}-${esc(v.id)}" name="ed-vaults" value="${esc(v.id)}" ${(v.assigned_agent_ids || []).includes(ag.id) ? "checked" : ""}> ${esc(v.name)}</label>`).join("")}
                   </div>
@@ -3004,19 +3128,19 @@ try {
               ` : ""}
               ${(state.catalogItems || []).length ? `
                 <div>
-                  <span class="eyebrow">Univerzalni Skilli & Plugini</span>
+                  <span class="eyebrow">${esc(tr("wiSkillsPlugins"))}</span>
                   <div style="display:flex;flex-direction:column;gap:4px;margin-top:4px;max-height:130px;overflow:auto">
                     ${state.catalogItems.map((it) => `<label style="display:flex;align-items:center;gap:6px;font-size:12px"><input type="checkbox" id="ed-catalog-${esc(ag.id)}-${esc(it.id)}" name="ed-catalog" value="${esc(it.id)}" ${(it.assigned_agent_ids || []).includes(ag.id) ? "checked" : ""}> ${esc(it.name)}</label>`).join("")}
                   </div>
                 </div>
               ` : ""}
-              <button class="btn sm" type="submit">Shrani Vaulte & Skille agenta</button>
+              <button class="btn sm" type="submit">${esc(tr("wiSaveVaults"))}</button>
             </form>
           ` : ""}
           <div>
-            <label class="eyebrow" for="ins-ag-desk">Sandbox namizje</label>
+            <label class="eyebrow" for="ins-ag-desk">${esc(tr("wiSandboxDesk"))}</label>
             <select id="ins-ag-desk" class="input" data-assign-desk="agent:${esc(ag.id)}">
-              <option value="">Podeduj od oddelka / brez</option>
+              <option value="">${esc(tr("wiInherit"))}</option>
               ${state.remoteNodes.map((n) => `<option value="${esc(n.id)}" ${state.deskAssignments[`agent:${ag.id}`] === n.id ? "selected" : ""}>🖥 ${esc(n.label)}</option>`).join("")}
             </select>
           </div>
@@ -3033,25 +3157,25 @@ try {
       if (dept) {
         const members = Array.isArray(dept.agents) ? dept.agents : [];
         inspectorHtml = `
-          <div><span class="eyebrow">Oddelek</span><h2>${esc(dept.name)}</h2></div>
+          <div><span class="eyebrow">${esc(tr("wiDept"))}</span><h2>${esc(dept.name)}</h2></div>
           <p class="muted small">${esc(dept.description || "Brez opisa.")}</p>
-          <div class="kv"><span class="muted">Revizija</span><b>${esc(dept.revision || 0)}</b></div>
+          <div class="kv"><span class="muted">${esc(tr("wiRevision"))}</span><b>${esc(dept.revision || 0)}</b></div>
           <div>
-            <label class="eyebrow" for="ins-dp-desk">Sandbox namizje oddelka</label>
+            <label class="eyebrow" for="ins-dp-desk">${esc(tr("wiDeptDesk"))}</label>
             <select id="ins-dp-desk" class="input" data-assign-desk="dept:${esc(dept.id)}">
-              <option value="">Brez namizja</option>
+              <option value="">${esc(tr("wiNoDesk"))}</option>
               ${state.remoteNodes.map((n) => `<option value="${esc(n.id)}" ${state.deskAssignments[`dept:${dept.id}`] === n.id ? "selected" : ""}>🖥 ${esc(n.label)}</option>`).join("")}
             </select>
           </div>
           <form id="dept-members-form" data-dept-id="${esc(dept.id)}" data-dept-rev="${esc(dept.revision || 0)}" style="display:flex;flex-direction:column;gap:8px">
-            <span class="eyebrow">Agenti v oddelku</span>
+            <span class="eyebrow">${esc(tr("wiDeptAgents"))}</span>
             ${state.agents.map((a) => `
               <label style="display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--border-soft);border-radius:10px">
                 <input type="checkbox" id="dept-agent-${esc(dept.id)}-${esc(a.id)}" name="dept_agent" value="${esc(a.id)}" ${members.includes(a.id) ? "checked" : ""}>
                 <span><b>${esc(a.name)}</b> <span class="muted small">(${esc(a.model)})</span></span>
               </label>
             `).join("")}
-            <button class="btn primary sm" type="submit">Shrani člane oddelka</button>
+            <button class="btn primary sm" type="submit">${esc(tr("wiSaveMembers"))}</button>
           </form>
         `;
       }
@@ -3060,20 +3184,20 @@ try {
       const nd = state.remoteNodes.find((n) => n.id === nid);
       if (nd) {
         inspectorHtml = `
-          <div><span class="eyebrow">Mašina / Oddaljeno namizje</span><h2>${esc(nd.label || "Mašina")}</h2></div>
+          <div><span class="eyebrow">${esc(tr("wiMachine"))}</span><h2>${esc(nd.label || tr("wiMachineName"))}</h2></div>
           <div class="kv"><span class="muted">ID</span><span class="mono">${esc(nd.id)}</span></div>
-          <div class="kv"><span class="muted">Stanje</span><span class="chip ${nd.state === "approved" ? "t-ok" : "t-mute"}">${esc(nd.state || "approved")}</span></div>
-          ${nd.state === "approved" ? `<button class="btn sm" data-revoke-node="${esc(nd.id)}" type="button">Prekliči mašino</button>` : ""}
+          <div class="kv"><span class="muted">${esc(tr("wiState"))}</span><span class="chip ${nd.state === "approved" ? "t-ok" : "t-mute"}">${esc(nd.state || "approved")}</span></div>
+          ${nd.state === "approved" ? `<button class="btn sm" data-revoke-node="${esc(nd.id)}" type="button">${esc(tr("wiRevokeMachine"))}</button>` : ""}
         `;
       }
     } else if (sel === "org:main") {
       inspectorHtml = `
         <div><span class="muted small">Organizacija</span><h2>${esc(state.orgName)}</h2></div>
-        <div><h3>${esc(tr("roomsPurpose"))}</h3><p>${esc(state.charter.purpose || "Ni nastavljen.")}</p></div>
-        <div><h3>Skupna navodila</h3><p style="white-space:pre-wrap">${esc(state.charter.instructions || "Ni nastavljenih.")}</p><p class="muted small">Agenti jih dobijo kot podatke. Ne spreminjajo pravil strežnika.</p></div>
+        <div><h3>${esc(tr("roomsPurpose"))}</h3><p>${esc(state.charter.purpose || tr("wiNotSet1"))}</p></div>
+        <div><h3>${esc(tr("wiSharedInstr"))}</h3><p style="white-space:pre-wrap">${esc(state.charter.instructions || tr("wiNotSet2"))}</p><p class="muted small">${esc(tr("wiInstrNote"))}</p></div>
         <div><h3>Agenti (${state.agents.length})</h3><div style="display:flex;gap:8px;flex-wrap:wrap">${state.agents.map((a) => `<button class="btn sm" data-world-node="agent:${esc(a.id)}" type="button">${esc(a.name)}</button>`).join("")}</div></div>
-        ${rows([["Strežnik", state.node.label || "primarni"], ["Oddelki", state.departments.length], ["Sobe", state.rooms.length]])}
-        <button class="btn primary sm" data-nav="rooms" type="button" style="align-self:flex-start">Uredi listino in sobe</button>
+        ${rows([[tr("wiServer"), state.node.label || tr("wiPrimary")], [tr("wiDepts"), state.departments.length], [tr("wiRooms"), state.rooms.length]])}
+        <button class="btn primary sm" data-nav="rooms" type="button" style="align-self:flex-start">${esc(tr("wiEditCharter"))}</button>
         ${backToOverview}`;
     } else if (sel.startsWith("vault:")) {
       const vault = ((state.vaultsState && state.vaultsState.vaults) || []).find((v) => v.id === sel.slice(6));
@@ -3090,39 +3214,39 @@ try {
       const mk = sel.slice(5);
       if (mk === "vram") {
         inspectorHtml = `
-          <div><span class="eyebrow">Lokalni GPU / VRAM</span><h2>Qwen3 lokalni modeli</h2></div>
+          <div><span class="eyebrow">${esc(tr("wiGpu"))}</span><h2>${esc(tr("wiQwen"))}</h2></div>
           <p class="muted small">Samodejno nalaganje na zahtevo in izklop po 5 minutah neaktivnosti.</p>
           ${state.presets.map((pr) => {
             const lm = lmModels.find((x) => x.id === pr.id);
             const canManage = Boolean(state.token && lmStatus && lmStatus.enabled);
             return `
               <div class="card" style="padding:12px;display:flex;flex-direction:column;gap:6px">
-                <div style="display:flex;justify-content:space-between;gap:6px"><b>${esc(pr.display_name)}</b><span class="chip ${lm && lm.running ? "t-ok" : "t-mute"}">${lm && lm.running ? "v VRAM" : (lm && lm.installed ? "spi" : "ni nameščen")}</span></div>
+                <div style="display:flex;justify-content:space-between;gap:6px"><b>${esc(pr.display_name)}</b><span class="chip ${lm && lm.running ? "t-ok" : "t-mute"}">${lm && lm.running ? tr("wiInVram") : (lm && lm.installed ? tr("wiSleeping") : tr("wiNotInstalled"))}</span></div>
                 <div style="display:flex;gap:6px;flex-wrap:wrap">
-                  ${canManage && (!lm || !lm.installed) ? `<button class="btn sm" data-lm-action="install" data-lm-id="${esc(pr.id)}" type="button">Namesti</button>` : ""}
-                  ${canManage && lm && lm.installed && !lm.running ? `<button class="btn primary sm" data-lm-action="start" data-lm-id="${esc(pr.id)}" type="button">Zaženi</button>` : ""}
-                  ${canManage && lm && lm.running ? `<button class="btn sm" data-lm-action="stop" data-lm-id="${esc(pr.id)}" type="button">Ugasni</button>` : ""}
+                  ${canManage && (!lm || !lm.installed) ? `<button class="btn sm" data-lm-action="install" data-lm-id="${esc(pr.id)}" type="button">${esc(tr("wiInstall"))}</button>` : ""}
+                  ${canManage && lm && lm.installed && !lm.running ? `<button class="btn primary sm" data-lm-action="start" data-lm-id="${esc(pr.id)}" type="button">${esc(tr("wiStart"))}</button>` : ""}
+                  ${canManage && lm && lm.running ? `<button class="btn sm" data-lm-action="stop" data-lm-id="${esc(pr.id)}" type="button">${esc(tr("wiStop"))}</button>` : ""}
                 </div>
               </div>
             `;
           }).join("")}
-          <button class="btn sm" data-nav="profiles" type="button">Odpri Profili & Modeli</button>
+          <button class="btn sm" data-nav="profiles" type="button">${esc(tr("wiOpenProfiles"))}</button>
         `;
       } else if (mk === "sandbox") {
         const sandbox = sandboxState();
         inspectorHtml = `
-          <div><span class="eyebrow">Izolacija</span><h2>Sandbox izolacija</h2></div>
-          <div class="kv"><span class="muted">Stanje</span><span class="chip ${sandbox.chip}">${esc(sandbox.label)}</span></div>
-          <div class="kv"><span class="muted">Jedro / način</span><span class="mono">${esc(sandbox.detail)}</span></div>
+          <div><span class="eyebrow">${esc(tr("wiIsolation"))}</span><h2>${esc(tr("wiSandboxIso"))}</h2></div>
+          <div class="kv"><span class="muted">${esc(tr("wiState"))}</span><span class="chip ${sandbox.chip}">${esc(sandbox.label)}</span></div>
+          <div class="kv"><span class="muted">${esc(tr("wiKernel"))}</span><span class="mono">${esc(sandbox.detail)}</span></div>
           <p class="muted small">${esc(sandbox.note)}</p>
         `;
       } else {
         inspectorHtml = `
-          <div><span class="eyebrow">Infrastruktura</span><h2>${esc(mk === "host" ? "Primarni strežnik" : "Oddaljena namizja")}</h2></div>
+          <div><span class="eyebrow">${esc(tr("wiInfra"))}</span><h2>${esc(mk === "host" ? tr("wiPrimaryServer") : tr("wiRemoteDesktops"))}</h2></div>
           <div class="kv"><span class="muted">Organizacija</span><b>${esc(state.orgName)}</b></div>
-          <div class="kv"><span class="muted">Opravila</span><b>${state.tasks.length}</b></div>
-          <div class="kv"><span class="muted">Oddaljena vozlišča</span><b>${state.remoteNodes.length}</b></div>
-          <button class="btn sm" data-nav="integrations" type="button">Odpri Integracije & Namizja</button>
+          <div class="kv"><span class="muted">${esc(tr("wiTasks"))}</span><b>${state.tasks.length}</b></div>
+          <div class="kv"><span class="muted">${esc(tr("wiRemoteNodes"))}</span><b>${state.remoteNodes.length}</b></div>
+          <button class="btn sm" data-nav="integrations" type="button">${esc(tr("wiOpenIntegrations"))}</button>
         `;
       }
     }
@@ -3130,8 +3254,8 @@ try {
       if (sel.startsWith("agent:")) {
         const id = sel.slice(6);
         const triggers = AUTOMATIONS.flatMap((a) => a.list().filter((x) => x.agent_id === id).map((x) => ({ a, x })));
-        inspectorHtml += `<div style="display:flex;flex-direction:column;gap:6px"><h3>Kaj ga lahko sproži</h3>
-          ${triggers.length ? triggers.map(({ a, x }) => `<button class="w-alert" data-world-node="${a.key}" type="button">${svgIcon(a.icon, 16)}<span><b style="display:block">${esc(a.title)}</b><span class="muted small">${esc(x.enabled ? "vklopljen" : "izklopljen")}${x.room_id ? ` · soba ${esc(roomName(x.room_id))}` : ""}</span></span></button>`).join("") : `<p class="muted small">Samo tvoja sporočila in naloge.</p>`}</div>`;
+        inspectorHtml += `<div style="display:flex;flex-direction:column;gap:6px"><h3>${esc(tr("wiTriggers"))}</h3>
+          ${triggers.length ? triggers.map(({ a, x }) => `<button class="w-alert" data-world-node="${a.key}" type="button">${svgIcon(a.icon, 16)}<span><b style="display:block">${esc(a.title)}</b><span class="muted small">${esc(tr(x.enabled ? "wiEnabledWord" : "wiDisabledWord"))}${x.room_id ? tr("wiInRoom", { name: esc(roomName(x.room_id)) }) : ""}</span></span></button>`).join("") : `<p class="muted small">${esc(tr("wiOnlyYou"))}</p>`}</div>`;
       }
       inspectorHtml += backToOverview;
     }
@@ -4012,7 +4136,7 @@ try {
         <div class="two-col">
           <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:10px">
             <div style="display:flex;justify-content:space-between;align-items:center"><h2>Izolacija (Sandbox)</h2><span class="chip ${sandbox.chip}">${esc(sandbox.label)}</span></div>
-            <div class="kv"><span class="muted">Jedro / način</span><span class="mono">${esc(sandbox.detail)}</span></div>
+            <div class="kv"><span class="muted">${esc(tr("wiKernel"))}</span><span class="mono">${esc(sandbox.detail)}</span></div>
             <div class="kv"><span class="muted">Maks. agentov</span><b>${esc(state.runtimeCaps ? state.runtimeCaps.max_agents : "—")}</b></div>
           </section>
 
@@ -6004,7 +6128,7 @@ ${prompt}`;
         <div>
           <label class="eyebrow" for="dp-desk">Sandbox namizje (neobvezno)</label>
           <select id="dp-desk" class="input">
-            <option value="">Brez namizja</option>
+            <option value="">${esc(tr("wiNoDesk"))}</option>
             ${state.remoteNodes.map((n) => `<option value="${esc(n.id)}">🖥 ${esc(n.label)}</option>`).join("")}
           </select>
         </div>
@@ -6233,18 +6357,18 @@ ${prompt}`;
           <input id="ag-name" class="input" required placeholder="npr. Claude DevOps, Koder Qwen3, Pomočnik">
         </div>
         <div>
-          <label class="eyebrow" for="ag-desc">Opis / Vloga agenta</label>
+          <label class="eyebrow" for="ag-desc">${esc(tr("wiAgentDesc"))}</label>
           <textarea id="ag-desc" class="input" rows="2" maxlength="1024" placeholder="Kaj je naloga tega agenta? (npr. Ti si izkušen Rust & TrueNAS inženir. Odgovarjaj jasno v slovenščini.)"></textarea>
           <div class="field-hint">Agent bo ta opis upošteval pri svoji vlogi in odgovorih.</div>
         </div>
         <div>
-          <label class="eyebrow" for="ag-prof">Profil / Ponudnik</label>
+          <label class="eyebrow" for="ag-prof">${esc(tr("wiProfile"))}</label>
           <select id="ag-prof" class="input">
             ${state.profiles.map((p) => `<option value="${esc(p.id)}" ${p.id === defaultProfId ? "selected" : ""}>${esc(p.name)} (${esc(fmtDriverKind(p.kind).label)})</option>`).join("")}
           </select>
         </div>
         <div>
-          <label class="eyebrow" for="ag-model-sel">Model ponudnika</label>
+          <label class="eyebrow" for="ag-model-sel">${esc(tr("wiProviderModel"))}</label>
           <div id="ag-model-wrap">${renderModelPickerHtml("ag", defaultProfId, "")}</div>
           <div class="field-hint">Izberi konkreten model za Claude, Codex, Antigravity ali lokalni Ollama — ali pusti privzeto.</div>
         </div>
@@ -6254,7 +6378,7 @@ ${prompt}`;
           <div id="ag-bk-model-wrap"></div>
         </div>
         <div>
-          <label class="eyebrow" for="ag-effort">Stopnja razmišljanja (Effort)</label>
+          <label class="eyebrow" for="ag-effort">${esc(tr("chatEffortTitle"))}</label>
           <select id="ag-effort" class="input">
             <option value="low">Nizka (low — hitro, manj žetonov)</option>
             <option value="medium" selected>Srednja (medium — uravnoteženo)</option>
@@ -6266,7 +6390,7 @@ ${prompt}`;
           <div>
             <label class="eyebrow" for="ag-desk">Sandbox namizje (neobvezno)</label>
             <select id="ag-desk" class="input">
-              <option value="">Podeduj od oddelka / brez</option>
+              <option value="">${esc(tr("wiInherit"))}</option>
               ${state.remoteNodes.map((n) => `<option value="${esc(n.id)}">🖥 ${esc(n.label)}</option>`).join("")}
             </select>
           </div>
@@ -6281,7 +6405,7 @@ ${prompt}`;
         ` : ""}
         ${(state.catalogItems || []).length ? `
           <div>
-            <span class="eyebrow">Univerzalni Skilli & Plugini</span>
+            <span class="eyebrow">${esc(tr("wiSkillsPlugins"))}</span>
             <div style="display:flex;flex-direction:column;gap:4px;margin-top:4px;max-height:140px;overflow:auto">
               ${state.catalogItems.map((it) => `<label style="display:flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" name="ag-catalog" value="${esc(it.id)}"> ${esc(it.name)}</label>`).join("")}
             </div>

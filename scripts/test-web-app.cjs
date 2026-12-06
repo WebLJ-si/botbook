@@ -1276,6 +1276,7 @@ eval "$hook" > "$HOME/hook-out"
     const en = fixture();
     en.state.lang = 'en';
     const screens = { chat: () => en.context.test.viewChat(), mainChat: () => en.context.test.viewMainChat(), rooms: () => en.context.test.viewRooms(), world: () => en.context.test.viewWorld() };
+    for (const node of ['org:main', 'agent:a', 'policy', 'auto:mail', 'room:r']) screens[`world ${node}`] = () => { en.state.selectedWorldNode = node; return en.context.test.viewWorld(); };
     for (const [name, view] of Object.entries(screens)) {
       for (const agents of [[], [{ id: 'a', name: 'A', model: 'm', color: '#000', description: '' }]]) {
         en.state.agents = agents; en.state.sessions = []; en.state.chatMessages = []; en.state.rooms = agents.length ? [{ id: 'r', name: 'R' }] : [];
