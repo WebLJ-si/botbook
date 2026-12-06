@@ -27,7 +27,7 @@ function fixture() {
   };
   vm.createContext(context);
   vm.runInContext(source.slice(0, source.indexOf('  // Restore persisted session')) + `
-    globalThis.test = { openProfileModal, openNewDeptModal, openNewMachineModal, viewVaultsCatalog, openNewAgentModal, openNewTaskModal, viewProfiles, viewRooms, viewMainChat, viewChat, T, tr, state, designProblems, designStageSvg, safeCard, authorName, refresh: () => refreshFromApi(), screenBox, nudgeLayer, errorPacket, designModalHtml, designMessage, parseDesign, designDocument, designCardHtml, lettaSectionHtml, lettaLinksModalHtml, lettaReach, pluginSectionHtml, pluginLinksModalHtml, pluginReach, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, reusableSession, chatModeHtml, sessionTitle, liveActivityHtml, typingStep, parsePlan, planCardHtml, codingScript, viewCoding, openDesktop, apiFetch, backupModalHtml, backupChoices, getModelChoicesForProfile, rememberProject, openProject, newProject, codingProjects, addTeamGroup, coding, setCodingField, buildMessage, withoutBrief, planModalHtml, applyPlan, accessRulesFrom, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, viewAgentDashboard, renderProviderQuotaPills,
+    globalThis.test = { switchLang, savedLang, openProfileModal, openNewDeptModal, openNewMachineModal, viewVaultsCatalog, openNewAgentModal, openNewTaskModal, viewProfiles, viewRooms, viewMainChat, viewChat, T, tr, state, designProblems, designStageSvg, safeCard, authorName, refresh: () => refreshFromApi(), screenBox, nudgeLayer, errorPacket, designModalHtml, designMessage, parseDesign, designDocument, designCardHtml, lettaSectionHtml, lettaLinksModalHtml, lettaReach, pluginSectionHtml, pluginLinksModalHtml, pluginReach, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, reusableSession, chatModeHtml, sessionTitle, liveActivityHtml, typingStep, parsePlan, planCardHtml, codingScript, viewCoding, openDesktop, apiFetch, backupModalHtml, backupChoices, getModelChoicesForProfile, rememberProject, openProject, newProject, codingProjects, addTeamGroup, coding, setCodingField, buildMessage, withoutBrief, planModalHtml, applyPlan, accessRulesFrom, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, viewAgentDashboard, renderProviderQuotaPills,
       replaceRefresh(fn) { refreshFromApi = fn; },
       replaceRender(fn) { render = fn; }, viewSecurity, refresh: () => refreshFromApi(), openNewDesktopVmModal, renderChatFeedMessages, personName, viewIntegrations, measureStage };
   })();`, context);
@@ -1307,6 +1307,18 @@ eval "$hook" > "$HOME/hook-out"
         assert.deepEqual(html.match(/[^<>]{0,25}(?:[čšžČŠŽ]|\b(?:Ni|Dodaj|Zaženi|Prekliči|Shrani|Uredi|Odpri|Brez|Preveri|Pripravljen|Napaka|Soba|Nov|Nova)\b)[^<>]{0,25}/g), null, `${name} shows Slovenian text in English`);
       }
     }
+  }
+
+  {
+    // F-21: the chosen language is saved and read back.
+    const lang = fixture();
+    const saved = {};
+    lang.context.localStorage = { getItem: (k) => saved[k] || null, setItem: (k, v) => { saved[k] = v; }, removeItem() {} };
+    assert.equal(lang.context.test.savedLang(), 'sl');
+    lang.context.test.switchLang();
+    assert.equal(saved.botbook_lang, 'en');
+    assert.equal(lang.context.test.savedLang(), 'en');
+    assert.equal(lang.state.lang, 'en');
   }
 
   console.log('PASS: chat/agent submission, drafts/logout, bounded SSE/reconnect, room question permissions/expiry/retry, budget/schedule/preferences and passkey contracts');

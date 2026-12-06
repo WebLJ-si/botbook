@@ -1459,7 +1459,7 @@
   ];
 
   const state = {
-    lang: "sl",
+    lang: savedLang(),
     view: "main_chat",
     setupInitialized: true,
     navCollapsed: false,
@@ -1565,6 +1565,13 @@
     attempts: []
   };
 
+  // The chosen language survives a reload; anything but "en" means Slovenian.
+  function savedLang() { try { return localStorage.getItem("botbook_lang") === "en" ? "en" : "sl"; } catch (_) { return "sl"; } }
+  function switchLang() {
+    state.lang = state.lang === "sl" ? "en" : "sl";
+    try { localStorage.setItem("botbook_lang", state.lang); } catch (_) {}
+    document.documentElement.lang = state.lang;
+  }
   const initialState = JSON.stringify(state);
   let refreshGeneration = 0;
   let messageGeneration = 0;
@@ -8158,7 +8165,7 @@ ${prompt}`;
       return;
     }
 
-    if (e.target.closest("#btn-login-lang")) { state.lang = state.lang === "sl" ? "en" : "sl"; document.documentElement.lang = state.lang; render(); return; }
+    if (e.target.closest("#btn-login-lang")) { switchLang(); render(); return; }
     if (e.target.closest("#btn-nav-toggle")) { state.navCollapsed = !state.navCollapsed; renderNav(); return; }
     if (e.target.closest("#bg-activity-pill")) {
       if (state.bgActivityTargetView === "chat" && state.bgActivityAgent) { await openAgentChat(state.bgActivityAgent); return; }
@@ -8166,7 +8173,7 @@ ${prompt}`;
     }
     if (e.target.closest("#btn-tpm-pill")) { state.view = "usage"; render(); return; }
     if (e.target.closest("#btn-anim-toggle")) { state.noAnim = !state.noAnim; showToast(state.noAnim ? tr("animOff") : tr("animOn")); render(); return; }
-    if (e.target.closest("#btn-lang")) { state.lang = state.lang === "sl" ? "en" : "sl"; document.documentElement.lang = state.lang; render(); return; }
+    if (e.target.closest("#btn-lang")) { switchLang(); render(); return; }
     if (e.target.closest("#btn-auth")) {
       if (!state.token) { render(); return; }
       state.view = "security"; render(); loadTrash(); return;
@@ -9234,6 +9241,7 @@ ${prompt}`;
   window.addEventListener("message", dashboardMessage);
 
   // Restore persisted session before first render so page refresh never forces re-login
+  document.documentElement.lang = state.lang;
   const hadSavedSession = restoreSession();
   apiFetch("/v1/setup/status").then((res) => {
     if (res.data && typeof res.data.initialized === "boolean") {
