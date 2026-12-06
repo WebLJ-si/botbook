@@ -1266,6 +1266,10 @@ eval "$hook" > "$HOME/hook-out"
     const keys = new Set([...source.matchAll(/\btr\("([A-Za-z0-9_]+)"/g)].map((m) => m[1]));
     const missing = [...keys].filter((k) => !T.sl[k] || !T.en[k]);
     assert.deepEqual(missing, [], 'tr() keys without a Slovenian and an English text');
+    const page = fs.readFileSync(path.join(__dirname, '../web/index.html'), 'utf8');
+    const pageKeys = [...page.matchAll(/data-i18n(?:-ph|-title|-aria)?="([A-Za-z0-9_]+)"/g)].map((m) => m[1]);
+    assert.ok(pageKeys.length >= 10, 'index.html uses translation keys');
+    assert.deepEqual(pageKeys.filter((k) => !T.sl[k] || !T.en[k]), [], 'index.html keys without both texts');
     for (const k of Object.keys(T.sl)) assert.equal([...(T.sl[k].match(/\{\w+\}/g) || [])].sort().join(), [...((T.en[k] || '').match(/\{\w+\}/g) || [])].sort().join(), `placeholders of ${k}`);
     st.lang = 'en';
     assert.equal(tr('x_unknown'), 'x_unknown');

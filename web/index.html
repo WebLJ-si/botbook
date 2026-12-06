@@ -37,28 +37,28 @@
 
       <!-- FIRST-RUN WEB STARTUP WIZARD (shown only when /v1/setup/status -> initialized: false) -->
       <form id="setup-form" class="login-form" hidden>
-        <div class="chip t-info" style="align-self:flex-start">Prvi zagon · Web nastavitev</div>
+        <div class="chip t-info" style="align-self:flex-start" data-i18n="ixSetupChip">Prvi zagon · Web nastavitev</div>
         <div>
-          <label class="eyebrow" for="su-org">Ime organizacije</label>
-          <input id="su-org" class="input" required placeholder="npr. Moja ekipa">
+          <label class="eyebrow" for="su-org" data-i18n="ixOrgName">Ime organizacije</label>
+          <input id="su-org" class="input" required placeholder="npr. Moja ekipa" data-i18n-ph="ixOrgHint">
         </div>
         <div>
-          <label class="eyebrow" for="su-user">Uporabniško ime lastnika</label>
+          <label class="eyebrow" for="su-user" data-i18n="ixOwnerName">Uporabniško ime lastnika</label>
           <input id="su-user" class="input" required placeholder="svit">
         </div>
         <div>
-          <label class="eyebrow" for="su-pass">Geslo (vsaj 12 znakov)</label>
+          <label class="eyebrow" for="su-pass" data-i18n="sePassHint">Geslo (vsaj 12 znakov)</label>
           <input id="su-pass" class="input" type="password" minlength="12" required placeholder="••••••••••••">
         </div>
         <div>
-          <label class="eyebrow" for="su-pass2">Potrdi geslo</label>
+          <label class="eyebrow" for="su-pass2" data-i18n="ixConfirmPass">Potrdi geslo</label>
           <input id="su-pass2" class="input" type="password" minlength="12" required placeholder="••••••••••••">
         </div>
         <div>
-          <label class="eyebrow" for="su-token">Setup žeton (iz dnevnika zabojnika)</label>
+          <label class="eyebrow" for="su-token" data-i18n="ixSetupToken">Setup žeton (iz dnevnika zabojnika)</label>
           <input id="su-token" class="input" type="password" autocomplete="off" required>
         </div>
-        <button id="btn-su-submit" class="btn primary login-submit" type="submit">Ustvari organizacijo in vstopi</button>
+        <button id="btn-su-submit" class="btn primary login-submit" type="submit" data-i18n="ixCreateOrg">Ustvari organizacijo in vstopi</button>
       </form>
 
       <form id="main-login-form" class="login-form">
@@ -89,7 +89,7 @@
   <div id="app" class="app" hidden>
     <!-- TOP HEADER -->
     <header class="topbar">
-      <button id="btn-nav-toggle" class="btn ghost icon hide-m" type="button" aria-label="Skrči ali razširi meni">
+      <button id="btn-nav-toggle" class="btn ghost icon hide-m" type="button" aria-label="Skrči ali razširi meni" data-i18n-aria="ixToggleNav">
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
       </button>
 
@@ -117,19 +117,19 @@
       <div class="spacer"></div>
 
       <!-- GLOBAL BACKGROUND ACTIVITY PILL (downloads, starting VMs, running tasks) -->
-      <button id="bg-activity-pill" class="bg-pill" type="button" hidden title="Aktivna opravila v ozadju">
+      <button id="bg-activity-pill" class="bg-pill" type="button" hidden title="Aktivna opravila v ozadju" data-i18n-title="ixBgTasks">
         <span class="spinner sm-spin"></span>
         <span id="bg-activity-text">Delo v ozadju...</span>
       </button>
 
       <!-- QUICK NEW AGENT CTA -->
-      <button id="btn-topbar-new-agent" class="btn sm hide-s" type="button" title="Hitro ustvari novega agenta">
+      <button id="btn-topbar-new-agent" class="btn sm hide-s" type="button" title="Hitro ustvari novega agenta" data-i18n-title="ixQuickAgent">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
         <span>Agent</span>
       </button>
 
       <!-- LIVE TPM PILL -->
-      <button id="btn-tpm-pill" class="tpm-pill" type="button" title="Žetoni na minuto (TPM) in hitrost generiranja">
+      <button id="btn-tpm-pill" class="tpm-pill" type="button" title="Žetoni na minuto (TPM) in hitrost generiranja" data-i18n-title="ixTpmTitle">
         <span class="live-dot"></span>
         <span class="tpm-val" id="hdr-tpm">0</span>
         <span class="tpm-unit">TPM</span>
@@ -137,7 +137,7 @@
         <span class="tpm-tps hide-xs" id="hdr-tps">0 tok/s</span>
       </button>
 
-      <button id="btn-anim-toggle" class="btn ghost icon hide-xs" type="button" title="Vklopi ali izklopi animacije" aria-label="Animacije">
+      <button id="btn-anim-toggle" class="btn ghost icon hide-xs" type="button" title="Vklopi ali izklopi animacije" aria-label="Animacije" data-i18n-title="ixAnimTitle" data-i18n-aria="ixAnimAria">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg>
       </button>
 
@@ -152,14 +152,14 @@
     <!-- BODY SHELL -->
     <div class="shell">
       <!-- DESKTOP SIDEBAR -->
-      <nav id="sidebar" class="side" aria-label="Glavna navigacija"></nav>
+      <nav id="sidebar" class="side" aria-label="Glavna navigacija" data-i18n-aria="ixMainNav"></nav>
 
       <!-- MAIN VIEWPORT -->
       <main id="main" class="main" tabindex="-1"></main>
     </div>
 
     <!-- MOBILE BOTTOM NAVIGATION -->
-    <nav id="bottom-nav" class="bottom-nav" aria-label="Mobilna navigacija"></nav>
+    <nav id="bottom-nav" class="bottom-nav" aria-label="Mobilna navigacija" data-i18n-aria="ixMobileNav"></nav>
 
   </div>
 

@@ -716,7 +716,21 @@
       mdLoginFail: "Prijave ni bilo mogoče zagnati: {err}",
       mdSandboxNote: "Opomba: Claude/Codex CLI prijava zahteva podprto Linux sandbox okolje (user namespaces). Če je v k3s sandbox onemogočen, lahko uporabiš OpenAI / Anthropic API ključ prek <code>openai_endpoint</code> ali lokalni Ollama model.",
       mdNewDept: "Nov oddelek",
-      mdAddMachine: "Dodaj mašino / namizje"
+      mdAddMachine: "Dodaj mašino / namizje",
+      ixSetupChip: "Prvi zagon · Web nastavitev",
+      ixOrgName: "Ime organizacije",
+      ixOrgHint: "npr. Moja ekipa",
+      ixOwnerName: "Uporabniško ime lastnika",
+      ixConfirmPass: "Potrdi geslo",
+      ixCreateOrg: "Ustvari organizacijo in vstopi", ixSetupToken: "Setup žeton (iz dnevnika zabojnika)",
+      ixToggleNav: "Skrči ali razširi meni",
+      ixBgTasks: "Aktivna opravila v ozadju",
+      ixQuickAgent: "Hitro ustvari novega agenta",
+      ixTpmTitle: "Žetoni na minuto (TPM) in hitrost generiranja",
+      ixAnimTitle: "Vklopi ali izklopi animacije",
+      ixAnimAria: "Animacije",
+      ixMainNav: "Glavna navigacija",
+      ixMobileNav: "Mobilna navigacija"
     },
     en: {
       navWork: "Work",
@@ -1407,7 +1421,21 @@
       mdLoginFail: "The sign-in could not be started: {err}",
       mdSandboxNote: "Note: the Claude/Codex CLI sign-in needs a supported Linux sandbox environment (user namespaces). If the sandbox is disabled in k3s, you can use an OpenAI / Anthropic API key through <code>openai_endpoint</code> or a local Ollama model.",
       mdNewDept: "New department",
-      mdAddMachine: "Add a machine / desktop"
+      mdAddMachine: "Add a machine / desktop",
+      ixSetupChip: "First run · web setup",
+      ixOrgName: "Organization name",
+      ixOrgHint: "e.g. My team",
+      ixOwnerName: "Owner username",
+      ixConfirmPass: "Confirm password",
+      ixCreateOrg: "Create the organization and enter", ixSetupToken: "Setup token (from the container log)",
+      ixToggleNav: "Collapse or expand the menu",
+      ixBgTasks: "Active background tasks",
+      ixQuickAgent: "Quickly create a new agent",
+      ixTpmTitle: "Tokens per minute (TPM) and generation speed",
+      ixAnimTitle: "Turn animations on or off",
+      ixAnimAria: "Animations",
+      ixMainNav: "Main navigation",
+      ixMobileNav: "Mobile navigation"
     }
   };
 
@@ -7198,6 +7226,15 @@ ${prompt}`;
     `);
   }
 
+  // index.html carries data-i18n (text), data-i18n-ph (placeholder), data-i18n-title and data-i18n-aria keys.
+  function applyStaticI18n() {
+    if (!document.querySelectorAll) return;
+    for (const [attr, set] of [["data-i18n", (el, t) => { el.textContent = t; }], ["data-i18n-ph", (el, t) => el.setAttribute("placeholder", t)],
+      ["data-i18n-title", (el, t) => el.setAttribute("title", t)], ["data-i18n-aria", (el, t) => el.setAttribute("aria-label", t)]]) {
+      document.querySelectorAll(`[${attr}]`).forEach((el) => set(el, tr(el.getAttribute(attr))));
+    }
+  }
+
   function syncLoginScreen() {
     const logged = Boolean(state.token);
     const loginEl = document.getElementById("login-screen");
@@ -7211,6 +7248,7 @@ ${prompt}`;
       mainLoginForm.hidden = !state.setupInitialized;
     }
 
+    applyStaticI18n();
     const sl = state.lang === "sl";
     const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
     setTxt("btn-login-lang", state.lang.toUpperCase());
