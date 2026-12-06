@@ -786,7 +786,43 @@
       rmSecureLogin: "Zaganjam varno prijavno sejo v izoliranem profilu...",
       rmAddProfileFirst: "Pred ustvarjanjem agenta dodaj vsaj en profil (Claude Code, Codex, Antigravity ali lokalni Ollama model).",
       rmSignInTitle: "Prijava v nadzorno ploščo",
-      rmFirstRun: "Prvi zagon · ustvari organizacijo"
+      rmFirstRun: "Prvi zagon · ustvari organizacijo",
+      lxLocalOllama: "Lokalni / Ollama",
+      lxSignInAgain: "Prijavi se znova",
+      lxNeedsLogin: "Profil {name} potrebuje prijavo",
+      lxAgentsBlocked: "Njegovi agenti do prijave ne morejo delati.",
+      lxEffLow: "Nizka (low)",
+      lxEffMed: "Srednja (medium)",
+      lxEffHigh: "Visoka (high)",
+      lxEffMax: "Maksimalna (max)",
+      lxCheckGpu: "Preverjam GPU...",
+      lxSetupGpu: "Nastavljam GPU...",
+      lxAutoGpu: "Samodejno nastavi z GPU",
+      lxPassthrough: "GPU passthrough aktiven",
+      lxActiveVram: "Aktivno v VRAM: {gb} GB",
+      lxZeroVram: "0 GB v VRAM",
+      lxUseGpu: "Uporabi GPU (VRAM + RAM razbremenitev)",
+      lxManage: "🖥 Upravljaj",
+      lxEndpointOpt: "openai_endpoint (Lokalni Ollama / Qwen3 / vLLM)",
+      lxCliProfile: "CLI Profil",
+      lxAgentDashboard: "Dashboard agenta",
+      lxNamePasskey: "Poimenuj svoj Passkey (npr. MacBook Touch ID, iPhone Face ID):",
+      lxMyPasskey: "Moj Passkey",
+      lyBack: "‹ Nazaj na pregled",
+      lyAgentList: "Seznam agentov",
+      lyRecentChats: "Zadnji pogovori",
+      lyAutoCollab: "Samodejno sodelovanje",
+      lyLocalModels: "Lokalni modeli",
+      lyAutoLoad: "Samodejno nalaganje na zahtevo in izklop po 5 minutah neaktivnosti.",
+      lyPullHint: "Prenesi poljuben Ollama model (npr. qwen3:8b, llama3.2:3b, hf.co/...)",
+      lyAgentsWithAccess: "Agenti z dostopom",
+      lyDeptsWithAccess: "Oddelki z dostopom",
+      lyAssignedAgents: "Dodeljeni agenti",
+      lyAssignedDepts: "Dodeljeni oddelki",
+      lyCheckingLogin: "Preverjam prijavo...",
+      lySavingProfile: "Shranjujem profil...",
+      lyCreatingDesk: "Ustvarjam namizje...",
+      lyCreatingAgent: "Ustvarjam agenta..."
     },
     en: {
       navWork: "Work",
@@ -1547,7 +1583,43 @@
       rmSecureLogin: "Starting a secure sign-in session in the isolated profile...",
       rmAddProfileFirst: "Add at least one profile (Claude Code, Codex, Antigravity or a local Ollama model) before creating an agent.",
       rmSignInTitle: "Sign in to the dashboard",
-      rmFirstRun: "First run · create organization"
+      rmFirstRun: "First run · create organization",
+      lxLocalOllama: "Local / Ollama",
+      lxSignInAgain: "Sign in again",
+      lxNeedsLogin: "Profile {name} needs a sign-in",
+      lxAgentsBlocked: "Its agents cannot work until it is signed in.",
+      lxEffLow: "Low",
+      lxEffMed: "Medium",
+      lxEffHigh: "High",
+      lxEffMax: "Maximum",
+      lxCheckGpu: "Checking the GPU...",
+      lxSetupGpu: "Setting up the GPU...",
+      lxAutoGpu: "Set up automatically with GPU",
+      lxPassthrough: "GPU passthrough active",
+      lxActiveVram: "Active in VRAM: {gb} GB",
+      lxZeroVram: "0 GB in VRAM",
+      lxUseGpu: "Use the GPU (VRAM + RAM offload)",
+      lxManage: "🖥 Manage",
+      lxEndpointOpt: "openai_endpoint (local Ollama / Qwen3 / vLLM)",
+      lxCliProfile: "CLI profile",
+      lxAgentDashboard: "Agent dashboard",
+      lxNamePasskey: "Name your passkey (e.g. MacBook Touch ID, iPhone Face ID):",
+      lxMyPasskey: "My passkey",
+      lyBack: "‹ Back to the overview",
+      lyAgentList: "Agent list",
+      lyRecentChats: "Recent conversations",
+      lyAutoCollab: "Automatic collaboration",
+      lyLocalModels: "Local models",
+      lyAutoLoad: "Models load on demand and shut down after 5 minutes of inactivity.",
+      lyPullHint: "Download any Ollama model (e.g. qwen3:8b, llama3.2:3b, hf.co/...)",
+      lyAgentsWithAccess: "Agents with access",
+      lyDeptsWithAccess: "Departments with access",
+      lyAssignedAgents: "Assigned agents",
+      lyAssignedDepts: "Assigned departments",
+      lyCheckingLogin: "Checking the sign-in...",
+      lySavingProfile: "Saving the profile...",
+      lyCreatingDesk: "Creating the desktop...",
+      lyCreatingAgent: "Creating the agent..."
     }
   };
 
@@ -2131,7 +2203,7 @@ try {
     if (kind === "claude_cli") return { label: "Claude Code", cls: "prov-claude", short: "Claude" };
     if (kind === "codex_cli") return { label: "OpenAI Codex", cls: "prov-codex", short: "Codex" };
     if (kind === "antigravity_cli") return { label: "Google Antigravity", cls: "prov-google", short: "Antigravity" };
-    if (kind === "openai_endpoint") return { label: "Lokalni / Ollama", cls: "prov-local", short: "Ollama" };
+    if (kind === "openai_endpoint") return { label: tr("lxLocalOllama"), cls: "prov-local", short: "Ollama" };
     return { label: kind || "Profil", cls: "t-mute", short: kind || "AI" };
   }
 
@@ -2621,7 +2693,7 @@ try {
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h3>${esc(p.name)}</h3><span class="muted small">${esc(fmtDriverKind(p.kind).label)}</span></div>
           ${body}
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:auto">
-            ${needsLogin ? `<button class="btn primary sm" data-cli-login="${esc(p.id)}" type="button">Prijavi se znova</button>` : ""}
+            ${needsLogin ? `<button class="btn primary sm" data-cli-login="${esc(p.id)}" type="button">${esc(tr("lxSignInAgain"))}</button>` : ""}
             <button class="btn sm" data-limits-refresh="${esc(p.id)}" type="button" ${pending ? "disabled" : ""}>${pending ? tr("lmReadingCap") : tr("lmRefresh")}</button>
             ${entry && entry.observed_at ? `<span class="muted small">prebrano ${esc(new Date(entry.observed_at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))}</span>` : ""}
           </div>
@@ -3202,8 +3274,8 @@ try {
         title: tr("navCollab"),
         items: [
           { id: "profiles", label: tr("profiles"), icon: "cpu", dot: ollamaPulling ? "warn" : (ollamaUp ? "ok" : null) },
-          { id: "machines", label: "Namizja & Remote", icon: "monitor", okBadge: runningDesktops || null },
-          { id: "vaults", label: "Vaulti & Skilli", icon: "book" }
+          { id: "machines", label: tr("mcDesktopsRemote"), icon: "monitor", okBadge: runningDesktops || null },
+          { id: "vaults", label: tr("vtTitle"), icon: "book" }
         ]
       },
       {
@@ -3490,7 +3562,7 @@ try {
     return `
       <div class="sessions-layout">
         <!-- LEFT: AGENTS -->
-        <aside class="sess-col" aria-label="Seznam agentov">
+        <aside class="sess-col" aria-label="${esc(tr("lyAgentList"))}">
           <div class="sess-col-head">
             <span class="eyebrow">Agenti (${state.agents.length})</span>
             <button id="btn-new-agent" class="btn sm" type="button" style="min-height:28px;padding:0 8px;font-size:12px">${svgIcon("plus", 13)} ${esc(tr("chatNew"))}</button>
@@ -3793,7 +3865,7 @@ try {
       </div>
       <button class="btn primary sm" data-edit-vault="${esc(vault.id)}" type="button">${esc(tr("vaultEdit"))}</button>
       <button class="btn sm" data-nav="vaults" type="button">${esc(tr("vaultOpen"))}</button>
-      ${backToOverview}`;
+      ${backToOverview()}`;
   }
 
   function worldAttention() {
@@ -3810,7 +3882,7 @@ try {
     for (const p of state.profiles) {
       const report = state.limits[p.id] && state.limits[p.id].report;
       if ((report && report.state === "login_required") || p.status === "login_required" || p.status === "provider_login_required") {
-        items.push({ tone: "t-warn", icon: "shield", title: `Profil ${p.name} potrebuje prijavo`, text: "Njegovi agenti do prijave ne morejo delati.", nav: "profiles" });
+        items.push({ tone: "t-warn", icon: "shield", title: tr("lxNeedsLogin", { name: p.name }), text: tr("lxAgentsBlocked"), nav: "profiles" });
       } else if (report && report.windows.some((w) => w.used_percent >= 85)) {
         items.push({ tone: "t-warn", icon: "bars", title: `Profil ${p.name} je blizu limita`, text: report.windows.map((w) => `${limitWindowLabel(w)} ${w.used_percent} %`).join(" · "), nav: "usage" });
       }
@@ -3818,7 +3890,7 @@ try {
     return items.slice(0, 8);
   }
 
-  const backToOverview = `<button class="btn ghost sm" data-world-node="" type="button" style="align-self:flex-start">‹ Nazaj na pregled</button>`;
+  const backToOverview = () => `<button class="btn ghost sm" data-world-node="" type="button" style="align-self:flex-start">${esc(tr("lyBack"))}</button>`;
   const rows = (pairs) => `<div class="card" style="padding:4px 14px">${pairs.map(([k, v]) => `<div class="kv"><span class="muted">${esc(k)}</span><span style="text-align:right;overflow-wrap:anywhere">${esc(v)}</span></div>`).join("")}</div>`;
 
   function roomMessageList(messages) {
@@ -3849,7 +3921,7 @@ try {
           </button>`).join("") : `<p class="muted small">${esc(tr("worldNothingWaits"))}</p>`}
       </div>
       <div style="display:flex;flex-direction:column;gap:10px">
-        <h3>Zadnji pogovori</h3>
+        <h3>${esc(tr("lyRecentChats"))}</h3>
         ${feed.length ? feed.map(({ roomId, m }) => `
           <button class="w-msg" data-world-node="room:${esc(roomId)}" type="button">
             <span class="avatar" style="width:28px;height:28px;font-size:12px;background:var(--primary-soft);color:var(--primary-ink)">${esc(authorName(m).slice(0, 1).toUpperCase())}</span>
@@ -3885,7 +3957,7 @@ try {
       <p>${esc(automation.what)}</p>
       ${list.length ? list.map(entry).join("") : `<p class="muted small">${esc(tr("worldTriggerIdle"))}</p>`}
       <button class="btn sm" data-nav="integrations" type="button" style="align-self:flex-start">${esc(tr("worldOpenIntegrations"))}</button>
-      ${backToOverview}`;
+      ${backToOverview()}`;
   }
 
   function renderRoomInspector(room) {
@@ -3899,17 +3971,17 @@ try {
         <button class="btn primary sm" type="submit" style="align-self:flex-end">${esc(tr("send"))}</button>
         <p class="muted small">${esc(tr("worldMsgNote"))}</p>
       </form>` : ""}
-      ${backToOverview}`;
+      ${backToOverview()}`;
   }
 
   function renderPolicyInspector() {
     const policy = state.proactivePolicy;
     return `
-      <div><span class="muted small">Samodejno sodelovanje</span><h2>${esc(state.orgName)}</h2>
+      <div><span class="muted small">${esc(tr("lyAutoCollab"))}</span><h2>${esc(state.orgName)}</h2>
         <span class="chip ${policy && policy.enabled ? "t-ok" : "t-mute"}">${policy ? (policy.enabled ? tr("worldOnCap") : tr("worldOffCap")) : tr("worldUnknown")}</span></div>
       <p>${esc(tr("worldLoopText"))}</p>
       ${policy ? rows([[tr("worldPolCheck"), everyText(policy.interval_seconds)], [tr("worldPolBudget"), `${policy.min_budget_percent} %`], [tr("worldPolTurns"), policy.max_turns], [tr("worldPolCooldown"), `${policy.cooldown_seconds} s`], [tr("worldPolTasks"), policy.max_tasks_per_hour], [tr("worldPolQuota"), policy.allow_unknown_subscription_quota ? tr("worldAllowed") : tr("worldNotAllowed")]]) : `<p class="muted small">${esc(tr("worldPolicyAdmin"))}</p>`}
-      ${backToOverview}`;
+      ${backToOverview()}`;
   }
 
   function worldLayerHtml(layout, sel) {
@@ -3944,7 +4016,7 @@ try {
               <div class="w-org-chips" style="left:${layout.org.x + 250}px;top:${layout.org.y + 16}px;width:${layout.org.w - 262}px">
                 ${orgRoom ? chipButton(`room:${orgRoom.id}`, "", "chat", tr("worldOrgRoom"), count(orgRoom.id)) : ""}
                 ${chipButton("policy", "", "net", tr("worldLoopChip", { state: policy ? tr(policy.enabled ? "worldLoopOn" : "worldLoopOff") : "—" }))}
-                ${chipButton("mach:vram", "", "cpu", "Lokalni modeli")}
+                ${chipButton("mach:vram", "", "cpu", tr("lyLocalModels"))}
               </div>
               ${layout.chips.map((c) => chipButton(`room:${c.room.id}`, `${at(c.x, c.y)}position:absolute;transform:translateX(-50%)`, "chat", c.room.name, count(c.room.id), `room:${c.room.id}`)).join("")}
               ${layout.bots.map(({ agent, deptId, x, y }) => {
@@ -4019,7 +4091,7 @@ try {
               <div id="rebind-model-wrap">${renderModelPickerHtml("rebind", ag.profileId, ag.customModel)}</div>
               <label class="eyebrow" for="rebind-effort">${esc(tr("chatEffortTitle"))}</label>
               <select id="rebind-effort" class="input">
-                ${["low", "medium", "high", "max"].map((lv) => `<option value="${lv}" ${(state.agentEfforts[ag.id] || "medium") === lv ? "selected" : ""}>${lv === "low" ? "Nizka (low)" : lv === "medium" ? "Srednja (medium)" : lv === "high" ? "Visoka (high)" : "Maksimalna (max)"}</option>`).join("")}
+                ${["low", "medium", "high", "max"].map((lv) => `<option value="${lv}" ${(state.agentEfforts[ag.id] || "medium") === lv ? "selected" : ""}>${lv === "low" ? tr("lxEffLow") : lv === "medium" ? tr("lxEffMed") : lv === "high" ? tr("lxEffHigh") : tr("lxEffMax")}</option>`).join("")}
               </select>
               <button class="btn primary sm" type="submit">${esc(tr("wiSaveAgent"))}</button>
             </form>
@@ -4110,7 +4182,7 @@ try {
         <div><h3>Agenti (${state.agents.length})</h3><div style="display:flex;gap:8px;flex-wrap:wrap">${state.agents.map((a) => `<button class="btn sm" data-world-node="agent:${esc(a.id)}" type="button">${esc(a.name)}</button>`).join("")}</div></div>
         ${rows([[tr("wiServer"), state.node.label || tr("wiPrimary")], [tr("wiDepts"), state.departments.length], [tr("wiRooms"), state.rooms.length]])}
         <button class="btn primary sm" data-nav="rooms" type="button" style="align-self:flex-start">${esc(tr("wiEditCharter"))}</button>
-        ${backToOverview}`;
+        ${backToOverview()}`;
     } else if (sel.startsWith("vault:")) {
       const vault = ((state.vaultsState && state.vaultsState.vaults) || []).find((v) => v.id === sel.slice(6));
       if (vault) inspectorHtml = renderVaultInspector(vault);
@@ -4127,7 +4199,7 @@ try {
       if (mk === "vram") {
         inspectorHtml = `
           <div><span class="eyebrow">${esc(tr("wiGpu"))}</span><h2>${esc(tr("wiQwen"))}</h2></div>
-          <p class="muted small">Samodejno nalaganje na zahtevo in izklop po 5 minutah neaktivnosti.</p>
+          <p class="muted small">${esc(tr("lyAutoLoad"))}</p>
           ${state.presets.map((pr) => {
             const lm = lmModels.find((x) => x.id === pr.id);
             const canManage = Boolean(state.token && lmStatus && lmStatus.enabled);
@@ -4169,7 +4241,7 @@ try {
         inspectorHtml += `<div style="display:flex;flex-direction:column;gap:6px"><h3>${esc(tr("wiTriggers"))}</h3>
           ${triggers.length ? triggers.map(({ a, x }) => `<button class="w-alert" data-world-node="${a.key}" type="button">${svgIcon(a.icon, 16)}<span><b style="display:block">${esc(a.title)}</b><span class="muted small">${esc(tr(x.enabled ? "wiEnabledWord" : "wiDisabledWord"))}${x.room_id ? tr("wiInRoom", { name: esc(roomName(x.room_id)) }) : ""}</span></span></button>`).join("") : `<p class="muted small">${esc(tr("wiOnlyYou"))}</p>`}</div>`;
       }
-      inspectorHtml += backToOverview;
+      inspectorHtml += backToOverview();
     }
 
     const latest = Object.entries(state.worldFeed || {}).flatMap(([roomId, ms]) => ms.map((m) => ({ roomId, m }))).sort((a, b) => (b.m.created_at || 0) - (a.m.created_at || 0))[0];
@@ -4377,13 +4449,13 @@ try {
                 ${gpuActive ? tr("pfSessGpu") : (state.localModelsStatus && state.localModelsStatus.reachable ? tr("pfSessCpu") : tr("pfSessStopped"))} · ${esc(gpuModeLabel)}
               </span>
               <span class="chip ${rt.gpu_detected ? "t-info" : "t-mute"}" title="${esc(tr("pfGpuDetected"))}">
-                🎮 ${esc(rt.gpu_summary || "Preverjam GPU...")}
+                🎮 ${esc(rt.gpu_summary || tr("lxCheckGpu"))}
               </span>
             </div>
             ${state.token && state.localModelsStatus && state.localModelsStatus.enabled ? `
               <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
                 <button id="btn-lm-auto-gpu" class="btn primary sm" ${state.localModelBusy === "runtime" ? "disabled" : ""} type="button">
-                  ⚡ ${state.localModelBusy === "runtime" ? "Nastavljam GPU..." : "Samodejno nastavi z GPU"}
+                  ⚡ ${state.localModelBusy === "runtime" ? tr("lxSetupGpu") : tr("lxAutoGpu")}
                 </button>
                 ${state.localModelsStatus.reachable ? `<button id="btn-lm-runtime-stop" class="btn sm" ${state.localModelBusy === "runtime" ? "disabled" : ""} type="button">${esc(tr("rmStopZero"))}</button>` : ""}
               </div>
@@ -4411,7 +4483,7 @@ try {
             <div class="hw-tile">
               <span class="hw-tile-label">GPU / VRAM</span>
               <span class="hw-tile-val">${vramTotalGb ? `${vramUsedGb || "—"} / ${vramTotalGb} GB` : (vramUsedGb ? tr("pfGbInVram", { gb: vramUsedGb }) : (rt.gpu_detected ? (rt.gpu_vendor || "GPU").toUpperCase() : tr("pfNoGpu")))}</span>
-              <span class="hw-tile-sub">${vramUsedGb ? `Aktivno v VRAM: ${vramUsedGb} GB` : (gpuActive ? "GPU passthrough aktiven" : "0 GB v VRAM")}</span>
+              <span class="hw-tile-sub">${vramUsedGb ? tr("lxActiveVram", { gb: vramUsedGb }) : (gpuActive ? tr("lxPassthrough") : tr("lxZeroVram"))}</span>
             </div>
             <div class="hw-tile">
               <span class="hw-tile-label">${esc(tr("pfLimits"))}</span>
@@ -4424,7 +4496,7 @@ try {
             <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding-top:8px;border-top:1px solid var(--border-soft)">
               <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer">
                 <input id="chk-ollama-gpu" type="checkbox" ${state.useGpu ? "checked" : ""}>
-                <span>Uporabi GPU (VRAM + RAM razbremenitev)</span>
+                ${esc(tr("lxUseGpu"))}
               </label>
               <select id="sel-ollama-gpu-vendor" class="input" style="width:auto;min-height:30px;padding:3px 8px;font-size:12px">
                 <option value="nvidia" ${state.gpuVendor === "nvidia" ? "selected" : ""}>NVIDIA GPU (CUDA)</option>
@@ -4519,7 +4591,7 @@ try {
           </div>
           ${state.token && state.localModelsStatus && state.localModelsStatus.enabled && ((state.localModelsStatus && state.localModelsStatus.reachable) || (state.ollamaRuntime && state.ollamaRuntime.state === "running")) ? `
             <form id="ollama-custom-pull-form" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding-top:8px;border-top:1px solid var(--border-soft)">
-              <input id="ollama-custom-tag" class="input mono" style="flex:1;min-width:220px" required placeholder="Prenesi poljuben Ollama model (npr. qwen3:8b, llama3.2:3b, hf.co/...)">
+              <input id="ollama-custom-tag" class="input mono" style="flex:1;min-width:220px" required placeholder="${esc(tr("lyPullHint"))}">
               <button class="btn sm" type="submit">${esc(tr("pfPullModel"))}</button>
             </form>
             ${(state.ollamaRuntime && Array.isArray(state.ollamaRuntime.pulls) && state.ollamaRuntime.pulls.filter((p) => !state.presets.some((pr) => pr.id === p.model_tag || pr.ollama_tag === p.model_tag)).length) ? `
@@ -4892,12 +4964,12 @@ try {
     const button = (attributes, label) => `<button class="btn primary sm" ${attributes} data-vm-name="${esc(c.name)}" type="button">${label}</button>`;
     if (secureOrigin()) {
       return c.web_path
-        ? button("data-desktop-open", "🖥 Upravljaj")
+        ? button("data-desktop-open", tr("lxManage"))
         : button('data-vm-act="expose"', esc(tr("desktopExpose")));
     }
     const url = directUrl(c);
     return url
-      ? `<a class="btn primary sm" href="${esc(url)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">🖥 Upravljaj</a>`
+      ? `<a class="btn primary sm" href="${esc(url)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">${esc(tr("lxManage"))}</a>`
       : `<button class="btn primary sm" data-vm-act="start" data-vm-repair data-vm-name="${esc(c.name)}" type="button">${esc(tr("desktopRepair"))}</button>`;
   }
   // Only administrators are sent a desktop's sign-in.
@@ -6992,7 +7064,7 @@ ${prompt}`;
         <div>
           <label class="eyebrow" for="pf-kind">${esc(tr("driverKind"))}</label>
           <select id="pf-kind" class="input">
-            <option value="openai_endpoint" selected>openai_endpoint (Lokalni Ollama / Qwen3 / vLLM)</option>
+            <option value="openai_endpoint" selected>${esc(tr("lxEndpointOpt"))}</option>
             <option value="claude_cli">claude_cli (Claude Code — Sonnet 4.6 / Opus 4.6 / Haiku 4.5)</option>
             <option value="codex_cli">codex_cli (OpenAI Codex — GPT-5.3 Codex / GPT-5.2)</option>
             <option value="antigravity_cli">antigravity_cli (Google Antigravity — Gemini 2.5 Pro/Flash)</option>
@@ -7099,7 +7171,7 @@ ${prompt}`;
   async function startCliLoginFlow(profileId) {
     stopCliLoginPoll();
     const flow = ++cliLoginFlow;
-    const prof = state.profiles.find((p) => p.id === profileId) || { id: profileId, name: "CLI Profil", kind: "claude_cli" };
+    const prof = state.profiles.find((p) => p.id === profileId) || { id: profileId, name: tr("lxCliProfile"), kind: "claude_cli" };
     openModal(`
       <div class="modal-head"><h2>Prijava v ${esc(prof.name)} (${esc(prof.kind)})</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
       <div id="cli-login-body" class="modal-body">
@@ -7593,7 +7665,7 @@ ${prompt}`;
             <button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button>
           </div>
           <div style="flex:1;min-height:0;padding:12px">
-            ${dashboardFrameHtml(srcdoc, "Dashboard agenta", "height:100%;min-height:0")}
+            ${dashboardFrameHtml(srcdoc, tr("lxAgentDashboard"), "height:100%;min-height:0")}
           </div>
       `, { style: "width:min(960px,96vw);height:min(82dvh,760px)" });
       return;
@@ -7811,7 +7883,7 @@ ${prompt}`;
       const password = passInput?.value || "";
       const code = (codeInput?.value || "").trim();
       if (!password) { showToast(tr("passkeyNeedPassword")); passInput?.focus?.(); return; }
-      const label = window.prompt("Poimenuj svoj Passkey (npr. MacBook Touch ID, iPhone Face ID):", "Moj Passkey");
+      const label = window.prompt(tr("lxNamePasskey"), tr("lxMyPasskey"));
       if (!label || !label.trim()) return;
       try {
         const begin = await apiFetch(`/v1/orgs/${state.orgId}/auth/passkeys/register/begin`, { method: "POST" });
@@ -8028,14 +8100,14 @@ ${prompt}`;
             </select>
           </div>
           <div>
-            <span class="eyebrow">Agenti z dostopom</span>
+            <span class="eyebrow">${esc(tr("lyAgentsWithAccess"))}</span>
             <div style="display:flex;flex-direction:column;gap:4px;margin-top:4px">
               ${state.agents.map((a) => `<label style="display:flex;align-items:center;gap:6px"><input type="checkbox" name="va-agents" value="${esc(a.id)}" ${(v.assigned_agent_ids || []).includes(a.id) ? "checked" : ""}> 🤖 ${esc(a.name)}</label>`).join("")}
             </div>
           </div>
           ${state.departments.length ? `
             <div>
-              <span class="eyebrow">Oddelki z dostopom</span>
+              <span class="eyebrow">${esc(tr("lyDeptsWithAccess"))}</span>
               <div style="display:flex;flex-direction:column;gap:4px;margin-top:4px">
                 ${state.departments.map((d) => `<label style="display:flex;align-items:center;gap:6px"><input type="checkbox" name="va-depts" value="${esc(d.id)}" ${(v.assigned_department_ids || []).includes(d.id) ? "checked" : ""}> 📁 ${esc(d.name)}</label>`).join("")}
               </div>
@@ -8070,14 +8142,14 @@ ${prompt}`;
         <div class="modal-head"><h2>Dodeli: ${esc(it.name)}</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
         <form id="catalog-assign-form" data-catalog-id="${esc(it.id)}" class="modal-body">
           <div>
-            <span class="eyebrow">Dodeljeni agenti</span>
+            <span class="eyebrow">${esc(tr("lyAssignedAgents"))}</span>
             <div style="display:flex;flex-direction:column;gap:4px;margin-top:4px">
               ${state.agents.map((a) => `<label style="display:flex;align-items:center;gap:6px"><input type="checkbox" name="ca-agents" value="${esc(a.id)}" ${(it.assigned_agent_ids || []).includes(a.id) ? "checked" : ""}> 🤖 ${esc(a.name)}</label>`).join("")}
             </div>
           </div>
           ${state.departments.length ? `
             <div>
-              <span class="eyebrow">Dodeljeni oddelki</span>
+              <span class="eyebrow">${esc(tr("lyAssignedDepts"))}</span>
               <div style="display:flex;flex-direction:column;gap:4px;margin-top:4px">
                 ${state.departments.map((d) => `<label style="display:flex;align-items:center;gap:6px"><input type="checkbox" name="ca-depts" value="${esc(d.id)}" ${(it.assigned_department_ids || []).includes(d.id) ? "checked" : ""}> 📁 ${esc(d.name)}</label>`).join("")}
               </div>
@@ -8546,7 +8618,7 @@ ${prompt}`;
         });
         showToast(tr("toCodeSent"));
         const sent = e.target.querySelector?.('button[type="submit"]');
-        if (sent) { sent.disabled = true; sent.textContent = "Preverjam prijavo..."; }
+        if (sent) { sent.disabled = true; sent.textContent = tr("lyCheckingLogin"); }
       } catch (err) { showToast(errText(err)); }
       return;
     }
@@ -8558,7 +8630,7 @@ ${prompt}`;
       const origin = (document.getElementById("pf-origin").value || "").trim();
       const model = (document.getElementById("pf-model").value || "").trim();
       if (!name || !state.token || !state.orgId) { showToast(tr("toSignInFirst"), "info"); return; }
-      const restore = setButtonBusy(e.target.querySelector('button[type="submit"]'), "Shranjujem profil...");
+      const restore = setButtonBusy(e.target.querySelector('button[type="submit"]'), tr("lySavingProfile"));
       try {
         const isCli = kind === "claude_cli" || kind === "codex_cli" || kind === "antigravity_cli";
         const consented = kind === "claude_cli" && Boolean(document.getElementById("pf-consent")?.checked);
@@ -8660,7 +8732,7 @@ ${prompt}`;
       const cpus = Number(document.getElementById("vm-cpus").value || 2);
       const memory_mb = Number(document.getElementById("vm-mem").value || 2048);
       const port = Number(document.getElementById("vm-port").value || 3001);
-      const restore = setButtonBusy(e.target.querySelector('button[type="submit"]'), "Ustvarjam namizje...");
+      const restore = setButtonBusy(e.target.querySelector('button[type="submit"]'), tr("lyCreatingDesk"));
       try {
         showToast(tr("toDeskCreating", { label }), "info");
         await apiFetch(`/v1/orgs/${state.orgId}/desktop-containers`, {
@@ -8836,7 +8908,7 @@ ${prompt}`;
 
     if (e.target.id === "obsidian-skill-form" && state.token && state.orgId) {
       e.preventDefault();
-      const name = document.getElementById("os-name").value.trim() || "Univerzalni Obsidian Skill";
+      const name = document.getElementById("os-name").value.trim() || tr("vtUniSkill");
       const fileInput = document.getElementById("os-file");
       let filename = "obsidian-skill.md";
       let content = document.getElementById("os-content").value.trim();
@@ -8929,7 +9001,7 @@ ${prompt}`;
       const backupModel = backupProfile ? readModelPickerValue("ag-bk") : "";
       const selVaults = Array.from(e.target.querySelectorAll('input[name="ag-vaults"]:checked')).map((el) => el.value);
       const selCat = Array.from(e.target.querySelectorAll('input[name="ag-catalog"]:checked')).map((el) => el.value);
-      const restore = setButtonBusy(e.target.querySelector('button[type="submit"]'), "Ustvarjam agenta...");
+      const restore = setButtonBusy(e.target.querySelector('button[type="submit"]'), tr("lyCreatingAgent"));
       if (e.target.dataset.submitting) return;
       e.target.dataset.submitting = "true";
       let createdAgentId = null;
