@@ -628,7 +628,64 @@
       mcNode: "Vozlišče",
       mcRevokeNode: "Prekliči",
       mcNoBridges: "Ni povezanih mostov.",
-      mcOffDefault: "Privzeto izklopljeno."
+      mcOffDefault: "Privzeto izklopljeno.",
+      dbTitle: "Custom React Dashboard agenta",
+      dbSub: "Vsak agent ima lahko svoj lasten React dashboard v varnem izoliranem peskovniku (sandbox iframe).",
+      dbTemplate: "Naloži React predlogo",
+      dbLive: "Živi predogled (sandbox=\"allow-scripts\")",
+      dbNameHint: "Ime dashboarda",
+      dbRefreshPreview: "Osveži predogled",
+      vtTitle: "Vaulti & Skilli",
+      vtSub: "Univerzalni Obsidian vaulti, skupni Obsidian skill ter knjižnica skillov in pluginov, ki jih lahko dodajajo in dodeljujejo ljudje ali agenti.",
+      vtReadOnly: "Samo branje",
+      vtReadWrite: "Branje & pisanje",
+      vtNotAssigned: "Ni še dodeljen agentom",
+      vtEditAccess: "Uredi dostope",
+      vtNoVaults: "Nimaš še dodanega Obsidian vaulta. Ustvari ga spodaj — shranjen bo v <code>/data/vaults/...</code> ali na izbrani poti pod <code>/hdd/...</code>.",
+      vtVaultNameAria: "Ime vaulta",
+      vtVaultNameHint: "Ime vaulta (npr. Podjetje Wiki)",
+      vtPathAria: "Pot vaulta",
+      vtPathHint: "Pot (prazno = /data/vaults/<ime>, ali npr. /hdd/obsidian)",
+      vtDescAria: "Opis vaulta",
+      vtDescHint: "Kratek opis vsebine",
+      vtModeAria: "Način dostopa",
+      vtOptRw: "Branje in pisanje (read_write)",
+      vtOptRo: "Samo branje (read_only)",
+      vtCreate: "Ustvari Vault",
+      vtUniSkill: "Univerzalni Obsidian Skill",
+      vtUniNote: "Naloži en skupni Obsidian skill (<code>.md</code> / <code>.txt</code>), ki ga samodejno uporabljajo vsi agenti z dostopom do Obsidian vaultov.",
+      vtUniNone: "Univerzalni Obsidian skill še ni naložen.",
+      vtSkillNameAria: "Ime skilla",
+      vtSkillNameHint: "Ime skilla",
+      vtSkillFileAria: "Datoteka skilla",
+      vtSkillContentAria: "Vsebina skilla",
+      vtSkillContentHint: "Ali pa prilepi vsebino Obsidian skilla neposredno sem...",
+      vtSaveUni: "Shrani / Naloži univerzalni Obsidian skill",
+      vtLibNote: "Skupna knjižnica skillov in pluginov, ki jih lahko dodajajo uporabniki ali agenti ter jih dodeljujejo poljubnim agentom ob ustvarjanju ali urejanju.",
+      vtAddedBy: "Dodal: <b>{name}</b>",
+      vtAssign: "Dodeli agentom",
+      vtLibEmpty: "Knjižnica je še prazna — dodaj prvi univerzalni skill ali plugin spodaj.",
+      vtAddUni: "+ Dodaj univerzalni Skill ali Plugin",
+      vtKindAria: "Vrsta",
+      vtOptSkill: "Skill (navodila .md)",
+      vtOptPlugin: "Plugin (orodje / .json)",
+      vtNameAria: "Ime",
+      vtNameHint: "Ime (npr. GitHub PR Reviewer, PDF Parser)",
+      vtDescAria2: "Opis",
+      vtDescHint2: "Kratek opis, čemu služi",
+      vtFileAria: "Datoteka",
+      vtContentAria: "Vsebina",
+      vtContentHint: "Vsebina skilla ali konfiguracija plugina (ali naloži datoteko zgoraj)...",
+      vtAddLib: "Dodaj v univerzalno knjižnico",
+      vtNewVault: "+ Nov Obsidian Vault",
+      rtMetrics: "Metrike",
+      rtTasks: "Opravila (",
+      rtSpeed: "Hitrost",
+      rtTokens5h: "5h žetoni",
+      rtNoTasks: "Ta agent trenutno nima opravil.",
+      dbReactError: "Napaka v React kodi: ",
+      dbSyntaxError: "Sintaktična napaka: ",
+      dbDefineApp: "Definiraj function App({ data }) { ... }"
     },
     en: {
       navWork: "Work",
@@ -1231,7 +1288,64 @@
       mcNode: "Node",
       mcRevokeNode: "Revoke",
       mcNoBridges: "No linked bridges.",
-      mcOffDefault: "Off by default."
+      mcOffDefault: "Off by default.",
+      dbTitle: "Custom React dashboard of the agent",
+      dbSub: "Each agent can have its own React dashboard in a safe isolated sandbox (sandbox iframe).",
+      dbTemplate: "Load a React template",
+      dbLive: "Live preview (sandbox=\"allow-scripts\")",
+      dbNameHint: "Dashboard name",
+      dbRefreshPreview: "Refresh preview",
+      vtTitle: "Vaults & skills",
+      vtSub: "Universal Obsidian vaults, a shared Obsidian skill and a library of skills and plugins that people or agents can add and assign.",
+      vtReadOnly: "Read only",
+      vtReadWrite: "Read & write",
+      vtNotAssigned: "Not assigned to agents yet",
+      vtEditAccess: "Edit access",
+      vtNoVaults: "You have no Obsidian vault yet. Create one below; it is stored in <code>/data/vaults/...</code> or on a chosen path under <code>/hdd/...</code>.",
+      vtVaultNameAria: "Vault name",
+      vtVaultNameHint: "Vault name (e.g. Company Wiki)",
+      vtPathAria: "Vault path",
+      vtPathHint: "Path (empty = /data/vaults/<name>, or e.g. /hdd/obsidian)",
+      vtDescAria: "Vault description",
+      vtDescHint: "Short description of the content",
+      vtModeAria: "Access mode",
+      vtOptRw: "Read and write (read_write)",
+      vtOptRo: "Read only (read_only)",
+      vtCreate: "Create vault",
+      vtUniSkill: "Universal Obsidian skill",
+      vtUniNote: "Upload one shared Obsidian skill (<code>.md</code> / <code>.txt</code>) that all agents with access to Obsidian vaults use automatically.",
+      vtUniNone: "The universal Obsidian skill is not uploaded yet.",
+      vtSkillNameAria: "Skill name",
+      vtSkillNameHint: "Skill name",
+      vtSkillFileAria: "Skill file",
+      vtSkillContentAria: "Skill content",
+      vtSkillContentHint: "Or paste the content of the Obsidian skill directly here...",
+      vtSaveUni: "Save / upload the universal Obsidian skill",
+      vtLibNote: "A shared library of skills and plugins that users or agents can add and assign to any agent when creating or editing it.",
+      vtAddedBy: "Added by: <b>{name}</b>",
+      vtAssign: "Assign to agents",
+      vtLibEmpty: "The library is empty. Add the first universal skill or plugin below.",
+      vtAddUni: "+ Add a universal skill or plugin",
+      vtKindAria: "Type",
+      vtOptSkill: "Skill (instructions .md)",
+      vtOptPlugin: "Plugin (tool / .json)",
+      vtNameAria: "Name",
+      vtNameHint: "Name (e.g. GitHub PR Reviewer, PDF Parser)",
+      vtDescAria2: "Description",
+      vtDescHint2: "Short description of what it is for",
+      vtFileAria: "File",
+      vtContentAria: "Content",
+      vtContentHint: "Skill content or plugin configuration (or upload a file above)...",
+      vtAddLib: "Add to the universal library",
+      vtNewVault: "+ New Obsidian vault",
+      rtMetrics: "Metrics",
+      rtTasks: "Tasks (",
+      rtSpeed: "Speed",
+      rtTokens5h: "5h tokens",
+      rtNoTasks: "This agent has no tasks right now.",
+      dbReactError: "Error in the React code: ",
+      dbSyntaxError: "Syntax error: ",
+      dbDefineApp: "Define function App({ data }) { ... }"
     }
   };
 
@@ -1540,7 +1654,8 @@
     `;
   }
 
-  const REACT_STARTER_TEMPLATE = `function App({ data }) {
+  // The sample code is built per call so its texts follow the chosen language.
+  const reactStarterTemplate = () => { const q = (key) => JSON.stringify(tr(key)).replace(/</g, "\\u003c"); return `function App({ data }) {
   const [tab, setTab] = React.useState("overview");
   const e = React.createElement;
   return e("div", { style: { fontFamily: "Inter, system-ui, sans-serif", padding: "16px", color: "#1C2024" } },
@@ -1550,8 +1665,8 @@
         e("div", { style: { fontSize: "12px", color: "#5B6472" } }, data.agent.model + " · " + data.orgName)
       ),
       e("div", { style: { display: "flex", gap: "6px" } },
-        e("button", { onClick: () => setTab("overview"), style: { padding: "6px 12px", borderRadius: "8px", border: "1px solid #D5D9E1", background: tab === "overview" ? "#3D63DD" : "#fff", color: tab === "overview" ? "#fff" : "#1C2024", cursor: "pointer" } }, "Metrike"),
-        e("button", { onClick: () => setTab("tasks"), style: { padding: "6px 12px", borderRadius: "8px", border: "1px solid #D5D9E1", background: tab === "tasks" ? "#3D63DD" : "#fff", color: tab === "tasks" ? "#fff" : "#1C2024", cursor: "pointer" } }, "Opravila (" + data.tasks.length + ")")
+        e("button", { onClick: () => setTab("overview"), style: { padding: "6px 12px", borderRadius: "8px", border: "1px solid #D5D9E1", background: tab === "overview" ? "#3D63DD" : "#fff", color: tab === "overview" ? "#fff" : "#1C2024", cursor: "pointer" } }, ${q("rtMetrics")}),
+        e("button", { onClick: () => setTab("tasks"), style: { padding: "6px 12px", borderRadius: "8px", border: "1px solid #D5D9E1", background: tab === "tasks" ? "#3D63DD" : "#fff", color: tab === "tasks" ? "#fff" : "#1C2024", cursor: "pointer" } }, ${q("rtTasks")} + data.tasks.length + ")")
       )
     ),
     tab === "overview"
@@ -1561,11 +1676,11 @@
             e("div", { style: { fontSize: "24px", fontWeight: 700, color: "#3D63DD" } }, data.tpm)
           ),
           e("div", { style: { padding: "12px", borderRadius: "12px", border: "1px solid #E3E5EA", background: "#F3FBF7" } },
-            e("div", { style: { fontSize: "11px", color: "#5B6472", textTransform: "uppercase" } }, "Hitrost"),
+            e("div", { style: { fontSize: "11px", color: "#5B6472", textTransform: "uppercase" } }, ${q("rtSpeed")}),
             e("div", { style: { fontSize: "24px", fontWeight: 700, color: "#14633B" } }, data.tps + " tok/s")
           ),
           e("div", { style: { padding: "12px", borderRadius: "12px", border: "1px solid #E3E5EA", background: "#FFFBF5" } },
-            e("div", { style: { fontSize: "11px", color: "#5B6472", textTransform: "uppercase" } }, "5h žetoni"),
+            e("div", { style: { fontSize: "11px", color: "#5B6472", textTransform: "uppercase" } }, ${q("rtTokens5h")}),
             e("div", { style: { fontSize: "24px", fontWeight: 700, color: "#8F4300" } }, data.usage5h)
           )
         )
@@ -1577,10 +1692,10 @@
                   e("span", { style: { fontSize: "12px", color: "#3D63DD" } }, t.state)
                 )
               )
-            : e("div", { style: { color: "#5B6472", fontSize: "13px" } }, "Ta agent trenutno nima opravil.")
+            : e("div", { style: { color: "#5B6472", fontSize: "13px" } }, ${q("rtNoTasks")})
         )
   );
-}`;
+}`; };
 
   // Dashboard code runs in a separate frame with its own policy: no access to this page and no
   // web requests. The frame asks for its document once it has loaded.
@@ -1595,7 +1710,7 @@
 
   function buildSandboxedReactHtml(userCode, payload) {
     const safeJson = JSON.stringify(payload).replace(/</g, "\\u003c");
-    const safeCode = String(userCode || REACT_STARTER_TEMPLATE).replace(/<\/script/gi, "<\\/script");
+    const safeCode = String(userCode || reactStarterTemplate()).replace(/<\/script/gi, "<\\/script");
     return `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;background:#fff;font-family:Inter,system-ui,sans-serif}</style></head><body><div id="root"></div><script>
 const __states = []; let __idx = 0; let __rootFn = null;
 const React = {
@@ -1633,15 +1748,15 @@ function __render() {
     const node = __rootFn({ data: DATA });
     if (node instanceof Node) root.appendChild(node);
   } catch (err) {
-    root.textContent = "Napaka v React kodi: " + err.message;
+    root.textContent = ${JSON.stringify(tr("dbReactError")).replace(/</g, "\\u003c")} + err.message;
   }
 }
 try {
   ${safeCode}
-  __rootFn = typeof App === "function" ? App : () => React.createElement("div", { style: { padding: "16px" } }, "Definiraj function App({ data }) { ... }");
+  __rootFn = typeof App === "function" ? App : () => React.createElement("div", { style: { padding: "16px" } }, ${JSON.stringify(tr("dbDefineApp")).replace(/</g, "\\u003c")});
   __render();
 } catch (err) {
-  document.getElementById("root").textContent = "Sintaktična napaka: " + err.message;
+  document.getElementById("root").textContent = ${JSON.stringify(tr("dbSyntaxError")).replace(/</g, "\\u003c")} + err.message;
 }
 </script></body></html>`;
   }
@@ -4777,7 +4892,7 @@ try {
     const off = loaded ? "" : "disabled";
     const m = computeMetrics();
     const agentTasks = ag ? state.tasks.filter((t) => t.agentId === ag.id) : [];
-    const code = doc.code || REACT_STARTER_TEMPLATE;
+    const code = doc.code || reactStarterTemplate();
     const payload = {
       orgName: state.orgName,
       agent: ag || { id: "none", name: "Agent", model: "—", status: "active" },
@@ -4793,21 +4908,21 @@ try {
       <div class="page"><div class="page-inner">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
           <div>
-            <h1>Custom React Dashboard agenta</h1>
-            <p class="muted">Vsak agent ima lahko svoj lasten React dashboard v varnem izoliranem peskovniku (sandbox iframe).</p>
+            <h1>${esc(tr("dbTitle"))}</h1>
+            <p class="muted">${esc(tr("dbSub"))}</p>
           </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             <select id="dash-agent-select" class="input" style="width:auto;min-height:38px;padding:4px 10px">
               ${state.agents.map((a) => `<option value="${esc(a.id)}" ${ag && a.id === ag.id ? "selected" : ""}>${esc(a.name)} (${esc(a.model)})</option>`).join("")}
             </select>
-            <button id="btn-dash-template" class="btn sm" type="button" ${off}>Naloži React predlogo</button>
+            <button id="btn-dash-template" class="btn sm" type="button" ${off}>${esc(tr("dbTemplate"))}</button>
           </div>
         </div>
 
         <div class="dash-split">
           <section class="card" style="padding:14px;display:flex;flex-direction:column;gap:10px">
             <div style="display:flex;justify-content:space-between;align-items:center">
-              <span class="eyebrow">Živi predogled (sandbox="allow-scripts")</span>
+              <span class="eyebrow">${esc(tr("dbLive"))}</span>
               <span class="chip t-ok">${esc(ag ? ag.name : "Agent")}</span>
             </div>
             ${dashboardFrameHtml(srcdoc, "Custom React Dashboard")}
@@ -4816,10 +4931,10 @@ try {
           <section class="card" style="padding:14px;display:flex;flex-direction:column;gap:10px">
             <span class="eyebrow">React koda (function App({ data }))</span>
             <form id="agent-dash-form" data-agent-id="${esc(ag ? ag.id : "")}" style="display:flex;flex-direction:column;gap:10px">
-              <input id="dash-title" class="input" placeholder="Ime dashboarda" value="${esc(doc.title || (ag ? `${ag.name} Dashboard` : ""))}">
+              <input id="dash-title" class="input" placeholder="${esc(tr("dbNameHint"))}" value="${esc(doc.title || (ag ? `${ag.name} Dashboard` : ""))}">
               <textarea id="dash-code" class="code-editor" spellcheck="false">${esc(code)}</textarea>
               <div style="display:flex;gap:8px;flex-wrap:wrap">
-                <button id="btn-dash-preview" class="btn sm" type="button" ${off}>Osveži predogled</button>
+                <button id="btn-dash-preview" class="btn sm" type="button" ${off}>${esc(tr("dbRefreshPreview"))}</button>
                 <button class="btn primary sm" type="submit" ${off}>${esc(tr("usSaveServer"))}</button>
               </div>
             </form>
@@ -5020,8 +5135,8 @@ try {
     return `
       <div class="page"><div class="page-inner">
         <div>
-          <h1>Vaulti & Skilli</h1>
-          <p class="muted">Univerzalni Obsidian vaulti, skupni Obsidian skill ter knjižnica skillov in pluginov, ki jih lahko dodajajo in dodeljujejo ljudje ali agenti.</p>
+          <h1>${esc(tr("vtTitle"))}</h1>
+          <p class="muted">${esc(tr("vtSub"))}</p>
         </div>
 
         <div class="two-col">
@@ -5033,38 +5148,38 @@ try {
               <div class="card" style="padding:12px;background:#F9FAFF;display:flex;flex-direction:column;gap:6px">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
                   <b class="icon-line">${svgIcon("book", 16)} ${esc(v.name)}</b>
-                  <span class="chip ${v.access_mode === "read_only" ? "t-warn" : "t-ok"}">${v.access_mode === "read_only" ? "Samo branje" : "Branje & pisanje"}</span>
+                  <span class="chip ${v.access_mode === "read_only" ? "t-warn" : "t-ok"}">${v.access_mode === "read_only" ? tr("vtReadOnly") : tr("vtReadWrite")}</span>
                 </div>
                 <div class="mono small muted" style="overflow-wrap:anywhere">${esc(v.path)}</div>
                 ${v.description ? `<div class="small muted">${esc(v.description)}</div>` : ""}
                 <div style="display:flex;gap:4px;flex-wrap:wrap">
                   ${(v.assigned_agent_ids || []).map((id) => `<span class="chip t-info">${esc(agentName(id))}</span>`).join("")}
                   ${(v.assigned_department_ids || []).map((id) => `<span class="chip t-mute">${esc(deptName(id))}</span>`).join("")}
-                  ${(!v.assigned_agent_ids?.length && !v.assigned_department_ids?.length) ? `<span class="small muted">Ni še dodeljen agentom</span>` : ""}
+                  ${(!v.assigned_agent_ids?.length && !v.assigned_department_ids?.length) ? `<span class="small muted">${esc(tr("vtNotAssigned"))}</span>` : ""}
                 </div>
                 <div style="display:flex;gap:6px;margin-top:4px">
-                  <button class="btn sm" data-edit-vault="${esc(v.id)}" type="button">Uredi dostope</button>
+                  <button class="btn sm" data-edit-vault="${esc(v.id)}" type="button">${esc(tr("vtEditAccess"))}</button>
                   <button class="btn sm" data-del-vault="${esc(v.id)}" type="button">${esc(tr("seRemove"))}</button>
                 </div>
               </div>
-            `).join("") : `<p class="muted small">Nimaš še dodanega Obsidian vaulta. Ustvari ga spodaj — shranjen bo v <code>/data/vaults/...</code> ali na izbrani poti pod <code>/hdd/...</code>.</p>`}
+            `).join("") : `<p class="muted small">${esc(tr("vtNoVaults"))}</p>`}
 
             <form id="vault-create-form" style="display:flex;flex-direction:column;gap:8px;padding-top:10px;border-top:1px solid var(--border-soft)">
-              <span class="eyebrow">+ Nov Obsidian Vault</span>
-              <input id="vf-name" aria-label="Ime vaulta" class="input" required placeholder="Ime vaulta (npr. Podjetje Wiki)">
-              <input id="vf-path" aria-label="Pot vaulta" class="input mono" placeholder="Pot (prazno = /data/vaults/<ime>, ali npr. /hdd/obsidian)">
-              <input id="vf-desc" aria-label="Opis vaulta" class="input" placeholder="Kratek opis vsebine">
-              <select id="vf-mode" aria-label="Način dostopa" class="input">
-                <option value="read_write">Branje in pisanje (read_write)</option>
-                <option value="read_only">Samo branje (read_only)</option>
+              <span class="eyebrow">${esc(tr("vtNewVault"))}</span>
+              <input id="vf-name" aria-label="${esc(tr("vtVaultNameAria"))}" class="input" required placeholder="${esc(tr("vtVaultNameHint"))}">
+              <input id="vf-path" aria-label="${esc(tr("vtPathAria"))}" class="input mono" placeholder="${esc(tr("vtPathHint"))}">
+              <input id="vf-desc" aria-label="${esc(tr("vtDescAria"))}" class="input" placeholder="${esc(tr("vtDescHint"))}">
+              <select id="vf-mode" aria-label="${esc(tr("vtModeAria"))}" class="input">
+                <option value="read_write">${esc(tr("vtOptRw"))}</option>
+                <option value="read_only">${esc(tr("vtOptRo"))}</option>
               </select>
-              <button class="btn primary sm" type="submit">Ustvari Vault</button>
+              <button class="btn primary sm" type="submit">${esc(tr("vtCreate"))}</button>
             </form>
           </section>
 
           <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px">
-            <h2>Univerzalni Obsidian Skill</h2>
-            <p class="muted small">Naloži en skupni Obsidian skill (<code>.md</code> / <code>.txt</code>), ki ga samodejno uporabljajo vsi agenti z dostopom do Obsidian vaultov.</p>
+            <h2>${esc(tr("vtUniSkill"))}</h2>
+            <p class="muted small">${esc(tr("vtUniNote"))}</p>
             ${uSkill ? `
               <div class="card" style="padding:12px;background:#F9FAFF;display:flex;flex-direction:column;gap:6px">
                 <div style="display:flex;justify-content:space-between;align-items:center">
@@ -5073,12 +5188,12 @@ try {
                 </div>
                 <pre style="margin:0;padding:8px;background:#fff;border:1px solid var(--border-soft);border-radius:8px;font-size:11px;max-height:180px;overflow:auto;white-space:pre-wrap">${esc(uSkill.content.slice(0, 1200))}${uSkill.content.length > 1200 ? "\n…" : ""}</pre>
               </div>
-            ` : `<div class="chip t-mute">Univerzalni Obsidian skill še ni naložen.</div>`}
+            ` : `<div class="chip t-mute">${esc(tr("vtUniNone"))}</div>`}
             <form id="obsidian-skill-form" style="display:flex;flex-direction:column;gap:8px;padding-top:8px;border-top:1px solid var(--border-soft)">
-              <input id="os-name" aria-label="Ime skilla" class="input" required value="${esc(uSkill ? uSkill.name : "Univerzalni Obsidian Skill")}" placeholder="Ime skilla">
-              <input id="os-file" aria-label="Datoteka skilla" class="input" type="file" accept=".md,.txt,.markdown">
-              <textarea id="os-content" aria-label="Vsebina skilla" class="input mono" rows="4" placeholder="Ali pa prilepi vsebino Obsidian skilla neposredno sem...">${esc(uSkill ? uSkill.content : "")}</textarea>
-              <button class="btn primary sm" type="submit">Shrani / Naloži univerzalni Obsidian skill</button>
+              <input id="os-name" aria-label="${esc(tr("vtSkillNameAria"))}" class="input" required value="${esc(uSkill ? uSkill.name : tr("vtUniSkill"))}" placeholder="${esc(tr("vtSkillNameHint"))}">
+              <input id="os-file" aria-label="${esc(tr("vtSkillFileAria"))}" class="input" type="file" accept=".md,.txt,.markdown">
+              <textarea id="os-content" aria-label="${esc(tr("vtSkillContentAria"))}" class="input mono" rows="4" placeholder="${esc(tr("vtSkillContentHint"))}">${esc(uSkill ? uSkill.content : "")}</textarea>
+              <button class="btn primary sm" type="submit">${esc(tr("vtSaveUni"))}</button>
             </form>
           </section>
         </div>
@@ -5088,7 +5203,7 @@ try {
 
         <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px">
           <h2>Univerzalni Skilli in Plugini (${items.length})</h2>
-          <p class="muted small">Skupna knjižnica skillov in pluginov, ki jih lahko dodajajo uporabniki ali agenti ter jih dodeljujejo poljubnim agentom ob ustvarjanju ali urejanju.</p>
+          <p class="muted small">${esc(tr("vtLibNote"))}</p>
           <div class="model-grid">
             ${items.length ? items.map((it) => `
               <div class="card" style="padding:14px;display:flex;flex-direction:column;gap:8px">
@@ -5097,32 +5212,32 @@ try {
                   <span class="chip ${it.kind === "plugin" ? "t-info" : "t-ok"}">${esc(it.kind)}</span>
                 </div>
                 ${it.description ? `<div class="small muted">${esc(it.description)}</div>` : ""}
-                <div class="small muted">Dodal: <b>${esc(personName(it.created_by))}</b></div>
+                <div class="small muted">${tr("vtAddedBy", { name: esc(personName(it.created_by)) })}</div>
                 <div style="display:flex;gap:4px;flex-wrap:wrap">
                   ${(it.assigned_agent_ids || []).map((id) => `<span class="chip t-info">${esc(agentName(id))}</span>`).join("")}
                   ${(it.assigned_department_ids || []).map((id) => `<span class="chip t-mute">${esc(deptName(id))}</span>`).join("")}
                 </div>
                 <div style="display:flex;gap:6px;margin-top:auto">
-                  <button class="btn sm" data-edit-catalog="${esc(it.id)}" type="button">Dodeli agentom</button>
+                  <button class="btn sm" data-edit-catalog="${esc(it.id)}" type="button">${esc(tr("vtAssign"))}</button>
                   <button class="btn sm" data-del-catalog="${esc(it.id)}" type="button">${esc(tr("seRemove"))}</button>
                 </div>
               </div>
-            `).join("") : `<p class="muted small">Knjižnica je še prazna — dodaj prvi univerzalni skill ali plugin spodaj.</p>`}
+            `).join("") : `<p class="muted small">${esc(tr("vtLibEmpty"))}</p>`}
           </div>
 
           <form id="catalog-create-form" style="display:flex;flex-direction:column;gap:8px;padding-top:12px;border-top:1px solid var(--border-soft)">
-            <span class="eyebrow">+ Dodaj univerzalni Skill ali Plugin</span>
+            <span class="eyebrow">${esc(tr("vtAddUni"))}</span>
             <div style="display:flex;gap:8px;flex-wrap:wrap">
-              <select id="cat-kind" aria-label="Vrsta" class="input" style="width:160px">
-                <option value="skill">Skill (navodila .md)</option>
-                <option value="plugin">Plugin (orodje / .json)</option>
+              <select id="cat-kind" aria-label="${esc(tr("vtKindAria"))}" class="input" style="width:160px">
+                <option value="skill">${esc(tr("vtOptSkill"))}</option>
+                <option value="plugin">${esc(tr("vtOptPlugin"))}</option>
               </select>
-              <input id="cat-name" aria-label="Ime" class="input" required placeholder="Ime (npr. GitHub PR Reviewer, PDF Parser)" style="flex:1;min-width:200px">
+              <input id="cat-name" aria-label="${esc(tr("vtNameAria"))}" class="input" required placeholder="${esc(tr("vtNameHint"))}" style="flex:1;min-width:200px">
             </div>
-            <input id="cat-desc" aria-label="Opis" class="input" placeholder="Kratek opis, čemu služi">
-            <input id="cat-file" aria-label="Datoteka" class="input" type="file" accept=".md,.txt,.json,.yaml,.yml">
-            <textarea id="cat-content" aria-label="Vsebina" class="input mono" rows="4" placeholder="Vsebina skilla ali konfiguracija plugina (ali naloži datoteko zgoraj)..."></textarea>
-            <div><button class="btn primary sm" type="submit">Dodaj v univerzalno knjižnico</button></div>
+            <input id="cat-desc" aria-label="${esc(tr("vtDescAria2"))}" class="input" placeholder="${esc(tr("vtDescHint2"))}">
+            <input id="cat-file" aria-label="${esc(tr("vtFileAria"))}" class="input" type="file" accept=".md,.txt,.json,.yaml,.yml">
+            <textarea id="cat-content" aria-label="${esc(tr("vtContentAria"))}" class="input mono" rows="4" placeholder="${esc(tr("vtContentHint"))}"></textarea>
+            <div><button class="btn primary sm" type="submit">${esc(tr("vtAddLib"))}</button></div>
           </form>
         </section>
       </div></div>
@@ -7243,7 +7358,7 @@ ${prompt}`;
         providers: m.providers,
         tasks: state.tasks.filter((t) => t.agentId === ag.id)
       };
-      const srcdoc = buildSandboxedReactHtml((doc && doc.code) || REACT_STARTER_TEMPLATE, payload);
+      const srcdoc = buildSandboxedReactHtml((doc && doc.code) || reactStarterTemplate(), payload);
       openModal(`
           <div class="modal-head">
             <div style="display:flex;align-items:center;gap:10px">
@@ -7259,7 +7374,7 @@ ${prompt}`;
       return;
     }
     if (e.target.closest("#btn-dash-template")) {
-      state.agentDashboardDoc = Object.assign({}, state.agentDashboardDoc, { code: REACT_STARTER_TEMPLATE });
+      state.agentDashboardDoc = Object.assign({}, state.agentDashboardDoc, { code: reactStarterTemplate() });
       render();
       return;
     }
@@ -7683,8 +7798,8 @@ ${prompt}`;
           <div>
             <label class="eyebrow" for="va-mode">Način dostopa</label>
             <select id="va-mode" class="input">
-              <option value="read_write" ${v.access_mode !== "read_only" ? "selected" : ""}>Branje in pisanje (read_write)</option>
-              <option value="read_only" ${v.access_mode === "read_only" ? "selected" : ""}>Samo branje (read_only)</option>
+              <option value="read_write" ${v.access_mode !== "read_only" ? "selected" : ""}>${esc(tr("vtOptRw"))}</option>
+              <option value="read_only" ${v.access_mode === "read_only" ? "selected" : ""}>${esc(tr("vtOptRo"))}</option>
             </select>
           </div>
           <div>
