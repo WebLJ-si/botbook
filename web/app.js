@@ -533,7 +533,61 @@
       seAddUser: "Dodaj uporabnika",
       seTokens: "Aktivni prijavni žetoni",
       seRevoke: "Prekliči",
-      seNoTokens: "Ni podatkov o žetonih."
+      seNoTokens: "Ni podatkov o žetonih.",
+      tkTraceEmpty: "Ko oddaš nalogo ali pošlješ sporočilo agentu, se tukaj prikaže potek izvajanja.",
+      usRefresh: "Osveži",
+      usSubLimits: "Limiti naročnin",
+      usSubNote: "Odstotke sporoči odjemalec posameznega profila (Claude Code, Codex). Botbook jih ne ocenjuje iz žetonov.",
+      usOwnBudget: "Lastni tedenski proračun v žetonih (neobvezno)",
+      usRecorded: "Zabeleženo v 7 dneh: <b class=\"num\">{n}</b>{of} žetonov.",
+      usOfLimit: " od {limit} ({pct} %)",
+      us7dBudget: "7-dnevni proračun:",
+      usSaveServer: "Shrani na strežnik",
+      usInefficiency: "Signali neučinkovitosti",
+      usNoAttempts: "Ni zabeleženih poskusov.",
+      ovQuickStart: "Hiter začetek v 3 korakih",
+      ovQuickText: "Poveži svoj prvi AI račun ali lokalni Ollama model in začni pogovor z agentom.",
+      ovAddProfile: "Dodaj AI profil",
+      ovAddAnother: "Dodaj še enega",
+      ovAgentText: "Določi ime, opis vloge, konkreten model in stopnjo razmišljanja.",
+      ovAddNew: "Dodaj novega",
+      ovStartChat: "Začni pogovor",
+      ovChatText: "Klepetaj z agentom ali mu dodeli virtualno namizje in Vault.",
+      ovOpenMain: "Odpri Glavni chat",
+      ovAgentsProfiles: "Agenti & Profili",
+      ovAvgTps: "{n} tok/s povprečje",
+      ovWindow: "drseče 5-min okno",
+      ovDesktops: "Virtualna namizja",
+      ovTasksSessions: "Opravila & Seje",
+      ovAwaiting: "{n} čaka odobritev",
+      ovSessions: "{n} pogovornih sej",
+      ovNoProfiles: "Še nimaš dodanih AI profilov. Dodaj prvega pod <b>Modeli & Profili</b>.",
+      ovAwaitingTasks: "Opravila v čakanju na odobritev",
+      ovIsolation: "Izolacija agentov",
+      ovRoomsBridges: "Sobe & Mostovi",
+      ovCounts: "{rooms} sob · {bridges} mostov",
+      ov7dTokens: "7-dnevna poraba žetonov",
+      ovNoMessages: "Ni še sporočil. Odpri <b>Glavni chat</b> in začni pogovor.",
+      lmWin5h: "5 ur",
+      lmWinWeek: "Teden",
+      lmWinWeekModel: "Teden · {scope}",
+      lmWinOther: "Okno",
+      lmResets: "ponastavi se {when}",
+      lmLoginNeeded: "Prijava je potrebna",
+      lmNoLimitsReported: "Ta prijava ne sporoča limitov",
+      lmUnavailable: "Limiti niso na voljo",
+      lmReading: "berem limite…",
+      lmNotRead: "limiti še niso prebrani",
+      lmAddProfile: "Dodaj Claude Code ali Codex profil, da se tu prikažejo limiti naročnine.",
+      lmSetupToken: "Profil je povezan z žetonom <code>setup-token</code>, ki ne sme brati limitov. Za odstotke se prijavi s prijavo prek brskalnika.",
+      lmReLogin: "Odjemalec zahteva ponovno prijavo. Dokler se ne prijaviš, opravila tega profila ne uspejo.",
+      lmAsking: "Odjemalca vprašam po limitih (do minute)…",
+      lmNoReport: "Odjemalec ni sporočil limitov.",
+      lmNotReadCap: "Limiti še niso prebrani.",
+      lmReadingCap: "Berem…",
+      lmRefresh: "Osveži limite",
+      lmOllamaStarting: "⚡ Ollama se prižiga · {pct}%",
+      lmCachedTokens: "{n} žetonov"
     },
     en: {
       navWork: "Work",
@@ -1041,7 +1095,61 @@
       seAddUser: "Add user",
       seTokens: "Active sign-in tokens",
       seRevoke: "Revoke",
-      seNoTokens: "No token data."
+      seNoTokens: "No token data.",
+      tkTraceEmpty: "When you submit a task or message an agent, the run appears here.",
+      usRefresh: "Refresh",
+      usSubLimits: "Subscription limits",
+      usSubNote: "The client of each profile (Claude Code, Codex) reports the percentages. Botbook does not estimate them from tokens.",
+      usOwnBudget: "Own weekly token budget (optional)",
+      usRecorded: "Recorded in 7 days: <b class=\"num\">{n}</b>{of} tokens.",
+      usOfLimit: " of {limit} ({pct} %)",
+      us7dBudget: "7-day budget:",
+      usSaveServer: "Save on the server",
+      usInefficiency: "Inefficiency signals",
+      usNoAttempts: "No recorded attempts.",
+      ovQuickStart: "Quick start in 3 steps",
+      ovQuickText: "Connect your first AI account or local Ollama model and start a chat with an agent.",
+      ovAddProfile: "Add an AI profile",
+      ovAddAnother: "Add another",
+      ovAgentText: "Set a name, a role description, a specific model and the reasoning level.",
+      ovAddNew: "Add a new one",
+      ovStartChat: "Start a conversation",
+      ovChatText: "Chat with an agent or give it a virtual desktop and a vault.",
+      ovOpenMain: "Open the main chat",
+      ovAgentsProfiles: "Agents & profiles",
+      ovAvgTps: "{n} tok/s average",
+      ovWindow: "sliding 5-minute window",
+      ovDesktops: "Virtual desktops",
+      ovTasksSessions: "Tasks & sessions",
+      ovAwaiting: "{n} awaiting approval",
+      ovSessions: "{n} chat sessions",
+      ovNoProfiles: "You have not added an AI profile yet. Add the first one under <b>Models & Profiles</b>.",
+      ovAwaitingTasks: "Tasks waiting for approval",
+      ovIsolation: "Agent isolation",
+      ovRoomsBridges: "Rooms & bridges",
+      ovCounts: "{rooms} rooms · {bridges} bridges",
+      ov7dTokens: "7-day token use",
+      ovNoMessages: "No messages yet. Open the <b>Main chat</b> and start a conversation.",
+      lmWin5h: "5 h",
+      lmWinWeek: "Week",
+      lmWinWeekModel: "Week · {scope}",
+      lmWinOther: "Window",
+      lmResets: "resets {when}",
+      lmLoginNeeded: "Sign-in needed",
+      lmNoLimitsReported: "This sign-in does not report limits",
+      lmUnavailable: "Limits are not available",
+      lmReading: "reading limits…",
+      lmNotRead: "limits not read yet",
+      lmAddProfile: "Add a Claude Code or Codex profile to see the subscription limits here.",
+      lmSetupToken: "The profile is linked with a <code>setup-token</code>, which may not read limits. Sign in through the browser to get percentages.",
+      lmReLogin: "The client asks for a new sign-in. Until you sign in, tasks of this profile fail.",
+      lmAsking: "Asking the client for limits (up to a minute)…",
+      lmNoReport: "The client reported no limits.",
+      lmNotReadCap: "Limits not read yet.",
+      lmReadingCap: "Reading…",
+      lmRefresh: "Refresh limits",
+      lmOllamaStarting: "⚡ Ollama is starting · {pct}%",
+      lmCachedTokens: "{n} tokens"
     }
   };
 
@@ -2018,21 +2126,21 @@ try {
   const limitProfiles = () => state.profiles.filter((p) => p.kind === "claude_cli" || p.kind === "codex_cli");
   const limitTone = (pct) => (pct >= 85 ? "t-bad" : pct >= 60 ? "t-warn" : "t-ok");
   function limitWindowLabel(w) {
-    if (w.key === "five_hour") return "5 ur";
-    if (w.key === "seven_day") return "Teden";
-    if (w.key === "seven_day_model") return `Teden · ${w.scope || "model"}`;
-    return "Okno";
+    if (w.key === "five_hour") return tr("lmWin5h");
+    if (w.key === "seven_day") return tr("lmWinWeek");
+    if (w.key === "seven_day_model") return tr("lmWinWeekModel", { scope: w.scope || "model" });
+    return tr("lmWinOther");
   }
   function limitReset(w) {
-    if (w.resets_text) return `ponastavi se ${w.resets_text}`;
+    if (w.resets_text) return tr("lmResets", { when: w.resets_text });
     if (!w.resets_at) return "";
-    return `ponastavi se ${new Date(w.resets_at * 1000).toLocaleString([], { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })}`;
+    return tr("lmResets", { when: new Date(w.resets_at * 1000).toLocaleString([], { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" }) });
   }
   function limitProblem(report) {
     if (!report) return "";
-    if (report.state === "login_required") return "Prijava je potrebna";
-    if (report.state === "login_without_limits") return "Ta prijava ne sporoča limitov";
-    if (report.state === "unavailable") return "Limiti niso na voljo";
+    if (report.state === "login_required") return tr("lmLoginNeeded");
+    if (report.state === "login_without_limits") return tr("lmNoLimitsReported");
+    if (report.state === "unavailable") return tr("lmUnavailable");
     return "";
   }
 
@@ -2073,7 +2181,7 @@ try {
       const windows = report && report.state === "ok" ? report.windows.slice(0, 2) : [];
       const text = windows.length
         ? windows.map((w) => `${limitWindowLabel(w)} ${w.used_percent} %`).join(" · ")
-        : state.limitsPending[p.id] ? "berem limite…" : limitProblem(report) || "limiti še niso prebrani";
+        : state.limitsPending[p.id] ? tr("lmReading") : limitProblem(report) || tr("lmNotRead");
       const tone = windows.length ? limitTone(Math.max(...windows.map((w) => w.used_percent))) : "t-mute";
       return `<button class="chip ${tone}" data-nav="usage" type="button" style="cursor:pointer;border:0">${esc(p.name)}: ${esc(text)}</button>`;
     }).join("");
@@ -2081,7 +2189,7 @@ try {
 
   function renderLimitCards() {
     const profiles = limitProfiles();
-    if (!profiles.length) return `<p class="muted small">Dodaj Claude Code ali Codex profil, da se tu prikažejo limiti naročnine.</p>`;
+    if (!profiles.length) return `<p class="muted small">${esc(tr("lmAddProfile"))}</p>`;
     return profiles.map((p) => {
       const entry = state.limits[p.id];
       const report = entry && entry.report;
@@ -2095,11 +2203,11 @@ try {
             <span class="muted small">${esc(limitReset(w))}</span>
           </div>`).join("");
       } else if (report && report.state === "login_without_limits") {
-        body = `<p class="small">Profil je povezan z žetonom <code>setup-token</code>, ki ne sme brati limitov. Za odstotke se prijavi s prijavo prek brskalnika.</p>`;
+        body = `<p class="small">${esc(tr("lmSetupToken"))}</p>`;
       } else if (report && report.state === "login_required") {
-        body = `<p class="small">Odjemalec zahteva ponovno prijavo. Dokler se ne prijaviš, opravila tega profila ne uspejo.</p>`;
+        body = `<p class="small">${esc(tr("lmReLogin"))}</p>`;
       } else {
-        body = `<p class="muted small">${pending ? "Odjemalca vprašam po limitih (do minute)…" : report ? "Odjemalec ni sporočil limitov." : "Limiti še niso prebrani."}</p>`;
+        body = `<p class="muted small">${pending ? tr("lmAsking") : report ? tr("lmNoReport") : tr("lmNotReadCap")}</p>`;
       }
       const needsLogin = report && (report.state === "login_required" || report.state === "login_without_limits");
       return `
@@ -2108,7 +2216,7 @@ try {
           ${body}
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:auto">
             ${needsLogin ? `<button class="btn primary sm" data-cli-login="${esc(p.id)}" type="button">Prijavi se znova</button>` : ""}
-            <button class="btn sm" data-limits-refresh="${esc(p.id)}" type="button" ${pending ? "disabled" : ""}>${pending ? "Berem…" : "Osveži limite"}</button>
+            <button class="btn sm" data-limits-refresh="${esc(p.id)}" type="button" ${pending ? "disabled" : ""}>${pending ? tr("lmReadingCap") : tr("lmRefresh")}</button>
             ${entry && entry.observed_at ? `<span class="muted small">prebrano ${esc(new Date(entry.observed_at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))}</span>` : ""}
           </div>
         </div>`;
@@ -2158,7 +2266,7 @@ try {
         state.bgActivityTargetView = "profiles";
         bgPill.hidden = false;
       } else if (state.ollamaRuntime && state.ollamaRuntime.state === "starting") {
-        bgText.textContent = `⚡ Ollama se prižiga · ${state.ollamaRuntime.progress_percent || 0}%`;
+        bgText.textContent = tr("lmOllamaStarting", { pct: state.ollamaRuntime.progress_percent || 0 });
         state.bgActivityTargetView = "profiles";
         bgPill.hidden = false;
       } else if (startingVms.length) {
@@ -2769,7 +2877,7 @@ try {
           </div>
           <div class="page-actions">
             <button class="btn primary sm" data-nav="main_chat" type="button">${svgIcon("sparkles", 15)} ${esc(tr("openChat"))}</button>
-            <button id="btn-new-agent" class="btn sm" type="button">${svgIcon("plus", 15)} Nov agent</button>
+            <button id="btn-new-agent" class="btn sm" type="button">${svgIcon("plus", 15)} ${esc(tr("chatNewAgent"))}</button>
             <button class="btn sm" data-nav="profiles" type="button">${svgIcon("cpu", 15)} Modeli</button>
             <button class="btn sm" data-nav="machines" type="button">${svgIcon("monitor", 15)} Namizja${runningVms ? ` (${runningVms})` : ""}</button>
           </div>
@@ -2779,29 +2887,29 @@ try {
           <section class="card setup-banner rise">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
               <div>
-                <h2>Hiter začetek v 3 korakih</h2>
-                <p class="muted small">Poveži svoj prvi AI račun ali lokalni Ollama model in začni pogovor z agentom.</p>
+                <h2>${esc(tr("ovQuickStart"))}</h2>
+                <p class="muted small">${esc(tr("ovQuickText"))}</p>
               </div>
               <span class="chip t-info">${(state.profiles.length ? 1 : 0) + (state.agents.length ? 1 : 0)} / 3 koraki</span>
             </div>
             <div class="setup-steps">
               <div class="setup-step ${state.profiles.length ? "done" : ""}">
                 <span class="setup-step-num">${state.profiles.length ? "✓" : "1"}</span>
-                <b>Dodaj AI profil</b>
+                <b>${esc(tr("ovAddProfile"))}</b>
                 <p class="muted small">Claude Code, Codex, Antigravity ali lokalni Ollama model.</p>
-                <button class="btn ${state.profiles.length ? "sm" : "primary sm"}" data-open-profile-modal="" type="button">${state.profiles.length ? "Dodaj še enega" : "Dodaj profil"}</button>
+                <button class="btn ${state.profiles.length ? "sm" : "primary sm"}" data-open-profile-modal="" type="button">${state.profiles.length ? tr("ovAddAnother") : tr("pfAddProfile")}</button>
               </div>
               <div class="setup-step ${state.agents.length ? "done" : ""}">
                 <span class="setup-step-num">${state.agents.length ? "✓" : "2"}</span>
                 <b>${esc(tr("maCreateAgent"))}</b>
-                <p class="muted small">Določi ime, opis vloge, konkreten model in stopnjo razmišljanja.</p>
-                <button class="btn ${state.profiles.length && !state.agents.length ? "primary sm" : "sm"}" id="btn-new-agent" type="button">${state.agents.length ? "Dodaj novega" : "Ustvari agenta"}</button>
+                <p class="muted small">${esc(tr("ovAgentText"))}</p>
+                <button class="btn ${state.profiles.length && !state.agents.length ? "primary sm" : "sm"}" id="btn-new-agent" type="button">${state.agents.length ? tr("ovAddNew") : tr("maCreateAgent")}</button>
               </div>
               <div class="setup-step ${state.chatMessages.length ? "done" : ""}">
                 <span class="setup-step-num">${state.chatMessages.length ? "✓" : "3"}</span>
-                <b>Začni pogovor</b>
-                <p class="muted small">Klepetaj z agentom ali mu dodeli virtualno namizje in Vault.</p>
-                <button class="btn sm" data-nav="main_chat" type="button">Odpri Glavni chat</button>
+                <b>${esc(tr("ovStartChat"))}</b>
+                <p class="muted small">${esc(tr("ovChatText"))}</p>
+                <button class="btn sm" data-nav="main_chat" type="button">${esc(tr("ovOpenMain"))}</button>
               </div>
             </div>
           </section>
@@ -2809,24 +2917,24 @@ try {
 
         <div class="kpi-grid">
           <button class="card kpi-card interactive rise" data-nav="world" type="button">
-            <span class="eyebrow">Agenti & Profili</span>
+            <span class="eyebrow">${esc(tr("ovAgentsProfiles"))}</span>
             <span class="kpi-value" style="color:var(--primary)">${state.agents.length} <span style="font-size:15px;color:var(--muted)">/ ${readyProfiles} pripravljenih</span></span>
             <span class="kpi-sub">${state.departments.length} oddelkov · klikni za upravljanje</span>
           </button>
           <button class="card kpi-card interactive rise" data-nav="usage" type="button" style="animation-delay:.05s">
             <span class="eyebrow">${esc(tr("kpiTpm"))}</span>
             <span class="kpi-value" style="color:var(--ok-ink)">${fmtNum(m.tpm)} <span style="font-size:15px">TPM</span></span>
-            <span class="kpi-sub">${m.avgTps ? `${m.avgTps} tok/s povprečje` : "drseče 5-min okno"}</span>
+            <span class="kpi-sub">${m.avgTps ? tr("ovAvgTps", { n: m.avgTps }) : tr("ovWindow")}</span>
           </button>
           <button class="card kpi-card interactive rise" data-nav="machines" type="button" style="animation-delay:.1s">
-            <span class="eyebrow">Virtualna namizja</span>
+            <span class="eyebrow">${esc(tr("ovDesktops"))}</span>
             <span class="kpi-value">${runningVms} <span style="font-size:15px;color:var(--muted)">aktivnih</span></span>
             <span class="kpi-sub">${((state.desktopContainers && state.desktopContainers.containers) || []).length} skupaj · 1-klik Remote</span>
           </button>
           <button class="card kpi-card interactive rise" data-nav="tasks" type="button" style="animation-delay:.15s">
-            <span class="eyebrow">Opravila & Seje</span>
+            <span class="eyebrow">${esc(tr("ovTasksSessions"))}</span>
             <span class="kpi-value">${state.tasks.length}</span>
-            <span class="kpi-sub">${awaiting ? `${awaiting} čaka odobritev` : `${state.sessions.length} pogovornih sej`}</span>
+            <span class="kpi-sub">${awaiting ? tr("ovAwaiting", { n: awaiting }) : tr("ovSessions", { n: state.sessions.length })}</span>
           </button>
         </div>
 
@@ -2857,17 +2965,17 @@ try {
                   <div class="bar-track"><div class="bar-fill ${cls}" style="width:${pct}%"></div></div>
                 </div>
               `;
-            }).join("") : `<p class="muted small">Še nimaš dodanih AI profilov. Dodaj prvega pod <b>Modeli & Profili</b>.</p>`}
+            }).join("") : `<p class="muted small">${esc(tr("ovNoProfiles"))}</p>`}
           </section>
         </div>
 
         <div class="two-col">
           <section class="card section-card">
             <h2>${esc(tr("attention"))}</h2>
-            <div class="kv"><span>Opravila v čakanju na odobritev</span><button class="chip ${awaiting ? "t-warn" : "t-ok"}" data-nav="tasks" type="button" style="cursor:pointer">${awaiting}</button></div>
-            <div class="kv"><span>Izolacija agentov</span><span class="chip ${sandbox.chip}">${esc(sandbox.label)}</span></div>
-            <div class="kv"><span>Sobe & Mostovi</span><button class="chip t-info" data-nav="rooms" type="button" style="cursor:pointer">${state.rooms.length} sob · ${state.bridges.length} mostov</button></div>
-            <div class="kv"><span>7-dnevna poraba žetonov</span><span class="num" style="font-weight:600">${state.orgBudgetUsage ? fmtNum(state.orgBudgetUsage.observed_tokens || 0) : fmtNum(m.tokens7d)}</span></div>
+            <div class="kv"><span>${esc(tr("ovAwaitingTasks"))}</span><button class="chip ${awaiting ? "t-warn" : "t-ok"}" data-nav="tasks" type="button" style="cursor:pointer">${awaiting}</button></div>
+            <div class="kv"><span>${esc(tr("ovIsolation"))}</span><span class="chip ${sandbox.chip}">${esc(sandbox.label)}</span></div>
+            <div class="kv"><span>${esc(tr("ovRoomsBridges"))}</span><button class="chip t-info" data-nav="rooms" type="button" style="cursor:pointer">${esc(tr("ovCounts", { rooms: state.rooms.length, bridges: state.bridges.length }))}</button></div>
+            <div class="kv"><span>${esc(tr("ov7dTokens"))}</span><span class="num" style="font-weight:600">${state.orgBudgetUsage ? fmtNum(state.orgBudgetUsage.observed_tokens || 0) : fmtNum(m.tokens7d)}</span></div>
           </section>
 
           <section class="card section-card">
@@ -2889,7 +2997,7 @@ try {
                 </div>
               </div>
             `;
-            }).join("") : `<p class="muted small">Ni še sporočil. Odpri <b>Glavni chat</b> in začni pogovor.</p>`}
+            }).join("") : `<p class="muted small">${esc(tr("ovNoMessages"))}</p>`}
           </section>
         </div>
       </div></div>
@@ -3773,7 +3881,7 @@ try {
             <div class="empty-state">
               <div style="font-size:26px">✅</div>
               <h3>${esc(tr("noTasks"))}</h3>
-              <p class="muted small">Ko oddaš nalogo ali pošlješ sporočilo agentu, se tukaj prikaže potek izvajanja.</p>
+              <p class="muted small">${esc(tr("tkTraceEmpty"))}</p>
               <button id="btn-new-task" class="btn primary sm" type="button">${svgIcon("plus", 15)} ${esc(tr("newTask"))}</button>
             </div>
           `}
@@ -4091,13 +4199,13 @@ try {
       <div class="page"><div class="page-inner">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
           <div><h1>${esc(tr("usageTitle"))}</h1><p class="muted">${esc(tr("usageSub"))}</p></div>
-          <button id="btn-refresh-usage" class="btn sm" type="button">${svgIcon("refresh", 16)} Osveži</button>
+          <button id="btn-refresh-usage" class="btn sm" type="button">${svgIcon("refresh", 16)} ${esc(tr("usRefresh"))}</button>
         </div>
 
         <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px">
           <div>
-            <h2>Limiti naročnin</h2>
-            <p class="muted small">Odstotke sporoči odjemalec posameznega profila (Claude Code, Codex). Botbook jih ne ocenjuje iz žetonov.</p>
+            <h2>${esc(tr("usSubLimits"))}</h2>
+            <p class="muted small">${esc(tr("usSubNote"))}</p>
           </div>
           <div class="model-grid">${renderLimitCards()}</div>
         </section>
@@ -4105,13 +4213,13 @@ try {
         ${accessOverviewHtml()}
 
         <details class="card" style="padding:14px 18px">
-          <summary>Lastni tedenski proračun v žetonih (neobvezno)</summary>
+          <summary>${esc(tr("usOwnBudget"))}</summary>
           <div style="display:flex;flex-direction:column;gap:8px;margin-top:10px">
-            <span class="muted small">Zabeleženo v 7 dneh: <b class="num">${fmtNum(m.tokens7d)}</b>${m.orgWeeklyLimit ? ` od ${fmtNum(m.orgWeeklyLimit)} (${pct7d} %)` : ""} žetonov.</span>
+            <span class="muted small">${tr("usRecorded", { n: fmtNum(m.tokens7d), of: m.orgWeeklyLimit ? tr("usOfLimit", { limit: fmtNum(m.orgWeeklyLimit), pct: pct7d }) : "" })}</span>
             <form id="limits-form" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-              <label class="small muted" for="inp-lim-7d">7-dnevni proračun:</label>
+              <label class="small muted" for="inp-lim-7d">${esc(tr("us7dBudget"))}</label>
               <input id="inp-lim-7d" type="number" min="0" step="100000" class="input num" style="width:160px;min-height:36px;padding:4px 8px" value="${esc(m.orgWeeklyLimit ?? "")}" placeholder="neomejeno">
-              <button class="btn sm primary" type="submit">Shrani na strežnik</button>
+              <button class="btn sm primary" type="submit">${esc(tr("usSaveServer"))}</button>
             </form>
           </div>
         </details>
@@ -4120,7 +4228,7 @@ try {
           <div class="card kpi-card"><span class="eyebrow">${esc(tr("kpiTpm"))}</span><span class="kpi-value" style="color:var(--primary)">${fmtNum(m.tpm)}</span><span class="kpi-sub">tokens / min</span></div>
           <div class="card kpi-card"><span class="eyebrow">${esc(tr("kpiTps"))}</span><span class="kpi-value" style="color:var(--ok-ink)">${m.avgTps} tok/s</span><span class="kpi-sub">${esc(tr("outputLbl"))}</span></div>
           <div class="card kpi-card"><span class="eyebrow">${esc(tr("inputLbl"))} / ${esc(tr("outputLbl"))}</span><span class="kpi-value">${fmtNum(m.totalInput)}</span><span class="kpi-sub">${esc(tr("outputLbl"))}: ${fmtNum(m.totalOutput)}</span></div>
-          <div class="card kpi-card"><span class="eyebrow">${esc(tr("cachedLbl"))}</span><span class="kpi-value">${m.cachePct}%</span><span class="kpi-sub">${fmtNum(m.totalCached)} žetonov</span></div>
+          <div class="card kpi-card"><span class="eyebrow">${esc(tr("cachedLbl"))}</span><span class="kpi-value">${m.cachePct}%</span><span class="kpi-sub">${esc(tr("lmCachedTokens", { n: fmtNum(m.totalCached) }))}</span></div>
         </div>
 
         <div class="card" style="padding:12px 16px;background:#F6F8FF;border-color:#D6DFFB;font-size:13px">${esc(tr("usageNotice"))}</div>
@@ -4132,7 +4240,7 @@ try {
 
         ${signals.length ? `
           <section class="card section-card">
-            <h2>Signali neučinkovitosti</h2>
+            <h2>${esc(tr("usInefficiency"))}</h2>
             ${signals.slice(0, 6).map((s) => `<div class="kv"><span>${esc(s.kind || s.signal || "signal")}</span><span class="chip t-warn">${esc(s.count || "")}</span></div>`).join("")}
           </section>
         ` : ""}
@@ -4148,7 +4256,7 @@ try {
                 const tps = dur && a.tokens ? Math.round((a.tokens.output || 0) / dur) : 0;
                 const tokStr = a.tokens ? `${fmtNum(a.tokens.input)} · ${fmtNum(a.tokens.cached_input)} · ${fmtNum(a.tokens.output)}` : tr("unknown");
                 return `<tr><td><span class="chip ${a.state === "completed" ? "t-ok" : "t-warn"}">${esc(a.state)}</span></td><td><b>${esc(a.model || a.driver_kind)}</b><div class="muted small">${esc(a.driver_kind)}</div></td><td class="num">${esc(tokStr)}</td><td class="num">${tps ? `${tps} tok/s` : esc(tr("unknown"))}</td><td class="muted">${a.cost_eur ? `${esc(a.cost_eur)} €` : esc(tr("unknown"))}</td></tr>`;
-              }).join("") : `<tr><td colspan="5" class="muted">Ni zabeleženih poskusov.</td></tr>`}
+              }).join("") : `<tr><td colspan="5" class="muted">${esc(tr("usNoAttempts"))}</td></tr>`}
             </tbody>
           </table>
         </div>
@@ -4433,7 +4541,7 @@ try {
 
         <div class="kpi-grid">
           <div class="card kpi-card"><span class="eyebrow">Aktivna namizja</span><span class="kpi-value">${runningDesktops} / ${containers.length}</span><span class="kpi-sub">${state.desktopContainers.docker_reachable ? "Runner pripravljen" : "Runner neaktiven"}</span></div>
-          <div class="card kpi-card"><span class="eyebrow">Agenti & Profili</span><span class="kpi-value">${state.agents.length} / ${state.profiles.length}</span><span class="kpi-sub">${state.departments.length} oddelkov</span></div>
+          <div class="card kpi-card"><span class="eyebrow">${esc(tr("ovAgentsProfiles"))}</span><span class="kpi-value">${state.agents.length} / ${state.profiles.length}</span><span class="kpi-sub">${state.departments.length} oddelkov</span></div>
           <div class="card kpi-card"><span class="eyebrow">HTTP zahtevki</span><span class="kpi-value">${fmtNum(totalHttp)}</span><span class="kpi-sub">${state.tasks.length} opravil · ${state.sessions.length} sej</span></div>
           <div class="card kpi-card"><span class="eyebrow">Varnostne kopije</span><span class="kpi-value">${state.backups.length}</span><span class="kpi-sub">SQLite online backup</span></div>
         </div>
@@ -4630,7 +4738,7 @@ try {
               <textarea id="dash-code" class="code-editor" spellcheck="false">${esc(code)}</textarea>
               <div style="display:flex;gap:8px;flex-wrap:wrap">
                 <button id="btn-dash-preview" class="btn sm" type="button" ${off}>Osveži predogled</button>
-                <button class="btn primary sm" type="submit" ${off}>Shrani na strežnik</button>
+                <button class="btn primary sm" type="submit" ${off}>${esc(tr("usSaveServer"))}</button>
               </div>
             </form>
           </section>
