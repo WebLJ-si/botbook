@@ -440,7 +440,61 @@
       mcProfileDefault: "Privzeti model profila ({model})",
       mcProfileDefaultBare: "Privzeti model profila",
       mcInstalled: "{name} · nameščen",
-      mcLocalOllama: "{tag} (lokalni Ollama)"
+      mcLocalOllama: "{tag} (lokalni Ollama)",
+      toLimitsFail: "Limitov ni bilo mogoče prebrati: {err}",
+      toLoginCancelled: "Prijava preklicana",
+      toTaskApproved: "Naloga odobrena",
+      toTaskRejected: "Naloga zavrnjena",
+      toAutoOllama: "Samodejno nastavljam Ollama z {gpu} GPU pospeševanjem...",
+      toAutoGpuFail: "Samodejni GPU zagon ni uspel: {err}",
+      toOllamaFail: "Zagon Ollame ni uspel: {err}",
+      toOllamaStopped: "Lokalni AI strežnik (Ollama) ustavljen — ves VRAM in RAM sta sproščena",
+      toPasskeyHttps: "Passkey zahteva HTTPS ali localhost v brskalniku.",
+      toPasskeyAdded: "Passkey uspešno dodan!",
+      toPasskeyRemoved: "Passkey odstranjen",
+      toEnterPassword: "Vnesi geslo",
+      toEnterPasswordCode: "Vnesi geslo in 6-mestno kodo",
+      toVaultRemoved: "Obsidian Vault odstranjen",
+      toLibRemoved: "Element odstranjen iz knjižnice",
+      toBackupCreating: "Ustvarjam varnostno kopijo (SQLite online backup)...",
+      toBackupDone: "Varnostna kopija uspešno ustvarjena!",
+      toMachineRevoked: "Mašina preklicana",
+      toSessionCreated: "Nova seja ustvarjena",
+      toClaudeEnabled: "Claude naročnina omogočena — profil je pripravljen!",
+      toTokenRevoked: "Žeton preklican",
+      toSignedOut: "Odjavljeno",
+      toDeskSaved: "Sandbox namizje shranjeno na strežniku",
+      toMainAgentSaved: "Glavni agent za Glavni chat shranjen",
+      toOrgCreated: "Organizacija ustvarjena!",
+      toUserAdded: "Uporabnik {name} ({role}) dodan",
+      toPullBg: "Prenos {model} teče v ozadju — lahko mirno menjaš zavihke!",
+      toPullErr: "Napaka prenosa: {err}",
+      toPasteCode: "Prilepi potrditveno kodo",
+      toCodeSent: "Koda poslana — preverjam prijavo...",
+      toSignInFirst: "Najprej se prijavi pod Varnost",
+      toEndpointUpdated: "Endpoint posodobljen",
+      toDeptCreated: "Oddelek ustvarjen",
+      toMembersSaved: "Člani oddelka shranjeni",
+      toDeskCreating: "Ustvarjam virtualno namizje \"{label}\"...",
+      toDeskStarting: "Namizje \"{label}\" se zaganja v ozadju — gumb Upravljaj se pojavi samodejno!",
+      toMachineAdded: "Mašina dodana",
+      toVaultCreated: "Obsidian Vault ustvarjen",
+      toVaultAccessSaved: "Dostopi Vaulta shranjeni",
+      toSkillNeeded: "Naloži .md datoteko ali prilepi vsebino skilla.",
+      toSkillSaved: "Univerzalni Obsidian skill shranjen!",
+      toPluginNeeded: "Naloži datoteko ali vnesi vsebino skilla/plugina.",
+      toLibAdded: "Dodano v univerzalno knjižnico!",
+      toAssignSaved: "Dodelitve shranjene",
+      toAgentVaultsUpdated: "Vaulti & Skilli agenta posodobljeni",
+      toAgentCreated: "Agent \"{name}\" uspešno ustvarjen!",
+      toAgentSettingsSaved: "Nastavitve agenta shranjene!",
+      toTaskSubmitted: "Naloga oddana",
+      toCharterSaved: "Listina shranjena",
+      toMessagePosted: "Sporočilo objavljeno",
+      toBudgetSaved: "Tedenski proračun shranjen na strežniku",
+      toDashSaved: "React Dashboard shranjen na strežnik",
+      toSettingsSaved: "Nastavitve shranjene",
+      toEffortSet: "Effort nastavljen na {effort}"
     },
     en: {
       navWork: "Work",
@@ -855,7 +909,61 @@
       mcProfileDefault: "Profile default model ({model})",
       mcProfileDefaultBare: "Profile default model",
       mcInstalled: "{name} · installed",
-      mcLocalOllama: "{tag} (local Ollama)"
+      mcLocalOllama: "{tag} (local Ollama)",
+      toLimitsFail: "Could not read the limits: {err}",
+      toLoginCancelled: "Sign-in cancelled",
+      toTaskApproved: "Task approved",
+      toTaskRejected: "Task rejected",
+      toAutoOllama: "Setting up Ollama automatically with {gpu} GPU acceleration...",
+      toAutoGpuFail: "Automatic GPU start failed: {err}",
+      toOllamaFail: "Starting Ollama failed: {err}",
+      toOllamaStopped: "Local AI server (Ollama) stopped; all VRAM and RAM are freed",
+      toPasskeyHttps: "A passkey needs HTTPS or localhost in the browser.",
+      toPasskeyAdded: "Passkey added!",
+      toPasskeyRemoved: "Passkey removed",
+      toEnterPassword: "Enter the password",
+      toEnterPasswordCode: "Enter the password and the 6-digit code",
+      toVaultRemoved: "Obsidian vault removed",
+      toLibRemoved: "Item removed from the library",
+      toBackupCreating: "Creating a backup (SQLite online backup)...",
+      toBackupDone: "Backup created!",
+      toMachineRevoked: "Machine revoked",
+      toSessionCreated: "New session created",
+      toClaudeEnabled: "Claude subscription enabled; the profile is ready!",
+      toTokenRevoked: "Token revoked",
+      toSignedOut: "Signed out",
+      toDeskSaved: "Sandbox desktop saved on the server",
+      toMainAgentSaved: "Main agent for the main chat saved",
+      toOrgCreated: "Organization created!",
+      toUserAdded: "User {name} ({role}) added",
+      toPullBg: "The download of {model} runs in the background; you can switch tabs!",
+      toPullErr: "Download error: {err}",
+      toPasteCode: "Paste the confirmation code",
+      toCodeSent: "Code sent; checking the sign-in...",
+      toSignInFirst: "Sign in first under Security",
+      toEndpointUpdated: "Endpoint updated",
+      toDeptCreated: "Department created",
+      toMembersSaved: "Department members saved",
+      toDeskCreating: "Creating the virtual desktop \"{label}\"...",
+      toDeskStarting: "The desktop \"{label}\" is starting in the background; the Manage button appears by itself!",
+      toMachineAdded: "Machine added",
+      toVaultCreated: "Obsidian vault created",
+      toVaultAccessSaved: "Vault access saved",
+      toSkillNeeded: "Upload an .md file or paste the skill content.",
+      toSkillSaved: "Universal Obsidian skill saved!",
+      toPluginNeeded: "Upload a file or enter the skill/plugin content.",
+      toLibAdded: "Added to the universal library!",
+      toAssignSaved: "Assignments saved",
+      toAgentVaultsUpdated: "Agent vaults & skills updated",
+      toAgentCreated: "Agent \"{name}\" created!",
+      toAgentSettingsSaved: "Agent settings saved!",
+      toTaskSubmitted: "Task submitted",
+      toCharterSaved: "Charter saved",
+      toMessagePosted: "Message posted",
+      toBudgetSaved: "Weekly budget saved on the server",
+      toDashSaved: "React dashboard saved on the server",
+      toSettingsSaved: "Settings saved",
+      toEffortSet: "Effort set to {effort}"
     }
   };
 
@@ -1860,7 +1968,7 @@ try {
       const res = await apiFetch(`/v1/orgs/${org}/profiles/${profileId}/limits`, { method: "POST" });
       if (token === state.token && org === state.orgId) state.limits[profileId] = res.data;
     } catch (err) {
-      if (token === state.token && err.status !== 429) showToast(`Limitov ni bilo mogoče prebrati: ${err.message}`, "bad");
+      if (token === state.token && err.status !== 429) showToast(tr("toLimitsFail", { err: err.message }), "bad");
     } finally {
       delete state.limitsPending[profileId];
       if (token === state.token) render();
@@ -6828,7 +6936,7 @@ ${prompt}`;
         apiFetch(`/v1/orgs/${state.orgId}/profiles/${pid}/connections/${cid}`, { method: "DELETE" }).catch(() => {});
       }
       closeModal();
-      showToast("Prijava preklicana");
+      showToast(tr("toLoginCancelled"));
       return;
     }
     const copyBtn = e.target.closest("[data-copy-text]");
@@ -7019,7 +7127,7 @@ ${prompt}`;
     if (approveBtn) {
       const id = approveBtn.getAttribute("data-approve-task");
       if (state.token && state.orgId) {
-        try { await apiFetch(`/v1/orgs/${state.orgId}/tasks/${id}/approve`, { method: "POST" }); showToast("Naloga odobrena"); await refreshFromApi(); }
+        try { await apiFetch(`/v1/orgs/${state.orgId}/tasks/${id}/approve`, { method: "POST" }); showToast(tr("toTaskApproved")); await refreshFromApi(); }
         catch (err) { showToast(err.message); }
       }
       return;
@@ -7027,7 +7135,7 @@ ${prompt}`;
     const rejectBtn = e.target.closest("[data-reject-task]");
     if (rejectBtn && state.token && state.orgId) {
       const id = rejectBtn.getAttribute("data-reject-task");
-      try { await apiFetch(`/v1/orgs/${state.orgId}/tasks/${id}/reject`, { method: "POST" }); showToast("Naloga zavrnjena"); await refreshFromApi(); }
+      try { await apiFetch(`/v1/orgs/${state.orgId}/tasks/${id}/reject`, { method: "POST" }); showToast(tr("toTaskRejected")); await refreshFromApi(); }
       catch (err) { showToast(err.message); }
       return;
     }
@@ -7048,9 +7156,9 @@ ${prompt}`;
           method: "POST",
           body: { use_gpu: true, gpu_vendor: detectedVendor }
         });
-        showToast(`Samodejno nastavljam Ollama z ${detectedVendor.toUpperCase()} GPU pospeševanjem...`);
+        showToast(tr("toAutoOllama", { gpu: detectedVendor.toUpperCase() }));
         setTimeout(() => refreshFromApi(), 4000);
-      } catch (err) { showToast(`Samodejni GPU zagon ni uspel: ${err.message}`); }
+      } catch (err) { showToast(tr("toAutoGpuFail", { err: err.message })); }
       finally { state.localModelBusy = null; await refreshFromApi(); }
       return;
     }
@@ -7070,7 +7178,7 @@ ${prompt}`;
         });
         showToast(state.useGpu ? `Lokalni AI strežnik (Ollama + ${state.gpuVendor.toUpperCase()} GPU) se zaganja...` : "Lokalni AI strežnik (Ollama CPU/RAM) se zaganja...");
         setTimeout(() => refreshFromApi(), 4000);
-      } catch (err) { showToast(`Zagon Ollame ni uspel: ${err.message}`); }
+      } catch (err) { showToast(tr("toOllamaFail", { err: err.message })); }
       finally { state.localModelBusy = null; await refreshFromApi(); }
       return;
     }
@@ -7080,7 +7188,7 @@ ${prompt}`;
       render();
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/local-models/runtime/stop`, { method: "POST" });
-        showToast("Lokalni AI strežnik (Ollama) ustavljen — ves VRAM in RAM sta sproščena");
+        showToast(tr("toOllamaStopped"));
       } catch (err) { showToast(err.message); }
       finally { state.localModelBusy = null; await refreshFromApi(); }
       return;
@@ -7088,7 +7196,7 @@ ${prompt}`;
 
     if (e.target.closest("#btn-add-passkey") && state.token && state.orgId) {
       if (!window.isSecureContext || !navigator.credentials || !navigator.credentials.create) {
-        showToast("Passkey zahteva HTTPS ali localhost v brskalniku.");
+        showToast(tr("toPasskeyHttps"));
         return;
       }
       const passInput = document.getElementById("passkey-pass"), codeInput = document.getElementById("passkey-code");
@@ -7129,7 +7237,7 @@ ${prompt}`;
         });
         if (passInput) passInput.value = "";
         if (codeInput) codeInput.value = "";
-        showToast("Passkey uspešno dodan!");
+        showToast(tr("toPasskeyAdded"));
         await refreshFromApi();
       } catch (err) {
         showToast(err.message === "second_factor_required" ? tr("passkeyNeedCode") : err.message === "unauthorized" ? tr("passkeyDenied") : `Passkey napaka: ${err.message}`);
@@ -7143,7 +7251,7 @@ ${prompt}`;
       if (!confirmDestructive("confirmPasskeyDelete", labelIn(state.passkeys, id))) return;
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/auth/passkeys/${encodeURIComponent(id)}`, { method: "DELETE" });
-        showToast("Passkey odstranjen");
+        showToast(tr("toPasskeyRemoved"));
         await refreshFromApi();
       } catch (err) { showToast(err.message); }
       return;
@@ -7210,7 +7318,7 @@ ${prompt}`;
 
     if (e.target.closest("#btn-totp-enroll") && state.token && state.orgId) {
       const password = document.getElementById("totp-enroll-pass")?.value || "";
-      if (!password) { showToast("Vnesi geslo"); return; }
+      if (!password) { showToast(tr("toEnterPassword")); return; }
       try {
         const res = await apiFetch(`/v1/orgs/${state.orgId}/auth/totp/enroll`, { method: "POST", body: { password } });
         state.totpEnrollment = res.data;
@@ -7222,7 +7330,7 @@ ${prompt}`;
     if (e.target.closest("#btn-totp-confirm") && state.token && state.orgId) {
       const password = document.getElementById("totp-confirm-pass")?.value || "";
       const code = (document.getElementById("totp-confirm-code")?.value || "").trim();
-      if (!password || !code) { showToast("Vnesi geslo in 6-mestno kodo"); return; }
+      if (!password || !code) { showToast(tr("toEnterPasswordCode")); return; }
       try {
         const res = await apiFetch(`/v1/orgs/${state.orgId}/auth/totp/confirm`, { method: "POST", body: { password, code } });
         if (res.data?.authentication?.token) {
@@ -7340,7 +7448,7 @@ ${prompt}`;
       if (!confirmDestructive("confirmVaultDelete", labelIn(state.vaultsState.vaults, vid))) return;
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/vaults/${vid}`, { method: "DELETE" });
-        showToast("Obsidian Vault odstranjen"); await refreshFromApi();
+        showToast(tr("toVaultRemoved")); await refreshFromApi();
       } catch (err) { showToast(err.message); }
       return;
     }
@@ -7382,7 +7490,7 @@ ${prompt}`;
       if (!confirmDestructive("confirmCatalogDelete", labelIn(state.catalogItems, cid))) return;
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/catalog/${cid}`, { method: "DELETE" });
-        showToast("Element odstranjen iz knjižnice"); await refreshFromApi();
+        showToast(tr("toLibRemoved")); await refreshFromApi();
       } catch (err) { showToast(err.message); }
       return;
     }
@@ -7418,9 +7526,9 @@ ${prompt}`;
     if (e.target.closest("#btn-new-dept")) { openNewDeptModal(); return; }
     if ((e.target.closest("#btn-create-backup") || e.target.closest("#btn-create-backup-2")) && state.token && state.orgId) {
       try {
-        showToast("Ustvarjam varnostno kopijo (SQLite online backup)...");
+        showToast(tr("toBackupCreating"));
         await apiFetch(`/v1/orgs/${state.orgId}/backups`, { method: "POST" });
-        showToast("Varnostna kopija uspešno ustvarjena!");
+        showToast(tr("toBackupDone"));
         await refreshFromApi();
       } catch (err) { showToast(err.message); }
       return;
@@ -7457,7 +7565,7 @@ ${prompt}`;
       if (!confirmDestructive("confirmNodeRevoke", labelIn(state.remoteNodes, nid))) return;
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/remote-desktop/nodes/${nid}/revoke`, { method: "POST" });
-        showToast("Mašina preklicana");
+        showToast(tr("toMachineRevoked"));
         await refreshFromApi();
       } catch (err) { showToast(err.message); }
       return;
@@ -7474,7 +7582,7 @@ ${prompt}`;
         state.activeSessionId = res.data.id;
         state.chatMessages = [];
         state.messagesSessionId = res.data.id;
-        showToast("Nova seja ustvarjena");
+        showToast(tr("toSessionCreated"));
         await refreshFromApi();
       } catch (err) { showToast(err.message); }
       return;
@@ -7524,7 +7632,7 @@ ${prompt}`;
           body: { subscription_opt_in: true }
         });
         delete state.profileRuntimeCache[pid];
-        showToast("Claude naročnina omogočena — profil je pripravljen!", "ok");
+        showToast(tr("toClaudeEnabled"), "ok");
         await refreshFromApi();
       } catch (err) {
         restore();
@@ -7562,7 +7670,7 @@ ${prompt}`;
     if (revBtn && state.token && state.orgId) {
       const tid = revBtn.getAttribute("data-revoke-token");
       if (!confirmDestructive("confirmTokenRevoke", tid.slice(0, 12))) return;
-      try { await apiFetch(`/v1/orgs/${state.orgId}/tokens/${tid}`, { method: "DELETE" }); showToast("Žeton preklican"); await refreshFromApi(); }
+      try { await apiFetch(`/v1/orgs/${state.orgId}/tokens/${tid}`, { method: "DELETE" }); showToast(tr("toTokenRevoked")); await refreshFromApi(); }
       catch (err) { showToast(err.message); }
       return;
     }
@@ -7600,7 +7708,7 @@ ${prompt}`;
       if (tok && oid) {
         fetch(`/v1/orgs/${oid}/auth/logout`, { method: "POST", headers: { Authorization: `Bearer ${tok}` }, credentials: "omit" }).catch(() => {});
       }
-      showToast("Odjavljeno"); render();
+      showToast(tr("toSignedOut")); render();
     }
   });
 
@@ -7619,14 +7727,14 @@ ${prompt}`;
         : `/v1/orgs/${state.orgId}/agents/${id}/sandbox-node`;
       try {
         await apiFetch(url, { method: "PUT", body: { node_id: nodeId } });
-        showToast("Sandbox namizje shranjeno na strežniku");
+        showToast(tr("toDeskSaved"));
         await refreshFromApi();
       } catch (err) { showToast(err.message); }
     }
     if (e.target && e.target.id === "main-agent-select") {
       state.mainChatAgentId = e.target.value;
       try { localStorage.setItem("botbook_main_agent_id", state.mainChatAgentId); } catch (_) {}
-      showToast("Glavni agent za Glavni chat shranjen");
+      showToast(tr("toMainAgentSaved"));
     }
     if (e.target && e.target.id === "session-select" && e.target.value) {
       state.activeSessionId = e.target.value;
@@ -7733,7 +7841,7 @@ ${prompt}`;
         state.orgId = res.data.organization_id;
         state.userName = username;
         state.setupInitialized = true;
-        showToast("Organizacija ustvarjena!");
+        showToast(tr("toOrgCreated"));
         state.view = "main_chat";
         saveSession();
         await refreshFromApi();
@@ -7754,7 +7862,7 @@ ${prompt}`;
         await apiFetch(`/v1/orgs/${state.orgId}/users`, { method: "POST", body: { username, password, role, scope } });
         document.getElementById("nu-name").value = "";
         document.getElementById("nu-pass").value = "";
-        showToast(`Uporabnik ${username} (${role}) dodan`);
+        showToast(tr("toUserAdded", { name: username, role }));
         await refreshFromApi();
       } catch (err) { showToast(err.message); }
       return;
@@ -7810,9 +7918,9 @@ ${prompt}`;
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/local-models/pull`, { method: "POST", body: { model } });
         if (inp) inp.value = "";
-        showToast(`Prenos ${model} teče v ozadju — lahko mirno menjaš zavihke!`, "ok");
+        showToast(tr("toPullBg", { model }), "ok");
         refreshFromApi();
-      } catch (err) { showToast(`Napaka prenosa: ${err.message}`, "bad"); }
+      } catch (err) { showToast(tr("toPullErr", { err: err.message }), "bad"); }
       finally { restore(); }
       return;
     }
@@ -7822,13 +7930,13 @@ ${prompt}`;
       const pid = e.target.getAttribute("data-profile-id");
       const cid = e.target.getAttribute("data-conn-id");
       const code = (document.getElementById("cli-auth-code")?.value || "").trim();
-      if (!code) { showToast("Prilepi potrditveno kodo"); return; }
+      if (!code) { showToast(tr("toPasteCode")); return; }
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/profiles/${pid}/connections/${cid}/code`, {
           method: "POST",
           body: { code }
         });
-        showToast("Koda poslana — preverjam prijavo...");
+        showToast(tr("toCodeSent"));
         const sent = e.target.querySelector?.('button[type="submit"]');
         if (sent) { sent.disabled = true; sent.textContent = "Preverjam prijavo..."; }
       } catch (err) { showToast(err.message); }
@@ -7841,7 +7949,7 @@ ${prompt}`;
       const kind = document.getElementById("pf-kind").value;
       const origin = (document.getElementById("pf-origin").value || "").trim();
       const model = (document.getElementById("pf-model").value || "").trim();
-      if (!name || !state.token || !state.orgId) { showToast("Najprej se prijavi pod Varnost", "info"); return; }
+      if (!name || !state.token || !state.orgId) { showToast(tr("toSignInFirst"), "info"); return; }
       const restore = setButtonBusy(e.target.querySelector('button[type="submit"]'), "Shranjujem profil...");
       try {
         const isCli = kind === "claude_cli" || kind === "codex_cli" || kind === "antigravity_cli";
@@ -7888,7 +7996,7 @@ ${prompt}`;
           method: "PUT",
           body: { origin, model, source: saved.source, api_key: key, api_key_opt_in: saved.api_key_opt_in, enabled: saved.enabled, expected_revision: rev }
         });
-        closeModal(); showToast("Endpoint posodobljen"); await refreshFromApi();
+        closeModal(); showToast(tr("toEndpointUpdated")); await refreshFromApi();
       } catch (err) { showToast(err.message); }
       return;
     }
@@ -7918,7 +8026,7 @@ ${prompt}`;
           }
         });
         if (!created) return;
-        closeModal(); showToast("Oddelek ustvarjen"); await refreshFromApi();
+        closeModal(); showToast(tr("toDeptCreated")); await refreshFromApi();
       } catch (err) { showToast(err.message); }
       return;
     }
@@ -7933,7 +8041,7 @@ ${prompt}`;
           method: "PUT",
           body: { agents, expected_revision: rev }
         });
-        showToast("Člani oddelka shranjeni"); await refreshFromApi();
+        showToast(tr("toMembersSaved")); await refreshFromApi();
       } catch (err) { showToast(err.message); }
       return;
     }
@@ -7946,13 +8054,13 @@ ${prompt}`;
       const port = Number(document.getElementById("vm-port").value || 3001);
       const restore = setButtonBusy(e.target.querySelector('button[type="submit"]'), "Ustvarjam namizje...");
       try {
-        showToast(`Ustvarjam virtualno namizje "${label}"...`, "info");
+        showToast(tr("toDeskCreating", { label }), "info");
         await apiFetch(`/v1/orgs/${state.orgId}/desktop-containers`, {
           method: "POST",
           body: { label, cpus, memory_mb, port }
         });
         closeModal();
-        showToast(`Namizje "${label}" se zaganja v ozadju — gumb Upravljaj se pojavi samodejno!`, "ok");
+        showToast(tr("toDeskStarting", { label }), "ok");
         refreshFromApi();
       } catch (err) { restore(); showToast(err.message, "bad"); }
       return;
@@ -7999,7 +8107,7 @@ ${prompt}`;
           body: { label }
         });
         if (res.data && res.data.id) state.selectedWorldNode = `node:${res.data.id}`;
-        closeModal(); showToast("Mašina dodana"); await refreshFromApi();
+        closeModal(); showToast(tr("toMachineAdded")); await refreshFromApi();
       } catch (err) { showToast(err.message); }
       return;
     }
@@ -8100,7 +8208,7 @@ ${prompt}`;
       const access_mode = document.getElementById("vf-mode").value;
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/vaults`, { method: "POST", body: { name, path, description, access_mode } });
-        showToast("Obsidian Vault ustvarjen"); await refreshFromApi();
+        showToast(tr("toVaultCreated")); await refreshFromApi();
       } catch (err) { showToast(err.message); }
       return;
     }
@@ -8113,7 +8221,7 @@ ${prompt}`;
       const assigned_department_ids = Array.from(e.target.querySelectorAll('input[name="va-depts"]:checked')).map((el) => el.value);
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/vaults/${vid}`, { method: "PUT", body: { access_mode, assigned_agent_ids, assigned_department_ids } });
-        closeModal(); showToast("Dostopi Vaulta shranjeni"); await refreshFromApi();
+        closeModal(); showToast(tr("toVaultAccessSaved")); await refreshFromApi();
       } catch (err) { showToast(err.message); }
       return;
     }
@@ -8129,9 +8237,9 @@ ${prompt}`;
           filename = fileInput.files[0].name;
           content = await fileInput.files[0].text();
         }
-        if (!content) { showToast("Naloži .md datoteko ali prilepi vsebino skilla."); return; }
+        if (!content) { showToast(tr("toSkillNeeded")); return; }
         await apiFetch(`/v1/orgs/${state.orgId}/vaults/universal-skill`, { method: "PUT", body: { name, filename, content } });
-        showToast("Univerzalni Obsidian skill shranjen!"); await refreshFromApi();
+        showToast(tr("toSkillSaved")); await refreshFromApi();
       } catch (err) { showToast(err.message); }
       return;
     }
@@ -8147,12 +8255,12 @@ ${prompt}`;
         if (fileInput && fileInput.files && fileInput.files[0]) {
           content = await fileInput.files[0].text();
         }
-        if (!content) { showToast("Naloži datoteko ali vnesi vsebino skilla/plugina."); return; }
+        if (!content) { showToast(tr("toPluginNeeded")); return; }
         await apiFetch(`/v1/orgs/${state.orgId}/catalog`, {
           method: "POST",
           body: { kind, name, description, content, created_by: state.userName || "admin" }
         });
-        showToast("Dodano v univerzalno knjižnico!"); await refreshFromApi();
+        showToast(tr("toLibAdded")); await refreshFromApi();
       } catch (err) { showToast(err.message); }
       return;
     }
@@ -8164,7 +8272,7 @@ ${prompt}`;
       const assigned_department_ids = Array.from(e.target.querySelectorAll('input[name="ca-depts"]:checked')).map((el) => el.value);
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/catalog/${cid}`, { method: "PUT", body: { assigned_agent_ids, assigned_department_ids } });
-        closeModal(); showToast("Dodelitve shranjene"); await refreshFromApi();
+        closeModal(); showToast(tr("toAssignSaved")); await refreshFromApi();
       } catch (err) { showToast(err.message); }
       return;
     }
@@ -8194,7 +8302,7 @@ ${prompt}`;
           }
         }
         await Promise.all(ops);
-        showToast("Vaulti & Skilli agenta posodobljeni", "ok");
+        showToast(tr("toAgentVaultsUpdated"), "ok");
         refreshFromApi();
       } catch (err) { showToast(err.message, "bad"); }
       finally { restore(); }
@@ -8269,7 +8377,7 @@ ${prompt}`;
           if (model) state.agentModels[aid] = model;
         }
         closeModal();
-        showToast(`Agent "${name}" uspešno ustvarjen!`, "ok");
+        showToast(tr("toAgentCreated", { name }), "ok");
         refreshFromApi();
       } catch (err) {
         if (createdAgentId) {
@@ -8320,7 +8428,7 @@ ${prompt}`;
         }
         state.agentEfforts[agentId] = effort;
         if (model) state.agentModels[agentId] = model; else delete state.agentModels[agentId];
-        showToast("Nastavitve agenta shranjene!", "ok");
+        showToast(tr("toAgentSettingsSaved"), "ok");
         refreshFromApi();
       } catch (err) {
         showToast(err.message, "bad");
@@ -8341,7 +8449,7 @@ ${prompt}`;
           method: "POST", headers: { "Idempotency-Key": key }, body
         }));
         if (!sent) return;
-        closeModal(); showToast("Naloga oddana"); await refreshFromApi();
+        closeModal(); showToast(tr("toTaskSubmitted")); await refreshFromApi();
       } catch (err) { showToast(err.message); }
       return;
     }
@@ -8355,7 +8463,7 @@ ${prompt}`;
           method: "PUT",
           body: { purpose, instructions, expected_revision: state.charter.revision || 0 }
         });
-        showToast("Listina shranjena"); await refreshFromApi();
+        showToast(tr("toCharterSaved")); await refreshFromApi();
       } catch (err) { showToast(err.message); }
       return;
     }
@@ -8376,7 +8484,7 @@ ${prompt}`;
         const live = document.getElementById("room-msg-input");
         if (live && live.value.trim() === content) live.value = "";
         state.worldLoadedAt = 0;
-        showToast("Sporočilo objavljeno"); await refreshFromApi();
+        showToast(tr("toMessagePosted")); await refreshFromApi();
       } catch (err) { showToast(err.message); }
       return;
     }
@@ -8392,7 +8500,7 @@ ${prompt}`;
           method: "PUT",
           body: { limit_tokens: weekly, expected_revision: rev }
         });
-        showToast("Tedenski proračun shranjen na strežniku");
+        showToast(tr("toBudgetSaved"));
         await refreshFromApi();
       } catch (err) { showToast(err.message); }
       return;
@@ -8410,7 +8518,7 @@ ${prompt}`;
           body: { title, enabled: true, code }
         });
         if (state.agentDashboardLoadedFor === aid) state.agentDashboardDoc = Object.assign({}, res.data, { agentId: aid });
-        showToast("React Dashboard shranjen na strežnik");
+        showToast(tr("toDashSaved"));
         render();
       } catch (err) { showToast(err.message); }
       return;
@@ -8425,7 +8533,7 @@ ${prompt}`;
           method: "PUT",
           body: { preferred_language, response_detail, expected_revision: state.preferences.revision || 0 }
         });
-        showToast("Nastavitve shranjene"); await refreshFromApi();
+        showToast(tr("toSettingsSaved")); await refreshFromApi();
       } catch (err) { showToast(err.message); }
     }
   });
@@ -8488,7 +8596,7 @@ ${prompt}`;
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/agents/${aid}/effort`, { method: "PUT", body: { effort } });
         state.agentEfforts[aid] = effort;
-        showToast(`Effort nastavljen na ${effort}`, "ok");
+        showToast(tr("toEffortSet", { effort }), "ok");
       } catch (err) { showToast(err.message, "bad"); }
       return;
     }
