@@ -73,6 +73,7 @@ pub struct ApiState {
     login_slots: std::sync::Arc<tokio::sync::Semaphore>,
     cli_slots: std::sync::Arc<tokio::sync::Semaphore>,
     dashboard_stream_slots: std::sync::Arc<tokio::sync::Semaphore>,
+    task_stream_slots: std::sync::Arc<tokio::sync::Semaphore>,
     metrics: std::sync::Arc<metrics::ApiMetrics>,
     discord_application_key: Option<DiscordApplicationKey>,
 }
@@ -262,6 +263,8 @@ async fn approve_task(
     .await?;
     Ok(StatusCode::NO_CONTENT)
 }
+/// Open task event streams; each one polls the database, so the count is bounded process-wide.
+const TASK_STREAM_SLOTS: usize = 128;
 #[utoipa::path(get,path="/v1/orgs/{org}/tasks/{task}/events",params(("org"=Uuid,Path),("task"=Uuid,Path),("Last-Event-ID"=Option<i64>,Header)),responses((status=200,description="Durable SSE event stream",content_type="text/event-stream"),(status=401),(status=403)),security(("bearer"=[])))]
 async fn task_events(
     State(state): State<ApiState>,
@@ -269,6 +272,11 @@ async fn task_events(
     headers: HeaderMap,
 ) -> Result<Sse<impl futures_core::Stream<Item = Result<Event, Infallible>>>, ApiError> {
     let token = bearer(&headers)?;
+    let permit = state
+        .task_stream_slots
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| Error::RateLimited)?;
     let mut cursor = headers
         .get("last-event-id")
         .map(|v| {
@@ -285,7 +293,9 @@ async fn task_events(
     })
     .await?;
     let stream = async_stream::stream! {
+        let _permit = permit;
         let mut terminal_seen = false;
+        let mut idle_ms = 200u64;
         loop {
             // Recheck authorization for each poll; an expired or revoked token closes the stream.
             let batch = db(state.store.clone(),org,token.clone(),move |db,actor|db.events(&actor,task,cursor)).await;
@@ -293,6 +303,7 @@ async fn task_events(
                 Ok(events) => {
                     let empty=events.is_empty();
                     if empty && terminal_seen { return; }
+                    if !empty { idle_ms = 200; }
                     for event in events {
                         cursor=event.id;
                         let terminal=event.kind=="completed" || event.kind=="failed";
@@ -310,7 +321,9 @@ async fn task_events(
                             Ok(_) => {},
                             Err(_) => return,
                         }
-                        tokio::time::sleep(Duration::from_millis(200)).await;
+                        // Back off while nothing happens so idle streams cost less.
+                        tokio::time::sleep(Duration::from_millis(idle_ms)).await;
+                        idle_ms = (idle_ms * 2).min(2000);
                     }
                 }
                 Err(_) => return,
@@ -495,6 +508,7 @@ pub fn router_with_services_and_discord_key(
             login_slots: std::sync::Arc::new(tokio::sync::Semaphore::new(2)),
             cli_slots: std::sync::Arc::new(tokio::sync::Semaphore::new(2)),
             dashboard_stream_slots: std::sync::Arc::new(tokio::sync::Semaphore::new(64)),
+            task_stream_slots: std::sync::Arc::new(tokio::sync::Semaphore::new(TASK_STREAM_SLOTS)),
             metrics: api_metrics,
             discord_application_key,
         })
