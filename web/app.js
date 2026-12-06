@@ -685,7 +685,38 @@
       rtNoTasks: "Ta agent trenutno nima opravil.",
       dbReactError: "Napaka v React kodi: ",
       dbSyntaxError: "Sintaktična napaka: ",
-      dbDefineApp: "Definiraj function App({ data }) { ... }"
+      dbDefineApp: "Definiraj function App({ data }) { ... }",
+      mdProfileNote: "Po shranjevanju se odpre prijava za ta račun. Točen model (npr. <b>Claude Opus 4.6</b>, <b>Claude Sonnet 4.6</b>, <b>GPT-5.3 Codex</b>, <b>Gemini 2.5 Pro</b>) ter opis vloge nato izbereš za vsakega agenta posebej.",
+      mdDeptName: "Ime oddelka",
+      mdDeptNameHint: "npr. Razvoj, Prodaja, Podpora",
+      mdDescOptional: "Opis (neobvezno)",
+      mdDeptDescHint: "Za kaj skrbi ta oddelek?",
+      mdDeskName: "Ime namizja",
+      mdDeskNameHint: "npr. razvoj, pisarna, marketing",
+      mdCpus: "CPU jedra",
+      mdPort: "Port (HTTPS VNC)",
+      mdDeskNote: "Zažene izolirano Ubuntu XFCE namizje z neposrednim <b>Odpri namizje (Remote)</b> gumbom v brskalniku.",
+      mdCreateStart: "Ustvari in zaženi namizje",
+      mdMachineLabel: "Oznaka mašine",
+      mdMachineHint: "npr. MacBook Pro, Windows GPU PC, Linux strežnik",
+      mdMachineNote: "Deluje enako na macOS, Windows in Linux — registrira odobreno vozlišče mašine v organizaciji.",
+      mdLoggedIn: "✓ Uspešno prijavljeno v {name}!",
+      mdLoginSaved: "Prijava je shranjena v izolirani mapi profila pod <code>/data</code>.",
+      mdFinish: "Končaj",
+      mdCheckDriver: "Preveri, da je CLI gonilnik na voljo v okolju, in poskusi ponovno.",
+      mdRetry: "Poskusi ponovno",
+      mdCancel: "Prekliči",
+      mdStep1: "<b>1. korak:</b> Odpri prijavno stran ponudnika in potrdi prijavo:",
+      mdOpenAuth: "Odpri prijavno stran (OAuth)",
+      mdDeviceCode: "Koda naprave (Device Code)",
+      mdCopyCode: "Kopiraj kodo",
+      mdRenewNote: "Ta prijava se sama obnavlja in sporoča limite. V isto polje lahko prilepiš tudi žeton <code>sk-ant-oat…</code> iz <code>claude setup-token</code>, vendar z njim limitov ni.",
+      mdSaveSend: "Shrani / Pošlji",
+      mdPreparing: "Pripravljam prijavno povezavo (OAuth / Device Code)... Prosim počakaj nekaj sekund.",
+      mdLoginFail: "Prijave ni bilo mogoče zagnati: {err}",
+      mdSandboxNote: "Opomba: Claude/Codex CLI prijava zahteva podprto Linux sandbox okolje (user namespaces). Če je v k3s sandbox onemogočen, lahko uporabiš OpenAI / Anthropic API ključ prek <code>openai_endpoint</code> ali lokalni Ollama model.",
+      mdNewDept: "Nov oddelek",
+      mdAddMachine: "Dodaj mašino / namizje"
     },
     en: {
       navWork: "Work",
@@ -1345,7 +1376,38 @@
       rtNoTasks: "This agent has no tasks right now.",
       dbReactError: "Error in the React code: ",
       dbSyntaxError: "Syntax error: ",
-      dbDefineApp: "Define function App({ data }) { ... }"
+      dbDefineApp: "Define function App({ data }) { ... }",
+      mdProfileNote: "After saving, the sign-in for this account opens. You then choose the exact model (e.g. <b>Claude Opus 4.6</b>, <b>Claude Sonnet 4.6</b>, <b>GPT-5.3 Codex</b>, <b>Gemini 2.5 Pro</b>) and the role description for each agent separately.",
+      mdDeptName: "Department name",
+      mdDeptNameHint: "e.g. Development, Sales, Support",
+      mdDescOptional: "Description (optional)",
+      mdDeptDescHint: "What does this department take care of?",
+      mdDeskName: "Desktop name",
+      mdDeskNameHint: "e.g. development, office, marketing",
+      mdCpus: "CPU cores",
+      mdPort: "Port (HTTPS VNC)",
+      mdDeskNote: "Starts an isolated Ubuntu XFCE desktop with a direct <b>Open desktop (Remote)</b> button in the browser.",
+      mdCreateStart: "Create and start the desktop",
+      mdMachineLabel: "Machine label",
+      mdMachineHint: "e.g. MacBook Pro, Windows GPU PC, Linux server",
+      mdMachineNote: "Works the same on macOS, Windows and Linux; it registers an approved machine node in the organization.",
+      mdLoggedIn: "✓ Signed in to {name}!",
+      mdLoginSaved: "The sign-in is stored in the isolated profile folder under <code>/data</code>.",
+      mdFinish: "Finish",
+      mdCheckDriver: "Check that the CLI driver is available in the environment and try again.",
+      mdRetry: "Try again",
+      mdCancel: "Cancel",
+      mdStep1: "<b>Step 1:</b> Open the provider sign-in page and confirm the sign-in:",
+      mdOpenAuth: "Open the sign-in page (OAuth)",
+      mdDeviceCode: "Device code",
+      mdCopyCode: "Copy code",
+      mdRenewNote: "This sign-in renews itself and reports limits. You can also paste a <code>sk-ant-oat…</code> token from <code>claude setup-token</code> into the same field, but it reports no limits.",
+      mdSaveSend: "Save / Send",
+      mdPreparing: "Preparing the sign-in link (OAuth / device code)... Please wait a few seconds.",
+      mdLoginFail: "The sign-in could not be started: {err}",
+      mdSandboxNote: "Note: the Claude/Codex CLI sign-in needs a supported Linux sandbox environment (user namespaces). If the sandbox is disabled in k3s, you can use an OpenAI / Anthropic API key through <code>openai_endpoint</code> or a local Ollama model.",
+      mdNewDept: "New department",
+      mdAddMachine: "Add a machine / desktop"
     }
   };
 
@@ -6789,7 +6851,7 @@ ${prompt}`;
         </div>
         <label id="pf-consent-wrap" class="small" style="display:none;gap:8px;align-items:flex-start"><input id="pf-consent" type="checkbox"><span>${esc(tr("claudeConsent"))}</span></label>
         <div id="pf-cli-note" class="agent-desc-text" style="display:none">
-          Po shranjevanju se odpre prijava za ta račun. Točen model (npr. <b>Claude Opus 4.6</b>, <b>Claude Sonnet 4.6</b>, <b>GPT-5.3 Codex</b>, <b>Gemini 2.5 Pro</b>) ter opis vloge nato izbereš za vsakega agenta posebej.
+          ${esc(tr("mdProfileNote"))}
         </div>
         <div class="modal-foot" style="padding:10px 0 0;border-top:0">
           <button class="btn ghost" data-close-modal type="button">${esc(tr("close"))}</button>
@@ -6818,10 +6880,10 @@ ${prompt}`;
 
   function openNewDeptModal() {
     openModal(`
-      <div class="modal-head"><h2>Nov oddelek</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
+      <div class="modal-head"><h2>${esc(tr("mdNewDept"))}</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
       <form id="dept-form" class="modal-body">
-        <div><label class="eyebrow" for="dp-name">Ime oddelka</label><input id="dp-name" class="input" required placeholder="npr. Razvoj, Prodaja, Podpora"></div>
-        <div><label class="eyebrow" for="dp-desc">Opis (neobvezno)</label><input id="dp-desc" class="input" placeholder="Za kaj skrbi ta oddelek?"></div>
+        <div><label class="eyebrow" for="dp-name">${esc(tr("mdDeptName"))}</label><input id="dp-name" class="input" required placeholder="${esc(tr("mdDeptNameHint"))}"></div>
+        <div><label class="eyebrow" for="dp-desc">${esc(tr("mdDescOptional"))}</label><input id="dp-desc" class="input" placeholder="${esc(tr("mdDeptDescHint"))}"></div>
         <div>
           <label class="eyebrow" for="dp-desk">${esc(tr("maSandboxOptional"))}</label>
           <select id="dp-desk" class="input">
@@ -6845,16 +6907,16 @@ ${prompt}`;
     openModal(`
       <div class="modal-head"><h2>Novo virtualno namizje</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
       <form id="desktop-vm-form" class="modal-body">
-        <div><label class="eyebrow" for="vm-label">Ime namizja</label><input id="vm-label" class="input" required placeholder="npr. razvoj, pisarna, marketing"></div>
+        <div><label class="eyebrow" for="vm-label">${esc(tr("mdDeskName"))}</label><input id="vm-label" class="input" required placeholder="${esc(tr("mdDeskNameHint"))}"></div>
         <div style="display:flex;gap:10px;flex-wrap:wrap">
-          <div style="flex:1"><label class="eyebrow" for="vm-cpus">CPU jedra</label><input id="vm-cpus" type="number" min="1" max="16" class="input num" value="2"></div>
+          <div style="flex:1"><label class="eyebrow" for="vm-cpus">${esc(tr("mdCpus"))}</label><input id="vm-cpus" type="number" min="1" max="16" class="input num" value="2"></div>
           <div style="flex:1"><label class="eyebrow" for="vm-mem">RAM (MB)</label><input id="vm-mem" type="number" min="512" max="32768" step="512" class="input num" value="2048"></div>
-          <div style="flex:1"><label class="eyebrow" for="vm-port">Port (HTTPS VNC)</label><input id="vm-port" type="number" min="1024" max="65535" class="input num" value="${nextPort}"></div>
+          <div style="flex:1"><label class="eyebrow" for="vm-port">${esc(tr("mdPort"))}</label><input id="vm-port" type="number" min="1024" max="65535" class="input num" value="${nextPort}"></div>
         </div>
-        <p class="muted small">Zažene izolirano Ubuntu XFCE namizje z neposrednim <b>Odpri namizje (Remote)</b> gumbom v brskalniku.</p>
+        <p class="muted small">${esc(tr("mdDeskNote"))}</p>
         <div class="modal-foot" style="padding:10px 0 0;border-top:0">
           <button class="btn ghost" data-close-modal type="button">${esc(tr("close"))}</button>
-          <button class="btn primary" type="submit">Ustvari in zaženi namizje</button>
+          <button class="btn primary" type="submit">${esc(tr("mdCreateStart"))}</button>
         </div>
       </form>
     `);
@@ -6862,10 +6924,10 @@ ${prompt}`;
 
   function openNewMachineModal() {
     openModal(`
-      <div class="modal-head"><h2>Dodaj mašino / namizje</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
+      <div class="modal-head"><h2>${esc(tr("mdAddMachine"))}</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
       <form id="machine-form" class="modal-body">
-        <div><label class="eyebrow" for="mc-label">Oznaka mašine</label><input id="mc-label" class="input" required placeholder="npr. MacBook Pro, Windows GPU PC, Linux strežnik"></div>
-        <p class="muted small">Deluje enako na macOS, Windows in Linux — registrira odobreno vozlišče mašine v organizaciji.</p>
+        <div><label class="eyebrow" for="mc-label">${esc(tr("mdMachineLabel"))}</label><input id="mc-label" class="input" required placeholder="${esc(tr("mdMachineHint"))}"></div>
+        <p class="muted small">${esc(tr("mdMachineNote"))}</p>
         <div class="modal-foot" style="padding:10px 0 0;border-top:0">
           <button class="btn ghost" data-close-modal type="button">${esc(tr("close"))}</button>
           <button class="btn primary" type="submit">${esc(tr("save"))}</button>
@@ -6915,10 +6977,10 @@ ${prompt}`;
           delete state.limits[profileId];
           delete state.limitsAsked[profileId];
           box.innerHTML = `
-            <div class="chip t-ok" style="padding:10px 14px;font-size:14px">✓ Uspešno prijavljeno v ${esc(prof.name)}!</div>
-            <p class="muted small">Prijava je shranjena v izolirani mapi profila pod <code>/data</code>.</p>
+            <div class="chip t-ok" style="padding:10px 14px;font-size:14px">${esc(tr("mdLoggedIn", { name: prof.name }))}</div>
+            <p class="muted small">${esc(tr("mdLoginSaved"))}</p>
             <div class="modal-foot" style="padding:10px 0 0;border-top:0">
-              <button class="btn primary" data-close-modal type="button">Končaj</button>
+              <button class="btn primary" data-close-modal type="button">${esc(tr("mdFinish"))}</button>
             </div>
           `;
           refreshFromApi();
@@ -6929,10 +6991,10 @@ ${prompt}`;
           box.innerHTML = `
             <div class="chip t-bad" style="white-space:normal">Prijava ni uspela (${esc(conn.state)})${conn.error ? `: ${esc(conn.error)}` : ""}</div>
             ${conn.detail ? `<p class="muted small">${esc(conn.detail)}</p>` : ""}
-            <p class="muted small">Preveri, da je CLI gonilnik na voljo v okolju, in poskusi ponovno.</p>
+            <p class="muted small">${esc(tr("mdCheckDriver"))}</p>
             <div class="modal-foot" style="padding:10px 0 0;border-top:0">
               <button class="btn ghost" data-close-modal type="button">${esc(tr("close"))}</button>
-              <button class="btn primary" data-cli-login="${esc(profileId)}" type="button">Poskusi ponovno</button>
+              <button class="btn primary" data-cli-login="${esc(profileId)}" type="button">${esc(tr("mdRetry"))}</button>
             </div>
           `;
           return;
@@ -6952,45 +7014,45 @@ ${prompt}`;
               <label class="eyebrow" for="cli-auth-code">${esc(tr("cliTokenLabel"))}</label>
               <input id="cli-auth-code" class="input mono" type="password" required placeholder="sk-ant-oat01-..." autocomplete="off">
               <div style="display:flex;gap:8px;justify-content:flex-end">
-                <button class="btn sm" data-cli-cancel="${esc(profileId)}:${esc(conn.id)}" type="button">Prekliči</button>
+                <button class="btn sm" data-cli-cancel="${esc(profileId)}:${esc(conn.id)}" type="button">${esc(tr("mdCancel"))}</button>
                 <button class="btn primary sm" type="submit">${esc(tr("cliTokenSave"))}</button>
               </div>
             </form>
           ` : conn.auth_url ? `
             <div class="card" style="padding:14px;background:#F9FAFF;display:flex;flex-direction:column;gap:10px">
-              <p style="margin:0;font-size:13px"><b>1. korak:</b> Odpri prijavno stran ponudnika in potrdi prijavo:</p>
-              <a class="btn primary" href="${esc(conn.auth_url)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;justify-content:center">Odpri prijavno stran (OAuth)</a>
+              <p style="margin:0;font-size:13px">${tr("mdStep1")}</p>
+              <a class="btn primary" href="${esc(conn.auth_url)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;justify-content:center">${esc(tr("mdOpenAuth"))}</a>
               <button class="btn sm" data-copy-text="${esc(conn.auth_url)}" type="button">${esc(tr("copyLink"))}</button>
               ${conn.user_code ? `
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px;background:#fff;border:1px solid var(--border-soft);border-radius:8px">
                   <div>
-                    <div class="eyebrow">Koda naprave (Device Code)</div>
+                    <div class="eyebrow">${esc(tr("mdDeviceCode"))}</div>
                     <div class="mono" style="font-size:18px;font-weight:700;letter-spacing:2px">${esc(conn.user_code)}</div>
                   </div>
-                  <button class="btn sm" data-copy-text="${esc(conn.user_code)}" type="button">Kopiraj kodo</button>
+                  <button class="btn sm" data-copy-text="${esc(conn.user_code)}" type="button">${esc(tr("mdCopyCode"))}</button>
                 </div>
               ` : ""}
             </div>
             ${prof.kind === "codex_cli" ? `
               <p class="muted small" style="margin:0">${esc(tr("cliDeviceStep"))}</p>
               <div style="display:flex;justify-content:flex-end">
-                <button class="btn sm" data-cli-cancel="${esc(profileId)}:${esc(conn.id)}" type="button">Prekliči</button>
+                <button class="btn sm" data-cli-cancel="${esc(profileId)}:${esc(conn.id)}" type="button">${esc(tr("mdCancel"))}</button>
               </div>
             ` : `
               <form id="cli-code-form" data-profile-id="${esc(profileId)}" data-conn-id="${esc(conn.id)}" style="display:flex;flex-direction:column;gap:8px">
                 <label class="eyebrow" for="cli-auth-code">${esc(tr("cliCodeStep"))}</label>
                 <input id="cli-auth-code" class="input mono" type="password" placeholder="${esc(tr("cliCodePlaceholder"))}" autocomplete="off">
-                ${prof.kind === "claude_cli" ? `<p class="muted small" style="margin:0">Ta prijava se sama obnavlja in sporoča limite. V isto polje lahko prilepiš tudi žeton <code>sk-ant-oat…</code> iz <code>claude setup-token</code>, vendar z njim limitov ni.</p>` : ""}
+                ${prof.kind === "claude_cli" ? `<p class="muted small" style="margin:0">${esc(tr("mdRenewNote"))}</p>` : ""}
                 <div style="display:flex;gap:8px;justify-content:flex-end">
-                  <button class="btn sm" data-cli-cancel="${esc(profileId)}:${esc(conn.id)}" type="button">Prekliči</button>
-                  <button class="btn primary sm" type="submit">Shrani / Pošlji</button>
+                  <button class="btn sm" data-cli-cancel="${esc(profileId)}:${esc(conn.id)}" type="button">${esc(tr("mdCancel"))}</button>
+                  <button class="btn primary sm" type="submit">${esc(tr("mdSaveSend"))}</button>
                 </div>
               </form>
             `}
           ` : `
-            <p class="muted small">Pripravljam prijavno povezavo (OAuth / Device Code)... Prosim počakaj nekaj sekund.</p>
+            <p class="muted small">${esc(tr("mdPreparing"))}</p>
             <div style="display:flex;justify-content:flex-end">
-              <button class="btn sm" data-cli-cancel="${esc(profileId)}:${esc(conn.id)}" type="button">Prekliči</button>
+              <button class="btn sm" data-cli-cancel="${esc(profileId)}:${esc(conn.id)}" type="button">${esc(tr("mdCancel"))}</button>
             </div>
           `}
         `;
@@ -7018,8 +7080,8 @@ ${prompt}`;
       const box = document.getElementById("cli-login-body");
       if (box) {
         box.innerHTML = `
-          <div class="chip t-bad" style="white-space:normal">Prijave ni bilo mogoče zagnati: ${esc(err.message)}</div>
-          <p class="muted small">Opomba: Claude/Codex CLI prijava zahteva podprto Linux sandbox okolje (user namespaces). Če je v k3s sandbox onemogočen, lahko uporabiš OpenAI / Anthropic API ključ prek <code>openai_endpoint</code> ali lokalni Ollama model.</p>
+          <div class="chip t-bad" style="white-space:normal">${esc(tr("mdLoginFail", { err: err.message }))}</div>
+          <p class="muted small">${esc(tr("mdSandboxNote"))}</p>
           <div class="modal-foot" style="padding:10px 0 0;border-top:0">
             <button class="btn ghost" data-close-modal type="button">${esc(tr("close"))}</button>
           </div>
