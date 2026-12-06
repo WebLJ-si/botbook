@@ -27,7 +27,7 @@ function fixture() {
   };
   vm.createContext(context);
   vm.runInContext(source.slice(0, source.indexOf('  // Restore persisted session')) + `
-    globalThis.test = { T, tr, state, designProblems, designStageSvg, safeCard, authorName, refresh: () => refreshFromApi(), screenBox, nudgeLayer, errorPacket, designModalHtml, designMessage, parseDesign, designDocument, designCardHtml, lettaSectionHtml, lettaLinksModalHtml, lettaReach, pluginSectionHtml, pluginLinksModalHtml, pluginReach, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, reusableSession, chatModeHtml, sessionTitle, liveActivityHtml, typingStep, parsePlan, planCardHtml, codingScript, viewCoding, openDesktop, apiFetch, backupModalHtml, backupChoices, getModelChoicesForProfile, rememberProject, openProject, newProject, codingProjects, addTeamGroup, coding, setCodingField, buildMessage, withoutBrief, planModalHtml, applyPlan, accessRulesFrom, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, viewAgentDashboard, renderProviderQuotaPills,
+    globalThis.test = { viewMainChat, viewChat, T, tr, state, designProblems, designStageSvg, safeCard, authorName, refresh: () => refreshFromApi(), screenBox, nudgeLayer, errorPacket, designModalHtml, designMessage, parseDesign, designDocument, designCardHtml, lettaSectionHtml, lettaLinksModalHtml, lettaReach, pluginSectionHtml, pluginLinksModalHtml, pluginReach, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, reusableSession, chatModeHtml, sessionTitle, liveActivityHtml, typingStep, parsePlan, planCardHtml, codingScript, viewCoding, openDesktop, apiFetch, backupModalHtml, backupChoices, getModelChoicesForProfile, rememberProject, openProject, newProject, codingProjects, addTeamGroup, coding, setCodingField, buildMessage, withoutBrief, planModalHtml, applyPlan, accessRulesFrom, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, viewAgentDashboard, renderProviderQuotaPills,
       replaceRefresh(fn) { refreshFromApi = fn; },
       replaceRender(fn) { render = fn; }, viewSecurity, refresh: () => refreshFromApi(), openNewDesktopVmModal, renderChatFeedMessages, personName, viewIntegrations, measureStage };
   })();`, context);
@@ -1269,6 +1269,20 @@ eval "$hook" > "$HOME/hook-out"
     for (const k of Object.keys(T.sl)) assert.equal([...(T.sl[k].match(/\{\w+\}/g) || [])].sort().join(), [...((T.en[k] || '').match(/\{\w+\}/g) || [])].sort().join(), `placeholders of ${k}`);
     st.lang = 'en';
     assert.equal(tr('x_unknown'), 'x_unknown');
+  }
+
+  {
+    // F-21: converted screens render no Slovenian text in English mode (empty and filled state).
+    const en = fixture();
+    en.state.lang = 'en';
+    const screens = { chat: () => en.context.test.viewChat(), mainChat: () => en.context.test.viewMainChat() };
+    for (const [name, view] of Object.entries(screens)) {
+      for (const agents of [[], [{ id: 'a', name: 'A', model: 'm', color: '#000', description: '' }]]) {
+        en.state.agents = agents; en.state.sessions = []; en.state.chatMessages = [];
+        const html = view();
+        assert.deepEqual(html.match(/[^<>]{0,25}[čšžČŠŽ][^<>]{0,25}/g), null, `${name} shows Slovenian text in English`);
+      }
+    }
   }
 
   console.log('PASS: chat/agent submission, drafts/logout, bounded SSE/reconnect, room question permissions/expiry/retry, budget/schedule/preferences and passkey contracts');

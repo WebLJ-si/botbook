@@ -177,7 +177,45 @@
       all: "Vsa",
       running: "V teku",
       awaiting: "Čaka odobritev",
-      done: "Končano"
+      done: "Končano",
+      chatAnswered: "Agent je odgovoril",
+      chatTaskFailed: "Opravilo ni uspelo",
+      chatSentToAgent: "Poslano agentu",
+      chatMarkAnswered: "✓✓ Odgovorjeno",
+      chatMarkFailed: "✕ Ni uspelo",
+      chatMarkSent: "✓ Poslano",
+      chatThinking: "Razmišljanje modela",
+      chatQueued: "V vrsti za izvedbo...",
+      chatThinkingAnswer: "Razmišlja in pripravlja odgovor...",
+      chatNeedsApproval: "<b>⏳ Opravilo čaka na tvojo odobritev</b> pred izvedbo.",
+      chatApproveNow: "Odobri zdaj",
+      chatErrInterrupted: "Opravilo je bilo dvakrat prekinjeno zaradi ponovnega zagona strežnika, zato ga ne poganjam znova. Pošlji sporočilo še enkrat.",
+      chatErrDriver: "AI ponudnik ali lokalni Ollama strežnik ni bil dosegljiv ali pa model ni pripravljen. Preveri profil pod Modeli & Profili.",
+      chatErrQuota: "Dosežena je omejitev/kvota ponudnika.",
+      chatErrSandbox: "Izolirani sandbox za tega ponudnika ni na voljo.",
+      chatAgentFailed: "⚠️ Agent ni mogel odgovoriti ({code})",
+      chatOpenProfiles: "Odpri Modele & Profile",
+      chatOpenTasks: "Poglej Opravila",
+      chatWhoThinking: "{who} razmišlja in pripravlja odgovor...",
+      chatPickAgent: "Izberi aktivnega agenta za pogovor",
+      chatDirectHint: "Neposreden pogovor · izberi agenta zgoraj",
+      chatCreateFirstHint: "Ustvari prvega agenta za začetek pogovora.",
+      chatEditAgentTitle: "Uredi opis, model in veščine tega agenta",
+      chatNewAgent: "Nov agent",
+      chatNoAgentTitle: "Še nimaš ustvarjenega agenta",
+      chatNoAgentText: "Ustvari agenta, mu izberi Claude, Codex ali lokalni Ollama model ter zapiši njegovo vlogo.",
+      chatCreateFirst: "Ustvari prvega agenta",
+      chatOpenModels: "Odpri Modele",
+      chatWithAgent: "Pogovor z agentom {name}",
+      chatActiveModel: "Aktiven model: {model}. Napiši prvo sporočilo spodaj.",
+      chatEnterHint: "Enter pošlji · Shift+Enter nova vrstica",
+      chatNoAgents: "Ni agentov. Klikni <b>+ Nov</b> zgoraj.",
+      chatNoSessions: "Ni sej. Klikni <b>+ Nova</b> zgoraj.",
+      chatNew: "Nov",
+      chatNewSession: "Nova",
+      edit: "Uredi",
+      chatEmptySession: "Seja je prazna. Napiši sporočilo spodaj.",
+      chatEffortTitle: "Stopnja razmišljanja (Effort)"
     },
     en: {
       navWork: "Work",
@@ -329,7 +367,45 @@
       all: "All",
       running: "Running",
       awaiting: "Awaiting approval",
-      done: "Done"
+      done: "Done",
+      chatAnswered: "The agent answered",
+      chatTaskFailed: "The task failed",
+      chatSentToAgent: "Sent to the agent",
+      chatMarkAnswered: "✓✓ Answered",
+      chatMarkFailed: "✕ Failed",
+      chatMarkSent: "✓ Sent",
+      chatThinking: "Model reasoning",
+      chatQueued: "Waiting in the queue...",
+      chatThinkingAnswer: "Thinking and preparing an answer...",
+      chatNeedsApproval: "<b>⏳ The task waits for your approval</b> before it runs.",
+      chatApproveNow: "Approve now",
+      chatErrInterrupted: "The task was interrupted twice by a server restart, so it is not run again. Send the message again.",
+      chatErrDriver: "The AI provider or local Ollama server was unreachable or the model is not ready. Check the profile under Models & Profiles.",
+      chatErrQuota: "The provider limit or quota was reached.",
+      chatErrSandbox: "The isolated sandbox for this provider is not available.",
+      chatAgentFailed: "⚠️ The agent could not answer ({code})",
+      chatOpenProfiles: "Open Models & Profiles",
+      chatOpenTasks: "View tasks",
+      chatWhoThinking: "{who} is thinking and preparing an answer...",
+      chatPickAgent: "Choose the active agent for the chat",
+      chatDirectHint: "Direct chat · pick an agent above",
+      chatCreateFirstHint: "Create the first agent to start a chat.",
+      chatEditAgentTitle: "Edit this agent's description, model and skills",
+      chatNewAgent: "New agent",
+      chatNoAgentTitle: "You have not created an agent yet",
+      chatNoAgentText: "Create an agent, pick a Claude, Codex or local Ollama model for it and write its role.",
+      chatCreateFirst: "Create the first agent",
+      chatOpenModels: "Open Models",
+      chatWithAgent: "Chat with agent {name}",
+      chatActiveModel: "Active model: {model}. Write the first message below.",
+      chatEnterHint: "Enter to send · Shift+Enter for a new line",
+      chatNoAgents: "No agents. Click <b>+ New</b> above.",
+      chatNoSessions: "No sessions. Click <b>+ New</b> above.",
+      chatNew: "New",
+      chatNewSession: "New",
+      edit: "Edit",
+      chatEmptySession: "The session is empty. Write a message below.",
+      chatEffortTitle: "Reasoning level (effort)"
     }
   };
 
@@ -608,7 +684,7 @@
             ${withoutBrief(m.text) === String(m.text || "").trim() ? "" : foldedText("fullMessage", String(m.text))}
             <div class="msg-meta">
               <span>${esc(timeStr)}</span>
-              <span class="read-mark ${answered ? "read" : ""}" title="${answered ? "Agent je odgovoril" : m.failed ? "Opravilo ni uspelo" : "Poslano agentu"}">${answered ? "✓✓ Odgovorjeno" : m.failed ? "✕ Ni uspelo" : "✓ Poslano"}</span>
+              <span class="read-mark ${answered ? "read" : ""}" title="${answered ? tr("chatAnswered") : m.failed ? tr("chatTaskFailed") : tr("chatSentToAgent")}">${answered ? tr("chatMarkAnswered") : m.failed ? tr("chatMarkFailed") : tr("chatMarkSent")}</span>
             </div>
           </div>
         </div>
@@ -618,7 +694,7 @@
     // Reasoning models return their scratchpad inline; keep it out of the answer and the copy button.
     const think = String(m.text || "").match(/^\s*<think>([\s\S]*?)<\/think>\s*/);
     const answer = think ? m.text.slice(think[0].length) : m.text;
-    const thought = think && think[1].trim() ? `<details class="chat-trace-details"><summary>Razmišljanje modela</summary><pre class="chat-thinking-pre" style="margin-top:6px">${esc(think[1].trim())}</pre></details>` : "";
+    const thought = think && think[1].trim() ? `<details class="chat-trace-details"><summary>${esc(tr("chatThinking"))}</summary><pre class="chat-thinking-pre" style="margin-top:6px">${esc(think[1].trim())}</pre></details>` : "";
     return `
       <div class="msg-bot rise">
         <span class="avatar" style="background:#E6ECFD;color:#2745B8">${esc(who.slice(0, 1).toUpperCase())}</span>
@@ -1148,7 +1224,7 @@ try {
       const who = (state.chatThinking && state.chatThinking.agentName) || fallbackName || "Agent";
       const phaseText = (liveWorking && act.phase)
         ? act.phase
-        : (latestTask && latestTask.state === "queued" ? "V vrsti za izvedbo..." : "Razmišlja in pripravlja odgovor...");
+        : (latestTask && latestTask.state === "queued" ? tr("chatQueued") : tr("chatThinkingAnswer"));
       html += `
         <div class="msg-bot rise">
           <span class="avatar" style="background:#E8EEFF;color:#243EA8">${esc(who.slice(0, 1))}</span>
@@ -1175,8 +1251,8 @@ try {
     } else if (waitingForReply && latestTask && latestTask.state === "awaiting_approval") {
       html += `
         <div class="card rise" style="padding:14px 16px;background:var(--warn-bg);border-color:rgba(217,119,6,.3);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
-          <div style="font-size:13px;color:var(--warn-ink)"><b>⏳ Opravilo čaka na tvojo odobritev</b> pred izvedbo.</div>
-          <button class="btn primary sm" data-approve-task="${esc(latestTask.id)}" type="button">Odobri zdaj</button>
+          <div style="font-size:13px;color:var(--warn-ink)">${esc(tr("chatNeedsApproval"))}</div>
+          <button class="btn primary sm" data-approve-task="${esc(latestTask.id)}" type="button">${esc(tr("chatApproveNow"))}</button>
         </div>
       `;
     } else if (waitingForReply && latestTask && latestTask.state === "failed") {
@@ -1185,25 +1261,25 @@ try {
       const hint = actHint
         ? actHint
         : errCode.includes("interrupted_repeatedly")
-          ? "Opravilo je bilo dvakrat prekinjeno zaradi ponovnega zagona strežnika, zato ga ne poganjam znova. Pošlji sporočilo še enkrat."
+          ? tr("chatErrInterrupted")
           : errCode.includes("driver_unavailable")
-          ? "AI ponudnik ali lokalni Ollama strežnik ni bil dosegljiv ali pa model ni pripravljen. Preveri profil pod Modeli & Profili."
+          ? tr("chatErrDriver")
           : errCode.includes("quota")
-            ? "Dosežena je omejitev/kvota ponudnika."
+            ? tr("chatErrQuota")
             : errCode.includes("sandbox")
-              ? "Izolirani sandbox za tega ponudnika ni na voljo."
+              ? tr("chatErrSandbox")
               : `Razlog: ${errCode}`;
       const durBadge = act && act.duration_ms ? `<span class="chat-duration-pill">⏱ ${esc(fmtDurationMs(act.duration_ms))}</span>` : "";
       html += `
         <div class="card rise" style="padding:14px 16px;background:var(--bad-bg);border-color:rgba(220,38,38,.28);display:flex;flex-direction:column;gap:8px">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
-            <div style="font-size:13.5px;font-weight:700;color:var(--bad-ink)">⚠️ Agent ni mogel odgovoriti (${esc(errCode)})</div>
+            <div style="font-size:13.5px;font-weight:700;color:var(--bad-ink)">${esc(tr("chatAgentFailed", { code: errCode }))}</div>
             ${durBadge}
           </div>
           <div class="small" style="color:var(--bad-ink)">${esc(hint)}</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button class="btn sm" data-nav="profiles" type="button">Odpri Modele & Profile</button>
-            <button class="btn sm" data-nav="tasks" type="button">Poglej Opravila</button>
+            <button class="btn sm" data-nav="profiles" type="button">${esc(tr("chatOpenProfiles"))}</button>
+            <button class="btn sm" data-nav="tasks" type="button">${esc(tr("chatOpenTasks"))}</button>
           </div>
         </div>
       `;
@@ -1220,7 +1296,7 @@ try {
         <span class="avatar" style="background:#E8EEFF;color:#243EA8">${esc(who.slice(0, 1))}</span>
         <div class="thinking-bubble">
           <span class="dots"><i></i><i></i><i></i></span>
-          <span>${esc(who)} razmišlja in pripravlja odgovor...</span>
+          <span>${esc(tr("chatWhoThinking", { who }))}</span>
           <span id="chat-thinking-elapsed" class="thinking-timer">${secs}s</span>
         </div>
       </div>
@@ -1293,7 +1369,7 @@ try {
   function renderInlineEffortSelect(agent) {
     if (!agent || !state.token) return "";
     const cur = state.agentEfforts[agent.id] || "medium";
-    return `<select data-inline-effort="${esc(agent.id)}" class="input" title="Stopnja razmišljanja (Effort)" style="width:auto;min-height:30px;padding:2px 8px;font-size:12px">
+    return `<select data-inline-effort="${esc(agent.id)}" class="input" title="${esc(tr("chatEffortTitle"))}" style="width:auto;min-height:30px;padding:2px 8px;font-size:12px">
       <option value="low" ${cur === "low" ? "selected" : ""}>⚡ Effort: low</option>
       <option value="medium" ${cur === "medium" ? "selected" : ""}>⚡ Effort: medium</option>
       <option value="high" ${cur === "high" ? "selected" : ""}>⚡ Effort: high</option>
@@ -2197,22 +2273,22 @@ try {
           <div style="min-width:0;margin-right:auto;display:flex;flex-direction:column;gap:2px">
             ${state.agents.length ? `
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                <select id="main-chat-agent-switch" class="agent-switch-select" title="Izberi aktivnega agenta za pogovor">
+                <select id="main-chat-agent-switch" class="agent-switch-select" title=tr("chatPickAgent")>
                   ${state.agents.map((a) => `<option value="${esc(a.id)}" ${mainAgent && a.id === mainAgent.id ? "selected" : ""}>${esc(a.name)}</option>`).join("")}
                 </select>
                 <span class="chip t-mute mono" style="font-size:11.5px">${esc(mainAgent ? mainAgent.model : "")}</span>
               </div>
-              <p class="muted small">${esc(mainAgent && mainAgent.description ? mainAgent.description.slice(0, 100) : "Neposreden pogovor · izberi agenta zgoraj")}</p>
+              <p class="muted small">${esc(mainAgent && mainAgent.description ? mainAgent.description.slice(0, 100) : tr("chatDirectHint"))}</p>
             ` : `
               <h2>${esc(tr("chatTitle"))}</h2>
-              <p class="muted small">Ustvari prvega agenta za začetek pogovora.</p>
+              <p class="muted small">${esc(tr("chatCreateFirstHint"))}</p>
             `}
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
             ${mainAgent && state.sessions.some((s) => s.agent_id === mainAgent.id) ? `<select id="session-select" class="input session-select" aria-label="${esc(tr("sessionPick"))}">${state.sessions.filter((s) => s.agent_id === mainAgent.id).map((s) => `<option value="${esc(s.id)}" ${s.id === state.activeSessionId ? "selected" : ""}>${esc(sessionLabel(s))}</option>`).join("")}</select>` : ""}
             ${renderInlineEffortSelect(mainAgent)}
             ${mainAgent && mainAgent.hasDashboard ? `<button class="btn primary sm" data-open-agent-dash="${esc(mainAgent.id)}" type="button">${svgIcon("bolt", 14)} Dashboard</button>` : ""}
-            ${mainAgent ? `<button class="btn sm" data-inspect-agent="${esc(mainAgent.id)}" type="button" title="Uredi opis, model in veščine tega agenta">${svgIcon("sliders", 14)} Uredi</button>` : `<button id="btn-new-agent" class="btn primary sm" type="button">${svgIcon("plus", 14)} Nov agent</button>`}
+            ${mainAgent ? `<button class="btn sm" data-inspect-agent="${esc(mainAgent.id)}" type="button" title="${esc(tr("chatEditAgentTitle"))}">${svgIcon("sliders", 14)} ${esc(tr("edit"))}</button>` : `<button id="btn-new-agent" class="btn primary sm" type="button">${svgIcon("plus", 14)} ${esc(tr("chatNewAgent"))}</button>`}
           </div>
         </div>
 
@@ -2221,18 +2297,18 @@ try {
             ${!state.agents.length ? `
               <div class="empty-state" style="margin-top:24px">
                 <div style="font-size:32px">🤖</div>
-                <h3>Še nimaš ustvarjenega agenta</h3>
-                <p class="muted small" style="max-width:420px">Ustvari agenta, mu izberi Claude, Codex ali lokalni Ollama model ter zapiši njegovo vlogo.</p>
+                <h3>${esc(tr("chatNoAgentTitle"))}</h3>
+                <p class="muted small" style="max-width:420px">${esc(tr("chatNoAgentText"))}</p>
                 <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">
-                  <button id="btn-new-agent" class="btn primary sm" type="button">${svgIcon("plus", 15)} Ustvari prvega agenta</button>
-                  <button class="btn sm" data-nav="profiles" type="button">${svgIcon("cpu", 15)} Odpri Modele</button>
+                  <button id="btn-new-agent" class="btn primary sm" type="button">${svgIcon("plus", 15)} ${esc(tr("chatCreateFirst"))}</button>
+                  <button class="btn sm" data-nav="profiles" type="button">${svgIcon("cpu", 15)} ${esc(tr("chatOpenModels"))}</button>
                 </div>
               </div>
             ` : (state.chatMessages.length ? renderChatFeedMessages(mainAgent ? mainAgent.name : "Agent", mainAgent) : `
               <div class="empty-state" style="margin-top:24px">
                 <span class="avatar" style="background:${esc(mainAgent.color)};color:#fff;width:48px;height:48px;font-size:20px">${esc(mainAgent.name.slice(0, 1))}</span>
-                <h3>Pogovor z agentom ${esc(mainAgent.name)}</h3>
-                <p class="muted small" style="max-width:460px">${esc(mainAgent.description || `Aktiven model: ${mainAgent.model}. Napiši prvo sporočilo spodaj.`)}</p>
+                <h3>${esc(tr("chatWithAgent", { name: mainAgent.name }))}</h3>
+                <p class="muted small" style="max-width:460px">${esc(mainAgent.description || tr("chatActiveModel", { model: mainAgent.model }))}</p>
               </div>
             `)}
           </div>
@@ -2244,7 +2320,7 @@ try {
             <textarea id="chat-input" rows="1" placeholder="${esc(tr("chatPlaceholder"))}" ${state.agents.length ? "" : "disabled"}></textarea>
             <button class="btn primary icon" type="submit" aria-label="${esc(tr("send"))}" style="border-radius:50%" ${state.agents.length ? "" : "disabled"}>${svgIcon("send", 18)}</button>
           </form>
-          <div class="composer-hint"><span>Enter pošlji · Shift+Enter nova vrstica</span><span>${renderProviderQuotaPills()}</span></div>
+          <div class="composer-hint"><span>${esc(tr("chatEnterHint"))}</span><span>${renderProviderQuotaPills()}</span></div>
         </div>
       </div>
     `;
@@ -2261,7 +2337,7 @@ try {
         <aside class="sess-col" aria-label="Seznam agentov">
           <div class="sess-col-head">
             <span class="eyebrow">Agenti (${state.agents.length})</span>
-            <button id="btn-new-agent" class="btn sm" type="button" style="min-height:28px;padding:0 8px;font-size:12px">${svgIcon("plus", 13)} Nov</button>
+            <button id="btn-new-agent" class="btn sm" type="button" style="min-height:28px;padding:0 8px;font-size:12px">${svgIcon("plus", 13)} ${esc(tr("chatNew"))}</button>
           </div>
           <div class="sess-list">
             ${state.agents.length ? state.agents.map((a) => `
@@ -2272,7 +2348,7 @@ try {
                   <span class="muted" style="display:block;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.model)}</span>
                 </span>
               </button>
-            `).join("") : `<div class="muted small" style="padding:10px">Ni agentov. Klikni <b>+ Nov</b> zgoraj.</div>`}
+            `).join("") : `<div class="muted small" style="padding:10px">${esc(tr("chatNoAgents"))}</div>`}
           </div>
         </aside>
 
@@ -2280,14 +2356,14 @@ try {
         <aside class="sess-col" aria-label="Seje agenta">
           <div class="sess-col-head">
             <span class="eyebrow">Seje</span>
-            <button id="btn-new-session" data-for-agent="${esc(selAgent ? selAgent.id : "")}" class="btn primary sm" type="button" style="min-height:28px;padding:0 9px;font-size:12px">${svgIcon("plus", 13)} Nova</button>
+            <button id="btn-new-session" data-for-agent="${esc(selAgent ? selAgent.id : "")}" class="btn primary sm" type="button" style="min-height:28px;padding:0 9px;font-size:12px">${svgIcon("plus", 13)} ${esc(tr("chatNewSession"))}</button>
           </div>
           <div class="sess-list">
             ${agentSessions.length ? agentSessions.map((s) => `
               <button class="sess-item ${s.id === state.activeSessionId ? "active" : ""}" data-select-session="${esc(s.id)}" type="button">
                 <span style="min-width:0;overflow:hidden;text-overflow:ellipsis">${esc(sessionLabel(s))}</span>
               </button>
-            `).join("") : `<div class="muted small" style="padding:10px">Ni sej. Klikni <b>+ Nova</b> zgoraj.</div>`}
+            `).join("") : `<div class="muted small" style="padding:10px">${esc(tr("chatNoSessions"))}</div>`}
           </div>
         </aside>
 
@@ -2304,12 +2380,12 @@ try {
             <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
               ${renderInlineEffortSelect(selAgent)}
               ${selAgent && selAgent.hasDashboard ? `<button class="btn primary sm" data-open-agent-dash="${esc(selAgent.id)}" type="button">${svgIcon("bolt", 14)} Dashboard</button>` : ""}
-              ${selAgent ? `<button class="btn sm" data-inspect-agent="${esc(selAgent.id)}" type="button">${svgIcon("sliders", 14)} Uredi</button>` : ""}
+              ${selAgent ? `<button class="btn sm" data-inspect-agent="${esc(selAgent.id)}" type="button">${svgIcon("sliders", 14)} ${esc(tr("edit"))}</button>` : ""}
             </div>
           </div>
           <div id="chat-scroll" class="chat-scroll">
             <div class="chat-feed">
-              ${state.chatMessages.length ? renderChatFeedMessages(selAgent ? selAgent.name : "Agent", selAgent) : `<div class="empty-state" style="margin-top:24px"><p class="muted">Seja je prazna. Napiši sporočilo spodaj.</p></div>`}
+              ${state.chatMessages.length ? renderChatFeedMessages(selAgent ? selAgent.name : "Agent", selAgent) : `<div class="empty-state" style="margin-top:24px"><p class="muted">${esc(tr("chatEmptySession"))}</p></div>`}
             </div>
           </div>
           <div class="chat-composer">
@@ -2318,7 +2394,7 @@ try {
               <textarea id="chat-input" rows="1" placeholder="${esc(tr("chatPlaceholder"))}"></textarea>
               <button class="btn primary icon" type="submit" aria-label="${esc(tr("send"))}" style="border-radius:50%">${svgIcon("send", 18)}</button>
             </form>
-            <div class="composer-hint"><span>Enter pošlji · Shift+Enter nova vrstica</span><span>${renderProviderQuotaPills()}</span></div>
+            <div class="composer-hint"><span>${esc(tr("chatEnterHint"))}</span><span>${renderProviderQuotaPills()}</span></div>
           </div>
         </section>
       </div>
@@ -3348,7 +3424,7 @@ try {
                   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:auto;padding-top:4px">
                     ${p.kind === "claude_cli" && (!p.subscriptionOptIn || p.status === "subscription_required") ? `<button class="btn primary sm" data-enable-claude-consent="${esc(p.id)}" type="button">✓ Omogoči Claude naročnino</button>` : ""}
                     ${isCli && !st.ready && p.status !== "subscription_required" ? `<button class="btn primary sm" data-cli-login="${esc(p.id)}" type="button">${svgIcon("key", 14)} Prijavi se / Poveži</button>` : ""}
-                    ${st.ready ? `<button class="btn primary sm" data-new-agent-for-profile="${esc(p.id)}" type="button">${svgIcon("plus", 14)} Nov agent</button>` : ""}
+                    ${st.ready ? `<button class="btn primary sm" data-new-agent-for-profile="${esc(p.id)}" type="button">${svgIcon("plus", 14)} ${esc(tr("chatNewAgent"))}</button>` : ""}
                     ${isCli && st.ready ? `<button class="btn sm" data-cli-login="${esc(p.id)}" type="button">Ponovno poveži</button>` : ""}
                     ${p.kind === "openai_endpoint" ? `<button class="btn sm" data-edit-endpoint="${esc(p.id)}" type="button">Uredi endpoint</button>` : ""}
                     <button class="btn ghost sm" data-check-runtime="${esc(p.id)}" type="button" title="Ročno preveri povezavo">${svgIcon("refresh", 14)} Preveri</button>
