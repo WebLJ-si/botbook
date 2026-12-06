@@ -116,7 +116,11 @@ fn issue_challenge(
     let challenge = b64url_encode(&bytes);
     let now = now_unix();
     let mut guard = challenges().lock().map_err(|_| Error::Storage)?;
-    guard.retain(|_, v| v.expires_at > now);
+    // One pending challenge per (org, user, purpose): a repeated begin replaces the earlier one,
+    // so unauthenticated callers cannot fill the table for everybody else.
+    guard.retain(|_, v| {
+        v.expires_at > now && !(v.org_id == org_id && v.user_id == user_id && v.purpose == purpose)
+    });
     if guard.len() >= MAX_CHALLENGES {
         return Err(Error::RateLimited);
     }
@@ -559,11 +563,14 @@ pub(super) async fn auth_finish(
         .clone()
         .try_acquire_owned()
         .map_err(|_| Error::RateLimited)?;
+    // Held by the closure so shutdown waits for the session and trusted-device writes.
+    let reservation = state.store.api_operation()?;
     let store = state.store.clone();
     let root = store.root().to_path_buf();
     let (org, grant, device) = tokio::task::spawn_blocking(
         move || -> Result<(Uuid, botbook_core::TokenGrant, Option<Secret>), Error> {
             let _permit = permit;
+            let _reservation = reservation;
             let org = primary_org_from_root(&root)?;
             let mut db = store.open(org)?;
             let user_id = db
@@ -674,6 +681,21 @@ mod tests {
     use ring::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair};
     use serde_json::json;
     use tower::ServiceExt;
+
+    #[test]
+    fn repeated_challenge_requests_for_one_user_keep_a_single_pending_entry() {
+        let (org, user) = (Uuid::new_v4(), Uuid::new_v4());
+        for _ in 0..(MAX_CHALLENGES * 2) {
+            issue_challenge(org, user, "auth", "https://botbook.local").unwrap();
+        }
+        let held = challenges()
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|c| c.user_id == user)
+            .count();
+        assert_eq!(held, 1);
+    }
 
     #[test]
     fn assertions_require_user_verification_and_the_expected_rp() {

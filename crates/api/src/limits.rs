@@ -97,7 +97,9 @@ pub(super) async fn refresh(
     // Usage rules read the stored percent, so a refresh by hand counts for them too.
     if let Some(percent) = value.report.as_ref().and_then(LimitsReport::used_percent) {
         let store = recorded;
+        let reservation = store.api_operation()?;
         tokio::task::spawn_blocking(move || {
+            let _reservation = reservation;
             store.open(org)?.record_account_percent(profile, percent)
         })
         .await
