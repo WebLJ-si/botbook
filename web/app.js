@@ -337,7 +337,79 @@
       wiDisabledWord: "izklopljen",
       wiInRoom: " · soba {name}",
       wiRoomEmpty: "V tej sobi še ni sporočil.",
-      unknownAgent: "Neznan agent"
+      unknownAgent: "Neznan agent",
+      pfNoSensor: "Ni senzorja",
+      pfGpuOn: "GPU aktiven",
+      pfCpuMode: "CPU način",
+      pfServerStopped: "Strežnik ustavljen",
+      pfNoLimits: "Brez zaznanih omejitev",
+      pfSessGpu: "🟢 Seja zagnana z GPU",
+      pfSessCpu: "🟡 Seja v CPU načinu",
+      pfSessStopped: "⚪ AI strežnik ustavljen",
+      pfGpuDetected: "Zaznana grafična kartica v okolju",
+      pfRamUse: "{pct}% porabe",
+      pfNoData: "Ni podatka",
+      pfTemp: "Temperatura",
+      pfTempHigh: "Visoka temp.",
+      pfTempNormal: "Normalno",
+      pfSensorHidden: "Host senzor skrit",
+      pfGbInVram: "{gb} GB v VRAM",
+      pfNoGpu: "Ni GPU",
+      pfLimits: "Omejitve",
+      pfWarning: "⚠️ Opozorilo",
+      pfNoLimitsMark: "✓ Brez omejitev",
+      pfStarting: "Zaganjam...",
+      pfApplyRestart: "Uporabi nastavitve (ponovni zagon)",
+      pfStartOllama: "Zaženi Ollama ročno",
+      pfServerActive: "Lokalni AI strežnik aktiven · auto-izklop {idle}",
+      pfLocalStopped: "Lokalni AI strežnik ustavljen",
+      pfRuntimeOff: "Lokalni runtime izklopljen",
+      pfModelsNote: "Modeli se shranjujejo v <code>/data/models/ollama</code>. Če GPU nima dovolj VRAM za cel model, Ollama samodejno razdeli plasti med GPU in sistemski RAM ter model po 5 min neaktivnosti sam izprazni.",
+      pfReady: "Prižgan in pripravljen (100%)",
+      pfIgniting: "Se prižiga...",
+      pfStopped: "Ustavljen",
+      pfOllamaState: "<b>Stanje Ollama strežnika:</b>",
+      pfOllamaStateLbl: "Stanje Ollama strežnika:",
+      pfOllamaLogs: "Logi Ollama strežnika",
+      pfPulling: "Prenašam {pct}%",
+      pfLoaded: "Naložen v pomnilnik",
+      pfInstalledSleep: "Nameščen (spi)",
+      pfNotInstalled2: "Ni nameščen",
+      pfDownloading: "Prenašam...",
+      pfPullError: "Napaka prenosa: {err}",
+      pfPulling2: "Prenašam {pct}",
+      pfStartFirst: "Najprej zgoraj klikni <b>Zaženi lokalni AI strežnik (Ollama)</b> in počakaj, da postane aktiven.",
+      pfStopVram: "Ugasni (sprosti VRAM)",
+      pfPullModel: "Prenesi model",
+      pfAddProfile: "Dodaj profil",
+      pfDefaultModel: "Privzeti model",
+      pfAddress: "Naslov",
+      pfExecution: "Izvajanje",
+      pfSandboxIn: "Izoliran sandbox · prijavljen",
+      pfNeedLogin: "Potrebna prijava računa",
+      pfAgentsColon: "Agenti:",
+      pfNoAgentsLinked: "še ni povezanih agentov",
+      pfEnableClaude: "✓ Omogoči Claude naročnino",
+      pfSignInConnect: "Prijavi se / Poveži",
+      pfReconnect: "Ponovno poveži",
+      pfEditEndpoint: "Uredi endpoint",
+      pfCheckTitle: "Ročno preveri povezavo",
+      pfCheck: "Preveri",
+      pfNoProfileTitle: "Še nimaš povezanega AI profila",
+      pfNoProfileText: "Dodaj Claude Code, OpenAI Codex, Google Antigravity ali poveži lokalni Ollama model zgoraj.",
+      pfAddFirst: "Dodaj prvi AI profil",
+      stReady: "Pripravljen",
+      stLoginNeeded: "Potrebna prijava",
+      stSubNeeded: "Potrebna naročnina",
+      stNotSet: "Ni nastavljen",
+      stDisabled: "Izklopljen",
+      stNoSandbox: "Sandbox ni na voljo",
+      stCheckState: "Preveri stanje",
+      stQueued: "V vrsti",
+      stError: "Napaka",
+      stRejected: "Zavrnjeno",
+      openChat: "Odpri Chat",
+      newTaskBtn: "Nova naloga"
     },
     en: {
       navWork: "Work",
@@ -649,7 +721,79 @@
       wiDisabledWord: "disabled",
       wiInRoom: " · room {name}",
       wiRoomEmpty: "No messages in this room yet.",
-      unknownAgent: "Unknown agent"
+      unknownAgent: "Unknown agent",
+      pfNoSensor: "No sensor",
+      pfGpuOn: "GPU active",
+      pfCpuMode: "CPU mode",
+      pfServerStopped: "Server stopped",
+      pfNoLimits: "No limits detected",
+      pfSessGpu: "🟢 Session started with the GPU",
+      pfSessCpu: "🟡 Session in CPU mode",
+      pfSessStopped: "⚪ AI server stopped",
+      pfGpuDetected: "Graphics card detected in the environment",
+      pfRamUse: "{pct}% used",
+      pfNoData: "No data",
+      pfTemp: "Temperature",
+      pfTempHigh: "High temp.",
+      pfTempNormal: "Normal",
+      pfSensorHidden: "Host sensor hidden",
+      pfGbInVram: "{gb} GB in VRAM",
+      pfNoGpu: "No GPU",
+      pfLimits: "Limits",
+      pfWarning: "⚠️ Warning",
+      pfNoLimitsMark: "✓ No limits",
+      pfStarting: "Starting...",
+      pfApplyRestart: "Apply settings (restart)",
+      pfStartOllama: "Start Ollama manually",
+      pfServerActive: "Local AI server active · auto-off {idle}",
+      pfLocalStopped: "Local AI server stopped",
+      pfRuntimeOff: "Local runtime off",
+      pfModelsNote: "Models are stored in <code>/data/models/ollama</code>. If the GPU does not have enough VRAM for a whole model, Ollama splits the layers between the GPU and system RAM by itself and unloads the model after 5 minutes of inactivity.",
+      pfReady: "Running and ready (100%)",
+      pfIgniting: "Starting up...",
+      pfStopped: "Stopped",
+      pfOllamaState: "<b>Ollama server status:</b>",
+      pfOllamaStateLbl: "Ollama server status:",
+      pfOllamaLogs: "Ollama server logs",
+      pfPulling: "Downloading {pct}%",
+      pfLoaded: "Loaded in memory",
+      pfInstalledSleep: "Installed (sleeping)",
+      pfNotInstalled2: "Not installed",
+      pfDownloading: "Downloading...",
+      pfPullError: "Download error: {err}",
+      pfPulling2: "Downloading {pct}",
+      pfStartFirst: "First click <b>Start local AI server (Ollama)</b> above and wait until it is active.",
+      pfStopVram: "Stop (free VRAM)",
+      pfPullModel: "Download model",
+      pfAddProfile: "Add profile",
+      pfDefaultModel: "Default model",
+      pfAddress: "Address",
+      pfExecution: "Execution",
+      pfSandboxIn: "Isolated sandbox · signed in",
+      pfNeedLogin: "Account sign-in needed",
+      pfAgentsColon: "Agents:",
+      pfNoAgentsLinked: "no agents linked yet",
+      pfEnableClaude: "✓ Enable the Claude subscription",
+      pfSignInConnect: "Sign in / Connect",
+      pfReconnect: "Reconnect",
+      pfEditEndpoint: "Edit endpoint",
+      pfCheckTitle: "Check the connection manually",
+      pfCheck: "Check",
+      pfNoProfileTitle: "You have no AI profile connected yet",
+      pfNoProfileText: "Add Claude Code, OpenAI Codex, Google Antigravity or connect a local Ollama model above.",
+      pfAddFirst: "Add the first AI profile",
+      stReady: "Ready",
+      stLoginNeeded: "Sign-in needed",
+      stSubNeeded: "Subscription needed",
+      stNotSet: "Not set up",
+      stDisabled: "Disabled",
+      stNoSandbox: "Sandbox not available",
+      stCheckState: "Check status",
+      stQueued: "Queued",
+      stError: "Error",
+      stRejected: "Rejected",
+      openChat: "Open chat",
+      newTaskBtn: "New task"
     }
   };
 
@@ -1231,24 +1375,24 @@ try {
 
   function fmtProfileStatus(status) {
     const s = String(status || "").toLowerCase();
-    if (s === "ready" || s === "active") return { label: "Pripravljen", tone: "t-ok", ready: true };
-    if (s === "login_required" || s === "provider_login_required") return { label: "Potrebna prijava", tone: "t-warn", ready: false };
-    if (s === "subscription_required") return { label: "Potrebna naročnina", tone: "t-warn", ready: false };
-    if (s === "endpoint_not_configured" || s === "unconfigured") return { label: "Ni nastavljen", tone: "t-warn", ready: false };
-    if (s === "endpoint_disabled" || s === "disabled") return { label: "Izklopljen", tone: "t-mute", ready: false };
-    if (s === "sandbox_unavailable") return { label: "Sandbox ni na voljo", tone: "t-bad", ready: false };
-    if (s === "runtime_check_required") return { label: "Preveri stanje", tone: "t-info", ready: false };
+    if (s === "ready" || s === "active") return { label: tr("stReady"), tone: "t-ok", ready: true };
+    if (s === "login_required" || s === "provider_login_required") return { label: tr("stLoginNeeded"), tone: "t-warn", ready: false };
+    if (s === "subscription_required") return { label: tr("stSubNeeded"), tone: "t-warn", ready: false };
+    if (s === "endpoint_not_configured" || s === "unconfigured") return { label: tr("stNotSet"), tone: "t-warn", ready: false };
+    if (s === "endpoint_disabled" || s === "disabled") return { label: tr("stDisabled"), tone: "t-mute", ready: false };
+    if (s === "sandbox_unavailable") return { label: tr("stNoSandbox"), tone: "t-bad", ready: false };
+    if (s === "runtime_check_required") return { label: tr("stCheckState"), tone: "t-info", ready: false };
     return { label: status || tr("worldUnknown"), tone: "t-mute", ready: false };
   }
 
   function fmtTaskState(st) {
     if (st === "waiting_question") return { label: tr("waitingQuestion"), tone: "t-warn" };
     if (st === "waiting_bus") return { label: tr("waitingBus"), tone: "t-info" };
-    if (st === "completed") return { label: "Končano", tone: "t-ok" };
-    if (st === "running") return { label: "V teku", tone: "t-info" };
-    if (st === "queued") return { label: "V vrsti", tone: "t-info" };
-    if (st === "awaiting_approval") return { label: "Čaka odobritev", tone: "t-warn" };
-    if (st === "failed" || st === "rejected") return { label: st === "failed" ? "Napaka" : "Zavrnjeno", tone: "t-bad" };
+    if (st === "completed") return { label: tr("done"), tone: "t-ok" };
+    if (st === "running") return { label: tr("running"), tone: "t-info" };
+    if (st === "queued") return { label: tr("stQueued"), tone: "t-info" };
+    if (st === "awaiting_approval") return { label: tr("awaiting"), tone: "t-warn" };
+    if (st === "failed" || st === "rejected") return { label: st === "failed" ? tr("stError") : tr("stRejected"), tone: "t-bad" };
     return { label: st || "—", tone: "t-mute" };
   }
 
@@ -2376,7 +2520,7 @@ try {
             <p class="muted">${esc(tr("overviewSub"))}</p>
           </div>
           <div class="page-actions">
-            <button class="btn primary sm" data-nav="main_chat" type="button">${svgIcon("sparkles", 15)} Odpri Chat</button>
+            <button class="btn primary sm" data-nav="main_chat" type="button">${svgIcon("sparkles", 15)} ${esc(tr("openChat"))}</button>
             <button id="btn-new-agent" class="btn sm" type="button">${svgIcon("plus", 15)} Nov agent</button>
             <button class="btn sm" data-nav="profiles" type="button">${svgIcon("cpu", 15)} Modeli</button>
             <button class="btn sm" data-nav="machines" type="button">${svgIcon("monitor", 15)} Namizja${runningVms ? ` (${runningVms})` : ""}</button>
@@ -2721,8 +2865,8 @@ try {
     if (!(agent.status === "ready" || agent.status === "active")) return { tone: "t-warn", label: fmtProfileStatus(agent.status).label, icon: "shield" };
     const latest = state.tasks.find((t) => t.agentId === agent.id);
     if (latest && latest.state === "failed") return { tone: "t-bad", label: "Zadnja naloga ni uspela", icon: "x" };
-    if (latest && latest.state === "awaiting_approval") return { tone: "t-warn", label: "Čaka odobritev", icon: "tasks" };
-    return { tone: "t-ok", label: "Pripravljen", icon: "check" };
+    if (latest && latest.state === "awaiting_approval") return { tone: "t-warn", label: tr("awaiting"), icon: "tasks" };
+    return { tone: "t-ok", label: tr("stReady"), icon: "check" };
   }
 
   function deskForAgent(agentId, deptId) {
@@ -2979,7 +3123,7 @@ try {
   function renderRoomInspector(room) {
     const members = room.kind === "organization" ? state.agents.map((a) => a.id) : room.members || [];
     return `
-      <div><span class="muted small">Soba</span><h2>${esc(roomName(room.id))}</h2><p class="muted small">${esc(members.map(agentName).join(", ") || tr("worldNoMembers"))}</p></div>
+      <div><span class="muted small">${esc(tr("worldRoom"))}</span><h2>${esc(roomName(room.id))}</h2><p class="muted small">${esc(members.map(agentName).join(", ") || tr("worldNoMembers"))}</p></div>
       <div style="display:flex;flex-direction:column;gap:10px">${roomMessageList((state.worldFeed || {})[room.id] || [])}</div>
       ${canWriteRoom() ? `<form id="room-msg-form" data-room-id="${esc(room.id)}" style="display:flex;flex-direction:column;gap:8px">
         <label class="small" for="room-msg-input">${esc(tr("worldMsgAsYou"))}</label>
@@ -3145,8 +3289,8 @@ try {
             </select>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
-            <button class="btn primary sm" data-open-agent-chat="${esc(ag.id)}" type="button">${svgIcon("chat", 14)} Odpri Chat</button>
-            <button class="btn sm" data-new-task-for="${esc(ag.id)}" type="button">${svgIcon("plus", 14)} Nova naloga</button>
+            <button class="btn primary sm" data-open-agent-chat="${esc(ag.id)}" type="button">${svgIcon("chat", 14)} ${esc(tr("openChat"))}</button>
+            <button class="btn sm" data-new-task-for="${esc(ag.id)}" type="button">${svgIcon("plus", 14)} ${esc(tr("newTaskBtn"))}</button>
             ${ag.hasDashboard ? `<button class="btn sm" data-open-agent-dash="${esc(ag.id)}" type="button">${svgIcon("bolt", 14)} Dashboard</button>` : ""}
           </div>
         `;
@@ -3442,13 +3586,13 @@ try {
     const cpuLoadLabel = m.cpu_load_1m !== undefined && m.cpu_load_1m !== null ? Number(m.cpu_load_1m).toFixed(2) : "—";
     const cpuPct = typeof m.cpu_percent === "number" ? Math.min(100, m.cpu_percent) : null;
     const tempVal = m.temp_c !== undefined && m.temp_c !== null ? Number(m.temp_c) : null;
-    const tempLabel = tempVal !== null ? `${tempVal.toFixed(1)} °C` : "Ni senzorja";
+    const tempLabel = tempVal !== null ? `${tempVal.toFixed(1)} °C` : tr("pfNoSensor");
     const tempTone = tempVal !== null ? (tempVal >= 85 ? "bad" : tempVal >= 72 ? "warn" : "ok") : "mute";
     const vramUsedGb = m.vram_used_gb !== undefined && m.vram_used_gb !== null ? Number(m.vram_used_gb).toFixed(1) : null;
     const vramTotalGb = m.vram_total_gb ? Number(m.vram_total_gb).toFixed(1) : null;
     const gpuActive = Boolean(m.ollama_gpu_active);
-    const gpuModeLabel = m.ollama_gpu_mode || (state.localModelsStatus && state.localModelsStatus.reachable ? (gpuActive ? "GPU aktiven" : "CPU način") : "Strežnik ustavljen");
-    const limitsText = m.limits_status || "Brez zaznanih omejitev";
+    const gpuModeLabel = m.ollama_gpu_mode || (state.localModelsStatus && state.localModelsStatus.reachable ? (gpuActive ? tr("pfGpuOn") : tr("pfCpuMode")) : tr("pfServerStopped"));
+    const limitsText = m.limits_status || tr("pfNoLimits");
     const hasLimitWarn = limitsText && !limitsText.toLowerCase().includes("brez");
 
     return `
@@ -3462,9 +3606,9 @@ try {
           <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
               <span class="chip ${gpuActive ? "t-ok" : (state.localModelsStatus && state.localModelsStatus.reachable ? "t-warn" : "t-mute")}">
-                ${gpuActive ? "🟢 Seja zagnana z GPU" : (state.localModelsStatus && state.localModelsStatus.reachable ? "🟡 Seja v CPU načinu" : "⚪ AI strežnik ustavljen")} · ${esc(gpuModeLabel)}
+                ${gpuActive ? tr("pfSessGpu") : (state.localModelsStatus && state.localModelsStatus.reachable ? tr("pfSessCpu") : tr("pfSessStopped"))} · ${esc(gpuModeLabel)}
               </span>
-              <span class="chip ${rt.gpu_detected ? "t-info" : "t-mute"}" title="Zaznana grafična kartica v okolju">
+              <span class="chip ${rt.gpu_detected ? "t-info" : "t-mute"}" title="${esc(tr("pfGpuDetected"))}">
                 🎮 ${esc(rt.gpu_summary || "Preverjam GPU...")}
               </span>
             </div>
@@ -3482,7 +3626,7 @@ try {
             <div class="hw-tile">
               <span class="hw-tile-label">RAM</span>
               <span class="hw-tile-val">${ramTotalGb ? `${ramUsedGb || "—"} / ${ramTotalGb} GB` : "—"}</span>
-              <span class="hw-tile-sub">${ramTotalGb ? `${ramPct}% porabe` : "Ni podatka"}</span>
+              <span class="hw-tile-sub">${ramTotalGb ? tr("pfRamUse", { pct: ramPct }) : tr("pfNoData")}</span>
               ${ramTotalGb ? `<div class="hw-bar"><div class="hw-bar-fill ${ramTone}" style="width:${Math.min(100, ramPct)}%"></div></div>` : ""}
             </div>
             <div class="hw-tile">
@@ -3492,18 +3636,18 @@ try {
               ${cpuPct === null ? "" : `<div class="hw-bar"><div class="hw-bar-fill ${cpuPct >= 90 ? "bad" : cpuPct >= 75 ? "warn" : "ok"}" style="width:${cpuPct}%"></div></div>`}
             </div>
             <div class="hw-tile">
-              <span class="hw-tile-label">Temperatura</span>
+              <span class="hw-tile-label">${esc(tr("pfTemp"))}</span>
               <span class="hw-tile-val" style="color:${tempTone === "bad" ? "var(--bad)" : tempTone === "warn" ? "var(--warn)" : "var(--ink)"}">${esc(tempLabel)}</span>
-              <span class="hw-tile-sub">${tempVal !== null ? (tempVal >= 85 ? "Visoka temp." : "Normalno") : "Host senzor skrit"}</span>
+              <span class="hw-tile-sub">${tempVal !== null ? (tempVal >= 85 ? tr("pfTempHigh") : tr("pfTempNormal")) : tr("pfSensorHidden")}</span>
             </div>
             <div class="hw-tile">
               <span class="hw-tile-label">GPU / VRAM</span>
-              <span class="hw-tile-val">${vramTotalGb ? `${vramUsedGb || "—"} / ${vramTotalGb} GB` : (vramUsedGb ? `${vramUsedGb} GB v VRAM` : (rt.gpu_detected ? (rt.gpu_vendor || "GPU").toUpperCase() : "Ni GPU"))}</span>
+              <span class="hw-tile-val">${vramTotalGb ? `${vramUsedGb || "—"} / ${vramTotalGb} GB` : (vramUsedGb ? tr("pfGbInVram", { gb: vramUsedGb }) : (rt.gpu_detected ? (rt.gpu_vendor || "GPU").toUpperCase() : tr("pfNoGpu")))}</span>
               <span class="hw-tile-sub">${vramUsedGb ? `Aktivno v VRAM: ${vramUsedGb} GB` : (gpuActive ? "GPU passthrough aktiven" : "0 GB v VRAM")}</span>
             </div>
             <div class="hw-tile">
-              <span class="hw-tile-label">Omejitve</span>
-              <span class="hw-tile-val" style="font-size:13px;color:${hasLimitWarn ? "var(--warn-ink)" : "var(--ok)"}">${hasLimitWarn ? "⚠️ Opozorilo" : "✓ Brez omejitev"}</span>
+              <span class="hw-tile-label">${esc(tr("pfLimits"))}</span>
+              <span class="hw-tile-val" style="font-size:13px;color:${hasLimitWarn ? "var(--warn-ink)" : "var(--ok)"}">${hasLimitWarn ? tr("pfWarning") : tr("pfNoLimitsMark")}</span>
               <span class="hw-tile-sub" title="${esc(limitsText)}">${esc(limitsText)}</span>
             </div>
           </div>
@@ -3518,7 +3662,7 @@ try {
                 <option value="nvidia" ${state.gpuVendor === "nvidia" ? "selected" : ""}>NVIDIA GPU (CUDA)</option>
                 <option value="amd" ${state.gpuVendor === "amd" ? "selected" : ""}>AMD GPU</option>
               </select>
-              <button id="btn-lm-runtime-start" class="btn sm" ${state.localModelBusy === "runtime" ? "disabled" : ""} type="button">${state.localModelBusy === "runtime" ? "Zaganjam..." : (state.localModelsStatus.reachable ? "Uporabi nastavitve (ponovni zagon)" : "Zaženi Ollama ročno")}</button>
+              <button id="btn-lm-runtime-start" class="btn sm" ${state.localModelBusy === "runtime" ? "disabled" : ""} type="button">${state.localModelBusy === "runtime" ? tr("pfStarting") : (state.localModelsStatus.reachable ? tr("pfApplyRestart") : tr("pfStartOllama"))}</button>
             </div>
           ` : ""}
         </section>
@@ -3531,23 +3675,23 @@ try {
             ${state.localModelsStatus ? `
               <span class="chip ${state.localModelsStatus.reachable ? "t-ok" : (state.localModelsStatus.enabled ? "t-warn" : "t-mute")}">
                 ${state.localModelsStatus.reachable
-                  ? `Lokalni AI strežnik aktiven · auto-izklop ${esc(state.localModelsStatus.auto_unload_idle)}`
+                  ? esc(tr("pfServerActive", { idle: state.localModelsStatus.auto_unload_idle }))
                   : state.localModelsStatus.enabled
-                    ? "Lokalni AI strežnik ustavljen"
-                    : "Lokalni runtime izklopljen"}
+                    ? tr("pfLocalStopped")
+                    : tr("pfRuntimeOff")}
               </span>
             ` : ""}
           </div>
           ${state.token && state.localModelsStatus && state.localModelsStatus.enabled ? `
-            <p class="muted small" style="margin:0">Modeli se shranjujejo v <code>/data/models/ollama</code>. Če GPU nima dovolj VRAM za cel model, Ollama samodejno razdeli plasti med GPU in sistemski RAM ter model po 5 min neaktivnosti sam izprazni.</p>
+            <p class="muted small" style="margin:0">${tr("pfModelsNote")}</p>
             ${(() => {
               const pct = state.localModelsStatus.reachable ? 100 : (rt.progress_percent || 0);
               const tone = rt.state === "error" ? "var(--bad)" : (state.localModelsStatus.reachable || rt.state === "running") ? "var(--ok)" : "var(--brand)";
-              const label = state.localModelsStatus.reachable ? "Prižgan in pripravljen (100%)" : (rt.message || (rt.state === "starting" ? "Se prižiga..." : "Ustavljen"));
+              const label = state.localModelsStatus.reachable ? tr("pfReady") : (rt.message || (rt.state === "starting" ? tr("pfIgniting") : tr("pfStopped")));
               return `
                 <div style="display:flex;flex-direction:column;gap:6px;padding:10px 12px;background:#fff;border:1px solid var(--border-soft);border-radius:10px">
                   <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px">
-                    <span><b>Stanje Ollama strežnika:</b> ${esc(label)}</span>
+                    <span><b>${esc(tr("pfOllamaStateLbl"))}</b> ${esc(label)}</span>
                     <span class="mono">${pct}%</span>
                   </div>
                   <div style="height:8px;background:#E8ECF8;border-radius:999px;overflow:hidden">
@@ -3555,7 +3699,7 @@ try {
                   </div>
                   ${rt.logs ? `
                     <details ${rt.state === "error" || rt.state === "starting" ? "open" : ""}>
-                      <summary class="muted small" style="cursor:pointer">Logi Ollama strežnika</summary>
+                      <summary class="muted small" style="cursor:pointer">${esc(tr("pfOllamaLogs"))}</summary>
                       <pre style="margin:6px 0 0;padding:8px;background:#0F172A;color:#E2E8F0;border-radius:8px;font-size:11px;max-height:180px;overflow:auto;white-space:pre-wrap">${esc(rt.logs)}</pre>
                     </details>
                   ` : ""}
@@ -3570,7 +3714,7 @@ try {
                 : null;
               const busy = state.localModelBusy === pr.id || Boolean(lm && lm.pulling);
               const badge = lm
-                ? (lm.pulling ? `<span class="chip t-warn">Prenašam ${lm.pull_percent || 0}%</span>` : lm.running ? `<span class="chip t-ok">Naložen v pomnilnik</span>` : lm.installed ? `<span class="chip t-info">Nameščen (spi)</span>` : `<span class="chip t-mute">Ni nameščen</span>`)
+                ? (lm.pulling ? `<span class="chip t-warn">${esc(tr("pfPulling", { pct: lm.pull_percent || 0 }))}</span>` : lm.running ? `<span class="chip t-ok">Naložen v pomnilnik</span>` : lm.installed ? `<span class="chip t-info">Nameščen (spi)</span>` : `<span class="chip t-mute">Ni nameščen</span>`)
                 : `<span class="chip t-info">${esc(pr.quantization)}</span>`;
               const ollamaUp = Boolean((state.localModelsStatus && state.localModelsStatus.reachable) || (state.ollamaRuntime && state.ollamaRuntime.state === "running"));
               const canManage = Boolean(state.token && state.localModelsStatus && state.localModelsStatus.enabled && ollamaUp);
@@ -3585,7 +3729,7 @@ try {
                   ${lm && lm.pulling ? `
                     <div style="display:flex;flex-direction:column;gap:4px">
                       <div style="display:flex;justify-content:space-between;font-size:11px" class="muted">
-                        <span>${esc(lm.pull_status || "Prenašam...")}</span>
+                        <span>${esc(lm.pull_status || tr("pfDownloading"))}</span>
                         <span class="mono">${lm.pull_total_mb ? `${lm.pull_completed_mb} / ${lm.pull_total_mb} MB (${lm.pull_percent}%)` : `${lm.pull_percent}%`}</span>
                       </div>
                       <div style="height:6px;background:#E8ECF8;border-radius:999px;overflow:hidden">
@@ -3593,12 +3737,12 @@ try {
                       </div>
                     </div>
                   ` : ""}
-                  ${lm && lm.pull_error ? `<div class="chip t-bad" style="white-space:normal;font-size:11px">Napaka prenosa: ${esc(lm.pull_error)}</div>` : ""}
+                  ${lm && lm.pull_error ? `<div class="chip t-bad" style="white-space:normal;font-size:11px">${esc(tr("pfPullError", { err: lm.pull_error }))}</div>` : ""}
                   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">
-                    ${canManage && (!lm || !lm.installed) ? `<button class="btn sm" data-lm-action="install" data-lm-id="${esc(pr.id)}" ${busy ? "disabled" : ""} type="button">${busy ? `Prenašam ${lm && lm.pull_percent ? `${lm.pull_percent}%` : "..."}` : "Namesti"}</button>` : ""}
-                    ${!canManage && state.localModelsStatus && state.localModelsStatus.enabled ? `<span class="muted small">Najprej zgoraj klikni <b>Zaženi lokalni AI strežnik (Ollama)</b> in počakaj, da postane aktiven.</span>` : ""}
-                    ${canManage && lm && lm.installed && !lm.running ? `<button class="btn primary sm" data-lm-action="start" data-lm-id="${esc(pr.id)}" ${busy ? "disabled" : ""} type="button">${busy ? "Zaganjam..." : "Zaženi"}</button>` : ""}
-                    ${canManage && lm && lm.running ? `<button class="btn sm" data-lm-action="stop" data-lm-id="${esc(pr.id)}" ${busy ? "disabled" : ""} type="button">Ugasni (sprosti VRAM)</button>` : ""}
+                    ${canManage && (!lm || !lm.installed) ? `<button class="btn sm" data-lm-action="install" data-lm-id="${esc(pr.id)}" ${busy ? "disabled" : ""} type="button">${busy ? tr("pfPulling2", { pct: lm && lm.pull_percent ? `${lm.pull_percent}%` : "..." }) : tr("wiInstall")}</button>` : ""}
+                    ${!canManage && state.localModelsStatus && state.localModelsStatus.enabled ? `<span class="muted small">${tr("pfStartFirst")}</span>` : ""}
+                    ${canManage && lm && lm.installed && !lm.running ? `<button class="btn primary sm" data-lm-action="start" data-lm-id="${esc(pr.id)}" ${busy ? "disabled" : ""} type="button">${busy ? tr("pfStarting") : tr("wiStart")}</button>` : ""}
+                    ${canManage && lm && lm.running ? `<button class="btn sm" data-lm-action="stop" data-lm-id="${esc(pr.id)}" ${busy ? "disabled" : ""} type="button">${esc(tr("pfStopVram"))}</button>` : ""}
                     <button class="btn primary sm" data-open-profile-modal="${esc(pr.id)}" type="button">${svgIcon("bolt", 15)} ${esc(tr("usePreset"))}</button>
                   </div>
                 </div>
@@ -3608,7 +3752,7 @@ try {
           ${state.token && state.localModelsStatus && state.localModelsStatus.enabled && ((state.localModelsStatus && state.localModelsStatus.reachable) || (state.ollamaRuntime && state.ollamaRuntime.state === "running")) ? `
             <form id="ollama-custom-pull-form" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding-top:8px;border-top:1px solid var(--border-soft)">
               <input id="ollama-custom-tag" class="input mono" style="flex:1;min-width:220px" required placeholder="Prenesi poljuben Ollama model (npr. qwen3:8b, llama3.2:3b, hf.co/...)">
-              <button class="btn sm" type="submit">Prenesi model</button>
+              <button class="btn sm" type="submit">${esc(tr("pfPullModel"))}</button>
             </form>
             ${(state.ollamaRuntime && Array.isArray(state.ollamaRuntime.pulls) && state.ollamaRuntime.pulls.filter((p) => !state.presets.some((pr) => pr.id === p.model_tag || pr.ollama_tag === p.model_tag)).length) ? `
               <div style="display:flex;flex-direction:column;gap:6px">
@@ -3630,7 +3774,7 @@ try {
 
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:4px">
           <h2>Povezani AI profili (${state.profiles.length})</h2>
-          <button class="btn sm" data-open-profile-modal="" type="button">${svgIcon("plus", 14)} Dodaj profil</button>
+          <button class="btn sm" data-open-profile-modal="" type="button">${svgIcon("plus", 14)} ${esc(tr("pfAddProfile"))}</button>
         </div>
 
         ${state.profiles.length ? `
@@ -3652,26 +3796,26 @@ try {
                   <span class="chip ${st.tone}">${st.ready ? "✓ " : ""}${esc(st.label)}</span>
                 </div>
                 ${p.kind === "openai_endpoint" ? `
-                  <div class="kv"><span class="muted">Privzeti model</span><span class="mono" style="text-align:right;word-break:break-all">${esc(p.model)}</span></div>
-                  <div class="kv"><span class="muted">Naslov</span><span class="mono">${esc(p.origin)}</span></div>
+                  <div class="kv"><span class="muted">${esc(tr("pfDefaultModel"))}</span><span class="mono" style="text-align:right;word-break:break-all">${esc(p.model)}</span></div>
+                  <div class="kv"><span class="muted">${esc(tr("pfAddress"))}</span><span class="mono">${esc(p.origin)}</span></div>
                 ` : `
-                  <div class="kv"><span class="muted">Izvajanje</span><span class="small">${st.ready ? "Izoliran sandbox · prijavljen" : "Potrebna prijava računa"}</span></div>
+                  <div class="kv"><span class="muted">${esc(tr("pfExecution"))}</span><span class="small">${st.ready ? tr("pfSandboxIn") : tr("pfNeedLogin")}</span></div>
                 `}
                 ${p.tps ? `<div class="kv"><span class="muted">${esc(tr("speedLbl"))}</span><span class="num" style="font-weight:700;color:var(--ok-ink)">${p.tps} tok/s · ${fmtNum(p.tpm)} TPM</span></div>` : ""}
                 <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
-                  <span class="muted small">Agenti:</span>
+                  <span class="muted small">${esc(tr("pfAgentsColon"))}</span>
                   ${linkedAgents.length
                     ? linkedAgents.map((a) => `<button class="agent-link-pill" data-inspect-agent="${esc(a.id)}" type="button">🤖 ${esc(a.name)}</button>`).join("")
-                    : `<span class="muted small">še ni povezanih agentov</span>`}
+                    : `<span class="muted small">${esc(tr("pfNoAgentsLinked"))}</span>`}
                 </div>
                 ${state.token ? `
                   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:auto;padding-top:4px">
-                    ${p.kind === "claude_cli" && (!p.subscriptionOptIn || p.status === "subscription_required") ? `<button class="btn primary sm" data-enable-claude-consent="${esc(p.id)}" type="button">✓ Omogoči Claude naročnino</button>` : ""}
-                    ${isCli && !st.ready && p.status !== "subscription_required" ? `<button class="btn primary sm" data-cli-login="${esc(p.id)}" type="button">${svgIcon("key", 14)} Prijavi se / Poveži</button>` : ""}
+                    ${p.kind === "claude_cli" && (!p.subscriptionOptIn || p.status === "subscription_required") ? `<button class="btn primary sm" data-enable-claude-consent="${esc(p.id)}" type="button">${esc(tr("pfEnableClaude"))}</button>` : ""}
+                    ${isCli && !st.ready && p.status !== "subscription_required" ? `<button class="btn primary sm" data-cli-login="${esc(p.id)}" type="button">${svgIcon("key", 14)} ${esc(tr("pfSignInConnect"))}</button>` : ""}
                     ${st.ready ? `<button class="btn primary sm" data-new-agent-for-profile="${esc(p.id)}" type="button">${svgIcon("plus", 14)} ${esc(tr("chatNewAgent"))}</button>` : ""}
-                    ${isCli && st.ready ? `<button class="btn sm" data-cli-login="${esc(p.id)}" type="button">Ponovno poveži</button>` : ""}
-                    ${p.kind === "openai_endpoint" ? `<button class="btn sm" data-edit-endpoint="${esc(p.id)}" type="button">Uredi endpoint</button>` : ""}
-                    <button class="btn ghost sm" data-check-runtime="${esc(p.id)}" type="button" title="Ročno preveri povezavo">${svgIcon("refresh", 14)} Preveri</button>
+                    ${isCli && st.ready ? `<button class="btn sm" data-cli-login="${esc(p.id)}" type="button">${esc(tr("pfReconnect"))}</button>` : ""}
+                    ${p.kind === "openai_endpoint" ? `<button class="btn sm" data-edit-endpoint="${esc(p.id)}" type="button">${esc(tr("pfEditEndpoint"))}</button>` : ""}
+                    <button class="btn ghost sm" data-check-runtime="${esc(p.id)}" type="button" title="${esc(tr("pfCheckTitle"))}">${svgIcon("refresh", 14)} ${esc(tr("pfCheck"))}</button>
                   </div>
                 ` : ""}
               </section>
@@ -3681,9 +3825,9 @@ try {
         ` : `
           <div class="empty-state">
             <div style="font-size:28px">⚡</div>
-            <h3>Še nimaš povezanega AI profila</h3>
-            <p class="muted small" style="max-width:440px">Dodaj Claude Code, OpenAI Codex, Google Antigravity ali poveži lokalni Ollama model zgoraj.</p>
-            <button class="btn primary sm" data-open-profile-modal="" type="button">${svgIcon("plus", 15)} Dodaj prvi AI profil</button>
+            <h3>${esc(tr("pfNoProfileTitle"))}</h3>
+            <p class="muted small" style="max-width:440px">${esc(tr("pfNoProfileText"))}</p>
+            <button class="btn primary sm" data-open-profile-modal="" type="button">${svgIcon("plus", 15)} ${esc(tr("pfAddFirst"))}</button>
           </div>
         `}
       </div></div>
@@ -4146,7 +4290,7 @@ try {
               <span class="chip ${(lm && lm.reachable) || (state.ollamaRuntime && state.ollamaRuntime.state === "running") ? "t-ok" : "t-mute"}">${(lm && lm.reachable) || (state.ollamaRuntime && state.ollamaRuntime.state === "running") ? "aktiven" : "izklopljen"}</span>
             </div>
             <div class="kv"><span class="muted">Samodejni izklop</span><b>${esc((lm && lm.auto_unload_idle) || "5m")}</b></div>
-            ${lmModels.map((m) => `<div class="kv"><span><b>${esc(m.display_name)}</b></span><span class="chip ${m.running ? "t-ok" : (m.pulling ? "t-warn" : (m.installed ? "t-info" : "t-mute"))}">${m.pulling ? `Prenašam ${m.pull_percent || 0}%` : m.running ? "Naložen v pomnilnik" : (m.installed ? "Nameščen (spi)" : "Ni nameščen")}</span></div>`).join("")}
+            ${lmModels.map((m) => `<div class="kv"><span><b>${esc(m.display_name)}</b></span><span class="chip ${m.running ? "t-ok" : (m.pulling ? "t-warn" : (m.installed ? "t-info" : "t-mute"))}">${m.pulling ? `Prenašam ${m.pull_percent || 0}%` : m.running ? tr("pfLoaded") : (m.installed ? tr("pfInstalledSleep") : tr("pfNotInstalled2"))}</span></div>`).join("")}
           </section>
         </div>
 
@@ -7229,7 +7373,7 @@ ${prompt}`;
       const repair = vmActBtn.hasAttribute("data-vm-repair");
       const expose = action === "expose";
       if (action === "delete" && !confirmDestructive("confirmDesktopDelete", name)) return;
-      const verb = expose ? tr("desktopExposed") : repair ? tr("desktopRepairing") : action === "start" ? "Zaganjam..." : action === "stop" ? "Ustavljam..." : "Brišem...";
+      const verb = expose ? tr("desktopExposed") : repair ? tr("desktopRepairing") : action === "start" ? tr("pfStarting") : action === "stop" ? "Ustavljam..." : "Brišem...";
       const restore = setButtonBusy(vmActBtn, verb);
       try {
         showToast(`${verb} (${name.replace(/^botbook-desktop-/, "")})`, "info");
