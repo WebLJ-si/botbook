@@ -1285,6 +1285,9 @@ eval "$hook" > "$HOME/hook-out"
     screens.security = () => { en.state.users = [{ username: 'u', role: 'member' }]; en.state.preferences = {}; en.state.passkeys = []; return en.context.test.viewSecurity(); };
     screens.overview = () => en.context.test.viewOverview();
     screens.usage = () => en.context.test.viewUsage();
+    screens.integrations = () => en.context.test.viewIntegrations();
+    screens.machinesEmpty = () => { en.state.desktopContainers = { containers: [], enabled: true }; return en.context.test.viewMachines(); };
+    screens.machines = () => { en.state.desktopContainers = { containers: [{ name: 'botbook-desktop-x', state: 'running', url: 'http://h:1' }, { name: 'botbook-desktop-y', state: 'starting' }], enabled: true, docker_reachable: true }; en.state.remoteNodes = [{ id: 'n1', label: '', state: 'approved' }]; try { return en.context.test.viewMachines(); } finally { en.state.remoteNodes = []; } };
     for (const node of ['org:main', 'agent:a', 'policy', 'auto:mail', 'room:r']) screens[`world ${node}`] = () => { en.state.selectedWorldNode = node; return en.context.test.viewWorld(); };
     for (const [name, view] of Object.entries(screens)) {
       for (const agents of [[], [{ id: 'a', name: 'A', model: 'm', color: '#000', description: '' }]]) {

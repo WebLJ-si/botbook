@@ -587,7 +587,48 @@
       lmReadingCap: "Berem…",
       lmRefresh: "Osveži limite",
       lmOllamaStarting: "⚡ Ollama se prižiga · {pct}%",
-      lmCachedTokens: "{n} žetonov"
+      lmCachedTokens: "{n} žetonov",
+      mcDesktopsRemote: "Namizja & Remote",
+      mcBridges: "Mostovi med organizacijami",
+      mcTelegram: "Telegram kanali",
+      mcTitle: "Namizja & Oddaljen dostop",
+      mcSub: "En klik do oddaljenega namizja v brskalniku, pregled sistema in SQLite varnostne kopije.",
+      mcAddDesktop: "Dodaj namizje",
+      mcActive: "Aktivna namizja",
+      mcRunnerReady: "Runner pripravljen",
+      mcRunnerIdle: "Runner neaktiven",
+      mcHttp: "HTTP zahtevki",
+      mcTasksSessions: "{tasks} opravil · {sessions} sej",
+      mcBackups: "Varnostne kopije",
+      mcVirtual: "Virtualna namizja & Screen Sharing",
+      mcVirtualNote: "Izolirana Ubuntu XFCE namizja — klikni <b>Upravljaj</b> zraven namizja za takojšen oddaljen nadzor zaslona v brskalniku.",
+      mcReady: "● Namizja pripravljena",
+      mcRunnerDown: "Runner ni dosegljiv",
+      mcRunnerOff: "Izklopljeno (BOTBOOK_DESKTOP_RUNNER_ENABLED=1)",
+      mcStarting: "Zaganjam...",
+      mcActiveState: "Aktiven",
+      mcStartBtn: "▶ Zaženi",
+      mcNetwork: "Omrežje",
+      mcStop: "Ustavi",
+      mcDelete: "Izbriši",
+      mcLogs: "Logi namizja",
+      mcNoDesk: "Še nimaš ustvarjenega virtualnega namizja",
+      mcNoDeskOn: "Ustvari izolirano Ubuntu namizje in se nanj poveži z enim klikom neposredno v brskalniku.",
+      mcNoDeskOff: "Zaženi strežnik z <code>BOTBOOK_DESKTOP_RUNNER_ENABLED=1</code> za ustvarjanje in oddaljen nadzor virtualnih namizij.",
+      mcCreateFirst: "Ustvari prvo namizje",
+      mcBackupsTitle: "Varnostne kopije (SQLite Online Backup API)",
+      mcBackupsNote: "Varno shranjene pod DATA_DIR brez ustavljanja strežnika, z avtomatskim integrity_check.",
+      mcBackupNow: "Ustvari varnostno kopijo zdaj",
+      mcNoBackups: "Še ni ustvarjenih varnostnih kopij. Klikni gumb zgoraj za prvo kopijo.",
+      mcSandbox: "Izolacija (Sandbox)",
+      mcMaxAgents: "Maks. agentov",
+      mcGpuServer: "Lokalni GPU / VRAM strežnik",
+      mcAutoOff: "Samodejni izklop",
+      mcAdvanced: "Napredno: Registrirana vozlišča namizij ({n})",
+      mcNode: "Vozlišče",
+      mcRevokeNode: "Prekliči",
+      mcNoBridges: "Ni povezanih mostov.",
+      mcOffDefault: "Privzeto izklopljeno."
     },
     en: {
       navWork: "Work",
@@ -1149,7 +1190,48 @@
       lmReadingCap: "Reading…",
       lmRefresh: "Refresh limits",
       lmOllamaStarting: "⚡ Ollama is starting · {pct}%",
-      lmCachedTokens: "{n} tokens"
+      lmCachedTokens: "{n} tokens",
+      mcDesktopsRemote: "Desktops & remote",
+      mcBridges: "Bridges between organizations",
+      mcTelegram: "Telegram channels",
+      mcTitle: "Desktops & remote access",
+      mcSub: "One click to a remote desktop in the browser, a system overview and SQLite backups.",
+      mcAddDesktop: "Add desktop",
+      mcActive: "Active desktops",
+      mcRunnerReady: "Runner ready",
+      mcRunnerIdle: "Runner inactive",
+      mcHttp: "HTTP requests",
+      mcTasksSessions: "{tasks} tasks · {sessions} sessions",
+      mcBackups: "Backups",
+      mcVirtual: "Virtual desktops & screen sharing",
+      mcVirtualNote: "Isolated Ubuntu XFCE desktops. Click <b>Manage</b> next to a desktop for instant remote screen control in the browser.",
+      mcReady: "● Desktops ready",
+      mcRunnerDown: "Runner not reachable",
+      mcRunnerOff: "Off (BOTBOOK_DESKTOP_RUNNER_ENABLED=1)",
+      mcStarting: "Starting...",
+      mcActiveState: "Active",
+      mcStartBtn: "▶ Start",
+      mcNetwork: "Network",
+      mcStop: "Stop",
+      mcDelete: "Delete",
+      mcLogs: "Desktop logs",
+      mcNoDesk: "You have not created a virtual desktop yet",
+      mcNoDeskOn: "Create an isolated Ubuntu desktop and connect to it with one click directly in the browser.",
+      mcNoDeskOff: "Start the server with <code>BOTBOOK_DESKTOP_RUNNER_ENABLED=1</code> to create and remotely control virtual desktops.",
+      mcCreateFirst: "Create the first desktop",
+      mcBackupsTitle: "Backups (SQLite online backup API)",
+      mcBackupsNote: "Stored safely under DATA_DIR without stopping the server, with an automatic integrity_check.",
+      mcBackupNow: "Create a backup now",
+      mcNoBackups: "No backups yet. Click the button above for the first one.",
+      mcSandbox: "Isolation (sandbox)",
+      mcMaxAgents: "Max. agents",
+      mcGpuServer: "Local GPU / VRAM server",
+      mcAutoOff: "Automatic shutdown",
+      mcAdvanced: "Advanced: registered desktop nodes ({n})",
+      mcNode: "Node",
+      mcRevokeNode: "Revoke",
+      mcNoBridges: "No linked bridges.",
+      mcOffDefault: "Off by default."
     }
   };
 
@@ -3456,7 +3538,7 @@ try {
       if (automation.key === "auto:schedules") {
         return `<div style="display:flex;flex-direction:column;gap:6px">
           <p style="margin:0;white-space:pre-wrap">${esc(String(item.prompt || "").slice(0, 300))}</p>
-          ${rows([["Agent", agentName(item.agent_id)], [tr("worldRoom"), roomName(item.room_id)], [tr("worldRepeat"), everyText(item.interval_seconds)], [tr("worldMaxPerHour"), item.max_runs_per_hour], [tr("worldNextRun"), item.enabled ? shortTime(item.next_run_at) : "izklopljen"]])}
+          ${rows([["Agent", agentName(item.agent_id)], [tr("worldRoom"), roomName(item.room_id)], [tr("worldRepeat"), everyText(item.interval_seconds)], [tr("worldMaxPerHour"), item.max_runs_per_hour], [tr("worldNextRun"), item.enabled ? shortTime(item.next_run_at) : tr("wiDisabledWord")]])}
           <button class="btn sm" data-toggle-sched="${esc(item.id)}" data-sched-next="${item.enabled ? "0" : "1"}" type="button" style="align-self:flex-start">${item.enabled ? tr("worldSchedOff") : tr("worldSchedOn")}</button>
         </div>`;
       }
@@ -4441,24 +4523,24 @@ try {
       <div class="page"><div class="page-inner">
         <div class="page-head">
           <div><h1>${esc(tr("integrationsTitle"))}</h1><p class="muted">${esc(tr("integrationsSub"))}</p></div>
-          <button class="btn sm" data-nav="machines" type="button">${svgIcon("monitor", 15)} Namizja & Remote</button>
+          <button class="btn sm" data-nav="machines" type="button">${svgIcon("monitor", 15)} ${esc(tr("mcDesktopsRemote"))}</button>
         </div>
         <div class="model-grid">
           <section class="card section-card">
-            <div style="display:flex;justify-content:space-between;align-items:center"><h2>Mostovi med organizacijami</h2><span class="chip t-info">${state.bridges.length}</span></div>
-            ${state.bridges.length ? state.bridges.map((b) => `<div class="kv"><span>${esc(`${tr("bridgeOrg")} ${String(b.destination_organization_id).slice(0, 8)}`)}</span><span class="chip ${b.enabled ? "t-ok" : "t-mute"}">${b.enabled ? "aktiven" : "izklopljen"}</span></div>`).join("") : `<p class="muted small">Ni povezanih mostov.</p>`}
+            <div style="display:flex;justify-content:space-between;align-items:center"><h2>${esc(tr("mcBridges"))}</h2><span class="chip t-info">${state.bridges.length}</span></div>
+            ${state.bridges.length ? state.bridges.map((b) => `<div class="kv"><span>${esc(`${tr("bridgeOrg")} ${String(b.destination_organization_id).slice(0, 8)}`)}</span><span class="chip ${b.enabled ? "t-ok" : "t-mute"}">${b.enabled ? tr("wiActive") : tr("wiDisabledWord")}</span></div>`).join("") : `<p class="muted small">${esc(tr("mcNoBridges"))}</p>`}
           </section>
           <section class="card section-card">
-            <div style="display:flex;justify-content:space-between;align-items:center"><h2>Telegram kanali</h2><span class="chip t-info">${state.telegramChannels.length}</span></div>
-            ${state.telegramChannels.length ? state.telegramChannels.map((c) => `<div class="kv"><span>${esc(c.name || c.id)}</span><span class="chip ${c.enabled ? "t-ok" : "t-mute"}">${c.enabled ? "vklopljen" : "izklopljen"}</span></div>`).join("") : `<p class="muted small">Privzeto izklopljeno.</p>`}
+            <div style="display:flex;justify-content:space-between;align-items:center"><h2>${esc(tr("mcTelegram"))}</h2><span class="chip t-info">${state.telegramChannels.length}</span></div>
+            ${state.telegramChannels.length ? state.telegramChannels.map((c) => `<div class="kv"><span>${esc(c.name || c.id)}</span><span class="chip ${c.enabled ? "t-ok" : "t-mute"}">${c.enabled ? tr("wiEnabledWord") : tr("wiDisabledWord")}</span></div>`).join("") : `<p class="muted small">${esc(tr("mcOffDefault"))}</p>`}
           </section>
           <section class="card section-card">
             <div style="display:flex;justify-content:space-between;align-items:center"><h2>${esc(tr("worldMailImap"))}</h2><span class="chip t-info">${state.mailRules.length}</span></div>
-            ${state.mailRules.length ? state.mailRules.map((m) => `<div class="kv"><span style="overflow-wrap:anywhere">${esc(`${m.mailbox} · ${m.host}`)}</span><span class="chip ${m.enabled ? "t-ok" : "t-mute"}">${m.enabled ? "vklopljen" : "izklopljen"}</span></div>`).join("") : `<p class="muted small">Privzeto izklopljeno.</p>`}
+            ${state.mailRules.length ? state.mailRules.map((m) => `<div class="kv"><span style="overflow-wrap:anywhere">${esc(`${m.mailbox} · ${m.host}`)}</span><span class="chip ${m.enabled ? "t-ok" : "t-mute"}">${m.enabled ? tr("wiEnabledWord") : tr("wiDisabledWord")}</span></div>`).join("") : `<p class="muted small">${esc(tr("mcOffDefault"))}</p>`}
           </section>
           <section class="card section-card">
-            <div style="display:flex;justify-content:space-between;align-items:center"><h2>Webhooki</h2><span class="chip t-info">${state.webhooks.length}</span></div>
-            ${state.webhooks.length ? state.webhooks.map((w) => `<div class="kv"><span>${esc(w.name || w.id)}</span><span class="chip ${w.enabled ? "t-ok" : "t-mute"}">${w.enabled ? "vklopljen" : "izklopljen"}</span></div>`).join("") : `<p class="muted small">Privzeto izklopljeno.</p>`}
+            <div style="display:flex;justify-content:space-between;align-items:center"><h2>${esc(tr("autoWebhooks"))}</h2><span class="chip t-info">${state.webhooks.length}</span></div>
+            ${state.webhooks.length ? state.webhooks.map((w) => `<div class="kv"><span>${esc(w.name || w.id)}</span><span class="chip ${w.enabled ? "t-ok" : "t-mute"}">${w.enabled ? tr("wiEnabledWord") : tr("wiDisabledWord")}</span></div>`).join("") : `<p class="muted small">${esc(tr("mcOffDefault"))}</p>`}
           </section>
         </div>
       </div></div>
@@ -4528,33 +4610,33 @@ try {
       <div class="page"><div class="page-inner">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
           <div>
-            <h1>Namizja & Oddaljen dostop</h1>
-            <p class="muted">En klik do oddaljenega namizja v brskalniku, pregled sistema in SQLite varnostne kopije.</p>
+            <h1>${esc(tr("mcTitle"))}</h1>
+            <p class="muted">${esc(tr("mcSub"))}</p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button id="btn-create-backup" class="btn sm" type="button" ${state.token ? "" : "disabled"}>${svgIcon("plus", 15)} Ustvari backup</button>
             ${state.desktopContainers.enabled
               ? `<button id="btn-new-desktop-vm" class="btn primary sm" type="button">${svgIcon("plus", 16)} Novo virtualno namizje</button>`
-              : `<button id="btn-new-machine" class="btn primary sm" type="button">${svgIcon("plus", 16)} Dodaj namizje</button>`}
+              : `<button id="btn-new-machine" class="btn primary sm" type="button">${svgIcon("plus", 16)} ${esc(tr("mcAddDesktop"))}</button>`}
           </div>
         </div>
 
         <div class="kpi-grid">
-          <div class="card kpi-card"><span class="eyebrow">Aktivna namizja</span><span class="kpi-value">${runningDesktops} / ${containers.length}</span><span class="kpi-sub">${state.desktopContainers.docker_reachable ? "Runner pripravljen" : "Runner neaktiven"}</span></div>
+          <div class="card kpi-card"><span class="eyebrow">${esc(tr("mcActive"))}</span><span class="kpi-value">${runningDesktops} / ${containers.length}</span><span class="kpi-sub">${state.desktopContainers.docker_reachable ? tr("mcRunnerReady") : tr("mcRunnerIdle")}</span></div>
           <div class="card kpi-card"><span class="eyebrow">${esc(tr("ovAgentsProfiles"))}</span><span class="kpi-value">${state.agents.length} / ${state.profiles.length}</span><span class="kpi-sub">${state.departments.length} oddelkov</span></div>
-          <div class="card kpi-card"><span class="eyebrow">HTTP zahtevki</span><span class="kpi-value">${fmtNum(totalHttp)}</span><span class="kpi-sub">${state.tasks.length} opravil · ${state.sessions.length} sej</span></div>
-          <div class="card kpi-card"><span class="eyebrow">Varnostne kopije</span><span class="kpi-value">${state.backups.length}</span><span class="kpi-sub">SQLite online backup</span></div>
+          <div class="card kpi-card"><span class="eyebrow">${esc(tr("mcHttp"))}</span><span class="kpi-value">${fmtNum(totalHttp)}</span><span class="kpi-sub">${esc(tr("mcTasksSessions", { tasks: state.tasks.length, sessions: state.sessions.length }))}</span></div>
+          <div class="card kpi-card"><span class="eyebrow">${esc(tr("mcBackups"))}</span><span class="kpi-value">${state.backups.length}</span><span class="kpi-sub">SQLite online backup</span></div>
         </div>
 
         <!-- UNIFIED VIRTUAL DESKTOPS + DIRECT 1-CLICK REMOTE SCREEN SHARING -->
         <section class="card" style="padding:20px;display:flex;flex-direction:column;gap:14px">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
             <div>
-              <h2>Virtualna namizja & Screen Sharing</h2>
-              <p class="muted small">Izolirana Ubuntu XFCE namizja — klikni <b>Upravljaj</b> zraven namizja za takojšen oddaljen nadzor zaslona v brskalniku.</p>
+              <h2>${esc(tr("mcVirtual"))}</h2>
+              <p class="muted small">${esc(tr("mcVirtualNote"))}</p>
             </div>
             <span class="chip ${state.desktopContainers.docker_reachable ? "t-ok" : (state.desktopContainers.enabled ? "t-warn" : "t-mute")}">
-              ${state.desktopContainers.docker_reachable ? "● Namizja pripravljena" : state.desktopContainers.enabled ? "Runner ni dosegljiv" : "Izklopljeno (BOTBOOK_DESKTOP_RUNNER_ENABLED=1)"}
+              ${state.desktopContainers.docker_reachable ? tr("mcReady") : state.desktopContainers.enabled ? tr("mcRunnerDown") : tr("mcRunnerOff")}
             </span>
           </div>
           ${containers.length ? `
@@ -4569,14 +4651,14 @@ try {
                     <div style="display:flex;align-items:center;gap:8px;min-width:0">
                       <h3 style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">🖥 ${esc(c.name.replace(/^botbook-desktop-/, ""))}</h3>
                       <span class="chip ${isRunning ? "t-ok" : (isStarting ? "t-warn" : "t-mute")}">
-                        ${isStarting ? `<span class="spinner sm-spin"></span> Zaganjam...` : (isRunning ? "Aktiven" : esc(c.state))}
+                        ${isStarting ? `<span class="spinner sm-spin"></span> ${esc(tr("pfStarting"))}` : (isRunning ? tr("mcActiveState") : esc(c.state))}
                       </span>
                     </div>
                     <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
                       ${!manage ? "" : isRunning
                         ? desktopOpenHtml(c)
                         : isStarting ? ""
-                        : `<button class="btn primary sm" data-vm-act="start" data-vm-name="${esc(c.name)}" type="button">▶ Zaženi</button>`}
+                        : `<button class="btn primary sm" data-vm-act="start" data-vm-name="${esc(c.name)}" type="button">${esc(tr("mcStartBtn"))}</button>`}
                     </div>
                   </div>
                   ${isStarting && /Insufficient (cpu|memory)/.test(c.status) ? `<p class="small" role="alert" style="margin:0;color:var(--bad-ink)">${esc(tr("desktopNoCapacity"))}</p>` : ""}
@@ -4586,17 +4668,17 @@ try {
                   <div class="desktop-metrics">
                     <div class="desktop-metric"><span>CPU</span><b class="num">${esc(c.cpu_percent || "—")}</b></div>
                     <div class="desktop-metric"><span>RAM</span><b class="num">${esc(c.mem_usage || "—")}</b></div>
-                    <div class="desktop-metric"><span>Omrežje</span><b class="mono">${esc(c.net_io || "—")}</b></div>
+                    <div class="desktop-metric"><span>${esc(tr("mcNetwork"))}</span><b class="mono">${esc(c.net_io || "—")}</b></div>
                   </div>
                   ${manage ? desktopSignInHtml(c) : `<p class="small muted" style="margin:0">${esc(tr("desktopAdminOnly"))}</p>`}
                   <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-                    ${manage && isRunning ? `<button class="btn sm" data-vm-act="stop" data-vm-name="${esc(c.name)}" type="button">Ustavi</button>` : ""}
-                    ${manage ? `<button class="btn sm" data-vm-act="remove" data-vm-name="${esc(c.name)}" type="button">Izbriši</button>` : ""}
+                    ${manage && isRunning ? `<button class="btn sm" data-vm-act="stop" data-vm-name="${esc(c.name)}" type="button">${esc(tr("mcStop"))}</button>` : ""}
+                    ${manage ? `<button class="btn sm" data-vm-act="remove" data-vm-name="${esc(c.name)}" type="button">${esc(tr("mcDelete"))}</button>` : ""}
                     ${isRunning && liveUrl ? `<span class="muted small" style="font-size:11px;margin-left:auto">HTTPS KasmVNC (ob 1. obisku: Advanced → Proceed)</span>` : ""}
                   </div>
                   ${c.logs ? `
                     <details ${isStarting ? "open" : ""}>
-                      <summary class="muted small" style="cursor:pointer">Logi namizja</summary>
+                      <summary class="muted small" style="cursor:pointer">${esc(tr("mcLogs"))}</summary>
                       <pre style="margin:6px 0 0;padding:8px;background:#0F172A;color:#E2E8F0;border-radius:10px;font-size:11px;max-height:150px;overflow:auto;white-space:pre-wrap">${esc(c.logs)}</pre>
                     </details>
                   ` : ""}
@@ -4607,11 +4689,11 @@ try {
           ` : `
             <div class="empty-state">
               <div style="font-size:28px">🖥</div>
-              <h3>Še nimaš ustvarjenega virtualnega namizja</h3>
+              <h3>${esc(tr("mcNoDesk"))}</h3>
               <p class="muted small" style="max-width:460px">${state.desktopContainers.enabled
-                ? "Ustvari izolirano Ubuntu namizje in se nanj poveži z enim klikom neposredno v brskalniku."
-                : "Zaženi strežnik z <code>BOTBOOK_DESKTOP_RUNNER_ENABLED=1</code> za ustvarjanje in oddaljen nadzor virtualnih namizij."}</p>
-              ${state.desktopContainers.enabled ? `<button id="btn-new-desktop-vm" class="btn primary sm" type="button">${svgIcon("plus", 15)} Ustvari prvo namizje</button>` : ""}
+                ? tr("mcNoDeskOn")
+                : tr("mcNoDeskOff")}</p>
+              ${state.desktopContainers.enabled ? `<button id="btn-new-desktop-vm" class="btn primary sm" type="button">${svgIcon("plus", 15)} ${esc(tr("mcCreateFirst"))}</button>` : ""}
             </div>
           `}
         </section>
@@ -4619,10 +4701,10 @@ try {
         <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
             <div>
-              <h2>Varnostne kopije (SQLite Online Backup API)</h2>
-              <p class="muted small">Varno shranjene pod DATA_DIR brez ustavljanja strežnika, z avtomatskim integrity_check.</p>
+              <h2>${esc(tr("mcBackupsTitle"))}</h2>
+              <p class="muted small">${esc(tr("mcBackupsNote"))}</p>
             </div>
-            <button id="btn-create-backup-2" class="btn primary sm" type="button" ${state.token ? "" : "disabled"}>Ustvari varnostno kopijo zdaj</button>
+            <button id="btn-create-backup-2" class="btn primary sm" type="button" ${state.token ? "" : "disabled"}>${esc(tr("mcBackupNow"))}</button>
           </div>
           <p class="small muted">${esc(tr("autoBackupNote"))}${nextAutoBackup(state.backups) ? ` ${esc(tr("autoBackupNext"))}: <b>${esc(nextAutoBackup(state.backups))}</b>` : ""}</p>
           ${state.backups.length ? `<div class="scroll-list">${state.backups.map((b) => `
@@ -4630,36 +4712,36 @@ try {
               <div style="min-width:0"><b class="mono" style="overflow-wrap:anywhere">${esc(b.filename)}</b><div class="muted small">${b.created_unix ? new Date(b.created_unix * 1000).toLocaleString() : ""} · ${esc(tr(isAutoBackup(b) ? "autoBackupTag" : "manualBackupTag"))}</div></div>
               <span class="chip t-ok num">${Math.max(1, Math.round((b.size_bytes || 0) / 1024))} KB</span>
             </div>
-          `).join("")}</div>` : `<p class="muted small">Še ni ustvarjenih varnostnih kopij. Klikni gumb zgoraj za prvo kopijo.</p>`}
+          `).join("")}</div>` : `<p class="muted small">${esc(tr("mcNoBackups"))}</p>`}
         </section>
 
         <div class="two-col">
           <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:10px">
-            <div style="display:flex;justify-content:space-between;align-items:center"><h2>Izolacija (Sandbox)</h2><span class="chip ${sandbox.chip}">${esc(sandbox.label)}</span></div>
+            <div style="display:flex;justify-content:space-between;align-items:center"><h2>${esc(tr("mcSandbox"))}</h2><span class="chip ${sandbox.chip}">${esc(sandbox.label)}</span></div>
             <div class="kv"><span class="muted">${esc(tr("wiKernel"))}</span><span class="mono">${esc(sandbox.detail)}</span></div>
-            <div class="kv"><span class="muted">Maks. agentov</span><b>${esc(state.runtimeCaps ? state.runtimeCaps.max_agents : "—")}</b></div>
+            <div class="kv"><span class="muted">${esc(tr("mcMaxAgents"))}</span><b>${esc(state.runtimeCaps ? state.runtimeCaps.max_agents : "—")}</b></div>
           </section>
 
           <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:10px">
             <div style="display:flex;justify-content:space-between;align-items:center">
-              <h2>Lokalni GPU / VRAM strežnik</h2>
-              <span class="chip ${(lm && lm.reachable) || (state.ollamaRuntime && state.ollamaRuntime.state === "running") ? "t-ok" : "t-mute"}">${(lm && lm.reachable) || (state.ollamaRuntime && state.ollamaRuntime.state === "running") ? "aktiven" : "izklopljen"}</span>
+              <h2>${esc(tr("mcGpuServer"))}</h2>
+              <span class="chip ${(lm && lm.reachable) || (state.ollamaRuntime && state.ollamaRuntime.state === "running") ? "t-ok" : "t-mute"}">${(lm && lm.reachable) || (state.ollamaRuntime && state.ollamaRuntime.state === "running") ? tr("wiActive") : tr("wiDisabledWord")}</span>
             </div>
-            <div class="kv"><span class="muted">Samodejni izklop</span><b>${esc((lm && lm.auto_unload_idle) || "5m")}</b></div>
+            <div class="kv"><span class="muted">${esc(tr("mcAutoOff"))}</span><b>${esc((lm && lm.auto_unload_idle) || "5m")}</b></div>
             ${lmModels.map((m) => `<div class="kv"><span><b>${esc(m.display_name)}</b></span><span class="chip ${m.running ? "t-ok" : (m.pulling ? "t-warn" : (m.installed ? "t-info" : "t-mute"))}">${m.pulling ? `Prenašam ${m.pull_percent || 0}%` : m.running ? tr("pfLoaded") : (m.installed ? tr("pfInstalledSleep") : tr("pfNotInstalled2"))}</span></div>`).join("")}
           </section>
         </div>
 
         ${state.remoteNodes.length ? `
           <details class="card" style="padding:14px 18px">
-            <summary class="muted small" style="cursor:pointer;font-weight:600">Napredno: Registrirana vozlišča namizij (${state.remoteNodes.length})</summary>
+            <summary class="muted small" style="cursor:pointer;font-weight:600">${esc(tr("mcAdvanced", { n: state.remoteNodes.length }))}</summary>
             <div style="display:flex;flex-direction:column;gap:6px;margin-top:10px">
               ${state.remoteNodes.map((n) => `
                 <div class="kv">
-                  <div><b>🖥 ${esc(n.label || "Vozlišče")}</b> <span class="mono muted">${esc(String(n.id).slice(0, 8))}</span></div>
+                  <div><b>🖥 ${esc(n.label || tr("mcNode"))}</b> <span class="mono muted">${esc(String(n.id).slice(0, 8))}</span></div>
                   <div style="display:flex;gap:6px;align-items:center">
                     <span class="chip ${n.state === "approved" ? "t-ok" : "t-mute"}">${esc(n.state || "approved")}</span>
-                    ${n.state === "approved" ? `<button class="btn sm" data-revoke-node="${esc(n.id)}" type="button">Prekliči</button>` : ""}
+                    ${n.state === "approved" ? `<button class="btn sm" data-revoke-node="${esc(n.id)}" type="button">${esc(tr("mcRevokeNode"))}</button>` : ""}
                   </div>
                 </div>
               `).join("")}
