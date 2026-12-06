@@ -750,7 +750,30 @@
       err_runtime_check_required: "Preveri povezavo in stanje izvajanja tega profila",
       err_profile_busy: "Ta profil se povezuje ali izvaja drugo opravilo",
       err_profile_probe_failed: "Stanja profila ni bilo mogoče prebrati; opravilo bo poskusilo znova",
-      err_approval_rejected: "Odobritev opravila je bila zavrnjena"
+      err_approval_rejected: "Odobritev opravila je bila zavrnjena",
+      rmTaskWaits: "Naloga čaka na tvojo odobritev",
+      rmNoDesc: "Brez opisa.",
+      rmLive: "V živo",
+      rmLast: "Zadnje",
+      rmError: "Napaka: {err}",
+      rmCreateBackup: "Ustvari backup",
+      rmPickModel: "Izberi konkreten model za Claude, Codex, Antigravity ali lokalni Ollama — ali pusti privzeto.",
+      rmOllamaGpu: "Lokalni AI strežnik (Ollama + {gpu} GPU) se zaganja...",
+      rmOllamaCpu: "Lokalni AI strežnik (Ollama CPU/RAM) se zaganja...",
+      rmNoPubKey: "Brskalnik ne podpira izvoza javnega ključa (getPublicKey).",
+      rmNoPasskeyKey: "Javni ključ Passkeyja ni na voljo.",
+      rmAccessMode: "Način dostopa",
+      rmPullStart: "Zaganjam prenos...",
+      rmLoadVram: "Nalagam v VRAM...",
+      rmShutting: "Ugašam...",
+      rmPullBegin: "Začenjam prenos modela v ozadju...",
+      rmLoadModel: "Nalagam model v VRAM...",
+      rmFreeVram: "Sproščam VRAM...",
+      rmPullBg: "Prenos modela poteka v ozadju — lahko mirno brskaš po drugih zavihkih!",
+      rmLoaded: "Model uspešno naložen v VRAM",
+      rmUnloaded: "Model ugasnjen, VRAM sproščen",
+      rmEnabling: "Omogočam...",
+      rmSetupError: "Napaka nastavitve: {err}"
     },
     en: {
       navWork: "Work",
@@ -1475,7 +1498,30 @@
       err_runtime_check_required: "Check this profile's connection and runtime status",
       err_profile_busy: "This profile is connecting or running another task",
       err_profile_probe_failed: "The profile status could not be read; the task will be tried again",
-      err_approval_rejected: "The task approval was rejected"
+      err_approval_rejected: "The task approval was rejected",
+      rmTaskWaits: "A task waits for your approval",
+      rmNoDesc: "No description.",
+      rmLive: "Live",
+      rmLast: "Last",
+      rmError: "Error: {err}",
+      rmCreateBackup: "Create backup",
+      rmPickModel: "Pick a specific model for Claude, Codex, Antigravity or local Ollama, or leave the default.",
+      rmOllamaGpu: "Local AI server (Ollama + {gpu} GPU) is starting...",
+      rmOllamaCpu: "Local AI server (Ollama CPU/RAM) is starting...",
+      rmNoPubKey: "The browser does not support exporting the public key (getPublicKey).",
+      rmNoPasskeyKey: "The passkey public key is not available.",
+      rmAccessMode: "Access mode",
+      rmPullStart: "Starting the download...",
+      rmLoadVram: "Loading into VRAM...",
+      rmShutting: "Shutting down...",
+      rmPullBegin: "Starting the model download in the background...",
+      rmLoadModel: "Loading the model into VRAM...",
+      rmFreeVram: "Freeing VRAM...",
+      rmPullBg: "The model download runs in the background; you can browse other tabs!",
+      rmLoaded: "Model loaded into VRAM",
+      rmUnloaded: "Model stopped, VRAM freed",
+      rmEnabling: "Enabling...",
+      rmSetupError: "Setup error: {err}"
     }
   };
 
@@ -3727,7 +3773,7 @@ try {
   function worldAttention() {
     const items = [];
     for (const t of state.tasks.filter((x) => x.state === "awaiting_approval").slice(0, 3)) {
-      items.push({ tone: "t-warn", icon: "tasks", title: "Naloga čaka na tvojo odobritev", text: t.agent, nav: "tasks" });
+      items.push({ tone: "t-warn", icon: "tasks", title: tr("rmTaskWaits"), text: t.agent, nav: "tasks" });
     }
     const seen = new Set();
     for (const t of state.tasks) {
@@ -3998,7 +4044,7 @@ try {
         const members = Array.isArray(dept.agents) ? dept.agents : [];
         inspectorHtml = `
           <div><span class="eyebrow">${esc(tr("wiDept"))}</span><h2>${esc(dept.name)}</h2></div>
-          <p class="muted small">${esc(dept.description || "Brez opisa.")}</p>
+          <p class="muted small">${esc(dept.description || tr("rmNoDesc"))}</p>
           <div class="kv"><span class="muted">${esc(tr("wiRevision"))}</span><b>${esc(dept.revision || 0)}</b></div>
           <div>
             <label class="eyebrow" for="ins-dp-desk">${esc(tr("wiDeptDesk"))}</label>
@@ -4122,7 +4168,7 @@ try {
                 <div style="font-size:12px;font-weight:700">${esc(running ? running.agent : `${authorName(latest.m)} · ${roomName(latest.roomId)}`)}</div>
                 <div class="muted small" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(running ? "Obdeluje nalogo" : String(latest.m.content || "").slice(0, 120))}</div>
               </div>
-              <span class="chip ${running ? "t-ok" : "t-mute"}">${running ? "V živo" : "Zadnje"}</span>
+              <span class="chip ${running ? "t-ok" : "t-mute"}">${running ? tr("rmLive") : tr("rmLast")}</span>
             </div>` : ""}
             <div id="world-pan-layer" class="world-pan-layer" data-width="${layout.width}" data-height="${layout.height}" style="width:${layout.width}px;height:${layout.height}px;transform:translate(${state.worldPanX}px,${state.worldPanY}px) scale(${state.worldZoom})">
               ${worldLayerHtml(layout, sel)}
@@ -4456,7 +4502,7 @@ try {
                   <div class="card" style="padding:10px;background:#fff;display:flex;flex-direction:column;gap:4px">
                     <div style="display:flex;justify-content:space-between;font-size:12px">
                       <b class="mono">${esc(p.model_tag)}</b>
-                      <span>${p.error ? `Napaka: ${esc(p.error)}` : `${esc(p.status)} · ${p.percent}%${p.total_mb ? ` (${p.completed_mb}/${p.total_mb} MB)` : ""}`}</span>
+                      <span>${p.error ? esc(tr("rmError", { err: p.error })) : `${esc(p.status)} · ${p.percent}%${p.total_mb ? ` (${p.completed_mb}/${p.total_mb} MB)` : ""}`}</span>
                     </div>
                     <div style="height:6px;background:#E8ECF8;border-radius:999px;overflow:hidden">
                       <div style="height:100%;width:${p.percent || 0}%;background:${p.error ? "var(--bad)" : "var(--brand)"}"></div>
@@ -4872,7 +4918,7 @@ try {
             <p class="muted">${esc(tr("mcSub"))}</p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button id="btn-create-backup" class="btn sm" type="button" ${state.token ? "" : "disabled"}>${svgIcon("plus", 15)} Ustvari backup</button>
+            <button id="btn-create-backup" class="btn sm" type="button" ${state.token ? "" : "disabled"}>${svgIcon("plus", 15)} ${esc(tr("rmCreateBackup"))}</button>
             ${state.desktopContainers.enabled
               ? `<button id="btn-new-desktop-vm" class="btn primary sm" type="button">${svgIcon("plus", 16)} Novo virtualno namizje</button>`
               : `<button id="btn-new-machine" class="btn primary sm" type="button">${svgIcon("plus", 16)} ${esc(tr("mcAddDesktop"))}</button>`}
@@ -7210,7 +7256,7 @@ ${prompt}`;
         <div>
           <label class="eyebrow" for="ag-model-sel">${esc(tr("wiProviderModel"))}</label>
           <div id="ag-model-wrap">${renderModelPickerHtml("ag", defaultProfId, "")}</div>
-          <div class="field-hint">Izberi konkreten model za Claude, Codex, Antigravity ali lokalni Ollama — ali pusti privzeto.</div>
+          <div class="field-hint">${esc(tr("rmPickModel"))}</div>
         </div>
         <div style="display:flex;flex-direction:column;gap:6px">
           <label class="eyebrow" for="ag-bk-prof">${esc(tr("backupOptional"))}</label>
@@ -7712,7 +7758,7 @@ ${prompt}`;
           method: "POST",
           body: { use_gpu: state.useGpu, gpu_vendor: state.gpuVendor }
         });
-        showToast(state.useGpu ? `Lokalni AI strežnik (Ollama + ${state.gpuVendor.toUpperCase()} GPU) se zaganja...` : "Lokalni AI strežnik (Ollama CPU/RAM) se zaganja...");
+        showToast(state.useGpu ? tr("rmOllamaGpu", { gpu: state.gpuVendor.toUpperCase() }) : tr("rmOllamaCpu"));
         setTimeout(() => refreshFromApi(), 4000);
       } catch (err) { showToast(tr("toOllamaFail", { err: errText(err) })); }
       finally { state.localModelBusy = null; await refreshFromApi(); }
@@ -7756,10 +7802,10 @@ ${prompt}`;
           }
         });
         if (!cred || !cred.response || typeof cred.response.getPublicKey !== "function") {
-          throw new Error("Brskalnik ne podpira izvoza javnega ključa (getPublicKey).");
+          throw new Error(tr("rmNoPubKey"));
         }
         const spki = cred.response.getPublicKey();
-        if (!spki) throw new Error("Javni ključ Passkeyja ni na voljo.");
+        if (!spki) throw new Error(tr("rmNoPasskeyKey"));
         await apiFetch(`/v1/orgs/${state.orgId}/auth/passkeys/register/finish`, {
           method: "POST",
           body: {
@@ -7949,7 +7995,7 @@ ${prompt}`;
         <div class="modal-head"><h2>Dostopi za Vault: ${esc(v.name)}</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
         <form id="vault-assign-form" data-vault-id="${esc(v.id)}" class="modal-body">
           <div>
-            <label class="eyebrow" for="va-mode">Način dostopa</label>
+            <label class="eyebrow" for="va-mode">${esc(tr("rmAccessMode"))}</label>
             <select id="va-mode" class="input">
               <option value="read_write" ${v.access_mode !== "read_only" ? "selected" : ""}>${esc(tr("vtOptRw"))}</option>
               <option value="read_only" ${v.access_mode === "read_only" ? "selected" : ""}>${esc(tr("vtOptRo"))}</option>
@@ -8035,17 +8081,17 @@ ${prompt}`;
     if (lmBtn && state.token && state.orgId) {
       const action = lmBtn.getAttribute("data-lm-action");
       const id = lmBtn.getAttribute("data-lm-id");
-      const restore = setButtonBusy(lmBtn, action === "install" ? "Zaganjam prenos..." : action === "start" ? "Nalagam v VRAM..." : "Ugašam...");
+      const restore = setButtonBusy(lmBtn, action === "install" ? tr("rmPullStart") : action === "start" ? tr("rmLoadVram") : tr("rmShutting"));
       state.localModelBusy = id;
-      showToast(action === "install" ? "Začenjam prenos modela v ozadju..." : action === "start" ? "Nalagam model v VRAM..." : "Sproščam VRAM...", "info");
+      showToast(action === "install" ? tr("rmPullBegin") : action === "start" ? tr("rmLoadModel") : tr("rmFreeVram"), "info");
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/local-models/${id}/${action}`, { method: "POST" });
         showToast(
           action === "install"
-            ? "Prenos modela poteka v ozadju — lahko mirno brskaš po drugih zavihkih!"
+            ? tr("rmPullBg")
             : action === "start"
-              ? "Model uspešno naložen v VRAM"
-              : "Model ugasnjen, VRAM sproščen",
+              ? tr("rmLoaded")
+              : tr("rmUnloaded"),
           "ok"
         );
       } catch (err) {
@@ -8161,7 +8207,7 @@ ${prompt}`;
     const consentBtn = e.target.closest("[data-enable-claude-consent]");
     if (consentBtn && state.token && state.orgId) {
       const pid = consentBtn.getAttribute("data-enable-claude-consent");
-      const restore = setButtonBusy(consentBtn, "Omogočam...");
+      const restore = setButtonBusy(consentBtn, tr("rmEnabling"));
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/profiles/${pid}/consent`, {
           method: "POST",
@@ -8383,7 +8429,7 @@ ${prompt}`;
         await refreshFromApi();
         startSse();
       } catch (err) {
-        if (errBox) { errBox.textContent = `Napaka nastavitve: ${errText(err)}`; errBox.hidden = false; }
+        if (errBox) { errBox.textContent = tr("rmSetupError", { err: errText(err) }); errBox.hidden = false; }
       }
       return;
     }
@@ -8450,7 +8496,7 @@ ${prompt}`;
       const inp = document.getElementById("ollama-custom-tag");
       const model = (inp && inp.value || "").trim();
       if (!model) return;
-      const restore = setButtonBusy(e.target.querySelector('button[type="submit"]'), "Zaganjam prenos...");
+      const restore = setButtonBusy(e.target.querySelector('button[type="submit"]'), tr("rmPullStart"));
       try {
         await apiFetch(`/v1/orgs/${state.orgId}/local-models/pull`, { method: "POST", body: { model } });
         if (inp) inp.value = "";
