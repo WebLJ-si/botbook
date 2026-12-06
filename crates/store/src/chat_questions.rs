@@ -14,6 +14,7 @@ const MIN_TTL_SECONDS: u32 = 30;
 const MAX_TTL_SECONDS: u32 = 86_400;
 const MAX_PAGE_SIZE: u16 = 100;
 const MAX_QUESTIONS_PER_ORG: i64 = 10_000;
+const QUESTION_COUNT_WINDOW_SECONDS: i64 = 7 * 24 * 60 * 60;
 type StoredQuestionRow = (
     String,
     String,
@@ -215,8 +216,8 @@ impl OrgStore {
         }
         let count: i64 = tx
             .query_row(
-                "SELECT COUNT(*) FROM collaboration_chat_questions",
-                [],
+                "SELECT COUNT(*) FROM collaboration_chat_questions WHERE created_at>?1",
+                [now()? - QUESTION_COUNT_WINDOW_SECONDS],
                 |row| row.get(0),
             )
             .map_err(storage)?;
@@ -492,8 +493,8 @@ impl OrgStore {
         }
         let count: i64 = tx
             .query_row(
-                "SELECT COUNT(*) FROM collaboration_chat_questions",
-                [],
+                "SELECT COUNT(*) FROM collaboration_chat_questions WHERE created_at>?1",
+                [now()? - QUESTION_COUNT_WINDOW_SECONDS],
                 |row| row.get(0),
             )
             .map_err(storage)?;

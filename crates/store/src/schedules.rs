@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 const MIN_INTERVAL_SECONDS: u32 = 60;
 const MAX_INTERVAL_SECONDS: u32 = 30 * 24 * 60 * 60;
 const MAX_SCHEDULES: i64 = 64;
+const SCHEDULE_COUNT_WINDOW_SECONDS: i64 = 30 * 24 * 60 * 60;
 const MAX_DUE_PER_TICK: usize = 32;
 const TRIGGER_RETENTION_SECONDS: i64 = 90 * 24 * 60 * 60;
 type ScheduleRow = (
@@ -203,9 +204,12 @@ impl OrgStore {
             .map_err(storage)?;
         validate_actor(&tx, actor)?;
         let count: i64 = tx
-            .query_row("SELECT COUNT(*) FROM scheduled_agent_tasks", [], |row| {
-                row.get(0)
-            })
+            .query_row(
+                // The cap counts live schedules and recent requests, not every row ever made.
+                "SELECT COUNT(*) FROM scheduled_agent_tasks WHERE enabled=1 OR created_at>?1",
+                [now()? - SCHEDULE_COUNT_WINDOW_SECONDS],
+                |row| row.get(0),
+            )
             .map_err(storage)?;
         if count >= MAX_SCHEDULES {
             return Err(Error::InvalidInput);
@@ -352,9 +356,12 @@ impl OrgStore {
         }
 
         let count: i64 = tx
-            .query_row("SELECT COUNT(*) FROM scheduled_agent_tasks", [], |row| {
-                row.get(0)
-            })
+            .query_row(
+                // The cap counts live schedules and recent requests, not every row ever made.
+                "SELECT COUNT(*) FROM scheduled_agent_tasks WHERE enabled=1 OR created_at>?1",
+                [now()? - SCHEDULE_COUNT_WINDOW_SECONDS],
+                |row| row.get(0),
+            )
             .map_err(storage)?;
         if count >= MAX_SCHEDULES {
             return Err(Error::RateLimited);
