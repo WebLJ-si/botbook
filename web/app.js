@@ -822,7 +822,20 @@
       lyCheckingLogin: "Preverjam prijavo...",
       lySavingProfile: "Shranjujem profil...",
       lyCreatingDesk: "Ustvarjam namizje...",
-      lyCreatingAgent: "Ustvarjam agenta..."
+      lyCreatingAgent: "Ustvarjam agenta...",
+      lzCopy: "Kopiraj",
+      lzModelHint: "npr. claude-opus-4-6, gpt-5.3-codex, qwen3:8b",
+      lzProfile: "Profil",
+      lzAgents: "Agenti",
+      lzModels: "Modeli",
+      lzDesktops: "Namizja",
+      lzWorking: "Dela",
+      lzNeedsAttention: "Potrebuje pozornost",
+      lzMailbox: "Nabiralnik",
+      lzMailboxOn: "{mailbox} na {host}",
+      lzChecking: "Preverjam...",
+      lzProfileReady: "{name} je pripravljen!",
+      lzSaving: "Shranjujem..."
     },
     en: {
       navWork: "Work",
@@ -1619,7 +1632,20 @@
       lyCheckingLogin: "Checking the sign-in...",
       lySavingProfile: "Saving the profile...",
       lyCreatingDesk: "Creating the desktop...",
-      lyCreatingAgent: "Creating the agent..."
+      lyCreatingAgent: "Creating the agent...",
+      lzCopy: "Copy",
+      lzModelHint: "e.g. claude-opus-4-6, gpt-5.3-codex, qwen3:8b",
+      lzProfile: "Profile",
+      lzAgents: "Agents",
+      lzModels: "Models",
+      lzDesktops: "Desktops",
+      lzWorking: "Working",
+      lzNeedsAttention: "Needs attention",
+      lzMailbox: "Mailbox",
+      lzMailboxOn: "{mailbox} on {host}",
+      lzChecking: "Checking...",
+      lzProfileReady: "{name} is ready!",
+      lzSaving: "Saving..."
     }
   };
 
@@ -1886,7 +1912,7 @@
         const lang = esc(parts[i + 1] || "code");
         const codeRaw = parts[i + 2] || "";
         const codeEsc = esc(codeRaw);
-        html += `<div class="md-code-wrap"><div class="md-code-head"><span>${lang}</span><button class="copy-mini" data-copy-text="${esc(codeRaw)}" type="button">Kopiraj</button></div><pre><code>${codeEsc}</code></pre></div>`;
+        html += `<div class="md-code-wrap"><div class="md-code-head"><span>${lang}</span><button class="copy-mini" data-copy-text="${esc(codeRaw)}" type="button">${esc(tr("lzCopy"))}</button></div><pre><code>${codeEsc}</code></pre></div>`;
       }
     }
     return html;
@@ -1922,7 +1948,7 @@
         <div class="bubble">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;margin-bottom:4px">
             <b>${esc(who)}</b>
-            <button class="btn ghost sm" data-copy-text="${esc(answer)}" type="button" style="min-height:24px;padding:0 6px;font-size:11px">Kopiraj</button>
+            <button class="btn ghost sm" data-copy-text="${esc(answer)}" type="button" style="min-height:24px;padding:0 6px;font-size:11px">${esc(tr("lzCopy"))}</button>
           </div>
           ${thought}
           <div>${renderMarkdown(answer)}</div>
@@ -2157,7 +2183,7 @@ try {
       <select id="${prefix}-model-sel" data-model-select="${prefix}" class="input">
         ${choices.map((c) => `<option value="${esc(c.value)}" ${selVal === c.value ? "selected" : ""}>${esc(c.label)}</option>`).join("")}
       </select>
-      <input id="${prefix}-model-custom" class="input mono" placeholder="npr. claude-opus-4-6, gpt-5.3-codex, qwen3:8b" value="${esc(cur && !isKnown ? cur : "")}" style="margin-top:6px;${selVal === "__custom__" ? "" : "display:none"}">
+      <input id="${prefix}-model-custom" class="input mono" placeholder="${esc(tr("lzModelHint"))}" value="${esc(cur && !isKnown ? cur : "")}" style="margin-top:6px;${selVal === "__custom__" ? "" : "display:none"}">
     `;
   }
 
@@ -2204,7 +2230,7 @@ try {
     if (kind === "codex_cli") return { label: "OpenAI Codex", cls: "prov-codex", short: "Codex" };
     if (kind === "antigravity_cli") return { label: "Google Antigravity", cls: "prov-google", short: "Antigravity" };
     if (kind === "openai_endpoint") return { label: tr("lxLocalOllama"), cls: "prov-local", short: "Ollama" };
-    return { label: kind || "Profil", cls: "t-mute", short: kind || "AI" };
+    return { label: kind || tr("lzProfile"), cls: "t-mute", short: kind || "AI" };
   }
 
   function fmtProfileStatus(status) {
@@ -3315,9 +3341,9 @@ try {
     const bottom = document.getElementById("bottom-nav");
     const mobileTabs = [
       { id: "main_chat", label: "Chat", icon: "sparkles" },
-      { id: "world", label: "Agenti", icon: "net" },
-      { id: "profiles", label: "Modeli", icon: "cpu" },
-      { id: "machines", label: "Namizja", icon: "monitor" },
+      { id: "world", label: tr("lzAgents"), icon: "net" },
+      { id: "profiles", label: tr("lzModels"), icon: "cpu" },
+      { id: "machines", label: tr("lzDesktops"), icon: "monitor" },
       { id: "more", label: tr("more"), icon: "more" }
     ];
     bottom.innerHTML = mobileTabs.map((it) => {
@@ -3701,7 +3727,7 @@ try {
 
   function agentHealth(agent) {
     const activity = state.agentActivity[agent.id];
-    if (activity && activity.state === "working") return { tone: "t-info", label: "Dela", icon: "bolt" };
+    if (activity && activity.state === "working") return { tone: "t-info", label: tr("lzWorking"), icon: "bolt" };
     if (!(agent.status === "ready" || agent.status === "active")) return { tone: "t-warn", label: fmtProfileStatus(agent.status).label, icon: "shield" };
     const latest = state.tasks.find((t) => t.agentId === agent.id);
     if (latest && latest.state === "failed") return { tone: "t-bad", label: tr("rmLastFailed"), icon: "x" };
@@ -3913,7 +3939,7 @@ try {
     return `
       <div><h2>${esc(tr("worldWhatsUp"))}</h2><p class="muted small">${esc(tr("worldPickHint"))}</p></div>
       <div style="display:flex;flex-direction:column;gap:8px">
-        <h3>Potrebuje pozornost</h3>
+        <h3>${esc(tr("lzNeedsAttention"))}</h3>
         ${attention.length ? attention.map((a) => `
           <button class="w-alert" ${a.node ? `data-world-node="${esc(a.node)}"` : `data-nav="${esc(a.nav)}"`} type="button">
             <span class="${a.tone}" style="display:inline-flex;padding:6px;border-radius:10px">${svgIcon(a.icon, 16)}</span>
@@ -3945,7 +3971,7 @@ try {
         </div>`;
       }
       const pairs = [];
-      if (item.mailbox) pairs.push(["Nabiralnik", `${item.mailbox} na ${item.host}`]);
+      if (item.mailbox) pairs.push([tr("lzMailbox"), tr("lzMailboxOn", { mailbox: item.mailbox, host: item.host })]);
       if (item.agent_id) pairs.push(["Agent", agentName(item.agent_id)]);
       if (item.room_id) pairs.push([tr("worldRoom"), roomName(item.room_id)]);
       pairs.push([tr("wiState"), tr(item.enabled ? "wiEnabledWord" : "wiDisabledWord")]);
@@ -4256,7 +4282,7 @@ try {
             <button id="btn-new-dept" class="btn sm" type="button">${svgIcon("plus", 15)} Oddelek</button>
             <button id="btn-new-room" class="btn sm" type="button">${svgIcon("plus", 15)} Skupinska soba</button>
             <button class="btn sm" data-nav="integrations" type="button">${svgIcon("link", 15)} ${esc(tr("worldLinkOrgs"))}</button>
-            <label class="w-toggle"><input type="checkbox" id="chk-world-desks" data-world-desks ${state.worldDesks ? "checked" : ""}> Namizja</label>
+            <label class="w-toggle"><input type="checkbox" id="chk-world-desks" data-world-desks ${state.worldDesks ? "checked" : ""}> ${esc(tr("lzDesktops"))}</label>
             <button class="btn ghost sm" data-world-arrange="reset" type="button" ${Object.keys(worldPositions()).length ? "" : "disabled"}>${esc(tr("worldResetLayout"))}</button>
           </div>
           <div id="world-viewport" class="world-viewport">
@@ -8324,7 +8350,7 @@ ${prompt}`;
     const rtBtn = e.target.closest("[data-check-runtime]");
     if (rtBtn && state.token && state.orgId) {
       const pid = rtBtn.getAttribute("data-check-runtime");
-      const restore = setButtonBusy(rtBtn, "Preverjam...");
+      const restore = setButtonBusy(rtBtn, tr("lzChecking"));
       try {
         const rt = await apiFetch(`/v1/orgs/${state.orgId}/profiles/${pid}/runtime`);
         const prof = state.profiles.find((p) => p.id === pid);
@@ -8337,7 +8363,7 @@ ${prompt}`;
           prof.note = nextNote;
         }
         const st = fmtProfileStatus(nextStatus);
-        showToast(st.ready ? `${prof ? prof.name : "Profil"} je pripravljen!` : `${prof ? prof.name : "Profil"}: ${st.label}`, st.ready ? "ok" : "info");
+        showToast(st.ready ? tr("lzProfileReady", { name: prof ? prof.name : tr("lzProfile") }) : `${prof ? prof.name : tr("lzProfile")}: ${st.label}`, st.ready ? "ok" : "info");
         render();
       } catch (err) {
         restore();
@@ -8962,7 +8988,7 @@ ${prompt}`;
       const agentId = e.target.getAttribute("data-agent-id");
       const checkedVaults = new Set(Array.from(e.target.querySelectorAll('input[name="ed-vaults"]:checked')).map((el) => el.value));
       const checkedCat = new Set(Array.from(e.target.querySelectorAll('input[name="ed-catalog"]:checked')).map((el) => el.value));
-      const restore = setButtonBusy(e.target.querySelector('button[type="submit"]'), "Shranjujem...");
+      const restore = setButtonBusy(e.target.querySelector('button[type="submit"]'), tr("lzSaving"));
       try {
         const ops = [];
         for (const v of (state.vaultsState.vaults || [])) {
@@ -9083,7 +9109,7 @@ ${prompt}`;
       const model = readModelPickerValue("rebind");
       const effort = (document.getElementById("rebind-effort") || {}).value || "medium";
       const curAgent = state.agents.find((a) => a.id === agentId);
-      const restore = setButtonBusy(e.target.querySelector('button[type="submit"]'), "Shranjujem...");
+      const restore = setButtonBusy(e.target.querySelector('button[type="submit"]'), tr("lzSaving"));
       try {
         // Changing the profile clears the route, so the backup queue is read first and carried over.
         // A failed read stops here, before anything has changed.
