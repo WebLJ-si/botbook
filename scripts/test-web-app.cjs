@@ -1235,5 +1235,16 @@ eval "$hook" > "$HOME/hook-out"
   assert.equal(turns, 1);
   }
 
+  {
+    // F-06: a burst of refresh requests runs one refresh, then exactly one more.
+    const burst = fixture();
+    const meCalls = () => burst.requests.filter((r) => /\/auth\/me$/.test(r.url)).length;
+    const runs = [burst.context.test.refresh(), burst.context.test.refresh(), burst.context.test.refresh()];
+    await Promise.all(runs);
+    await new Promise((r) => setImmediate(r));
+    await burst.context.test.refresh();
+    assert.equal(meCalls(), 3, 'three overlapping refreshes coalesce into two runs, then a new one runs');
+  }
+
   console.log('PASS: chat/agent submission, drafts/logout, bounded SSE/reconnect, room question permissions/expiry/retry, budget/schedule/preferences and passkey contracts');
 })().catch(error => { console.error(error); process.exitCode = 1; });
