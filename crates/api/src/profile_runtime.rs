@@ -131,6 +131,11 @@ pub(super) async fn status(
                     view.execution_available = logged;
                     if !logged {
                         view.unavailable_reason = Some("login_required");
+                    } else if profile.kind == DriverKind::ClaudeCli && !profile.subscription_opt_in
+                    {
+                        // Same rule as the profile list: saved credentials do not replace consent.
+                        view.execution_available = false;
+                        view.unavailable_reason = Some("subscription_required");
                     }
                     return Ok(view);
                 }
