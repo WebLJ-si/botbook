@@ -190,9 +190,13 @@ pub(super) async fn setup_initialize(
     body: std::result::Result<Json<WebSetupRequest>, axum::extract::rejection::JsonRejection>,
 ) -> std::result::Result<Response, ApiError> {
     let Json(body) = body.map_err(|_| Error::InvalidInput)?;
-    if ring::constant_time::verify_slices_are_equal(
+    // HMAC verification compares in constant time.
+    let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, setup_token().as_bytes());
+    let expected = ring::hmac::sign(&key, setup_token().as_bytes());
+    if ring::hmac::verify(
+        &key,
         body.setup_token.expose().as_bytes(),
-        setup_token().as_bytes(),
+        expected.as_ref(),
     )
     .is_err()
     {

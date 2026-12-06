@@ -233,25 +233,26 @@ impl OrgStore {
                 )
                 .optional()
                 .map_err(storage)?;
-            if let Some((old, n)) = attempts {
-                if old == bucket && n >= limit {
-                    // Audit only the first rejection of a window; later ones add nothing.
-                    if n == limit {
-                        audit(
-                            &tx,
-                            "anonymous",
-                            "login.rate_limited",
-                            &digest(username.as_bytes()),
-                        )?;
-                        tx.execute(
-                            "UPDATE login_limits SET attempts=attempts+1 WHERE key=?1",
-                            [&key],
-                        )
-                        .map_err(storage)?;
-                    }
-                    tx.commit().map_err(storage)?;
-                    return Err(Error::RateLimited);
+            if let Some((old, n)) = attempts
+                && old == bucket
+                && n >= limit
+            {
+                // Audit only the first rejection of a window; later ones add nothing.
+                if n == limit {
+                    audit(
+                        &tx,
+                        "anonymous",
+                        "login.rate_limited",
+                        &digest(username.as_bytes()),
+                    )?;
+                    tx.execute(
+                        "UPDATE login_limits SET attempts=attempts+1 WHERE key=?1",
+                        [&key],
+                    )
+                    .map_err(storage)?;
                 }
+                tx.commit().map_err(storage)?;
+                return Err(Error::RateLimited);
             }
             counted.push((key, bucket));
         }
