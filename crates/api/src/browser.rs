@@ -161,6 +161,15 @@ pub struct WebSetupRequest {
     pub username: String,
     #[schema(value_type=String,format=Password,write_only)]
     pub password: botbook_core::Secret,
+    /// One-time secret the daemon prints to its log while the organization is not yet created.
+    #[schema(value_type=String,format=Password,write_only)]
+    pub setup_token: botbook_core::Secret,
+}
+
+/// Secret for the first-run wizard: random per process, shown only in the daemon's own log.
+pub fn setup_token() -> &'static str {
+    static TOKEN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    TOKEN.get_or_init(|| format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple()))
 }
 
 #[derive(Serialize, ToSchema)]
@@ -175,18 +184,29 @@ pub(super) async fn setup_status(State(state): State<ApiState>) -> Json<SetupSta
     Json(SetupStatus { initialized })
 }
 
-#[utoipa::path(post,path="/v1/setup/initialize",request_body=WebSetupRequest,responses((status=201,body=WebSetupResponse),(status=400),(status=409),(status=500)))]
+#[utoipa::path(post,path="/v1/setup/initialize",request_body=WebSetupRequest,responses((status=201,body=WebSetupResponse),(status=400),(status=401),(status=409),(status=500)))]
 pub(super) async fn setup_initialize(
     State(state): State<ApiState>,
     body: std::result::Result<Json<WebSetupRequest>, axum::extract::rejection::JsonRejection>,
 ) -> std::result::Result<Response, ApiError> {
     let Json(body) = body.map_err(|_| Error::InvalidInput)?;
+    if ring::constant_time::verify_slices_are_equal(
+        body.setup_token.expose().as_bytes(),
+        setup_token().as_bytes(),
+    )
+    .is_err()
+    {
+        return Err(Error::Unauthorized.into());
+    }
     let store = state.store.clone();
     let reservation = store.api_operation()?;
     let (org, token) =
         tokio::task::spawn_blocking(move || -> Result<(Uuid, botbook_core::Secret)> {
             use std::io::Write;
             let _reservation = reservation;
+            // Serialize bootstrap so a concurrent loser never creates an organization database.
+            static BOOTSTRAP: std::sync::Mutex<()> = std::sync::Mutex::new(());
+            let _serial = BOOTSTRAP.lock().map_err(|_| Error::Storage)?;
             let destination = store.root().join("organization.json");
             if std::fs::symlink_metadata(&destination).is_ok() {
                 return Err(Error::Conflict);
@@ -269,6 +289,29 @@ mod tests {
             )
             .unwrap();
         (dir, store, org, token)
+    }
+
+    #[tokio::test]
+    async fn first_run_setup_requires_the_one_time_token_and_runs_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = crate::router(Store::new(dir.path()).unwrap());
+        let post = |token: &str| {
+            Request::builder()
+                .method("POST")
+                .uri("/v1/setup/initialize")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({"organization":"Org","username":"owner","password":"owner test password","setup_token":token}).to_string(),
+                ))
+                .unwrap()
+        };
+        let denied = app.clone().oneshot(post("wrong")).await.unwrap();
+        assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
+        assert!(!dir.path().join("organization.json").exists());
+        let ok = app.clone().oneshot(post(setup_token())).await.unwrap();
+        assert_eq!(ok.status(), StatusCode::CREATED);
+        let again = app.oneshot(post(setup_token())).await.unwrap();
+        assert_eq!(again.status(), StatusCode::CONFLICT);
     }
 
     #[tokio::test]

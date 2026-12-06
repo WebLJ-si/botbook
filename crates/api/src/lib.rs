@@ -28,7 +28,7 @@ mod endpoints;
 mod endpoints_tests;
 mod task_list;
 mod usage;
-pub use browser::cors_layer;
+pub use browser::{cors_layer, setup_token};
 mod catalog;
 mod channels;
 mod collaboration;

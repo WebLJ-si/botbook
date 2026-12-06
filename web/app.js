@@ -7249,7 +7249,7 @@ ${prompt}`;
         return;
       }
       try {
-        const res = await apiFetch("/v1/setup/initialize", { method: "POST", body: { organization, username, password } });
+        const res = await apiFetch("/v1/setup/initialize", { method: "POST", body: { organization, username, password, setup_token: document.getElementById("su-token").value.trim() } });
         state.token = res.data.token;
         state.orgId = res.data.organization_id;
         state.userName = username;

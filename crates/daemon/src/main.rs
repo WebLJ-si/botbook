@@ -368,6 +368,11 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         Some(org) => org,
         None => {
             // Fresh DATA_DIR without organization.json: serve the Web Setup Wizard until initialized.
+            // The wizard asks for this secret, so only someone who can read this log can set up.
+            eprintln!(
+                "Botbook first-run setup token (enter it in the setup wizard): {}",
+                botbook_api::setup_token()
+            );
             loop {
                 if store.root().join("organization.json").is_file() {
                     let org = primary_org(&store)?;
