@@ -2,7 +2,7 @@
 use super::{ApiError, ApiState, bearer, db};
 use axum::{
     Json, Router,
-    extract::{Path, State, rejection::JsonRejection},
+    extract::{DefaultBodyLimit, Path, State, rejection::JsonRejection},
     http::{HeaderMap, StatusCode},
     routing::{get, put},
 };
@@ -330,6 +330,8 @@ pub(super) fn router() -> Router<ApiState> {
             put(set_universal_skill),
         )
         .route("/v1/orgs/{org}/vaults/{id}", put(update).delete(remove))
+        // Escaped JSON for 256 KiB of content is larger than the global 40 KiB cap.
+        .layer(DefaultBodyLimit::max(1536 * 1024))
 }
 
 #[cfg(test)]

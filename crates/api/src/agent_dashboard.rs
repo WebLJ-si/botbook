@@ -4,7 +4,7 @@
 use super::{ApiError, ApiState, bearer, db};
 use axum::{
     Json, Router,
-    extract::{Path, State, rejection::JsonRejection},
+    extract::{DefaultBodyLimit, Path, State, rejection::JsonRejection},
     http::{HeaderMap, StatusCode},
     routing::get,
 };
@@ -63,10 +63,13 @@ pub(super) async fn write(
 }
 
 pub(super) fn router() -> Router<ApiState> {
-    Router::new().route(
-        "/v1/orgs/{org}/agents/{agent}/dashboard",
-        get(read).put(write),
-    )
+    Router::new()
+        .route(
+            "/v1/orgs/{org}/agents/{agent}/dashboard",
+            get(read).put(write),
+        )
+        // Escaped JSON is larger than the 64 KiB of code it carries; the global 40 KiB cap is too small.
+        .layer(DefaultBodyLimit::max(512 * 1024))
 }
 
 #[cfg(test)]
@@ -127,6 +130,7 @@ mod tests {
         assert_eq!(put.status(), StatusCode::OK);
 
         let get = app
+            .clone()
             .oneshot(
                 Request::builder()
                     .uri(&path)
@@ -141,5 +145,22 @@ mod tests {
             serde_json::from_slice(&to_bytes(get.into_body(), 64 * 1024).await.unwrap()).unwrap();
         assert_eq!(body["title"], "Coder React Board");
         assert_eq!(body["enabled"], true);
+
+        let big = app
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri(&path)
+                    .header("authorization", format!("Bearer {}", token.expose()))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({"title":"Big","enabled":true,"code":"x".repeat(60 * 1024)})
+                            .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(big.status(), StatusCode::OK);
     }
 }
