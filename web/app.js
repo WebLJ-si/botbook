@@ -409,7 +409,38 @@
       stError: "Napaka",
       stRejected: "Zavrnjeno",
       openChat: "Odpri Chat",
-      newTaskBtn: "Nova naloga"
+      newTaskBtn: "Nova naloga",
+      maNeedProfileTitle: "Najprej dodaj AI profil",
+      maAddFirstProfile: "Dodaj prvi profil",
+      maAgentName: "Ime agenta",
+      maNameHint: "npr. Claude DevOps, Koder Qwen3, Pomočnik",
+      maDescHint: "Kaj je naloga tega agenta? (npr. Ti si izkušen Rust & TrueNAS inženir. Odgovarjaj jasno v slovenščini.)",
+      maDescNote: "Agent bo ta opis upošteval pri svoji vlogi in odgovorih.",
+      maEffLow: "Nizka (low — hitro, manj žetonov)",
+      maEffMed: "Srednja (medium — uravnoteženo)",
+      maEffHigh: "Visoka (high — poglobljeno razmišljanje)",
+      maEffMax: "Maksimalna (max — najzahtevnejše naloge)",
+      maSandboxOptional: "Sandbox namizje (neobvezno)",
+      maVaults: "Obsidian Vaulti",
+      maCreateAgent: "Ustvari agenta",
+      maTaskDesc: "Opis naloge",
+      maTaskHint: "Kaj naj agent naredi?",
+      maRequireApproval: "Zahtevaj ročno odobritev",
+      mcClaudeDefault: "Privzeti model (Claude CLI — samodejno najnovejši)",
+      mcSonnet: "Claude Sonnet (vedno najnovejši · samodejno posodabljanje)",
+      mcOpus: "Claude Opus (vedno najnovejši · samodejno posodabljanje)",
+      mcHaiku: "Claude Haiku (vedno najnovejši · samodejno posodabljanje)",
+      mcCodexDefault: "Privzeti model profila (Codex CLI)",
+      mcGpt53: "GPT-5.3 Codex (priporočeno za kodo)",
+      mcGpt52: "GPT-5.2 (splošno)",
+      mcO4: "o4-mini (hitro razmišljanje)",
+      mcAgDefault: "Privzeti model profila (Antigravity)",
+      mcGemPro: "Gemini 2.5 Pro (priporočeno)",
+      mcGemFlash: "Gemini 2.5 Flash (hitro)",
+      mcProfileDefault: "Privzeti model profila ({model})",
+      mcProfileDefaultBare: "Privzeti model profila",
+      mcInstalled: "{name} · nameščen",
+      mcLocalOllama: "{tag} (lokalni Ollama)"
     },
     en: {
       navWork: "Work",
@@ -793,7 +824,38 @@
       stError: "Error",
       stRejected: "Rejected",
       openChat: "Open chat",
-      newTaskBtn: "New task"
+      newTaskBtn: "New task",
+      maNeedProfileTitle: "Add an AI profile first",
+      maAddFirstProfile: "Add the first profile",
+      maAgentName: "Agent name",
+      maNameHint: "e.g. Claude DevOps, Qwen3 coder, Assistant",
+      maDescHint: "What is this agent for? (e.g. You are an experienced Rust & TrueNAS engineer. Answer clearly in English.)",
+      maDescNote: "The agent uses this description for its role and answers.",
+      maEffLow: "Low (fast, fewer tokens)",
+      maEffMed: "Medium (balanced)",
+      maEffHigh: "High (deeper reasoning)",
+      maEffMax: "Maximum (the hardest tasks)",
+      maSandboxOptional: "Sandbox desktop (optional)",
+      maVaults: "Obsidian vaults",
+      maCreateAgent: "Create agent",
+      maTaskDesc: "Task description",
+      maTaskHint: "What should the agent do?",
+      maRequireApproval: "Require manual approval",
+      mcClaudeDefault: "Default model (Claude CLI, always the newest)",
+      mcSonnet: "Claude Sonnet (always the newest, updated automatically)",
+      mcOpus: "Claude Opus (always the newest, updated automatically)",
+      mcHaiku: "Claude Haiku (always the newest, updated automatically)",
+      mcCodexDefault: "Profile default model (Codex CLI)",
+      mcGpt53: "GPT-5.3 Codex (recommended for code)",
+      mcGpt52: "GPT-5.2 (general)",
+      mcO4: "o4-mini (fast reasoning)",
+      mcAgDefault: "Profile default model (Antigravity)",
+      mcGemPro: "Gemini 2.5 Pro (recommended)",
+      mcGemFlash: "Gemini 2.5 Flash (fast)",
+      mcProfileDefault: "Profile default model ({model})",
+      mcProfileDefaultBare: "Profile default model",
+      mcInstalled: "{name} · installed",
+      mcLocalOllama: "{tag} (local Ollama)"
     }
   };
 
@@ -1268,27 +1330,27 @@ try {
     const choices = [];
     if (kind === "claude_cli") {
       choices.push(
-        { value: "", label: "Privzeti model (Claude CLI — samodejno najnovejši)" },
-        { value: "sonnet", label: "Claude Sonnet (vedno najnovejši · samodejno posodabljanje)" },
-        { value: "opus", label: "Claude Opus (vedno najnovejši · samodejno posodabljanje)" },
-        { value: "haiku", label: "Claude Haiku (vedno najnovejši · samodejno posodabljanje)" },
+        { value: "", label: tr("mcClaudeDefault") },
+        { value: "sonnet", label: tr("mcSonnet") },
+        { value: "opus", label: tr("mcOpus") },
+        { value: "haiku", label: tr("mcHaiku") },
         ...CODE_MODELS.map(([value, label]) => ({ value, label: `Claude ${label} (${value})` }))
       );
     } else if (kind === "codex_cli") {
       choices.push(
-        { value: "", label: "Privzeti model profila (Codex CLI)" },
-        { value: "gpt-5.3-codex", label: "GPT-5.3 Codex (priporočeno za kodo)" },
-        { value: "gpt-5.2", label: "GPT-5.2 (splošno)" },
-        { value: "o4-mini", label: "o4-mini (hitro razmišljanje)" }
+        { value: "", label: tr("mcCodexDefault") },
+        { value: "gpt-5.3-codex", label: tr("mcGpt53") },
+        { value: "gpt-5.2", label: tr("mcGpt52") },
+        { value: "o4-mini", label: tr("mcO4") }
       );
     } else if (kind === "antigravity_cli") {
       choices.push(
-        { value: "", label: "Privzeti model profila (Antigravity)" },
-        { value: "gemini-2.5-pro", label: "Gemini 2.5 Pro (priporočeno)" },
-        { value: "gemini-2.5-flash", label: "Gemini 2.5 Flash (hitro)" }
+        { value: "", label: tr("mcAgDefault") },
+        { value: "gemini-2.5-pro", label: tr("mcGemPro") },
+        { value: "gemini-2.5-flash", label: tr("mcGemFlash") }
       );
     } else {
-      const defLabel = profile && profile.model ? `Privzeti model profila (${profile.model})` : "Privzeti model profila";
+      const defLabel = profile && profile.model ? tr("mcProfileDefault", { model: profile.model }) : tr("mcProfileDefaultBare");
       choices.push({ value: "", label: defLabel });
       const seen = new Set([""]);
       const addOpt = (val, lbl) => {
@@ -1302,11 +1364,11 @@ try {
       }
       const lmModels = (state.localModelsStatus && Array.isArray(state.localModelsStatus.models)) ? state.localModelsStatus.models : [];
       for (const m of lmModels) {
-        if (m.installed) addOpt(m.ollama_tag || m.model, `${m.display_name} · nameščen`);
+        if (m.installed) addOpt(m.ollama_tag || m.model, tr("mcInstalled", { name: m.display_name }));
       }
       const pulls = (state.ollamaRuntime && Array.isArray(state.ollamaRuntime.pulls)) ? state.ollamaRuntime.pulls : [];
       for (const p of pulls) {
-        if (p.model_tag && !p.error) addOpt(p.model_tag, `${p.model_tag} (lokalni Ollama)`);
+        if (p.model_tag && !p.error) addOpt(p.model_tag, tr("mcLocalOllama", { tag: p.model_tag }));
       }
     }
     choices.push({ value: "__custom__", label: "✏️ Vnesi poljuben model..." });
@@ -2545,7 +2607,7 @@ try {
               </div>
               <div class="setup-step ${state.agents.length ? "done" : ""}">
                 <span class="setup-step-num">${state.agents.length ? "✓" : "2"}</span>
-                <b>Ustvari agenta</b>
+                <b>${esc(tr("maCreateAgent"))}</b>
                 <p class="muted small">Določi ime, opis vloge, konkreten model in stopnjo razmišljanja.</p>
                 <button class="btn ${state.profiles.length && !state.agents.length ? "primary sm" : "sm"}" id="btn-new-agent" type="button">${state.agents.length ? "Dodaj novega" : "Ustvari agenta"}</button>
               </div>
@@ -6270,7 +6332,7 @@ ${prompt}`;
         <div><label class="eyebrow" for="dp-name">Ime oddelka</label><input id="dp-name" class="input" required placeholder="npr. Razvoj, Prodaja, Podpora"></div>
         <div><label class="eyebrow" for="dp-desc">Opis (neobvezno)</label><input id="dp-desc" class="input" placeholder="Za kaj skrbi ta oddelek?"></div>
         <div>
-          <label class="eyebrow" for="dp-desk">Sandbox namizje (neobvezno)</label>
+          <label class="eyebrow" for="dp-desk">${esc(tr("maSandboxOptional"))}</label>
           <select id="dp-desk" class="input">
             <option value="">${esc(tr("wiNoDesk"))}</option>
             ${state.remoteNodes.map((n) => `<option value="${esc(n.id)}">🖥 ${esc(n.label)}</option>`).join("")}
@@ -6482,9 +6544,9 @@ ${prompt}`;
         <div class="modal-body">
           <div class="empty-state">
             <div style="font-size:26px">🔌</div>
-            <h3>Najprej dodaj AI profil</h3>
+            <h3>${esc(tr("maNeedProfileTitle"))}</h3>
             <p class="muted small">Pred ustvarjanjem agenta dodaj vsaj en profil (Claude Code, Codex, Antigravity ali lokalni Ollama model).</p>
-            <button class="btn primary sm" data-open-profile-modal="" type="button">${svgIcon("plus", 15)} Dodaj prvi profil</button>
+            <button class="btn primary sm" data-open-profile-modal="" type="button">${svgIcon("plus", 15)} ${esc(tr("maAddFirstProfile"))}</button>
           </div>
         </div>
       `);
@@ -6497,13 +6559,13 @@ ${prompt}`;
       <div class="modal-head"><h2>${esc(tr("newAgent"))}</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
       <form id="agent-form" class="modal-body">
         <div>
-          <label class="eyebrow" for="ag-name">Ime agenta</label>
-          <input id="ag-name" class="input" required placeholder="npr. Claude DevOps, Koder Qwen3, Pomočnik">
+          <label class="eyebrow" for="ag-name">${esc(tr("maAgentName"))}</label>
+          <input id="ag-name" class="input" required placeholder="${esc(tr("maNameHint"))}">
         </div>
         <div>
           <label class="eyebrow" for="ag-desc">${esc(tr("wiAgentDesc"))}</label>
-          <textarea id="ag-desc" class="input" rows="2" maxlength="1024" placeholder="Kaj je naloga tega agenta? (npr. Ti si izkušen Rust & TrueNAS inženir. Odgovarjaj jasno v slovenščini.)"></textarea>
-          <div class="field-hint">Agent bo ta opis upošteval pri svoji vlogi in odgovorih.</div>
+          <textarea id="ag-desc" class="input" rows="2" maxlength="1024" placeholder="${esc(tr("maDescHint"))}"></textarea>
+          <div class="field-hint">${esc(tr("maDescNote"))}</div>
         </div>
         <div>
           <label class="eyebrow" for="ag-prof">${esc(tr("wiProfile"))}</label>
@@ -6524,15 +6586,15 @@ ${prompt}`;
         <div>
           <label class="eyebrow" for="ag-effort">${esc(tr("chatEffortTitle"))}</label>
           <select id="ag-effort" class="input">
-            <option value="low">Nizka (low — hitro, manj žetonov)</option>
-            <option value="medium" selected>Srednja (medium — uravnoteženo)</option>
-            <option value="high">Visoka (high — poglobljeno razmišljanje)</option>
-            <option value="max">Maksimalna (max — najzahtevnejše naloge)</option>
+            <option value="low">${esc(tr("maEffLow"))}</option>
+            <option value="medium" selected>${esc(tr("maEffMed"))}</option>
+            <option value="high">${esc(tr("maEffHigh"))}</option>
+            <option value="max">${esc(tr("maEffMax"))}</option>
           </select>
         </div>
         ${state.remoteNodes.length ? `
           <div>
-            <label class="eyebrow" for="ag-desk">Sandbox namizje (neobvezno)</label>
+            <label class="eyebrow" for="ag-desk">${esc(tr("maSandboxOptional"))}</label>
             <select id="ag-desk" class="input">
               <option value="">${esc(tr("wiInherit"))}</option>
               ${state.remoteNodes.map((n) => `<option value="${esc(n.id)}">🖥 ${esc(n.label)}</option>`).join("")}
@@ -6541,7 +6603,7 @@ ${prompt}`;
         ` : ""}
         ${(state.vaultsState.vaults || []).length ? `
           <div>
-            <span class="eyebrow">Obsidian Vaulti</span>
+            <span class="eyebrow">${esc(tr("maVaults"))}</span>
             <div style="display:flex;flex-direction:column;gap:4px;margin-top:4px">
               ${state.vaultsState.vaults.map((v) => `<label style="display:flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" name="ag-vaults" value="${esc(v.id)}"> ${esc(v.name)}</label>`).join("")}
             </div>
@@ -6557,7 +6619,7 @@ ${prompt}`;
         ` : ""}
         <div class="modal-foot" style="padding:10px 0 0;border-top:0">
           <button class="btn ghost" data-close-modal type="button">${esc(tr("close"))}</button>
-          <button class="btn primary" type="submit">Ustvari agenta</button>
+          <button class="btn primary" type="submit">${esc(tr("maCreateAgent"))}</button>
         </div>
       </form>
     `);
@@ -6567,14 +6629,14 @@ ${prompt}`;
     openModal(`
       <div class="modal-head"><h2>${esc(tr("newTask"))}</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
       <form id="task-form" class="modal-body">
-        <div><label class="eyebrow" for="tk-input">Opis naloge</label><textarea id="tk-input" class="input" rows="3" required placeholder="Kaj naj agent naredi?"></textarea></div>
+        <div><label class="eyebrow" for="tk-input">${esc(tr("maTaskDesc"))}</label><textarea id="tk-input" class="input" rows="3" required placeholder="${esc(tr("maTaskHint"))}"></textarea></div>
         <div>
           <label class="eyebrow" for="tk-agent">Agent</label>
           <select id="tk-agent" class="input">
             ${state.agents.map((a) => `<option value="${esc(a.id)}" ${presetAgentId && a.id === presetAgentId ? "selected" : ""}>${esc(a.name)} (${esc(a.model)})</option>`).join("")}
           </select>
         </div>
-        <label style="display:flex;align-items:center;gap:8px"><input id="tk-approval" type="checkbox"> Zahtevaj ročno odobritev</label>
+        <label style="display:flex;align-items:center;gap:8px"><input id="tk-approval" type="checkbox"> ${esc(tr("maRequireApproval"))}</label>
         <div class="modal-foot" style="padding:10px 0 0;border-top:0">
           <button class="btn ghost" data-close-modal type="button">${esc(tr("close"))}</button>
           <button class="btn primary" type="submit">${esc(tr("send"))}</button>
