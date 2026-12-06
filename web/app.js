@@ -558,7 +558,11 @@
     return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   }
 
-  function tr(key) { return (T[state.lang] && T[state.lang][key]) || T.sl[key] || key; }
+  // {name} placeholders in a catalog text are replaced from vars.
+  function tr(key, vars) {
+    const text = (T[state.lang] && T[state.lang][key]) || T.sl[key] || key;
+    return vars ? text.replace(/\{(\w+)\}/g, (m, name) => (name in vars ? String(vars[name]) : m)) : text;
+  }
 
   function esc(str) {
     return String(str == null ? "" : str)
