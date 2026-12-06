@@ -68,7 +68,7 @@ pub(super) fn consume(
 }
 impl OrgStore {
     fn reauthenticate(&mut self, actor: &Principal, password: &Secret) -> Result<()> {
-        self.reserve_login(&actor.user_id.to_string(), now()?)?;
+        self.reserve_login("reauth", &actor.user_id.to_string(), now()?)?;
         let hash: String = self
             .conn
             .query_row(

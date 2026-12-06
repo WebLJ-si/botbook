@@ -58,7 +58,7 @@ impl OrgStore {
         if username.is_empty() || username.len() > 200 || device.expose().len() > 200 {
             return Err(Error::Unauthorized);
         }
-        self.reserve_login(username, time)?;
+        self.reserve_login("login", username, time)?;
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)

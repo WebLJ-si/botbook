@@ -61,7 +61,7 @@ impl OrgStore {
         if username.is_empty() || username.len() > 200 || password.expose().len() > 1024 {
             return Err(Error::Unauthorized);
         }
-        self.reserve_login(username, time)?;
+        self.reserve_login("login", username, time)?;
         let account: Option<(String, String, String)> = self
             .conn
             .query_row(
@@ -149,7 +149,7 @@ impl OrgStore {
         if username.is_empty() || username.len() > 200 || password.expose().len() > 1024 {
             return Err(Error::Unauthorized);
         }
-        self.reserve_login(username, time)?;
+        self.reserve_login("login", username, time)?;
         let account: Option<(String, String, String)> = self
             .conn
             .query_row(
@@ -206,7 +206,9 @@ impl OrgStore {
         tx.commit().map_err(storage)?;
         Ok(grant)
     }
-    pub(super) fn reserve_login(&mut self, username: &str, time: i64) -> Result<()> {
+    /// `scope` keeps the password sign-in and the authenticated re-auth counters apart.
+    /// Re-auth callers are already signed in, so they do not draw on the anonymous global bucket.
+    pub(super) fn reserve_login(&mut self, scope: &str, username: &str, time: i64) -> Result<()> {
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -214,10 +216,14 @@ impl OrgStore {
         // Bounded retention: one account row per attempted username, removed after ten minutes.
         tx.execute("DELETE FROM login_limits WHERE bucket < ?1", [time - 600])
             .map_err(storage)?;
-        for (key, window, limit) in [
-            ("global".to_owned(), 60, 30),
-            (format!("user:{}", digest(username.as_bytes())), 300, 5),
-        ] {
+        let user_key = format!("user:{scope}:{}", digest(username.as_bytes()));
+        let mut buckets = vec![(user_key, 300, 5)];
+        if scope == "login" {
+            buckets.push(("global".to_owned(), 60, 30));
+        }
+        // Check every bucket before counting any, so a rejected request spends nothing elsewhere.
+        let mut counted = Vec::new();
+        for (key, window, limit) in buckets {
             let bucket = time - time % window;
             let attempts: Option<(i64, i64)> = tx
                 .query_row(
@@ -227,16 +233,29 @@ impl OrgStore {
                 )
                 .optional()
                 .map_err(storage)?;
-            if matches!(attempts,Some((old,n)) if old==bucket && n>=limit) {
-                audit(
-                    &tx,
-                    "anonymous",
-                    "login.rate_limited",
-                    &digest(username.as_bytes()),
-                )?;
-                tx.commit().map_err(storage)?;
-                return Err(Error::RateLimited);
+            if let Some((old, n)) = attempts {
+                if old == bucket && n >= limit {
+                    // Audit only the first rejection of a window; later ones add nothing.
+                    if n == limit {
+                        audit(
+                            &tx,
+                            "anonymous",
+                            "login.rate_limited",
+                            &digest(username.as_bytes()),
+                        )?;
+                        tx.execute(
+                            "UPDATE login_limits SET attempts=attempts+1 WHERE key=?1",
+                            [&key],
+                        )
+                        .map_err(storage)?;
+                    }
+                    tx.commit().map_err(storage)?;
+                    return Err(Error::RateLimited);
+                }
             }
+            counted.push((key, bucket));
+        }
+        for (key, bucket) in counted {
             tx.execute("INSERT INTO login_limits(key,bucket,attempts) VALUES (?1,?2,1) ON CONFLICT(key) DO UPDATE SET bucket=excluded.bucket, attempts=CASE WHEN login_limits.bucket=excluded.bucket THEN login_limits.attempts+1 ELSE 1 END",params![key,bucket]).map_err(storage)?;
         }
         tx.commit().map_err(storage)
@@ -438,6 +457,37 @@ mod tests {
     }
     use super::*;
     use crate::tests::fixture;
+    #[test]
+    fn rejected_login_attempts_do_not_spend_the_global_bucket_or_flood_the_audit() {
+        let (_dir, store, id, _token) = fixture();
+        let mut db = store.open(id).unwrap();
+        for _ in 0..5 {
+            db.reserve_login("login", "same", 1000).unwrap();
+        }
+        for _ in 0..20 {
+            assert!(db.reserve_login("login", "same", 1000).is_err());
+        }
+        let global: i64 = db
+            .conn
+            .query_row(
+                "SELECT attempts FROM login_limits WHERE key='global'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(global, 5);
+        let audits: i64 = db
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM audit WHERE action='login.rate_limited'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(audits, 1);
+        // The same text under the re-auth scope is a separate counter.
+        db.reserve_login("reauth", "same", 1000).unwrap();
+    }
     #[test]
     fn password_login_throttle_persists_and_scopes_cannot_escalate() {
         let (_dir, store, id, token) = fixture();
