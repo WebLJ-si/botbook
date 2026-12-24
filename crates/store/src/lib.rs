@@ -37,6 +37,7 @@ mod mfa;
 mod node_certificates;
 pub mod plugins;
 mod preferences;
+mod proactivity;
 mod profiles;
 pub mod remote_artifacts;
 mod remote_desktop;
@@ -67,7 +68,7 @@ pub use skills::AgentSkillInput;
 pub use tools::TaskToolCheckpoint;
 pub use webhooks::{InboundWebhook, InboundWebhookSetup, WebhookAccepted};
 
-const SCHEMA_VERSION: i64 = 65;
+const SCHEMA_VERSION: i64 = 66;
 
 fn storage(_: impl std::fmt::Debug) -> Error {
     Error::Storage
@@ -117,7 +118,7 @@ fn uuid(value: String) -> Result<Uuid> {
 fn validate_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
     if !(36..=38).contains(&version)
         && !(40..=43).contains(&version)
-        && !(47..=65).contains(&version)
+        && !(47..=66).contains(&version)
     {
         return Ok(());
     }
@@ -407,45 +408,47 @@ fn validate_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
     let skills_marker = object(conn, "table", "agent_skills")?
         || object(conn, "table", "task_skill_snapshots")?
         || object(conn, "index", "task_skill_snapshots_agent_task")?;
-    let schedule_tables = table(
-        conn,
-        "scheduled_agent_tasks",
-        &[
-            "id",
-            "room_id",
-            "agent_id",
-            "profile_id",
-            "created_by",
-            "authorization_token_id",
-            "prompt",
-            "interval_seconds",
-            "max_runs_per_hour",
-            "allow_unknown_budget",
-            "enabled",
-            "next_run_at",
-            "revision",
-            "created_at",
-        ],
-    )? && table(
-        conn,
-        "scheduled_agent_occurrences",
-        &[
-            "schedule_id",
-            "schedule_revision",
-            "scheduled_for",
-            "task_id",
-            "trigger_message_id",
-            "created_at",
-        ],
-    )? && named_objects(
-        conn,
-        &[
-            ("index", "scheduled_agent_tasks_due"),
-            ("index", "scheduled_agent_occurrences_hourly"),
-            ("index", "collaboration_messages_task_created"),
-            ("index", "execution_attempt_task_state"),
-        ],
-    )?;
+    let mut schedule_columns = vec![
+        "id",
+        "room_id",
+        "agent_id",
+        "profile_id",
+        "created_by",
+        "authorization_token_id",
+        "prompt",
+        "interval_seconds",
+        "max_runs_per_hour",
+        "allow_unknown_budget",
+        "enabled",
+        "next_run_at",
+        "revision",
+        "created_at",
+    ];
+    if has_column(conn, "scheduled_agent_tasks", "proactive_level")? {
+        schedule_columns.push("proactive_level");
+    }
+    let schedule_tables = table(conn, "scheduled_agent_tasks", &schedule_columns)?
+        && table(
+            conn,
+            "scheduled_agent_occurrences",
+            &[
+                "schedule_id",
+                "schedule_revision",
+                "scheduled_for",
+                "task_id",
+                "trigger_message_id",
+                "created_at",
+            ],
+        )?
+        && named_objects(
+            conn,
+            &[
+                ("index", "scheduled_agent_tasks_due"),
+                ("index", "scheduled_agent_occurrences_hourly"),
+                ("index", "collaboration_messages_task_created"),
+                ("index", "execution_attempt_task_state"),
+            ],
+        )?;
     let schedule_marker = object(conn, "table", "scheduled_agent_tasks")?
         || object(conn, "table", "scheduled_agent_occurrences")?
         || object(conn, "index", "scheduled_agent_tasks_due")?
@@ -798,7 +801,7 @@ fn validate_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
                 && node_cert_tables
                 && !remote_artifact_tables
         }
-        54..=65 => {
+        54..=66 => {
             result
                 && chat
                 && delegation
@@ -859,6 +862,7 @@ fn validate_migration_lineage(conn: &Connection, version: i64) -> Result<()> {
                         "letta_links",
                         &["server_id", "subject_kind", "subject_id", "access"],
                     )?)
+                && (version < 66 || has_column(conn, "scheduled_agent_tasks", "proactive_level")?)
                 && (version < 65
                     || table(
                         conn,
@@ -1443,6 +1447,21 @@ impl OrgStore {
             }
             if current < 65 {
                 tx.execute_batch(include_str!("../migrations/065-plugins.sql"))
+                    .map_err(storage)?;
+            }
+            if current < 66 {
+                let present: bool = tx
+                    .query_row(
+                        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('scheduled_agent_tasks') WHERE name='proactive_level')",
+                        [],
+                        |r| r.get(0),
+                    )
+                    .map_err(storage)?;
+                if !present {
+                    tx.execute_batch(include_str!("../migrations/066-agent-proactivity.sql"))
+                        .map_err(storage)?;
+                }
+                tx.pragma_update(None, "user_version", 66)
                     .map_err(storage)?;
             }
             tx.commit().map_err(storage)?;

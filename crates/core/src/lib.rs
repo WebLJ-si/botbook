@@ -57,7 +57,10 @@ pub use rich_blocks::{
     RichCustomElement, RichKeyValue, RichMessageBlock, RichMessageChannel, RichStatus,
     render_rich_message, validate_rich_blocks,
 };
-pub use schedules::{CreateScheduledAgentTask, ScheduledAgentTask, SetScheduledAgentTaskEnabled};
+pub use schedules::{
+    AgentProactivity, CreateScheduledAgentTask, ProactivityLevel, ScheduledAgentTask,
+    SetAgentProactivity, SetScheduledAgentTaskEnabled,
+};
 pub use skills::{AgentSkill, SkillTrustBoundary, TaskSkillSnapshot};
 /// Keep every configured agent's basic description in the bounded shared context.
 pub const MAX_ORGANIZATION_AGENTS: usize = 32;

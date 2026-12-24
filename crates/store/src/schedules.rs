@@ -11,8 +11,8 @@ use sha2::{Digest, Sha256};
 
 const MIN_INTERVAL_SECONDS: u32 = 60;
 const MAX_INTERVAL_SECONDS: u32 = 30 * 24 * 60 * 60;
-const MAX_SCHEDULES: i64 = 64;
-const SCHEDULE_COUNT_WINDOW_SECONDS: i64 = 30 * 24 * 60 * 60;
+pub(super) const MAX_SCHEDULES: i64 = 64;
+pub(super) const SCHEDULE_COUNT_WINDOW_SECONDS: i64 = 30 * 24 * 60 * 60;
 const MAX_DUE_PER_TICK: usize = 32;
 const TRIGGER_RETENTION_SECONDS: i64 = 90 * 24 * 60 * 60;
 type ScheduleRow = (
@@ -117,7 +117,7 @@ fn schedule(tx: &Transaction<'_>, id: Uuid) -> Result<ScheduledAgentTask> {
     })
 }
 
-fn validate_binding(
+pub(super) fn validate_binding(
     tx: &Transaction<'_>,
     actor: &Principal,
     room_id: Uuid,
@@ -444,25 +444,7 @@ impl OrgStore {
                 return Err(Error::InvalidInput);
             }
         } else {
-            let pending = {
-                let mut statement = tx
-                    .prepare("SELECT o.task_id FROM scheduled_agent_occurrences o JOIN tasks t ON t.id=o.task_id WHERE o.schedule_id=?1 AND t.state IN ('queued','awaiting_approval') ORDER BY o.created_at LIMIT 64")
-                    .map_err(storage)?;
-                statement
-                    .query_map([id.to_string()], |row| row.get::<_, String>(0))
-                    .map_err(storage)?
-                    .collect::<std::result::Result<Vec<_>, _>>()
-                    .map_err(storage)?
-            };
-            for task in pending {
-                let task = uuid(task)?;
-                tx.execute(
-                    "UPDATE tasks SET state='failed',error_key='scheduled_task_disabled' WHERE id=?1 AND state IN ('queued','awaiting_approval')",
-                    [task.to_string()],
-                )
-                .map_err(storage)?;
-                super::event(&tx, task, "failed", "scheduled_task_disabled")?;
-            }
+            fail_pending_occurrences(&tx, id)?;
         }
         if update.enabled {
             if tx.execute(
@@ -599,6 +581,35 @@ impl OrgStore {
                 |row| row.get(0),
             )
             .map_err(storage)?;
+        let proactive: bool = tx
+            .query_row(
+                "SELECT proactive_level IS NOT NULL FROM scheduled_agent_tasks WHERE id=?1",
+                [id.to_string()],
+                |row| row.get(0),
+            )
+            .map_err(storage)?;
+        // A slow model can outlast the interval: never stack a proactive run on an open one.
+        if proactive {
+            let open: bool = tx
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM scheduled_agent_occurrences o JOIN tasks t ON t.id=o.task_id WHERE o.schedule_id=?1 AND t.state NOT IN ('completed','failed'))",
+                    [id.to_string()],
+                    |row| row.get(0),
+                )
+                .map_err(storage)?;
+            if open {
+                tx.execute(
+                    "UPDATE scheduled_agent_tasks SET next_run_at=?1 WHERE id=?2",
+                    params![
+                        next_slot(scheduled_for, value.interval_seconds, clock)?,
+                        id.to_string()
+                    ],
+                )
+                .map_err(storage)?;
+                tx.commit().map_err(storage)?;
+                return Ok(false);
+            }
+        }
         let key = format!("scheduled:{}:{}", id, scheduled_for);
         let trigger = collaboration::post(
             &tx,
@@ -607,7 +618,11 @@ impl OrgStore {
                 user_id: creator.user_id,
             },
             &key,
-            &value.prompt,
+            if proactive {
+                botbook_core::collaboration::PROACTIVE_TRIGGER
+            } else {
+                &value.prompt
+            },
             None,
             Some(creator.token_id),
         )?;
@@ -675,18 +690,7 @@ impl OrgStore {
             &task_id.to_string(),
         )?;
         super::event(&tx, task_id, state, "scheduled")?;
-        let interval = i64::from(value.interval_seconds);
-        let next_due = if scheduled_for <= clock {
-            let steps = (clock - scheduled_for)
-                .checked_div(interval)
-                .and_then(|q| q.checked_add(1))
-                .ok_or(Error::Storage)?;
-            scheduled_for
-                .checked_add(steps.checked_mul(interval).ok_or(Error::Storage)?)
-                .ok_or(Error::Storage)?
-        } else {
-            scheduled_for
-        };
+        let next_due = next_slot(scheduled_for, value.interval_seconds, clock)?;
         tx.execute(
             "UPDATE scheduled_agent_tasks SET next_run_at=?1 WHERE id=?2",
             params![next_due, id.to_string()],
@@ -719,6 +723,44 @@ fn disable_stale_schedule(tx: &Transaction<'_>, id: Uuid) -> Result<()> {
         &id.to_string(),
     )?;
     Ok(())
+}
+
+/// Fails a schedule's work which has not started yet.
+pub(super) fn fail_pending_occurrences(tx: &Transaction<'_>, id: Uuid) -> Result<()> {
+    let pending = {
+        let mut statement = tx
+            .prepare("SELECT o.task_id FROM scheduled_agent_occurrences o JOIN tasks t ON t.id=o.task_id WHERE o.schedule_id=?1 AND t.state IN ('queued','awaiting_approval') ORDER BY o.created_at LIMIT 64")
+            .map_err(storage)?;
+        statement
+            .query_map([id.to_string()], |row| row.get::<_, String>(0))
+            .map_err(storage)?
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(storage)?
+    };
+    for task in pending {
+        let task = uuid(task)?;
+        tx.execute(
+            "UPDATE tasks SET state='failed',error_key='scheduled_task_disabled' WHERE id=?1 AND state IN ('queued','awaiting_approval')",
+            [task.to_string()],
+        )
+        .map_err(storage)?;
+        super::event(tx, task, "failed", "scheduled_task_disabled")?;
+    }
+    Ok(())
+}
+
+/// The first interval slot after `clock`; missed slots coalesce.
+fn next_slot(scheduled_for: i64, interval: u32, clock: i64) -> Result<i64> {
+    if scheduled_for > clock {
+        return Ok(scheduled_for);
+    }
+    let interval = i64::from(interval);
+    (clock - scheduled_for)
+        .checked_div(interval)
+        .and_then(|q| q.checked_add(1))
+        .and_then(|steps| steps.checked_mul(interval))
+        .and_then(|delta| scheduled_for.checked_add(delta))
+        .ok_or(Error::Storage)
 }
 
 /// Return true for a schedule occurrence after rechecking its current admin, room, agent and profile authority.

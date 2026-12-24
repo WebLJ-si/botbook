@@ -45,3 +45,36 @@ pub struct SetScheduledAgentTaskEnabled {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allow_unknown_budget: Option<bool>,
 }
+
+/// Preset chosen by an administrator. `off` keeps the stored text and level.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ProactivityLevel {
+    Off,
+    Low,
+    Medium,
+    High,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+pub struct AgentProactivity {
+    pub agent_id: Uuid,
+    pub level: ProactivityLevel,
+    pub enabled: bool,
+    pub instructions: String,
+    pub interval_seconds: u32,
+    pub next_run_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetAgentProactivity {
+    pub level: ProactivityLevel,
+    #[serde(default)]
+    pub instructions: String,
+    #[serde(default)]
+    pub interval_seconds: u32,
+    /// Consent to spend the profile's quota without anybody asking.
+    #[serde(default)]
+    pub consent: bool,
+}

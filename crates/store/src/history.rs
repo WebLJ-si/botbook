@@ -50,7 +50,7 @@ impl OrgStore {
     fn exchanges(&self, agent: Uuid, owner: Option<Uuid>, limit: i64) -> Result<Vec<Exchange>> {
         let mut statement = self
             .conn
-            .prepare("SELECT t.created_at,s.number,t.from_person,t.input,t.output FROM tasks t LEFT JOIN sessions s ON s.id=t.session_id WHERE t.agent_id=?1 AND t.state='completed' AND t.output IS NOT NULL AND (?2 IS NULL OR t.created_by=?2) ORDER BY t.enqueue_seq DESC LIMIT ?3")
+            .prepare("SELECT t.created_at,s.number,t.from_person,t.input,t.output FROM tasks t LEFT JOIN sessions s ON s.id=t.session_id WHERE t.agent_id=?1 AND t.state='completed' AND t.output IS NOT NULL AND NOT (trim(t.output,' `.'||char(10))='BOTBOOK_NOTHING' AND EXISTS(SELECT 1 FROM scheduled_agent_occurrences o JOIN scheduled_agent_tasks p ON p.id=o.schedule_id WHERE o.task_id=t.id AND p.proactive_level IS NOT NULL)) AND (?2 IS NULL OR t.created_by=?2) ORDER BY t.enqueue_seq DESC LIMIT ?3")
             .map_err(storage)?;
         let rows = statement
             .query_map(

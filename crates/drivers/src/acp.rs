@@ -301,7 +301,13 @@ impl AcpRunner {
         if bytes.len() > MAX_PROMPT_BYTES {
             return Err(Error::DriverUnavailable);
         }
-        String::from_utf8(bytes).map_err(|_| Error::DriverUnavailable)
+        let prompt = String::from_utf8(bytes).map_err(|_| Error::DriverUnavailable)?;
+        Ok(
+            match organization.and_then(|value| value.proactivity.as_ref()) {
+                Some(brief) => format!("{}\n\n{prompt}", brief.text()),
+                None => prompt,
+            },
+        )
     }
 
     #[cfg(unix)]

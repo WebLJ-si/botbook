@@ -164,6 +164,7 @@ pub(super) fn context(
         collaboration: None,
         requester_preferences: None,
         from_person: false,
+        proactivity: None,
     })
 }
 
@@ -1624,10 +1625,15 @@ pub(super) fn dispatch_context(
     tx: &Transaction<'_>,
     trigger: &CollaborationMessage,
 ) -> Result<CollaborationTaskContext> {
-    let mut stmt = tx.prepare(&format!("SELECT {MESSAGE_COLUMNS} FROM collaboration_messages m LEFT JOIN collaboration_mail_message_sources p ON p.message_id=m.id WHERE m.room_id=?1 AND m.sequence<=?2 ORDER BY m.sequence DESC LIMIT 20")).map_err(storage)?;
+    let mut stmt = tx.prepare(&format!("SELECT {MESSAGE_COLUMNS} FROM collaboration_messages m LEFT JOIN collaboration_mail_message_sources p ON p.message_id=m.id WHERE m.room_id=?1 AND m.sequence<=?2 AND (m.content<>?3 OR m.id=?4) ORDER BY m.sequence DESC LIMIT 20")).map_err(storage)?;
     let rows = stmt
         .query_map(
-            params![trigger.room_id.to_string(), trigger.sequence],
+            params![
+                trigger.room_id.to_string(),
+                trigger.sequence,
+                botbook_core::collaboration::PROACTIVE_TRIGGER,
+                trigger.id.to_string()
+            ],
             StoredMessage::read,
         )
         .map_err(storage)?;
@@ -1649,6 +1655,39 @@ pub(super) fn dispatch_context(
         messages,
     })
 }
+/// Writes the owner's grant for the agent's current profile inside the caller's transaction.
+pub(super) fn set_consent(
+    tx: &Transaction<'_>,
+    actor: &Principal,
+    agent: Uuid,
+    enabled: bool,
+) -> Result<()> {
+    let (profile,owner): (String,String) = tx.query_row("SELECT p.id,p.owner_user_id FROM agents a JOIN profiles p ON p.id=a.profile_id WHERE a.id=?1",[agent.to_string()],|r|Ok((r.get(0)?,r.get(1)?))).optional().map_err(storage)?.ok_or(Error::NotFound)?;
+    if owner != actor.user_id.to_string() {
+        return Err(Error::Forbidden);
+    }
+    if enabled {
+        let eligible: bool = tx.query_row(
+                "SELECT kind!='openai_endpoint' OR EXISTS(SELECT 1 FROM profile_endpoints e WHERE e.profile_id=p.id AND e.owner_user_id=p.owner_user_id AND e.source='local' AND e.enabled=1) FROM profiles p WHERE p.id=?1",
+                [&profile], |row| row.get(0),
+            ).map_err(storage)?;
+        if !eligible {
+            return Err(Error::InvalidInput);
+        }
+    }
+    tx.execute("INSERT INTO agent_collaboration_grants(agent_id,profile_id,owner_user_id,authorization_token_id,enabled) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(agent_id) DO UPDATE SET profile_id=excluded.profile_id,owner_user_id=excluded.owner_user_id,authorization_token_id=excluded.authorization_token_id,enabled=excluded.enabled",params![agent.to_string(),profile,owner,actor.token_id.to_string(),enabled]).map_err(storage)?;
+    audit(
+        tx,
+        &actor.user_id.to_string(),
+        if enabled {
+            "collaboration.agent_execution_enabled"
+        } else {
+            "collaboration.agent_execution_disabled"
+        },
+        &agent.to_string(),
+    )?;
+    Ok(())
+}
 impl OrgStore {
     /// A human may grant only the agent's current personal profile; administrators cannot borrow it.
     pub fn set_agent_collaboration_consent(
@@ -1658,30 +1697,7 @@ impl OrgStore {
         enabled: bool,
     ) -> Result<()> {
         let tx = self.collaboration_write(actor, false)?;
-        let (profile,owner): (String,String) = tx.query_row("SELECT p.id,p.owner_user_id FROM agents a JOIN profiles p ON p.id=a.profile_id WHERE a.id=?1",[agent.to_string()],|r|Ok((r.get(0)?,r.get(1)?))).optional().map_err(storage)?.ok_or(Error::NotFound)?;
-        if owner != actor.user_id.to_string() {
-            return Err(Error::Forbidden);
-        }
-        if enabled {
-            let eligible: bool = tx.query_row(
-                "SELECT kind!='openai_endpoint' OR EXISTS(SELECT 1 FROM profile_endpoints e WHERE e.profile_id=p.id AND e.owner_user_id=p.owner_user_id AND e.source='local' AND e.enabled=1) FROM profiles p WHERE p.id=?1",
-                [&profile], |row| row.get(0),
-            ).map_err(storage)?;
-            if !eligible {
-                return Err(Error::InvalidInput);
-            }
-        }
-        tx.execute("INSERT INTO agent_collaboration_grants(agent_id,profile_id,owner_user_id,authorization_token_id,enabled) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(agent_id) DO UPDATE SET profile_id=excluded.profile_id,owner_user_id=excluded.owner_user_id,authorization_token_id=excluded.authorization_token_id,enabled=excluded.enabled",params![agent.to_string(),profile,owner,actor.token_id.to_string(),enabled]).map_err(storage)?;
-        audit(
-            &tx,
-            &actor.user_id.to_string(),
-            if enabled {
-                "collaboration.agent_execution_enabled"
-            } else {
-                "collaboration.agent_execution_disabled"
-            },
-            &agent.to_string(),
-        )?;
+        set_consent(&tx, actor, agent, enabled)?;
         tx.commit().map_err(storage)
     }
     pub fn collaboration_context_for_task(
@@ -1984,19 +2000,24 @@ impl OrgStore {
             };
         };
         authorize_collaboration_task(&tx, running_task)?;
-        post(
-            &tx,
-            uuid(room_id)?,
-            CollaborationAuthor::Agent {
-                agent_id: uuid(agent)?,
-                task_id: running_task,
-                created_by: uuid(user.clone())?,
-            },
-            "task-completion",
-            &room_reply(output),
-            Some(uuid(trigger)?),
-            Some(uuid(token)?),
-        )?;
+        // A background run with nothing to say completes without a room message.
+        if !(botbook_core::collaboration::is_proactive_nothing(output)
+            && super::proactivity::is_background_task(&tx, running_task)?)
+        {
+            post(
+                &tx,
+                uuid(room_id)?,
+                CollaborationAuthor::Agent {
+                    agent_id: uuid(agent)?,
+                    task_id: running_task,
+                    created_by: uuid(user.clone())?,
+                },
+                "task-completion",
+                &room_reply(output),
+                Some(uuid(trigger)?),
+                Some(uuid(token)?),
+            )?;
+        }
         if tx
             .execute(
                 "UPDATE tasks SET state='completed',output=?1 WHERE id=?2 AND state='running'",

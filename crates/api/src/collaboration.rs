@@ -1119,6 +1119,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn agent_proactivity_is_admin_only_and_needs_consent() {
+        let fixture = Fixture::new();
+        let db = fixture.store.open(fixture.org).unwrap();
+        let owner = db.authenticate(&fixture.owner).unwrap();
+        let agent = db.agents(&owner).unwrap()[0].id;
+        let app = crate::router(fixture.store.clone());
+        let list = fixture.path("/agents/proactivity");
+        let set = fixture.path(&format!("/agents/{agent}/proactivity"));
+        let body = |level: &str, consent: bool| json!({"level":level,"instructions":"check","interval_seconds":900,"consent":consent});
+        for (method, path, sent) in [("GET", &list, None), ("PUT", &set, Some(body("low", true)))] {
+            assert_eq!(
+                call(&app, method, path, Some(&fixture.member), sent, None)
+                    .await
+                    .0,
+                StatusCode::FORBIDDEN
+            );
+        }
+        for (sent, expected) in [
+            (body("off", false), StatusCode::NOT_FOUND),
+            (body("low", false), StatusCode::BAD_REQUEST),
+            (body("low", true), StatusCode::OK),
+            (body("off", false), StatusCode::OK),
+        ] {
+            assert_eq!(
+                call(&app, "PUT", &set, Some(&fixture.owner), Some(sent), None)
+                    .await
+                    .0,
+                expected
+            );
+        }
+        let (status, values) = call(&app, "GET", &list, Some(&fixture.owner), None, None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(values[0]["level"], "low");
+        assert_eq!(values[0]["enabled"], false);
+        assert_eq!(values[0]["interval_seconds"], 900);
+    }
+
+    #[tokio::test]
     async fn scheduled_agent_tasks_are_admin_managed_and_default_off() {
         let fixture = Fixture::new();
         let db = fixture.store.open(fixture.org).unwrap();

@@ -340,3 +340,8 @@ Final startup/gate verification: `sh scripts/gate-f1.sh` exited0 after168 Rust t
 - [x] Confirmed on the host: after the app was stopped, three `botbook-login-*` pods remained, two still running after six hours. One-shot pods now have a cluster-enforced 660 s deadline and Botbook removes all sandbox pods at start and shutdown. Not yet verified on k3s.
 - [x] Draggable world view with connections which follow, backup model queue (fallback when a profile cannot be reached), CPU percent, local model speed, working agent in the top bar. Checked locally at desktop and phone width; on-host verification pending.
 - [x] Desktops: each new or restarted desktop has its own sign-in which only administrators see and the gateway presents by itself; addresses, logs and controls are for administrators; desktop and model pods get no service account token. CLI sign-ins complete only when they really succeed and take no billed API keys; the server follows nothing a sandbox pod puts into profile folders. Unit and web tests only; the desktop image, the gateway (`scripts/smoke-desktop-proxy.py` needs Docker) and k3s behaviour: COULD NOT TEST.
+
+## 2026-12-24 — per-agent proactivity
+- [x] Migration 066, store, API, trusted prompt for the CLI, endpoint and ACP drivers, daemon wiring (decision 020).
+- [x] Settings form in the agent inspector. Checked in a browser against a local daemon with a mock profile: turning it on, the first background run after one minute and its message in the organization room.
+- [ ] Behaviour with a real provider and on the host: COULD NOT TEST.

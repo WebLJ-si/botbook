@@ -655,6 +655,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                             organization.collaboration =
                                 org.collaboration_context_for_task(task.id)?;
                             organization.from_person = org.task_from_person(task.id)?;
+                            organization.proactivity = org.proactivity_for_task(task.id)?;
                             match profile.kind {
                                 DriverKind::Mock => {
                                     botbook_daemon::run_task_tool_loop_with_attempt(
