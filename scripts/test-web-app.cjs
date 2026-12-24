@@ -27,7 +27,7 @@ function fixture() {
   };
   vm.createContext(context);
   vm.runInContext(source.slice(0, source.indexOf('  // Restore persisted session')) + `
-    globalThis.test = { errText, switchLang, savedLang, openProfileModal, openNewDeptModal, openNewMachineModal, viewVaultsCatalog, openNewAgentModal, openNewTaskModal, viewProfiles, viewRooms, viewMainChat, viewChat, T, tr, state, designProblems, designStageSvg, safeCard, authorName, refresh: () => refreshFromApi(), screenBox, nudgeLayer, errorPacket, designModalHtml, designMessage, parseDesign, designDocument, designCardHtml, lettaSectionHtml, lettaLinksModalHtml, lettaReach, pluginSectionHtml, pluginLinksModalHtml, pluginReach, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, reusableSession, chatModeHtml, sessionTitle, liveActivityHtml, typingStep, parsePlan, planCardHtml, codingScript, viewCoding, openDesktop, apiFetch, backupModalHtml, backupChoices, getModelChoicesForProfile, rememberProject, openProject, newProject, codingProjects, addTeamGroup, coding, setCodingField, buildMessage, withoutBrief, planModalHtml, applyPlan, accessRulesFrom, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, viewAgentDashboard, renderProviderQuotaPills,
+    globalThis.test = { errText, switchLang, savedLang, openProfileModal, openNewDeptModal, openNewMachineModal, viewVaultsCatalog, openNewAgentModal, openNewTaskModal, viewProfiles, viewRooms, viewMainChat, viewChat, T, tr, state, designProblems, designStageSvg, safeCard, authorName, refresh: () => refreshFromApi(), screenBox, nudgeLayer, errorPacket, designModalHtml, designMessage, parseDesign, designDocument, designCardHtml, lettaSectionHtml, lettaLinksModalHtml, lettaReach, pluginSectionHtml, pluginLinksModalHtml, pluginReach, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, reusableSession, chatModeHtml, sessionTitle, liveActivityHtml, typingStep, parsePlan, planCardHtml, codingScript, viewCoding, openDesktop, apiFetch, backupModalHtml, backupChoices, getModelChoicesForProfile, rememberProject, openProject, newProject, codingProjects, addTeamGroup, coding, setCodingField, buildMessage, withoutBrief, planModalHtml, applyPlan, accessRulesFrom, proactivityFormHtml, visibleMessages, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, viewAgentDashboard, renderProviderQuotaPills,
       replaceRefresh(fn) { refreshFromApi = fn; },
       replaceRender(fn) { render = fn; }, viewSecurity, refresh: () => refreshFromApi(), openNewDesktopVmModal, renderChatFeedMessages, personName, viewIntegrations, measureStage };
   })();`, context);
@@ -1328,6 +1328,67 @@ eval "$hook" > "$HOME/hook-out"
     er.state.lang = 'en';
     assert.equal(er.context.test.errText(new Error('rate_limited')), 'Too many attempts; try later');
     assert.equal(er.context.test.errText(new Error('something odd')), 'something odd');
+  }
+
+  {
+    // Proactivity: presets, own text, consent, the exact PUT body and hidden triggers.
+    const pro = fixture();
+    pro.context.TextEncoder = TextEncoder;
+    const { test } = pro.context;
+    const fields = { 'proact-level': { id: 'proact-level', value: 'high' }, 'proact-interval': { value: '3600' }, 'proact-text': { value: '' },
+      'proact-consent': { checked: false }, 'proact-fields': { hidden: true }, 'proact-hint': {} };
+    for (const [id, el] of Object.entries(fields)) pro.elements.set(id, el);
+    const pick = async (level) => { fields['proact-level'].value = level; await pro.emit('change', { ...fields['proact-level'], closest: () => null, hasAttribute: () => false, getAttribute: () => null }); };
+
+    await pick('high');
+    assert.equal(fields['proact-interval'].value, '900');
+    assert.equal(fields['proact-text'].value, test.T.sl.proactDefault_high);
+    assert.equal(fields['proact-fields'].hidden, false);
+    fields['proact-text'].value = test.T.en.proactDefault_high;
+    await pick('low');
+    assert.equal(fields['proact-interval'].value, '14400');
+    assert.equal(fields['proact-text'].value, test.T.sl.proactDefault_low, 'a default of either language is replaced');
+    fields['proact-text'].value = 'Moje besedilo č';
+    await pick('medium');
+    assert.equal(fields['proact-text'].value, 'Moje besedilo č', 'own text is never overwritten');
+
+    const form = { id: 'proactivity-form', getAttribute: () => 'a', querySelector: () => null };
+    pro.state.proactivity = {};
+    await pro.emit('submit', form);
+    assert.equal(pro.requests.length, 0, 'no save without consent');
+    fields['proact-consent'].checked = true;
+    fields['proact-text'].value = 'č'.repeat(4097);
+    await pro.emit('submit', form);
+    assert.equal(pro.requests.length, 0, 'the limit counts bytes');
+    fields['proact-text'].value = 'Moje besedilo č';
+    test.replaceRefresh(() => {});
+    await pro.emit('submit', form);
+    assert.equal(pro.requests[0].url.endsWith('/v1/orgs/org/agents/a/proactivity'), true);
+    assert.equal(pro.requests[0].method, 'PUT');
+    assert.deepEqual(pro.requests[0].body, { level: 'medium', instructions: 'Moje besedilo č', interval_seconds: 3600, consent: true });
+
+    await pick('off');
+    assert.equal(fields['proact-fields'].hidden, true);
+    await pro.emit('submit', form);
+    assert.equal(pro.requests.length, 1, 'no row: nothing to switch off');
+    pro.state.proactivity = { a: { agent_id: 'a', level: 'medium', enabled: true } };
+    await pro.emit('submit', form);
+    assert.deepEqual(pro.requests[1].body, { level: 'off', instructions: 'Moje besedilo č', interval_seconds: 3600, consent: false });
+
+    const agent = { id: 'a', description: '' };
+    pro.state.actor = { role: 'member' };
+    assert.equal(test.proactivityFormHtml(agent), '', 'administrators only');
+    pro.state.actor = { role: 'admin' };
+    pro.state.proactivity = { a: { agent_id: 'a', level: 'high', enabled: false, instructions: 'moje', interval_seconds: 1234, next_run_at: 1 } };
+    const html = test.proactivityFormHtml(agent);
+    assert.match(html, /value="off" selected/);
+    assert.match(html, />moje<\/textarea>/);
+    assert.match(html, /value="1234" selected/);
+    assert.doesNotMatch(html, /id="proact-consent" checked/);
+
+    const shown = test.visibleMessages({ messages: [{ content: '{"kind":"proactive_check"}' }, { content: '{"kind":"scheduled_organization_collaboration"}' }, { content: 'hello {"kind":"proactive_check"}' }] });
+    assert.equal(shown.length, 1);
+    assert.deepEqual(Object.keys(test.T.sl).filter((k) => k.startsWith('proact')), Object.keys(test.T.en).filter((k) => k.startsWith('proact')));
   }
 
   console.log('PASS: chat/agent submission, drafts/logout, bounded SSE/reconnect, room question permissions/expiry/retry, budget/schedule/preferences and passkey contracts');

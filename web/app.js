@@ -284,6 +284,32 @@
       wiProfile: "Profil / Ponudnik",
       wiProviderModel: "Model ponudnika",
       wiSaveAgent: "Shrani nastavitve agenta",
+      proactTitle: "Proaktivnost",
+      proactLevel: "Stopnja",
+      proact_off: "Izključeno", proact_low: "Nizka", proact_medium: "Srednja", proact_high: "Visoka",
+      proactHint_off: "Agent odgovarja samo, ko mu kdo piše.",
+      proactHint_low: "Oglasi se le, ko je kaj pomembnega.",
+      proactHint_medium: "Redno poišče naslednji koristen korak in kratko poroča.",
+      proactHint_high: "Ves čas ima nekaj v delu in pogosto poroča. Porabi največ kvote.",
+      proactRoomHint: "Rezultati se pojavijo v skupni sobi organizacije.",
+      proactNeedsDesc: "Agent nima opisa. Po njem ve, kaj je njegovo delo, zato ga dodaj zgoraj.",
+      proactInterval: "Kako pogosto preveri",
+      proactText: "Navodila za samostojno delo",
+      proactRestore: "Povrni privzeto besedilo",
+      proactConsent: "Ta agent sme sam delati v ozadju in porabljati kvoto povezanega profila.",
+      proactSave: "Shrani proaktivnost",
+      proactStateOff: "Izključeno.",
+      proactStateOn: "Vključeno. Naslednje preverjanje: {when}",
+      proactStateStopped: "Ne teče. Vključiš jo tako, da izbereš stopnjo in shraniš.",
+      proactNeedConsent: "Potrdi, da sme agent delati v ozadju.",
+      proactTooLong: "Navodila so predolga: {bytes} od največ 8192 bajtov.",
+      proactSaved: "Proaktivnost shranjena.",
+      proactAlreadyOff: "Proaktivnost je že izključena.",
+      proactRebound: "Nastavitve so shranjene. Za novi profil je treba proaktivnost znova potrditi.",
+      proactScheduleTag: "Proaktivnost",
+      proactDefault_low: "Oglasi se samo, ko opaziš nekaj pomembnega: težavo, bližajoči se rok ali jasno izboljšavo na svojem področju. Takrat v nekaj stavkih povej, kaj si opazil in kaj predlagaš.",
+      proactDefault_medium: "Redno poišči naslednji koristen korak pri svojem delu. Pripravi osnutek ali kaj preveri in nato kratko poročaj, kaj si ugotovil in kaj predlagaš.",
+      proactDefault_high: "Vedi se kot zelo zavzet sodelavec, ki ima vedno nekaj v delu. Vsakič izberi najbolj koristno stvar na svojem področju in jo v svojem delovnem prostoru naredi, kolikor daleč lahko. Povej, kaj je narejeno in česa se lotiš naslednje. Če potrebuješ odločitev, postavi eno konkretno vprašanje.",
       wiAgentVaults: "Obsidian Vaulti agenta",
       wiSkillsPlugins: "Univerzalni Skilli & Plugini",
       wiSaveVaults: "Shrani Vaulte & Skille agenta",
@@ -1094,6 +1120,32 @@
       wiProfile: "Profile / provider",
       wiProviderModel: "Provider model",
       wiSaveAgent: "Save agent settings",
+      proactTitle: "Proactivity",
+      proactLevel: "Level",
+      proact_off: "Off", proact_low: "Low", proact_medium: "Medium", proact_high: "High",
+      proactHint_off: "The agent answers only when somebody writes to it.",
+      proactHint_low: "Speaks up only when something matters.",
+      proactHint_medium: "Regularly looks for the next useful step and reports briefly.",
+      proactHint_high: "Always has something in progress and reports often. Uses the most quota.",
+      proactRoomHint: "Results appear in the shared organization room.",
+      proactNeedsDesc: "This agent has no description. It goes by the description, so add one above.",
+      proactInterval: "How often it checks",
+      proactText: "Instructions for working on its own",
+      proactRestore: "Restore default text",
+      proactConsent: "This agent may work by itself in the background and use up the quota of the connected profile.",
+      proactSave: "Save proactivity",
+      proactStateOff: "Off.",
+      proactStateOn: "On. Next check: {when}",
+      proactStateStopped: "Not running. Choose a level and save to turn it on.",
+      proactNeedConsent: "Confirm that the agent may work in the background.",
+      proactTooLong: "The instructions are too long: {bytes} of at most 8192 bytes.",
+      proactSaved: "Proactivity saved.",
+      proactAlreadyOff: "Proactivity is already off.",
+      proactRebound: "Settings saved. Proactivity has to be confirmed again for the new profile.",
+      proactScheduleTag: "Proactivity",
+      proactDefault_low: "Speak up only when you notice something important: a problem, an approaching deadline or a clear improvement in your field. Then say in a few sentences what you noticed and what you propose.",
+      proactDefault_medium: "Regularly look for the next useful step in your job. Prepare a draft or check something, then report briefly what you found and what you propose.",
+      proactDefault_high: "Act like a very engaged colleague who always has something in progress. Each time, pick the most useful thing in your field and take it as far as you can in your workspace. Say what is done and what you take on next. If you need a decision, ask one concrete question.",
       wiAgentVaults: "Agent Obsidian vaults",
       wiSkillsPlugins: "Universal skills & plugins",
       wiSaveVaults: "Save agent vaults & skills",
@@ -1716,6 +1768,7 @@
     node: { node_id: null, label: "" },
     departments: [],
     scheduledTasks: [],
+    proactivity: null,
     bridges: [],
     telegramChannels: [],
     mailRules: [],
@@ -2873,7 +2926,7 @@ try {
         me, profs, agents, taskPage, sessions, presets,
         runtimeCaps, charter, node, depts, rooms, scheds,
         bridges, tg, mail, hooks, rdNodes,
-        tokens, prefs, budget, budgetUsage, ineff, localModStatus, usersList, backupsList, sandboxBindings, desktopStatus, passkeysList, ollamaRt, vaultsData, catalogData, effortsData, dirData, accessData, lettaData, pluginsData
+        tokens, prefs, budget, budgetUsage, ineff, localModStatus, usersList, backupsList, sandboxBindings, desktopStatus, passkeysList, ollamaRt, vaultsData, catalogData, effortsData, dirData, accessData, lettaData, pluginsData, proactData
       ] = await Promise.all([
         apiFetch(`/v1/orgs/${o}/auth/me`).then((r) => r.data),
         safeGet(`/v1/orgs/${o}/profiles`, []),
@@ -2910,7 +2963,8 @@ try {
         safeGet(`/v1/orgs/${o}/agent-directory`, { agents: [] }),
         safeGet(`/v1/orgs/${o}/access`, null),
         safeGet(`/v1/orgs/${o}/letta`, null),
-        safeGet(`/v1/orgs/${o}/plugins`, null)
+        safeGet(`/v1/orgs/${o}/plugins`, null),
+        safeGet(`/v1/orgs/${o}/agents/proactivity`, null)
       ]);
 
       if (!current()) return;
@@ -2933,6 +2987,8 @@ try {
       state.departments = Array.isArray(depts) ? depts.map((d) => ({ ...d, agents: d.members || d.agents || [] })) : [];
       state.rooms = Array.isArray(rooms) ? rooms : [];
       state.scheduledTasks = Array.isArray(scheds) ? scheds : [];
+      // null means unread (not an administrator, or the read failed): the form is then not offered.
+      state.proactivity = Array.isArray(proactData) ? Object.fromEntries(proactData.map((p) => [p.agent_id, p])) : null;
       state.bridges = Array.isArray(bridges) ? bridges : [];
       state.telegramChannels = Array.isArray(tg) ? tg : [];
       state.mailRules = Array.isArray(mail) ? mail : [];
@@ -3130,7 +3186,7 @@ try {
         const roomId = state.activeRoomId;
         const rPage = await safeGet(`/v1/orgs/${o}/collaboration/rooms/${roomId}/messages`, { messages: [] });
         if (!current() || roomId !== state.activeRoomId) return;
-        state.roomMessages = (rPage && Array.isArray(rPage.messages)) ? rPage.messages : [];
+        state.roomMessages = visibleMessages(rPage);
         await loadRoomQuestions(false);
       } else {
         state.roomMessages = [];
@@ -3703,6 +3759,54 @@ try {
     return `vsakih ${s} s`;
   }
 
+  // Wake-up triggers posted by the server are not conversation.
+  const TRIGGER_MESSAGE = /^\s*\{\s*"kind"\s*:\s*"(?:proactive_check|scheduled_organization_collaboration)"\s*\}\s*$/;
+  const visibleMessages = (page) => (page && Array.isArray(page.messages) ? page.messages : []).filter((m) => !TRIGGER_MESSAGE.test(m.content));
+
+  const PROACT_INTERVALS = { low: 14400, medium: 3600, high: 900 };
+  const PROACT_CHOICES = [600, 900, 1800, 3600, 7200, 14400, 28800, 43200, 86400];
+  const proactIntervalText = (s) => (s % 3600 === 0 ? `${s / 3600} h` : s % 60 === 0 ? `${s / 60} min` : `${s} s`);
+  const isDefaultProactText = (text) => !text.trim() || ["sl", "en"].some((lang) => Object.keys(PROACT_INTERVALS).some((level) => T[lang][`proactDefault_${level}`] === text));
+
+  function proactivityFormHtml(agent) {
+    const admin = state.actor && (state.actor.role === "owner" || state.actor.role === "admin");
+    if (!admin || !state.proactivity) return "";
+    const row = state.proactivity[agent.id];
+    const level = row && row.enabled ? row.level : "off";
+    const interval = (row && row.interval_seconds) || PROACT_INTERVALS.medium;
+    const choices = PROACT_CHOICES.includes(interval) ? PROACT_CHOICES : [...PROACT_CHOICES, interval].sort((a, b) => a - b);
+    const status = !row ? tr("proactStateOff") : row.enabled ? tr("proactStateOn", { when: shortTime(row.next_run_at) }) : tr("proactStateStopped");
+    return `
+      <form id="proactivity-form" data-agent-id="${esc(agent.id)}" style="display:flex;flex-direction:column;gap:8px;padding-top:8px;border-top:1px solid var(--border-soft)">
+        <span class="eyebrow">${esc(tr("proactTitle"))}</span>
+        <p class="muted small" style="margin:0">${esc(status)}</p>
+        ${agent.description ? "" : `<p class="muted small" style="margin:0">${esc(tr("proactNeedsDesc"))}</p>`}
+        <label class="eyebrow" for="proact-level">${esc(tr("proactLevel"))}</label>
+        <select id="proact-level" class="input">
+          ${["off", "low", "medium", "high"].map((lv) => `<option value="${lv}" ${lv === level ? "selected" : ""}>${esc(tr(`proact_${lv}`))}</option>`).join("")}
+        </select>
+        <p id="proact-hint" class="muted small" style="margin:0">${esc(tr(`proactHint_${level}`))}</p>
+        <p class="muted small" style="margin:0">${esc(tr("proactRoomHint"))}</p>
+        <div id="proact-fields" style="display:flex;flex-direction:column;gap:8px" ${level === "off" ? "hidden" : ""}>
+          <label class="eyebrow" for="proact-interval">${esc(tr("proactInterval"))}</label>
+          <select id="proact-interval" class="input">
+            ${choices.map((s) => `<option value="${esc(s)}" ${s === interval ? "selected" : ""}>${esc(proactIntervalText(s))}</option>`).join("")}
+          </select>
+          <label class="eyebrow" for="proact-text">${esc(tr("proactText"))}</label>
+          <textarea id="proact-text" class="input" rows="7">${esc((row && row.instructions) || "")}</textarea>
+          <button class="btn ghost sm" data-proact-restore type="button">${esc(tr("proactRestore"))}</button>
+          <label style="display:flex;align-items:flex-start;gap:6px;font-size:12px;margin-top:6px"><input type="checkbox" id="proact-consent" ${row && row.enabled ? "checked" : ""}> <span>${esc(tr("proactConsent"))}</span></label>
+        </div>
+        <button class="btn primary sm" type="submit">${esc(tr("proactSave"))}</button>
+      </form>`;
+  }
+
+  function syncProactivityFields() {
+    const level = document.getElementById("proact-level").value;
+    document.getElementById("proact-fields").hidden = level === "off";
+    document.getElementById("proact-hint").textContent = tr(`proactHint_${level}`);
+  }
+
   async function loadWorldData() {
     const token = state.token, org = state.orgId;
     if (!token || !org || state.worldLoading || Date.now() - state.worldLoadedAt < 15000) return;
@@ -3717,7 +3821,7 @@ try {
       if (token !== state.token || org !== state.orgId) return;
       state.proactivePolicy = policy;
       state.worldFeed = {};
-      rooms.forEach((r, i) => { state.worldFeed[r.id] = (pages[i] && Array.isArray(pages[i].messages)) ? pages[i].messages : []; });
+      rooms.forEach((r, i) => { state.worldFeed[r.id] = visibleMessages(pages[i]); });
       state.worldLoadedAt = Date.now();
       if (state.view === "world") render();
     } finally {
@@ -3965,6 +4069,7 @@ try {
     const entry = (item) => {
       if (automation.key === "auto:schedules") {
         return `<div style="display:flex;flex-direction:column;gap:6px">
+          ${state.proactivity && state.proactivity[item.agent_id] && state.proactivity[item.agent_id].instructions === item.prompt ? `<span class="chip t-info" style="align-self:flex-start">${esc(tr("proactScheduleTag"))}</span>` : ""}
           <p style="margin:0;white-space:pre-wrap">${esc(String(item.prompt || "").slice(0, 300))}</p>
           ${rows([["Agent", agentName(item.agent_id)], [tr("worldRoom"), roomName(item.room_id)], [tr("worldRepeat"), everyText(item.interval_seconds)], [tr("worldMaxPerHour"), item.max_runs_per_hour], [tr("worldNextRun"), item.enabled ? shortTime(item.next_run_at) : tr("wiDisabledWord")]])}
           <button class="btn sm" data-toggle-sched="${esc(item.id)}" data-sched-next="${item.enabled ? "0" : "1"}" type="button" style="align-self:flex-start">${item.enabled ? tr("worldSchedOff") : tr("worldSchedOn")}</button>
@@ -4126,6 +4231,7 @@ try {
             ${agentAccessHtml(ag.id)}
             ${ag.name === "lead" ? "" : `<button class="btn sm" data-agent-remove="${esc(ag.id)}" type="button" style="color:var(--bad-ink)">${esc(tr("removeAgent"))}</button>`}
           ` : ""}
+          ${proactivityFormHtml(ag)}
           ${((state.vaultsState.vaults || []).length || (state.catalogItems || []).length) ? `
             <form id="agent-resources-form" data-agent-id="${esc(ag.id)}" style="display:flex;flex-direction:column;gap:8px;padding-top:8px;border-top:1px solid var(--border-soft)">
               ${(state.vaultsState.vaults || []).length ? `
@@ -4807,7 +4913,7 @@ try {
     if (!token || !org || !room) return;
     const page = await safeGet(`/v1/orgs/${org}/collaboration/rooms/${room}/messages`, { messages: [] });
     if (token !== state.token || org !== state.orgId || room !== state.activeRoomId) return;
-    state.roomMessages = (page && Array.isArray(page.messages)) ? page.messages : [];
+    state.roomMessages = visibleMessages(page);
     await loadRoomQuestions();
   }
 
@@ -7526,6 +7632,7 @@ ${prompt}`;
         if (el.id === "rebind-profile" || el.hasAttribute("data-model-select")) el.dispatchEvent(new Event("change", { bubbles: true }));
         if (el.id === "code-search") el.dispatchEvent(new Event("input", { bubbles: true }));
       }
+      if (el.id === "proact-level") syncProactivityFields();
       if (f.focused) {
         el.focus({ preventScroll: true });
         if (typeof f.start === "number") el.setSelectionRange(f.start, f.end);
@@ -8304,6 +8411,12 @@ ${prompt}`;
         showToast(tr("roomsCreated"));
         await refreshFromApi();
       } catch (err) { showToast(errText(err)); }
+      return;
+    }
+
+    if (e.target.closest("[data-proact-restore]")) {
+      const level = document.getElementById("proact-level").value;
+      if (level !== "off") document.getElementById("proact-text").value = tr(`proactDefault_${level}`);
       return;
     }
 
@@ -9100,6 +9213,31 @@ ${prompt}`;
       return;
     }
 
+    if (e.target.id === "proactivity-form" && state.token && state.orgId) {
+      e.preventDefault();
+      const agentId = e.target.getAttribute("data-agent-id");
+      const level = document.getElementById("proact-level").value;
+      const instructions = document.getElementById("proact-text").value;
+      const consent = level !== "off" && document.getElementById("proact-consent").checked;
+      // The server has no row to switch off.
+      if (level === "off" && !(state.proactivity && state.proactivity[agentId])) { showToast(tr("proactAlreadyOff")); return; }
+      if (level !== "off" && !consent) { showToast(tr("proactNeedConsent"), "bad"); return; }
+      const bytes = new TextEncoder().encode(instructions).length;
+      if (bytes > 8192) { showToast(tr("proactTooLong", { bytes }), "bad"); return; }
+      const interval_seconds = Number(document.getElementById("proact-interval").value);
+      const restore = setButtonBusy(e.target.querySelector('button[type="submit"]'), tr("lzSaving"));
+      try {
+        await apiFetch(`/v1/orgs/${state.orgId}/agents/${agentId}/proactivity`, { method: "PUT", body: { level, instructions, interval_seconds, consent } });
+        showToast(tr("proactSaved"), "ok");
+        refreshFromApi();
+      } catch (err) {
+        showToast(errText(err), "bad");
+      } finally {
+        restore();
+      }
+      return;
+    }
+
     if (e.target.id === "rebind-form" && state.token && state.orgId) {
       e.preventDefault();
       const agentId = e.target.getAttribute("data-agent-id");
@@ -9134,7 +9272,8 @@ ${prompt}`;
         }
         state.agentEfforts[agentId] = effort;
         if (model) state.agentModels[agentId] = model; else delete state.agentModels[agentId];
-        showToast(tr("toAgentSettingsSaved"), "ok");
+        const reconfirm = moved && state.proactivity && state.proactivity[agentId] && state.proactivity[agentId].enabled;
+        showToast(tr(reconfirm ? "proactRebound" : "toAgentSettingsSaved"), "ok");
         refreshFromApi();
       } catch (err) {
         showToast(errText(err), "bad");
@@ -9251,6 +9390,16 @@ ${prompt}`;
       const first = state.sessions.find((s) => s.agent_id === state.mainChatAgentId);
       state.activeSessionId = first ? first.id : null;
       await loadActiveSessionMessages();
+      return;
+    }
+    if (e.target && e.target.id === "proact-level") {
+      const level = e.target.value;
+      if (level !== "off") {
+        document.getElementById("proact-interval").value = String(PROACT_INTERVALS[level]);
+        const text = document.getElementById("proact-text");
+        if (isDefaultProactText(text.value)) text.value = tr(`proactDefault_${level}`);
+      }
+      syncProactivityFields();
       return;
     }
     if (e.target && e.target.id === "pf-kind") {
