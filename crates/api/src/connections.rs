@@ -143,12 +143,9 @@ pub(super) async fn start(
     let manager = state.connections;
     let runtime = state.runtime;
     let root = state.store.root().to_path_buf();
-    let permit = state
-        .cli_slots
-        .try_acquire_owned()
-        .map_err(|_| Error::RateLimited)?;
+    let slots = state.cli_slots;
     let view = db(state.store, org, bearer(&headers)?, move |db, actor| {
-        let _permit = permit;
+        let _permit = slots.try_acquire_owned().map_err(|_| Error::RateLimited)?;
         let metadata = db.owned_profile(&actor, profile)?;
         if !matches!(
             metadata.kind,

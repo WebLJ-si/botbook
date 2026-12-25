@@ -62,19 +62,17 @@ pub(super) async fn refresh(
 ) -> Result<Json<ProfileLimits>, ApiError> {
     let sandboxed = state.runtime.sandbox_available();
     let recorded = state.store.clone();
-    let permit = state
-        .cli_slots
-        .clone()
-        .try_acquire_owned()
-        .map_err(|_| Error::RateLimited)?;
-    let (kind, paths) = db(state.store, org, bearer(&headers)?, move |db, actor| {
+    let slots = state.cli_slots.clone();
+    let (kind, paths, permit) = db(state.store, org, bearer(&headers)?, move |db, actor| {
+        // Slot is taken only after the caller is authenticated and owns the profile.
         let metadata = db.owned_profile(&actor, profile)?;
         if !matches!(metadata.kind, DriverKind::ClaudeCli | DriverKind::CodexCli) {
             return Err(Error::InvalidInput);
         }
+        let permit = slots.try_acquire_owned().map_err(|_| Error::RateLimited)?;
         let paths = db.owned_profile_paths(&actor, profile)?;
         db.record_profile_connection(&actor, profile, "profile.limits_requested")?;
-        Ok((metadata.kind, paths))
+        Ok((metadata.kind, paths, permit))
     })
     .await?;
     let report = tokio::task::spawn_blocking(move || {

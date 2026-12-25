@@ -42,13 +42,10 @@ async fn reauth<T: Send + 'static>(
     headers: HeaderMap,
     operation: impl FnOnce(&mut OrgStore, Principal) -> botbook_core::Result<T> + Send + 'static,
 ) -> Result<T, ApiError> {
-    let permit = state
-        .login_slots
-        .clone()
-        .try_acquire_owned()
-        .map_err(|_| Error::RateLimited)?;
+    let slots = state.login_slots.clone();
+    // Authenticate before taking a slot, so anonymous calls cannot starve logins.
     db(state.store, org, bearer(&headers)?, move |db, actor| {
-        let _permit = permit;
+        let _permit = slots.try_acquire_owned().map_err(|_| Error::RateLimited)?;
         operation(db, actor)
     })
     .await

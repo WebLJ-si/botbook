@@ -60,15 +60,12 @@ pub(super) async fn status(
     Path((org, id)): Path<(Uuid, Uuid)>,
     headers: HeaderMap,
 ) -> Result<Json<ProfileRuntime>, ApiError> {
-    let permit = state
-        .cli_slots
-        .try_acquire_owned()
-        .map_err(|_| Error::RateLimited)?;
+    let slots = state.cli_slots;
     let runtime = state.runtime;
     let root = state.store.root().to_path_buf();
     Ok(Json(
         db(state.store, org, bearer(&headers)?, move |db, actor| {
-            let _permit = permit;
+            let _permit = slots.try_acquire_owned().map_err(|_| Error::RateLimited)?;
             let profile = db.owned_profile(&actor, id)?;
             let mut view = ProfileRuntime {
                 profile_id: id,
