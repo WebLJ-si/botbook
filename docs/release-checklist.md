@@ -2,11 +2,11 @@
 
 The work loop ends when every box is checked or marked COULD NOT TEST / NOT DONE with a reason.
 
-## Wave 1 (running)
-- [ ] Skills and vaults reach running agents
-- [ ] Web access for all agents, per-agent switches
-- [ ] Prompt-injection protection (mail, webhook, bridge taint; private egress blocked; web log)
-- [ ] UI audit, fixes, translations, polish
+## Wave 1
+- [x] Skills and vaults reach running agents
+- [x] Web access for all agents, per-agent switches Real provider run: COULD NOT TEST.
+- [x] Prompt-injection protection (mail, webhook, bridge taint; private egress blocked; web log) NetworkPolicy enforcement on k3s: COULD NOT TEST.
+- [x] UI audit, fixes, translations, polish
 
 ## Wave 2
 - [ ] Open audit findings (15 medium, then low)
