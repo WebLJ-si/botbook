@@ -253,6 +253,7 @@
       worldPolBudget: "Najmanjši preostali proračun",
       worldPolTurns: "Največ obratov",
       worldPolCooldown: "Premor med odzivi",
+      errReason: "Razlog: {reason}", everyDays: "vsakih {n} dni", everyHours: "vsakih {n} h", everyMinutes: "vsakih {n} min", everySeconds: "vsakih {n} s", lastTaskFailed: "Zadnja naloga agenta {agent} ni uspela",
       worldPolTasks: "Največ nalog na uro",
       worldPolQuota: "Neznana kvota naročnine",
       worldAllowed: "dovoljena",
@@ -1127,6 +1128,7 @@
       worldPolBudget: "Minimum remaining budget",
       worldPolTurns: "Maximum turns",
       worldPolCooldown: "Pause between replies",
+      errReason: "Reason: {reason}", everyDays: "every {n} days", everyHours: "every {n} h", everyMinutes: "every {n} min", everySeconds: "every {n} s", lastTaskFailed: "The last task of agent {agent} failed",
       worldPolTasks: "Most tasks per hour",
       worldPolQuota: "Unknown subscription quota",
       worldAllowed: "allowed",
@@ -2018,6 +2020,82 @@
     return vars ? text.replace(/\{(\w+)\}/g, (m, name) => (name in vars ? String(vars[name]) : m)) : text;
   }
 
+  // The server writes these in Slovenian. Known ones are shown in English; anything else passes through.
+  const SERVER_TEXT = [
+    ["Claude profil ni prijavljen — odpri Modeli & Profili in vstavi Claude token.", "The Claude profile is not signed in. Open Models & Profiles and paste a Claude token."],
+    ["Claude profil nima omogočenega soglasja za naročnino — odpri Modeli & Profili in klikni ✓ Omogoči Claude naročnino.", "The Claude profile has no subscription consent. Open Models & Profiles and click Enable Claude subscription."],
+    ["Profil zahteva potrditev naročnine — odpri Modeli & Profili in klikni ✓ Omogoči Claude naročnino.", "The profile needs subscription consent. Open Models & Profiles and click Enable Claude subscription."],
+    ["Profil ni prijavljen — odpri Modeli & Profili in poveži račun.", "The profile is not signed in. Open Models & Profiles and connect the account."],
+    ["AI ponudnik ali lokalni Ollama strežnik trenutno ni dosegljiv — preveri status pod Modeli & Profili.", "The AI provider or local Ollama server cannot be reached. Check the status under Models & Profiles."],
+    ["AI ponudnik ali lokalni Ollama strežnik ni bil dosegljiv ali pa model ni odgovoril.", "The AI provider or local Ollama server could not be reached, or the model did not answer."],
+    ["Profil ni pripravljen za izvedbo — preveri Modeli & Profili.", "The profile is not ready to run. Check Models & Profiles."],
+    ["Napaka profila", "Profile error"],
+    ["Profil ni na voljo", "The profile is not available"],
+    ["Usmerjanje profila ni na voljo ({}).", "Profile routing is not available ({})."],
+    ["Lokalni model {} ni vrnil uporabnega odgovora — preveri, ali je nameščen in ali Ollama teče (Modeli & Profili). Podrobnosti so v docker logs.", "Local model {} returned no usable answer. Check that it is installed and Ollama is running (Models & Profiles). Details are in docker logs."],
+    ["Napaka pri izvedbi ({}).", "The run failed ({})."],
+    ["Izoliran CLI sandbox ni na voljo.", "The isolated CLI sandbox is not available."],
+    ["Prijava ponudnika je potekla ali je bila preklicana. Odpri Modeli & Profili in profil znova poveži.", "The provider sign-in expired or was revoked. Open Models & Profiles and connect the profile again."],
+    ["k3s CLI sandbox ni na voljo.", "The k3s CLI sandbox is not available."],
+    ["Ni bilo mogoče zagnati izoliranega k3s CLI poda.", "The isolated k3s CLI pod could not be started."],
+    ["CLI pod ni uspel (faza: {}).", "The CLI pod failed (phase: {})."],
+    ["CLI pod ni uspel ({}): {}", "The CLI pod failed ({}): {}"],
+    ["Povezujem s Claude...", "Connecting to Claude..."],
+    ["Pišem odgovor...", "Writing the answer..."],
+    ["Razmišljam...", "Thinking..."],
+    ["Agent razmišlja...", "The agent is thinking..."],
+    ["Claude razmišlja...", "Claude is thinking..."],
+    ["Zaganjam izoliran k3s pod...", "Starting an isolated k3s pod..."],
+    ["Uporabljam {}...", "Using {}..."],
+    ["AMD GPU zaznan (k3s amd.com/gpu)", "AMD GPU detected (k3s amd.com/gpu)"],
+    ["AMD GPU zaznan ({})", "AMD GPU detected ({})"],
+    ["NVIDIA GPU zaznan ({})", "NVIDIA GPU detected ({})"],
+    ["GPU naprava zaznana (/dev/dri — omogoči AMD ROCm ali preveri /dev/kfd)", "GPU device detected (/dev/dri). Enable AMD ROCm or check /dev/kfd."],
+    ["GPU ni zaznan v kontejnerju (CPU način; za AMD deli /dev/dri in /dev/kfd)", "No GPU detected in the container (CPU mode; for AMD share /dev/dri and /dev/kfd)"],
+    ["Ollama strežnik ustavljen", "Ollama server stopped"],
+    ["GPU aktiven ({}) · model je večji od VRAM, del je v sistemskem RAM", "GPU active ({}) · the model is larger than VRAM, part of it is in system RAM"],
+    ["GPU aktiven ({} · 100% v VRAM)", "GPU active ({} · 100% in VRAM)"],
+    ["Hibridni GPU + RAM ({}% VRAM / {}% RAM)", "Hybrid GPU + RAM ({}% VRAM / {}% RAM)"],
+    ["CPU način (0% v VRAM)", "CPU mode (0% in VRAM)"],
+    ["Seja zagnana z GPU ({}) · čaka model", "Session started with GPU ({}) · waiting for a model"],
+    ["Seja zagnana brez GPU (CPU način)", "Session started without GPU (CPU mode)"],
+    ["Visoka temperatura (>85 °C — možen thermal throttling)", "High temperature (>85 °C, thermal throttling possible)"],
+    ["Visoka zasedenost RAM (>90%)", "High RAM use (>90%)"],
+    ["Visoka obremenitev CPU", "High CPU load"],
+    ["GPU je na voljo, vendar seja teče na CPU — vklopi GPU", "A GPU is available but the session runs on the CPU. Turn the GPU on."],
+    ["Brez omejitev", "No limits"],
+    ["Lokalni runtime ni vklopljen.", "The local runtime is not turned on."],
+    ["k3s API ni dosegljiv.", "The k3s API cannot be reached."],
+    ["Ollama strežnik še ni ustvarjen.", "The Ollama server has not been created yet."],
+    ["Ollama strežnik je ustavljen (klikni Zaženi).", "The Ollama server is stopped (click Start)."],
+    ["Ollama strežnik je ustavljen (0 RAM/VRAM).", "The Ollama server is stopped (0 RAM/VRAM)."],
+    ["Aktiven (k3s {} ready)", "Running (k3s {} ready)"],
+    ["Napaka pri zagonu: {}", "Start failed: {}"],
+    ["Prenašam Ollama sliko / zaganjam pod...", "Downloading the Ollama image / starting the pod..."],
+    ["Se prižiga: {}", "Starting: {}"],
+    ["Kontejner teče, čakam na pripravljenost HTTP API...", "The container is running, waiting for the HTTP API..."],
+    ["Ustvarjam Ollama pod v k3s...", "Creating the Ollama pod in k3s..."],
+    ["Ollama kontejner teče", "The Ollama container is running"],
+    ["Ollama kontejner še ni zagnan.", "The Ollama container has not been started."],
+    ["Ollama kontejner: {}", "Ollama container: {}"],
+    ["HTTP klient ni na voljo.", "The HTTP client is not available."],
+    ["Povezava z Ollama ({}) ni uspela: {}", "Connecting to Ollama ({}) failed: {}"],
+    ["Ollama na {} je vrnil HTTP {}", "Ollama at {} returned HTTP {}"],
+    ["Ollama na {} ni dosegljiv: {}", "Ollama at {} cannot be reached: {}"],
+    ["Začenjam prenos (pulling manifest)...", "Starting the download (pulling manifest)..."],
+  ].map(([sl, en]) => [new RegExp(`^${sl.split("{}").map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("(.*?)")}$`), en]);
+
+  function serverText(value) {
+    const text = String(value == null ? "" : value);
+    if (state.lang !== "en" || !text) return text;
+    // Several warnings or steps may arrive joined into one line.
+    for (const [pattern, en] of SERVER_TEXT) {
+      const found = pattern.exec(text);
+      if (found) { let i = 1; return en.replace(/\{\}/g, () => found[i++]); }
+    }
+    return text.includes(" · ") ? text.split(" · ").map(serverText).join(" · ") : text;
+  }
+
   function esc(str) {
     return String(str == null ? "" : str)
       .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
@@ -2506,7 +2584,7 @@ try {
     const answer = typedAnswer(act);
     const part = (title, body) => `<div class="live-part"><span class="eyebrow">${esc(title)}</span>${body}</div>`;
     return `${renderActivityChips(act)}
-      ${steps.length > 1 ? part(tr("liveSteps"), `<ol class="live-steps">${steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>`) : ""}
+      ${steps.length > 1 ? part(tr("liveSteps"), `<ol class="live-steps">${steps.map((s) => `<li>${esc(serverText(s))}</li>`).join("")}</ol>`) : ""}
       ${act.thinking ? part(`${tr("liveThinking")} · ${fmtNum(String(act.thinking).length)} ${tr("liveChars")}`, `<pre class="chat-thinking-pre" data-follow>${esc(act.thinking)}</pre>`) : ""}
       ${act.answer ? part(tr("liveAnswer"), `<div id="live-answer" class="live-answer">${esc(answer)}</div>`) : ""}`;
   }
@@ -2527,7 +2605,7 @@ try {
       current.innerHTML = liveActivityHtml(act);
       current.querySelectorAll("[data-follow]").forEach((el) => { el.scrollTop = el.scrollHeight; });
       const phase = document.getElementById("chat-live-phase");
-      if (phase && act.phase) phase.textContent = act.phase;
+      if (phase && act.phase) phase.textContent = serverText(act.phase);
       scheduleTyping();
     } finally { state.following = false; }
   }
@@ -2577,7 +2655,7 @@ try {
               ${hasThinking || steps.length > 1 ? `
                 <details class="chat-trace-details">
                   <summary>${esc(tr("showProcess"))}</summary>
-                  ${steps.length > 1 ? `<ol class="live-steps">${steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>` : ""}
+                  ${steps.length > 1 ? `<ol class="live-steps">${steps.map((s) => `<li>${esc(serverText(s))}</li>`).join("")}</ol>` : ""}
                   ${hasThinking ? `<pre class="chat-thinking-pre" style="margin-top:6px">${esc(act.thinking)}</pre>` : ""}
                 </details>
               ` : ""}
@@ -2602,7 +2680,7 @@ try {
       const secs = Math.max(1, Math.floor((Date.now() - startedAt) / 1000));
       const who = (state.chatThinking && state.chatThinking.agentName) || fallbackName || "Agent";
       const phaseText = (liveWorking && act.phase)
-        ? act.phase
+        ? serverText(act.phase)
         : (latestTask && latestTask.state === "queued" ? tr("chatQueued") : tr("chatThinkingAnswer"));
       html += `
         <div class="msg-bot rise">
@@ -2636,7 +2714,7 @@ try {
       `;
     } else if (waitingForReply && latestTask && latestTask.state === "failed") {
       const errCode = String(latestTask.error || "driver_unavailable");
-      const actHint = act && act.state === "error" && act.task_id === latestTask.id && act.error_hint ? String(act.error_hint) : "";
+      const actHint = act && act.state === "error" && act.task_id === latestTask.id && act.error_hint ? serverText(act.error_hint) : "";
       const hint = actHint
         ? actHint
         : errCode.includes("interrupted_repeatedly")
@@ -2647,7 +2725,7 @@ try {
             ? tr("chatErrQuota")
             : errCode.includes("sandbox")
               ? tr("chatErrSandbox")
-              : `Razlog: ${errCode}`;
+              : tr("errReason", { reason: serverText(errCode) });
       const durBadge = act && act.duration_ms ? `<span class="chat-duration-pill">⏱ ${esc(fmtDurationMs(act.duration_ms))}</span>` : "";
       html += `
         <div class="card rise" style="padding:14px 16px;background:var(--bad-bg);border-color:rgba(220,38,38,.28);display:flex;flex-direction:column;gap:8px">
@@ -3832,10 +3910,10 @@ try {
   const shortTime = (unix) => (unix ? new Date(unix * 1000).toLocaleString([], { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" }) : "—");
   function everyText(seconds) {
     const s = Number(seconds || 0);
-    if (s >= 86400 && s % 86400 === 0) return `vsakih ${s / 86400} dni`;
-    if (s >= 3600 && s % 3600 === 0) return `vsakih ${s / 3600} h`;
-    if (s >= 60 && s % 60 === 0) return `vsakih ${s / 60} min`;
-    return `vsakih ${s} s`;
+    if (s >= 86400 && s % 86400 === 0) return tr("everyDays", { n: s / 86400 });
+    if (s >= 3600 && s % 3600 === 0) return tr("everyHours", { n: s / 3600 });
+    if (s >= 60 && s % 60 === 0) return tr("everyMinutes", { n: s / 60 });
+    return tr("everySeconds", { n: s });
   }
 
   // Wake-up triggers posted by the server are not conversation.
@@ -4101,7 +4179,7 @@ try {
     for (const t of state.tasks) {
       if (!t.agentId || seen.has(t.agentId)) continue;
       seen.add(t.agentId);
-      if (t.state === "failed") items.push({ tone: "t-bad", icon: "x", title: `Zadnja naloga agenta ${t.agent} ni uspela`, text: t.error || "", node: `agent:${t.agentId}` });
+      if (t.state === "failed") items.push({ tone: "t-bad", icon: "x", title: tr("lastTaskFailed", { agent: t.agent }), text: serverText(t.error || ""), node: `agent:${t.agentId}` });
     }
     for (const p of state.profiles) {
       const report = state.limits[p.id] && state.limits[p.id].report;
@@ -4658,7 +4736,7 @@ try {
     const vramUsedGb = m.vram_used_gb !== undefined && m.vram_used_gb !== null ? Number(m.vram_used_gb).toFixed(1) : null;
     const vramTotalGb = m.vram_total_gb ? Number(m.vram_total_gb).toFixed(1) : null;
     const gpuActive = Boolean(m.ollama_gpu_active);
-    const gpuModeLabel = m.ollama_gpu_mode || (state.localModelsStatus && state.localModelsStatus.reachable ? (gpuActive ? tr("pfGpuOn") : tr("pfCpuMode")) : tr("pfServerStopped"));
+    const gpuModeLabel = serverText(m.ollama_gpu_mode) || (state.localModelsStatus && state.localModelsStatus.reachable ? (gpuActive ? tr("pfGpuOn") : tr("pfCpuMode")) : tr("pfServerStopped"));
     const limitsText = m.limits_status || tr("pfNoLimits");
     const hasLimitWarn = Boolean(m.limits_status) && !m.limits_status.toLowerCase().includes("brez");
 
@@ -4676,7 +4754,7 @@ try {
                 ${gpuActive ? tr("pfSessGpu") : (state.localModelsStatus && state.localModelsStatus.reachable ? tr("pfSessCpu") : tr("pfSessStopped"))} · ${esc(gpuModeLabel)}
               </span>
               <span class="chip ${rt.gpu_detected ? "t-info" : "t-mute"}" title="${esc(tr("pfGpuDetected"))}">
-                ${esc(rt.gpu_summary || tr("lxCheckGpu"))}
+                ${esc(serverText(rt.gpu_summary) || tr("lxCheckGpu"))}
               </span>
             </div>
             ${state.token && state.localModelsStatus && state.localModelsStatus.enabled ? `
@@ -4754,7 +4832,7 @@ try {
             ${(() => {
               const pct = state.localModelsStatus.reachable ? 100 : (rt.progress_percent || 0);
               const tone = rt.state === "error" ? "var(--bad)" : (state.localModelsStatus.reachable || rt.state === "running") ? "var(--ok)" : "var(--brand)";
-              const label = state.localModelsStatus.reachable ? tr("pfReady") : (rt.message || (rt.state === "starting" ? tr("pfIgniting") : tr("pfStopped")));
+              const label = state.localModelsStatus.reachable ? tr("pfReady") : (serverText(rt.message) || (rt.state === "starting" ? tr("pfIgniting") : tr("pfStopped")));
               return `
                 <div style="display:flex;flex-direction:column;gap:6px;padding:10px 12px;background:#fff;border:1px solid var(--border-soft);border-radius:10px">
                   <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px">
@@ -4827,7 +4905,7 @@ try {
                   <div class="card" style="padding:10px;background:#fff;display:flex;flex-direction:column;gap:4px">
                     <div style="display:flex;justify-content:space-between;font-size:12px">
                       <b class="mono">${esc(p.model_tag)}</b>
-                      <span>${p.error ? esc(tr("rmError", { err: p.error })) : `${esc(p.status)} · ${p.percent}%${p.total_mb ? ` (${p.completed_mb}/${p.total_mb} MB)` : ""}`}</span>
+                      <span>${p.error ? esc(tr("rmError", { err: serverText(p.error) })) : `${esc(serverText(p.status))} · ${p.percent}%${p.total_mb ? ` (${p.completed_mb}/${p.total_mb} MB)` : ""}`}</span>
                     </div>
                     <div style="height:6px;background:#E8ECF8;border-radius:999px;overflow:hidden">
                       <div style="height:100%;width:${p.percent || 0}%;background:${p.error ? "var(--bad)" : "var(--brand)"}"></div>
@@ -6142,7 +6220,7 @@ try {
 
   // ACCESS AND LIMITS: per agent and account, and per person.
   const BLOCK_TEXT = { not_allowed: "accessNotAllowed", token_limit: "accessTokenLimit", account_percent: "accessAccountPercent", percent_unknown: "accessPercentUnknown" };
-  const errorText = (code) => (code === "access_not_allowed" ? tr("errorAccess") : code);
+  const errorText = (code) => (code === "access_not_allowed" ? tr("errorAccess") : serverText(code));
   const accountRules = (agentId) => ((state.access && state.access.accounts) || []).filter((r) => r.agent_id === agentId);
   const reportsPercent = (profile) => Boolean(profile) && ["claude_cli", "codex_cli"].includes(profile.kind);
   const positive = (value) => (String(value || "").trim() === "" ? null : Math.floor(Number(value)));

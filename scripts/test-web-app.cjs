@@ -27,7 +27,7 @@ function fixture() {
   };
   vm.createContext(context);
   vm.runInContext(source.slice(0, source.indexOf('  // Restore persisted session')) + `
-    globalThis.test = { errText, switchLang, savedLang, openProfileModal, openNewDeptModal, openNewMachineModal, viewVaultsCatalog, openNewAgentModal, openNewTaskModal, viewProfiles, viewRooms, viewMainChat, viewChat, T, tr, state, designProblems, designStageSvg, safeCard, authorName, refresh: () => refreshFromApi(), screenBox, nudgeLayer, errorPacket, designModalHtml, designMessage, parseDesign, designDocument, designCardHtml, lettaSectionHtml, lettaLinksModalHtml, lettaReach, pluginSectionHtml, pluginLinksModalHtml, pluginReach, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, reusableSession, chatModeHtml, sessionTitle, liveActivityHtml, typingStep, parsePlan, planCardHtml, codingScript, viewCoding, openDesktop, apiFetch, backupModalHtml, backupChoices, getModelChoicesForProfile, rememberProject, openProject, newProject, codingProjects, addTeamGroup, coding, setCodingField, buildMessage, withoutBrief, planModalHtml, applyPlan, accessRulesFrom, renderMarkdown, webAccessHtml, proactivityFormHtml, visibleMessages, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, viewAgentDashboard, renderProviderQuotaPills,
+    globalThis.test = { serverText, errText, switchLang, savedLang, openProfileModal, openNewDeptModal, openNewMachineModal, viewVaultsCatalog, openNewAgentModal, openNewTaskModal, viewProfiles, viewRooms, viewMainChat, viewChat, T, tr, state, designProblems, designStageSvg, safeCard, authorName, refresh: () => refreshFromApi(), screenBox, nudgeLayer, errorPacket, designModalHtml, designMessage, parseDesign, designDocument, designCardHtml, lettaSectionHtml, lettaLinksModalHtml, lettaReach, pluginSectionHtml, pluginLinksModalHtml, pluginReach, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, reusableSession, chatModeHtml, sessionTitle, liveActivityHtml, typingStep, parsePlan, planCardHtml, codingScript, viewCoding, openDesktop, apiFetch, backupModalHtml, backupChoices, getModelChoicesForProfile, rememberProject, openProject, newProject, codingProjects, addTeamGroup, coding, setCodingField, buildMessage, withoutBrief, planModalHtml, applyPlan, accessRulesFrom, renderMarkdown, webAccessHtml, proactivityFormHtml, visibleMessages, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, viewAgentDashboard, renderProviderQuotaPills,
       replaceRefresh(fn) { refreshFromApi = fn; },
       replaceRender(fn) { render = fn; }, viewSecurity, refresh: () => refreshFromApi(), openNewDesktopVmModal, renderChatFeedMessages, personName, viewIntegrations, measureStage };
   })();`, context);
@@ -62,6 +62,17 @@ function fixture() {
     assert.match(pages.context.test.webAccessHtml({ id: 'b' }), /vault/);
     pages.state.webOff = ['a'];
     assert.match(pages.context.test.webAccessHtml({ id: 'a' }), /data-agent-web-fetch="a"  disabled/);
+  }
+
+  {
+    // Server messages arrive in Slovenian; English mode matches them.
+    const { test } = fixture().context;
+    assert.equal(test.serverText('Razmišljam...'), 'Razmišljam...');
+    test.state.lang = 'en';
+    assert.equal(test.serverText('GPU aktiven (AMD · 100% v VRAM)'), 'GPU active (AMD · 100% in VRAM)');
+    assert.equal(test.serverText('Visoka zasedenost RAM (>90%) · Visoka obremenitev CPU'), 'High RAM use (>90%) · High CPU load');
+    assert.equal(test.serverText('Uporabljam WebSearch...'), 'Using WebSearch...');
+    assert.equal(test.serverText('anything else'), 'anything else');
   }
 
   // Internet access: on by default, off only for listed agents, saved as soon as it is switched.
