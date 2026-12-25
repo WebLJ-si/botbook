@@ -398,6 +398,13 @@ pub(super) async fn control_desktop_container(
     let password = state.store.desktop_password(&name)?;
     db(state.store, org, bearer(&headers)?, move |db, actor| {
         actor.admin()?;
+        // Only lifecycle actions reach this route; create and open have their own routes.
+        if !matches!(
+            audit_action.as_str(),
+            "start" | "stop" | "remove" | "expose"
+        ) {
+            return Err(Error::InvalidInput);
+        }
         if !botbook_drivers::desktop_containers::owns_container_name(org, &audit_name) {
             return Err(Error::Forbidden);
         }
@@ -542,6 +549,28 @@ mod tests {
 
     async fn body(response: axum::response::Response) -> Value {
         serde_json::from_slice(&to_bytes(response.into_body(), 65536).await.unwrap()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn desktop_control_route_refuses_create_before_auditing() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path()).unwrap();
+        let (org, token) = store
+            .bootstrap("First", "owner", &Secret::new("owner password 123".into()))
+            .unwrap();
+        let db = store.open(org).unwrap();
+        let before = db.verify_audit().unwrap();
+        let response = crate::router(store.clone())
+            .oneshot(request(
+                "POST",
+                &format!("/v1/orgs/{org}/desktop-containers/botbook-desktop-legacy/create"),
+                Some(&token),
+                None,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(db.verify_audit().unwrap(), before);
     }
 
     #[tokio::test]
