@@ -165,3 +165,7 @@ The lines hold routes, statuses, error kinds, request ids and, for a panic, the 
 ## Proactive agents
 
 An administrator opens an agent in the world view and uses **Proactivity** in the inspector. The level (off, low, medium, high) sets how often the agent checks (4 hours, 1 hour, 15 minutes) and fills in a default instruction text. Both can be changed, from 10 minutes to 24 hours and up to 8192 bytes of text; your own text is never replaced unless you press **Restore default text**. Turning it on needs a confirmation that the agent may work in the background and use the quota of its connected profile. Results appear in the shared organization room. Changing the agent's profile stops proactivity until it is confirmed again. Turning it off keeps the text.
+
+## Internet access
+
+Every agent may search the web and read pages unless an owner or administrator switches **Internet access** off in the agent's inspector (world view). The switch saves at once. Page content is untrusted and can contain misleading instructions; together with vault access it could leak data through a crafted address, so switch it off for agents which handle sensitive material.

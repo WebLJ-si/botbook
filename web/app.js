@@ -261,6 +261,10 @@
       worldOrgRoom: "Soba organizacije",
       worldLoopChip: "Zanka: {state}",
       bgDeskStarting: "Namizje {name} se zaganja…",
+      webAccess: "Dostop do interneta",
+      webAccessHint: "Agent lahko išče po spletu in bere strani. Strani lahko vsebujejo zavajajoča navodila.",
+      toWebOn: "Dostop do interneta je vklopljen",
+      toWebOff: "Dostop do interneta je izklopljen",
       worldLoopOn: "vklopljena",
       worldLoopOff: "izklopljena",
       worldEntryPoints: "Vstopne točke",
@@ -1100,6 +1104,10 @@
       worldOrgRoom: "Organization room",
       worldLoopChip: "Loop: {state}",
       bgDeskStarting: "Desktop {name} is starting…",
+      webAccess: "Internet access",
+      webAccessHint: "The agent can search the web and read pages. Pages can contain misleading instructions.",
+      toWebOn: "Internet access is on",
+      toWebOff: "Internet access is off",
       worldLoopOn: "on",
       worldLoopOff: "off",
       worldEntryPoints: "Entry points",
@@ -1798,6 +1806,7 @@
     plugins: null,
     catalogItems: [],
     agentEfforts: {},
+    webOff: [],
     agentModels: {},
     agentActivity: {},
     limits: {},
@@ -3016,6 +3025,7 @@ try {
       state.plugins = pluginsData && Array.isArray(pluginsData.plugins) ? pluginsData : null;
       state.catalogItems = Array.isArray(catalogData) ? catalogData : [];
       state.agentEfforts = (effortsData && effortsData.efforts) || {};
+      state.webOff = (effortsData && effortsData.web_off) || [];
       state.agentModels = (effortsData && effortsData.models) || {};
       state.backupModels = (effortsData && effortsData.backup_models) || {};
       state.agentActivity = (effortsData && effortsData.activity) || {};
@@ -3807,6 +3817,16 @@ try {
       </form>`;
   }
 
+  function webAccessHtml(agent) {
+    const admin = state.actor && (state.actor.role === "owner" || state.actor.role === "admin");
+    if (!admin) return "";
+    return `
+      <div class="switch-row">
+        <label><span>${esc(tr("webAccess"))}</span><input type="checkbox" role="switch" data-agent-web="${esc(agent.id)}" ${state.webOff.includes(agent.id) ? "" : "checked"}></label>
+        <p class="muted small">${esc(tr("webAccessHint"))}</p>
+      </div>`;
+  }
+
   function syncProactivityFields() {
     const level = document.getElementById("proact-level").value;
     document.getElementById("proact-fields").hidden = level === "off";
@@ -4237,6 +4257,7 @@ try {
             ${agentAccessHtml(ag.id)}
             ${ag.name === "lead" ? "" : `<button class="btn sm" data-agent-remove="${esc(ag.id)}" type="button" style="color:var(--bad-ink)">${esc(tr("removeAgent"))}</button>`}
           ` : ""}
+          ${webAccessHtml(ag)}
           ${proactivityFormHtml(ag)}
           ${((state.vaultsState.vaults || []).length || (state.catalogItems || []).length) ? `
             <form id="agent-resources-form" data-agent-id="${esc(ag.id)}" style="display:flex;flex-direction:column;gap:8px;padding-top:8px;border-top:1px solid var(--border-soft)">
@@ -9448,6 +9469,19 @@ ${prompt}`;
         customInp.style.display = show ? "" : "none";
         if (show) customInp.focus();
       }
+      return;
+    }
+    const webBox = e.target && e.target.closest ? e.target.closest("[data-agent-web]") : null;
+    if (webBox && state.token && state.orgId) {
+      const aid = webBox.getAttribute("data-agent-web");
+      const web = webBox.checked;
+      webBox.disabled = true;
+      try {
+        await apiFetch(`/v1/orgs/${state.orgId}/agents/${aid}/effort`, { method: "PUT", body: { web } });
+        state.webOff = state.webOff.filter((id) => id !== aid).concat(web ? [] : [aid]);
+        showToast(tr(web ? "toWebOn" : "toWebOff"), "ok");
+      } catch (err) { webBox.checked = !web; showToast(errText(err), "bad"); }
+      webBox.disabled = false;
       return;
     }
     const effSel = e.target && e.target.closest ? e.target.closest("[data-inline-effort]") : null;

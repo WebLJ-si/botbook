@@ -27,7 +27,7 @@ function fixture() {
   };
   vm.createContext(context);
   vm.runInContext(source.slice(0, source.indexOf('  // Restore persisted session')) + `
-    globalThis.test = { errText, switchLang, savedLang, openProfileModal, openNewDeptModal, openNewMachineModal, viewVaultsCatalog, openNewAgentModal, openNewTaskModal, viewProfiles, viewRooms, viewMainChat, viewChat, T, tr, state, designProblems, designStageSvg, safeCard, authorName, refresh: () => refreshFromApi(), screenBox, nudgeLayer, errorPacket, designModalHtml, designMessage, parseDesign, designDocument, designCardHtml, lettaSectionHtml, lettaLinksModalHtml, lettaReach, pluginSectionHtml, pluginLinksModalHtml, pluginReach, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, reusableSession, chatModeHtml, sessionTitle, liveActivityHtml, typingStep, parsePlan, planCardHtml, codingScript, viewCoding, openDesktop, apiFetch, backupModalHtml, backupChoices, getModelChoicesForProfile, rememberProject, openProject, newProject, codingProjects, addTeamGroup, coding, setCodingField, buildMessage, withoutBrief, planModalHtml, applyPlan, accessRulesFrom, proactivityFormHtml, visibleMessages, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, viewAgentDashboard, renderProviderQuotaPills,
+    globalThis.test = { errText, switchLang, savedLang, openProfileModal, openNewDeptModal, openNewMachineModal, viewVaultsCatalog, openNewAgentModal, openNewTaskModal, viewProfiles, viewRooms, viewMainChat, viewChat, T, tr, state, designProblems, designStageSvg, safeCard, authorName, refresh: () => refreshFromApi(), screenBox, nudgeLayer, errorPacket, designModalHtml, designMessage, parseDesign, designDocument, designCardHtml, lettaSectionHtml, lettaLinksModalHtml, lettaReach, pluginSectionHtml, pluginLinksModalHtml, pluginReach, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, reusableSession, chatModeHtml, sessionTitle, liveActivityHtml, typingStep, parsePlan, planCardHtml, codingScript, viewCoding, openDesktop, apiFetch, backupModalHtml, backupChoices, getModelChoicesForProfile, rememberProject, openProject, newProject, codingProjects, addTeamGroup, coding, setCodingField, buildMessage, withoutBrief, planModalHtml, applyPlan, accessRulesFrom, webAccessHtml, proactivityFormHtml, visibleMessages, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, viewAgentDashboard, renderProviderQuotaPills,
       replaceRefresh(fn) { refreshFromApi = fn; },
       replaceRender(fn) { render = fn; }, viewSecurity, refresh: () => refreshFromApi(), openNewDesktopVmModal, renderChatFeedMessages, personName, viewIntegrations, measureStage };
   })();`, context);
@@ -44,6 +44,21 @@ function fixture() {
 }
 
 (async () => {
+  // Internet access: on by default, off only for listed agents, saved as soon as it is switched.
+  const web = fixture();
+  web.state.actor = { role: 'admin' };
+  assert.match(web.context.test.webAccessHtml({ id: 'a' }), /data-agent-web="a" checked/);
+  web.state.webOff = ['a'];
+  assert.doesNotMatch(web.context.test.webAccessHtml({ id: 'a' }), / checked/);
+  web.state.actor = { role: 'read' };
+  assert.equal(web.context.test.webAccessHtml({ id: 'a' }), '');
+  const webToggle = { checked: true, getAttribute: () => "a", hasAttribute: () => false };
+  webToggle.closest = (selector) => (selector === "[data-agent-web]" ? webToggle : null);
+  await web.emit("change", webToggle);
+  const put = web.requests.find((r) => r.url.endsWith('/agents/a/effort'));
+  assert.deepEqual(JSON.parse(JSON.stringify([put.method, put.body])), ['PUT', { web: true }]);
+  assert.equal(web.state.webOff.length, 0);
+
   // Every key the UI asks for exists in both catalogs, and catalog markup is not escaped into view.
   const { T } = fixture().context.test;
   const askedKeys = [...source.matchAll(/\btr\(\s*"(\w+)"/g), ...source.matchAll(/\? "(\w+O[nf]+)" : "(\w+O[nf]+)"/g)].flatMap((m) => m.slice(1));

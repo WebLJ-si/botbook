@@ -1205,3 +1205,14 @@ input[type="file"].input::file-selector-button:hover { border-color: var(--prima
 
 ::selection { background: rgba(61, 99, 221, .22); }
 h1, h2, h3 { text-wrap: balance; }
+
+.switch-row { padding-top: 8px; border-top: 1px solid var(--border-soft); }
+.switch-row label { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 32px; font-weight: 600; cursor: pointer; }
+.switch-row p { margin: 0; }
+input[role="switch"] {
+  appearance: none; flex: none; width: 36px; height: 20px; border-radius: 999px; cursor: pointer;
+  background: var(--border-strong) radial-gradient(circle closest-side, #fff 80%, transparent 85%) left / 20px 20px no-repeat;
+  transition: background-position .15s ease-out, background-color .15s ease-out;
+}
+input[role="switch"]:checked { background-color: var(--primary); background-position: right; }
+input[role="switch"]:disabled { opacity: .5; cursor: wait; }
