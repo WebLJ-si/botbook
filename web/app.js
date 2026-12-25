@@ -253,6 +253,7 @@
       worldPolBudget: "Najmanjši preostali proračun",
       worldPolTurns: "Največ obratov",
       worldPolCooldown: "Premor med odzivi",
+      ovModels: "Modeli", ovDesktops: "Namizja", ovSteps: "koraki", ovReady: "pripravljenih", ovActive: "aktivnih", ovTotal: "skupaj · 1-klik Remote", ovCores: "jeder", ovMockModel: "testni (mock)", ovVaults: "Vaulti & Skilli", ovProfileHint: "npr. Claude Pro, Codex, Qwen3 lokalno",
       errReason: "Razlog: {reason}", everyDays: "vsakih {n} dni", everyHours: "vsakih {n} h", everyMinutes: "vsakih {n} min", everySeconds: "vsakih {n} s", lastTaskFailed: "Zadnja naloga agenta {agent} ni uspela",
       worldPolTasks: "Največ nalog na uro",
       worldPolQuota: "Neznana kvota naročnine",
@@ -1128,6 +1129,7 @@
       worldPolBudget: "Minimum remaining budget",
       worldPolTurns: "Maximum turns",
       worldPolCooldown: "Pause between replies",
+      ovModels: "Models", ovDesktops: "Desktops", ovSteps: "steps", ovReady: "ready", ovActive: "active", ovTotal: "total · 1-click remote", ovCores: "cores", ovMockModel: "test (mock)", ovVaults: "Vaults & skills", ovProfileHint: "e.g. Claude Pro, Codex, local Qwen3",
       errReason: "Reason: {reason}", everyDays: "every {n} days", everyHours: "every {n} h", everyMinutes: "every {n} min", everySeconds: "every {n} s", lastTaskFailed: "The last task of agent {agent} failed",
       worldPolTasks: "Most tasks per hour",
       worldPolQuota: "Unknown subscription quota",
@@ -3271,7 +3273,7 @@ try {
             role: desc || "Agent",
             profileId: a.profile_id,
             customModel,
-            model: customModel || (prof ? prof.model : "testni (mock)"),
+            model: customModel || (prof ? prof.model : tr("ovMockModel")),
             status: prof ? prof.status : "active",
             hasDashboard,
             dashboardTitle: (dash && dash.title) || "",
@@ -3602,8 +3604,8 @@ try {
           <div class="page-actions">
             <button class="btn primary sm" data-nav="main_chat" type="button">${svgIcon("sparkles", 15)} ${esc(tr("openChat"))}</button>
             <button id="btn-new-agent" class="btn sm" type="button">${svgIcon("plus", 15)} ${esc(tr("chatNewAgent"))}</button>
-            <button class="btn sm" data-nav="profiles" type="button">${svgIcon("cpu", 15)} Modeli</button>
-            <button class="btn sm" data-nav="machines" type="button">${svgIcon("monitor", 15)} Namizja${runningVms ? ` (${runningVms})` : ""}</button>
+            <button class="btn sm" data-nav="profiles" type="button">${svgIcon("cpu", 15)} ${esc(tr("ovModels"))}</button>
+            <button class="btn sm" data-nav="machines" type="button">${svgIcon("monitor", 15)} ${esc(tr("ovDesktops"))}${runningVms ? ` (${runningVms})` : ""}</button>
           </div>
         </div>
 
@@ -3614,7 +3616,7 @@ try {
                 <h2>${esc(tr("ovQuickStart"))}</h2>
                 <p class="muted small">${esc(tr("ovQuickText"))}</p>
               </div>
-              <span class="chip t-info">${(state.profiles.length ? 1 : 0) + (state.agents.length ? 1 : 0)} / 3 koraki</span>
+              <span class="chip t-info">${(state.profiles.length ? 1 : 0) + (state.agents.length ? 1 : 0)} / 3 ${esc(tr("ovSteps"))}</span>
             </div>
             <div class="setup-steps">
               <div class="setup-step ${state.profiles.length ? "done" : ""}">
@@ -3642,7 +3644,7 @@ try {
         <div class="kpi-grid">
           <button class="card kpi-card interactive rise" data-nav="world" type="button">
             <span class="eyebrow">${esc(tr("ovAgentsProfiles"))}</span>
-            <span class="kpi-value" style="color:var(--primary)">${state.agents.length} <span style="font-size:15px;color:var(--muted)">/ ${readyProfiles} pripravljenih</span></span>
+            <span class="kpi-value" style="color:var(--primary)">${state.agents.length} <span style="font-size:15px;color:var(--muted)">/ ${readyProfiles} ${esc(tr("ovReady"))}</span></span>
             <span class="kpi-sub">${esc(tr("ixDeptManage", { n: state.departments.length }))}</span>
           </button>
           <button class="card kpi-card interactive rise" data-nav="usage" type="button" style="animation-delay:.05s">
@@ -3652,8 +3654,8 @@ try {
           </button>
           <button class="card kpi-card interactive rise" data-nav="machines" type="button" style="animation-delay:.1s">
             <span class="eyebrow">${esc(tr("ovDesktops"))}</span>
-            <span class="kpi-value">${runningVms} <span style="font-size:15px;color:var(--muted)">aktivnih</span></span>
-            <span class="kpi-sub">${((state.desktopContainers && state.desktopContainers.containers) || []).length} skupaj · 1-klik Remote</span>
+            <span class="kpi-value">${runningVms} <span style="font-size:15px;color:var(--muted)">${esc(tr("ovActive"))}</span></span>
+            <span class="kpi-sub">${((state.desktopContainers && state.desktopContainers.containers) || []).length} ${esc(tr("ovTotal"))}</span>
           </button>
           <button class="card kpi-card interactive rise" data-nav="tasks" type="button" style="animation-delay:.15s">
             <span class="eyebrow">${esc(tr("ovTasksSessions"))}</span>
@@ -4737,7 +4739,7 @@ try {
     const vramTotalGb = m.vram_total_gb ? Number(m.vram_total_gb).toFixed(1) : null;
     const gpuActive = Boolean(m.ollama_gpu_active);
     const gpuModeLabel = serverText(m.ollama_gpu_mode) || (state.localModelsStatus && state.localModelsStatus.reachable ? (gpuActive ? tr("pfGpuOn") : tr("pfCpuMode")) : tr("pfServerStopped"));
-    const limitsText = m.limits_status || tr("pfNoLimits");
+    const limitsText = serverText(m.limits_status) || tr("pfNoLimits");
     const hasLimitWarn = Boolean(m.limits_status) && !m.limits_status.toLowerCase().includes("brez");
 
     return `
@@ -4777,7 +4779,7 @@ try {
             <div class="hw-tile">
               <span class="hw-tile-label">CPU</span>
               <span class="hw-tile-val">${cpuPct === null ? esc(cpuFreqLabel) : `${cpuPct} %`}</span>
-              <span class="hw-tile-sub">${m.cpu_cores || "?"} jeder · ${esc(cpuFreqLabel)} · load ${esc(cpuLoadLabel)}</span>
+              <span class="hw-tile-sub">${m.cpu_cores || "?"} ${esc(tr("ovCores"))} · ${esc(cpuFreqLabel)} · load ${esc(cpuLoadLabel)}</span>
               ${cpuPct === null ? "" : `<div class="hw-bar"><div class="hw-bar-fill ${cpuPct >= 90 ? "bad" : cpuPct >= 75 ? "warn" : "ok"}" style="width:${cpuPct}%"></div></div>`}
             </div>
             <div class="hw-tile">
@@ -7351,7 +7353,7 @@ ${prompt}`;
         <button class="btn" data-nav="chat" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("chat", 18)} ${esc(tr("chat"))}</button>
         <button class="btn" data-nav="overview" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("home", 18)} ${esc(tr("overview"))}</button>
         <button class="btn" data-nav="tasks" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("tasks", 18)} ${esc(tr("tasks"))}</button>
-        <button class="btn" data-nav="vaults" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("book", 18)} Vaulti & Skilli</button>
+        <button class="btn" data-nav="vaults" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("book", 18)} ${esc(tr("ovVaults"))}</button>
         <button class="btn" data-nav="usage" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("bars", 18)} ${esc(tr("usage"))}</button>
         <button class="btn" data-nav="rooms" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("rooms", 18)} ${esc(tr("rooms"))}</button>
         <button class="btn" data-nav="integrations" data-close-modal type="button" style="justify-content:flex-start">${svgIcon("link", 18)} ${esc(tr("integrations"))}</button>
@@ -7365,7 +7367,7 @@ ${prompt}`;
     openModal(`
       <div class="modal-head"><h2>${esc(tr("newProfile"))}</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
       <form id="profile-form" class="modal-body">
-        <div><label class="eyebrow" for="pf-name">${esc(tr("profileName"))}</label><input id="pf-name" class="input" required value="${esc(preset ? preset.display_name : "")}" placeholder="npr. Claude Pro, Codex, Qwen3 lokalno"></div>
+        <div><label class="eyebrow" for="pf-name">${esc(tr("profileName"))}</label><input id="pf-name" class="input" required value="${esc(preset ? preset.display_name : "")}" placeholder="${esc(tr("ovProfileHint"))}"></div>
         <div>
           <label class="eyebrow" for="pf-kind">${esc(tr("driverKind"))}</label>
           <select id="pf-kind" class="input">
