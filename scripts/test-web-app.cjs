@@ -46,8 +46,8 @@ function fixture() {
 (async () => {
   // Every key the UI asks for exists in both catalogs, and catalog markup is not escaped into view.
   const { T } = fixture().context.test;
-  const asked = [...source.matchAll(/\btr\(\s*"(\w+)"/g), ...source.matchAll(/\? "(\w+O[nf]+)" : "(\w+O[nf]+)"/g)].flatMap((m) => m.slice(1));
-  for (const lang of ['sl', 'en']) assert.deepEqual(asked.filter((key) => !(key in T[lang])), [], `${lang} catalog is complete`);
+  const askedKeys = [...source.matchAll(/\btr\(\s*"(\w+)"/g), ...source.matchAll(/\? "(\w+O[nf]+)" : "(\w+O[nf]+)"/g)].flatMap((m) => m.slice(1));
+  for (const lang of ['sl', 'en']) assert.deepEqual(askedKeys.filter((key) => !(key in T[lang])), [], `${lang} catalog is complete`);
   for (const [key, text] of Object.entries(T.sl)) if (/<(b|code)>/.test(text)) assert.ok(!source.includes(`esc(tr("${key}"`), `${key} renders its markup`);
   assert.doesNotMatch(source, /placeholder=tr\(/, 'placeholders are interpolated');
 
