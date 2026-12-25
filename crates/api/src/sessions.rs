@@ -1,7 +1,10 @@
 use super::{ApiError, ApiState, bearer, db};
 use axum::{
     Json, Router,
-    extract::{Path, Query, State, rejection::JsonRejection},
+    extract::{
+        Path, Query, State,
+        rejection::{JsonRejection, QueryRejection},
+    },
     http::{HeaderMap, StatusCode},
     routing::{get, post},
 };
@@ -52,6 +55,7 @@ pub struct Summary {
     expected_revision: i64,
 }
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Page {
     before: Option<i64>,
 }
@@ -105,8 +109,9 @@ pub(super) async fn messages(
     State(state): State<ApiState>,
     Path((org, session)): Path<(Uuid, Uuid)>,
     headers: HeaderMap,
-    Query(page): Query<Page>,
+    query: Result<Query<Page>, QueryRejection>,
 ) -> Result<Json<Vec<ListedMessage>>, ApiError> {
+    let Query(page) = query.map_err(|_| Error::InvalidInput)?;
     if page.before.is_some_and(|id| id <= 0) {
         return Err(Error::InvalidInput.into());
     }

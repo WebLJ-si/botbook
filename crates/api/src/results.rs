@@ -2,7 +2,10 @@
 use super::{ApiError, ApiState, bearer, db};
 use axum::{
     Json, Router,
-    extract::{Path, Query, State, rejection::JsonRejection},
+    extract::{
+        Path, Query, State,
+        rejection::{JsonRejection, QueryRejection},
+    },
     http::HeaderMap,
     routing::get,
 };
@@ -101,9 +104,10 @@ async fn set_agent_schemas(
 async fn records(
     State(state): State<ApiState>,
     Path((org, collection)): Path<(Uuid, String)>,
-    Query(query): Query<PageQuery>,
+    query: Result<Query<PageQuery>, QueryRejection>,
     headers: HeaderMap,
 ) -> Result<Json<Vec<ResultDocument>>, ApiError> {
+    let Query(query) = query.map_err(|_| Error::InvalidInput)?;
     let limit = query.limit.unwrap_or(100);
     let after = query.after;
     Ok(Json(
