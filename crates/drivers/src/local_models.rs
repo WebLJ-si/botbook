@@ -1383,7 +1383,15 @@ async fn execute_streaming_pull(origin: String, key: String, model_tag: String) 
     };
 
     let mut buffer = String::new();
-    while let Ok(Some(chunk)) = resp.chunk().await {
+    let mut transport_error = None;
+    while let Some(next) = resp.chunk().await.transpose() {
+        let chunk = match next {
+            Ok(chunk) => chunk,
+            Err(err) => {
+                transport_error = Some(err.to_string());
+                break;
+            }
+        };
         buffer.push_str(&String::from_utf8_lossy(&chunk));
         while let Some(pos) = buffer.find('\n') {
             let line = buffer[..pos].trim().to_owned();
@@ -1427,7 +1435,18 @@ async fn execute_streaming_pull(origin: String, key: String, model_tag: String) 
     }
     update_pull(&key, |p| {
         p.pulling = false;
+        if p.error.is_none() && !p.status.eq_ignore_ascii_case("success") {
+            p.error = Some(incomplete_pull_error(transport_error));
+        }
     });
+}
+
+/// Error text for a pull that ended without Ollama reporting "success".
+fn incomplete_pull_error(transport: Option<String>) -> String {
+    match transport {
+        Some(err) => format!("Prenos z Ollama je bil prekinjen: {err}"),
+        None => "Ollama je končal prenos brez potrditve.".to_owned(),
+    }
 }
 
 /// Starts a background streaming download for a preset model. Returns immediately once Ollama
@@ -1605,6 +1624,12 @@ mod tests {
     fn the_model_pod_gets_no_cluster_credentials() {
         let spec = ollama_pod_spec(&json!({ "name": "ollama" }), &[]);
         assert_eq!(spec["automountServiceAccountToken"], false);
+    }
+
+    #[test]
+    fn a_pull_that_ends_without_success_reports_why() {
+        assert!(incomplete_pull_error(Some("timed out".to_owned())).contains("timed out"));
+        assert!(!incomplete_pull_error(None).is_empty());
     }
 
     #[test]
