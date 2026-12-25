@@ -197,4 +197,19 @@ async fn web_access_is_on_until_an_administrator_turns_it_off() {
         assert_eq!(listed().await, expected);
     }
     assert_eq!(db.verify_audit().unwrap(), before + 2);
+
+    let fetch_on = async || {
+        let list = format!("/v1/orgs/{org}/agents/efforts");
+        let res = request(&app, &token, "GET", &list, json!(null)).await;
+        let view: Value =
+            serde_json::from_slice(&to_bytes(res.into_body(), 65536).await.unwrap()).unwrap();
+        view["web_fetch_on"]
+            .as_array()
+            .unwrap()
+            .contains(&json!(agent))
+    };
+    assert!(fetch_on().await);
+    let res = request(&app, &token, "PUT", &path, json!({"web_fetch":false})).await;
+    assert_eq!(res.status(), StatusCode::NO_CONTENT);
+    assert!(!fetch_on().await);
 }

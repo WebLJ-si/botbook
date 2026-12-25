@@ -30,6 +30,9 @@ pub struct AgentSettings {
     /// Agents without web access; every other agent has it.
     #[serde(default)]
     pub web_off: HashSet<Uuid>,
+    /// An administrator's choice about page reading; without one it depends on vault access.
+    #[serde(default)]
+    pub web_fetch: HashMap<Uuid, bool>,
 }
 
 impl UiDocument {

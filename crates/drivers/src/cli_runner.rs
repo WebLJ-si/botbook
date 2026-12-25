@@ -5,9 +5,11 @@
 //! sandbox is mandatory in addition to the outer sandbox. This is not an arbitrary-tool driver.
 use crate::{
     AgentDriver, DriverResponse,
-    cli_protocol::{CliResult, Decoder},
+    cli_protocol::{CliResult, Decoder, web_calls},
 };
-use botbook_core::{DriverKind, Error, OrganizationContext, Result, SessionContext};
+use botbook_core::{
+    DriverKind, Error, OrganizationContext, Result, SessionContext, collaboration::WebAccess,
+};
 use std::{
     path::PathBuf,
     sync::{
@@ -81,12 +83,16 @@ pub struct CliRunnerConfig {
     pub timeout: Duration,
 }
 
+/// Receives each web search or opened address of a run.
+pub type WebLog = Arc<dyn Fn(String) + Send + Sync>;
+
 /// Intentionally no Debug: do not accidentally expose paths, prompts or provider output.
 pub struct CliRunner {
     config: CliRunnerConfig,
     cancellation: Option<Arc<AtomicBool>>,
     profile_lease: Option<crate::runtime::ProfileLease>,
-    web: bool,
+    web: WebAccess,
+    web_log: Option<WebLog>,
 }
 
 fn unavailable<T>(_: T) -> Error {
@@ -114,8 +120,13 @@ impl CliRunner {
     }
 
     /// Web search and page reading for a task run. Off unless the caller turns it on.
-    pub fn with_web(mut self, web: bool) -> Self {
+    pub fn with_web(mut self, web: WebAccess) -> Self {
         self.web = web;
+        self
+    }
+
+    pub fn with_web_log(mut self, log: WebLog) -> Self {
+        self.web_log = Some(log);
         self
     }
 
@@ -145,7 +156,8 @@ impl CliRunner {
             config,
             cancellation: None,
             profile_lease: None,
-            web: false,
+            web: WebAccess::Off,
+            web_log: None,
         };
         runner.check_paths()?;
         Ok(runner)
@@ -324,13 +336,26 @@ impl CliRunner {
             return Err(Error::DriverUnavailable);
         }
         let mut decoder = Decoder::new(self.config.kind)?;
-        let (status, _) = self.run(
-            &arguments(self.config.kind, self.web)?,
-            input,
-            deadline,
-            false,
-            |line| decoder.push_line(std::str::from_utf8(line).map_err(unavailable)?),
-        )?;
+        let mut arguments = arguments(self.config.kind, self.web)?;
+        let log = self.web_log.as_ref().filter(|_| self.web != WebAccess::Off);
+        // Claude reports tool calls only in its event stream.
+        // shortcut: tool results count towards the decoder's line and transcript limits.
+        if log.is_some() && self.config.kind == DriverKind::ClaudeCli {
+            for index in 1..arguments.len() {
+                if arguments[index - 1] == "--output-format" {
+                    arguments[index] = "stream-json";
+                }
+            }
+            arguments.push("--verbose");
+        }
+        let (status, _) = self.run(&arguments, input, deadline, false, |line| {
+            if let Some(log) = log
+                && let Ok(event) = serde_json::from_slice(line)
+            {
+                web_calls(&event).into_iter().for_each(|call| log(call));
+            }
+            decoder.push_line(std::str::from_utf8(line).map_err(unavailable)?)
+        })?;
         decoder.finish(status.code().unwrap_or(-1))
     }
 
@@ -502,8 +527,8 @@ pub fn encode_prompt(
     Ok(payload.0)
 }
 
-/// `web` adds web search and page reading only: never a shell or a tool which writes.
-pub(crate) fn arguments(kind: DriverKind, web: bool) -> Result<Vec<&'static str>> {
+/// `web` adds web search, or search and page reading: never a shell or a tool which writes.
+pub(crate) fn arguments(kind: DriverKind, web: WebAccess) -> Result<Vec<&'static str>> {
     let mut arguments = match kind {
         DriverKind::ClaudeCli => vec![
             "--print",
@@ -592,22 +617,28 @@ pub(crate) fn arguments(kind: DriverKind, web: bool) -> Result<Vec<&'static str>
             return Err(Error::DriverUnavailable);
         }
     };
-    if web {
+    if web != WebAccess::Off {
+        let (tools, search) = if web == WebAccess::Full {
+            ("WebSearch,WebFetch", "web_search=\"live\"")
+        } else {
+            // Codex `cached` answers from the provider's index and opens no live page.
+            ("WebSearch", "web_search=\"cached\"")
+        };
         match kind {
             // Verified with Claude Code 2.1.358: under dontAsk a tool must also be allowed.
             DriverKind::ClaudeCli => {
                 for index in 1..arguments.len() {
                     if arguments[index - 1] == "--tools" {
-                        arguments[index] = "WebSearch,WebFetch";
+                        arguments[index] = tools;
                     }
                 }
-                arguments.extend(["--allowedTools", "WebSearch,WebFetch"]);
+                arguments.extend(["--allowedTools", tools]);
             }
             // Codex 0.146.0 accepts `disabled`, `cached`, `indexed` and `live`.
             DriverKind::CodexCli => {
                 for argument in &mut arguments {
                     if *argument == "web_search=\"disabled\"" {
-                        *argument = "web_search=\"live\"";
+                        *argument = search;
                     }
                 }
             }
@@ -1482,7 +1513,7 @@ cat > "$workspace/input"
             assert!(
                 runner
                     .run(
-                        &arguments(DriverKind::ClaudeCli, false).unwrap(),
+                        &arguments(DriverKind::ClaudeCli, WebAccess::Off).unwrap(),
                         b"synthetic input".to_vec(),
                         start + Duration::from_secs(5),
                         false,
@@ -1617,17 +1648,22 @@ done
 
     #[test]
     fn web_adds_only_search_and_page_reading() {
-        let off = arguments(DriverKind::ClaudeCli, false).unwrap().join("\n");
+        let line = |kind, web| arguments(kind, web).unwrap().join("\n");
+        let off = line(DriverKind::ClaudeCli, WebAccess::Off);
         assert!(off.contains("--tools\n\n") && !off.contains("Web"));
-        let on = arguments(DriverKind::ClaudeCli, true).unwrap().join("\n");
-        assert!(on.contains("--tools\nWebSearch,WebFetch\n--permission-mode\ndontAsk\n"));
-        assert!(on.ends_with("--allowedTools\nWebSearch,WebFetch"));
+        let search = line(DriverKind::ClaudeCli, WebAccess::Search);
+        assert!(search.contains("--tools\nWebSearch\n") && !search.contains("WebFetch"));
+        let full = line(DriverKind::ClaudeCli, WebAccess::Full);
+        assert!(full.contains("--tools\nWebSearch,WebFetch\n--permission-mode\ndontAsk\n"));
+        assert!(full.ends_with("--allowedTools\nWebSearch,WebFetch"));
         for forbidden in ["Bash", "Write", "Edit", "dangerously"] {
-            assert!(!on.contains(forbidden));
+            assert!(!full.contains(forbidden));
         }
-        let codex = arguments(DriverKind::CodexCli, true).unwrap();
-        assert!(codex.contains(&"web_search=\"live\""));
-        assert!(codex.contains(&"features.shell_tool=false"));
-        assert!(codex.windows(2).any(|w| w == ["--sandbox", "read-only"]));
+        for (web, mode) in [(WebAccess::Search, "cached"), (WebAccess::Full, "live")] {
+            let codex = line(DriverKind::CodexCli, web);
+            assert!(codex.contains(&format!("web_search=\"{mode}\"")));
+            assert!(codex.contains("features.shell_tool=false"));
+            assert!(codex.contains("--sandbox\nread-only"));
+        }
     }
 }

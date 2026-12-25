@@ -15,6 +15,44 @@ enum State {
     Failed,
 }
 
+/// The web searches and opened addresses one CLI event reports, bounded, for the activity log.
+pub fn web_calls(event: &Value) -> Vec<String> {
+    let line = |tool: &str, value: Option<&Value>| {
+        let text: String = value
+            .and_then(Value::as_str)?
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(200)
+            .collect();
+        (!text.is_empty()).then(|| format!("{tool}: {text}"))
+    };
+    match event.get("type").and_then(Value::as_str) {
+        // Claude Code stream-json.
+        Some("assistant") => event
+            .pointer("/message/content")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .take(20)
+            .filter_map(|item| match item.get("name").and_then(Value::as_str)? {
+                "WebSearch" => line("WebSearch", item.pointer("/input/query")),
+                "WebFetch" => line("WebFetch", item.pointer("/input/url")),
+                _ => None,
+            })
+            .collect(),
+        // Codex `--json`.
+        Some("item.completed")
+            if event.pointer("/item/type").and_then(Value::as_str) == Some("web_search") =>
+        {
+            line("WebFetch", event.pointer("/item/action/url"))
+                .or_else(|| line("WebSearch", event.pointer("/item/query")))
+                .into_iter()
+                .collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
 /// Counts explicitly reported by Codex, not quota availability or a billing estimate.
 pub use botbook_core::usage::TokenUsage;
 
@@ -365,5 +403,19 @@ mod tests {
             )
             .unwrap();
         assert!(decoder.push_line(&claude_success()).is_err());
+    }
+
+    #[test]
+    fn web_calls_name_queries_and_addresses_only() {
+        let claude = json!({"type":"assistant","message":{"content":[
+            {"type":"tool_use","name":"WebSearch","input":{"query":"rust release"}},
+            {"type":"tool_use","name":"WebFetch","input":{"url":format!("https://e.test/{}", "a".repeat(500)),"prompt":"private"}},
+            {"type":"text","text":"private"}]}});
+        let calls = web_calls(&claude);
+        assert_eq!(calls[0], "WebSearch: rust release");
+        assert!(calls[1].starts_with("WebFetch: https://e.test/") && calls[1].len() < 220);
+        assert_eq!(calls.len(), 2);
+        let codex = json!({"type":"item.completed","item":{"type":"web_search","query":"q","action":{"type":"open_page","url":"https://e.test"}}});
+        assert_eq!(web_calls(&codex), ["WebFetch: https://e.test"]);
     }
 }

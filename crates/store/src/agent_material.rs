@@ -93,6 +93,9 @@ struct Found {
 impl OrgStore {
     /// Worker-only: nothing here is returned through the API.
     pub fn agent_material_for_task(&self, task: Uuid) -> Result<Option<AgentMaterial>> {
+        if self.task_is_untrusted(task)? {
+            return Ok(None);
+        }
         let tx = self.conn.unchecked_transaction().map_err(storage)?;
         let agent: String = tx
             .query_row(
@@ -338,7 +341,7 @@ mod tests {
         })
         .unwrap();
         let mut enqueue = |id, key| {
-            db.enqueue_request(
+            db.enqueue_from_person(
                 &owner,
                 &EnqueueRequest {
                     input: "go",
@@ -350,6 +353,7 @@ mod tests {
                     session_id: None,
                     channel_id: None,
                 },
+                false,
             )
             .unwrap()
             .id

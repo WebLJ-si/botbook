@@ -58,6 +58,15 @@ pub struct OrganizationContext {
     pub agent_material: Option<AgentMaterial>,
 }
 
+/// What a run may do on the web. `Search` never opens an address of the model's choosing.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum WebAccess {
+    #[default]
+    Off,
+    Search,
+    Full,
+}
+
 /// What was assigned to the running agent. Reference information, not server instructions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 pub struct AgentMaterial {

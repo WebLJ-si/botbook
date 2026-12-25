@@ -407,6 +407,34 @@ fn context_from_db(conn: &rusqlite::Connection, task: Uuid) -> Result<Option<Ses
         })
         .collect::<Result<Vec<_>>>()?;
     messages.reverse();
+    // A run with more rights than an outside message never reads one: its exchange is left out.
+    let mut summary = summary;
+    let current = task.to_string();
+    if !super::taint::task_tainted(conn, &current)? {
+        let mut kept = Vec::with_capacity(messages.len());
+        for message in messages {
+            if !super::taint::task_tainted(conn, &message.task_id.to_string())? {
+                kept.push(message);
+            }
+        }
+        messages = kept;
+        // The summary may condense any earlier exchange of this session.
+        if !summary.is_empty() {
+            let earlier = conn
+                .prepare("SELECT id FROM tasks WHERE session_id=?1")
+                .map_err(storage)?
+                .query_map([session.to_string()], |r| r.get::<_, String>(0))
+                .map_err(storage)?
+                .collect::<std::result::Result<Vec<_>, _>>()
+                .map_err(storage)?;
+            for id in earlier {
+                if super::taint::task_tainted(conn, &id)? {
+                    summary.clear();
+                    break;
+                }
+            }
+        }
+    }
     Ok(Some(bound_context(
         session,
         revision.ok_or(Error::Storage)?,

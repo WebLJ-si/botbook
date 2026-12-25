@@ -50,6 +50,7 @@ pub mod runner_lease_ledger;
 mod schedules;
 mod sessions;
 mod skills;
+mod taint;
 mod task_list;
 mod telegram;
 mod telegram_delivery;

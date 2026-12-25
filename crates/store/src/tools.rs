@@ -27,6 +27,9 @@ impl OrgStore {
     /// Returns only a schema-selection hint derived from live task provenance.
     /// Store operations re-derive and enforce their own authority.
     pub fn task_tool_access(&self, task_id: Uuid) -> Result<TaskToolAccess> {
+        if self.task_is_untrusted(task_id)? {
+            return Ok(TaskToolAccess::None);
+        }
         let recognized: bool = self
             .conn
             .query_row(
@@ -731,6 +734,9 @@ impl OrgStore {
     }
 
     pub(super) fn task_tool_actor(&self, task_id: Uuid) -> Result<(Principal, TaskToolAccess)> {
+        if self.task_is_untrusted(task_id)? {
+            return Err(Error::Forbidden);
+        }
         let tx = self.conn.unchecked_transaction().map_err(storage)?;
         let owner_provenance: Option<(String, String)> = tx
             .query_row(

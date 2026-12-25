@@ -1714,9 +1714,22 @@ impl OrgStore {
             )
             .optional()
             .map_err(storage)?;
-        value
+        let mut context: Option<CollaborationTaskContext> = value
             .map(|value| serde_json::from_str(&value).map_err(storage))
-            .transpose()
+            .transpose()?;
+        // A run with more rights than an outside message never reads one.
+        if let Some(context) = &mut context
+            && !self.task_is_untrusted(task)?
+        {
+            let mut kept = Vec::with_capacity(context.messages.len());
+            for message in context.messages.drain(..) {
+                if !super::taint::message_tainted(&self.conn, &message.id.to_string())? {
+                    kept.push(message);
+                }
+            }
+            context.messages = kept;
+        }
+        Ok(context)
     }
     /// One short transaction per worker tick; no provider calls or cross-organization forwarding.
     /// Unknown paid quota is allowed only by explicit administrator policy and personal authority.

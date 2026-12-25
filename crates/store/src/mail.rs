@@ -2997,6 +2997,36 @@ mod tests {
             final_counts,
             (1, 1, 1, 1, Some(13), enabled.revision, enabled.revision)
         );
+        // A mail-derived task gets no web, vaults, skills or tools, and neither does what follows it.
+        let untrusted = |db: &OrgStore| {
+            assert!(db.task_is_untrusted(task_id).unwrap());
+            assert_eq!(
+                db.web_access_for_task(task_id).unwrap(),
+                botbook_core::collaboration::WebAccess::Off
+            );
+            assert_eq!(db.agent_material_for_task(task_id).unwrap(), None);
+            assert_eq!(
+                db.task_tool_access(task_id).unwrap(),
+                botbook_core::TaskToolAccess::None
+            );
+        };
+        untrusted(&db);
+        let claimed = db.claim().unwrap().unwrap();
+        assert_eq!(claimed.id, task_id);
+        untrusted(&db);
+        assert!(
+            db.complete_collaboration_task(task_id, "I read the mail.")
+                .unwrap()
+        );
+        let reply: String = db
+            .conn
+            .query_row(
+                "SELECT id FROM collaboration_messages WHERE task_id=?1",
+                [task_id.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(crate::taint::message_tainted(&db.conn, &reply).unwrap());
         db.verify_audit().unwrap();
         drop(db);
 

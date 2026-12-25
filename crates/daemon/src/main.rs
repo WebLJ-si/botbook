@@ -28,16 +28,27 @@ fn read_agent_effort(
     read_agent_setting(root, org_id, agent_id, "agent_effort.json")
 }
 
-/// On unless an administrator turned it off; off when the setting cannot be read.
-fn agent_web(
-    root: &std::path::Path,
-    org_id: botbook_core::Uuid,
-    agent_id: botbook_core::Uuid,
-) -> bool {
-    botbook_store::Store::new(root)
-        .and_then(|store| store.open(org_id))
-        .and_then(|db| db.worker_agent_settings())
-        .is_ok_and(|settings| !settings.web_off.contains(&agent_id))
+/// The server log names the tool and the host only: a query or a path can carry private text.
+fn log_web_use(task: botbook_core::Uuid, steps: &[String]) {
+    let calls: Vec<String> = steps.iter().filter_map(|step| web_summary(step)).collect();
+    if !calls.is_empty() {
+        log(
+            Level::Info,
+            "task_web_access",
+            serde_json::json!({"task_id": task, "calls": calls}),
+        );
+    }
+}
+
+fn web_summary(step: &str) -> Option<String> {
+    if step.starts_with("WebSearch: ") {
+        return Some("WebSearch".to_owned());
+    }
+    let address = step.strip_prefix("WebFetch: ")?;
+    let rest = address.split_once("://").map_or(address, |(_, rest)| rest);
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host = host.rsplit_once('@').map_or(host, |(_, host)| host);
+    Some(format!("WebFetch {host}"))
 }
 
 #[derive(Debug, Clone, Default)]
@@ -652,10 +663,22 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                     let mut live_cli_progress =
                         botbook_drivers::k3s_cli_sandbox::LiveCliProgress::default();
                     let mut cli_error_hint: Option<String> = None;
+                    let web_seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+                    let web_log: botbook_drivers::cli_runner::WebLog = {
+                        let seen = web_seen.clone();
+                        std::sync::Arc::new(move |call: String| {
+                            if let Ok(mut seen) = seen.lock()
+                                && seen.len() < 40
+                            {
+                                seen.push(call);
+                            }
+                        })
+                    };
                     let mut local_model: Option<String> = None;
                     let context = org.context_for_worker(task.id)?;
                     // A model which asks for an earlier conversation is asked once more with it.
-                    let may_recall = org.task_from_person(task.id)?;
+                    let may_recall =
+                        org.task_from_person(task.id)? && !org.task_is_untrusted(task.id)?;
                     let mut context = context;
                     let mut recalled = false;
                     let mut spent_before: Option<botbook_core::usage::TokenUsage> = None;
@@ -780,6 +803,12 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                 DriverKind::ClaudeCli
                                 | DriverKind::CodexCli
                                 | DriverKind::AntigravityCli => {
+                                    // Its own tools cannot be switched off from here.
+                                    if profile.kind == DriverKind::AntigravityCli
+                                        && org.task_is_untrusted(task.id)?
+                                    {
+                                        return Err(Error::DriverUnavailable);
+                                    }
                                     let paths = org.task_profile_paths(task.id)?;
                                     let effort = read_agent_effort(
                                         store.root(),
@@ -820,7 +849,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                             &prompt,
                                             effort.as_deref(),
                                             custom_model.as_deref(),
-                                            agent_web(store.root(), organization_id, task.agent_id),
+                                            org.web_access_for_task(task.id)?,
                                             |prog| {
                                                 live_cli_progress = prog.clone();
                                                 write_agent_activity(
@@ -867,11 +896,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                             paths.config,
                                             paths.workspace,
                                         )?
-                                        .with_web(agent_web(
-                                            store.root(),
-                                            organization_id,
-                                            task.agent_id,
-                                        ));
+                                        .with_web(org.web_access_for_task(task.id)?)
+                                        .with_web_log(web_log.clone());
                                         botbook_daemon::run_task_tool_loop_with_attempt(
                                             &mut org,
                                             task.id,
@@ -971,6 +997,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                     if result.is_err() && stopping() {
                         return Err(Error::ServiceStopping);
                     }
+                    if let Ok(seen) = web_seen.lock() {
+                        live_cli_progress.steps.extend(seen.iter().cloned());
+                    }
+                    log_web_use(task.id, &live_cli_progress.steps);
                     let elapsed_ms = task_started_instant.elapsed().as_millis() as u64;
                     log(
                         if result.is_err() { Level::Error } else { Level::Info },
@@ -1446,5 +1476,21 @@ fn unexpected_worker(
     match join_worker(result) {
         Ok(()) => Err(Error::Storage),
         Err(error) => Err(error),
+    }
+}
+
+#[cfg(test)]
+mod web_log_tests {
+    #[test]
+    fn the_server_log_names_hosts_without_paths_or_queries() {
+        assert_eq!(
+            super::web_summary("WebFetch: https://user@e.test/secret?q=private").as_deref(),
+            Some("WebFetch e.test")
+        );
+        assert_eq!(
+            super::web_summary("WebSearch: private words").as_deref(),
+            Some("WebSearch")
+        );
+        assert_eq!(super::web_summary("Read: notes.md"), None);
     }
 }

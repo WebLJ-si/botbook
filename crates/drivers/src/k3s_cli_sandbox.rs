@@ -12,6 +12,7 @@ pub use warm::{keep_warm, stop_sandboxes};
 
 use crate::DriverResponse;
 use crate::limits::{self, LimitsReport, LimitsState};
+use botbook_core::collaboration::WebAccess;
 use botbook_core::log::{Level, emit};
 use botbook_core::{DriverKind, Error, Result, Secret, Uuid, usage::TokenUsage};
 use serde_json::{Value, json};
@@ -106,6 +107,50 @@ fn spawn_profile_pod(
         extra_env,
         Some(ONE_SHOT_SECONDS),
     )
+}
+
+/// Sandbox pods reach DNS and public addresses only.
+fn egress_policy() -> Value {
+    json!({
+        "apiVersion": "networking.k8s.io/v1",
+        "kind": "NetworkPolicy",
+        "metadata": { "name": "botbook-cli-sandbox-egress" },
+        "spec": {
+            "podSelector": { "matchLabels": { "app.botbook.io/cli-sandbox": "true" } },
+            "policyTypes": ["Egress"],
+            "egress": [
+                { "ports": [{ "protocol": "UDP", "port": 53 }, { "protocol": "TCP", "port": 53 }] },
+                { "to": [
+                    { "ipBlock": { "cidr": "0.0.0.0/0", "except": [
+                        "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8",
+                        "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16"
+                    ] } },
+                    { "ipBlock": { "cidr": "::/0", "except": ["fc00::/7", "fe80::/10"] } }
+                ] }
+            ]
+        }
+    })
+}
+
+/// True once the cluster holds the rule. A rule of that name which exists is the operator's.
+fn ensure_egress_policy() -> bool {
+    let Some((http, base, ns, token)) = k8s_client() else {
+        return false;
+    };
+    let policies = format!("{base}/apis/networking.k8s.io/v1/namespaces/{ns}/networkpolicies");
+    // Read first, so a rule applied by hand counts without the right to create one.
+    let found = http
+        .get(format!("{policies}/botbook-cli-sandbox-egress"))
+        .bearer_auth(&token)
+        .send()
+        .is_ok_and(|response| response.status().is_success());
+    found
+        || http
+            .post(&policies)
+            .bearer_auth(&token)
+            .json(&egress_policy())
+            .send()
+            .is_ok_and(|response| response.status().is_success())
 }
 
 fn spawn_pod(
@@ -875,6 +920,9 @@ pub fn parse_claude_stream_output(
                 _ => {}
             },
             "assistant" => {
+                for call in crate::cli_protocol::web_calls(&val) {
+                    progress.note(call);
+                }
                 arriving_text.clear();
                 arriving_thinking.clear();
                 if let Some(u) = val.pointer("/message/usage") {
@@ -1031,7 +1079,7 @@ fn safe_model_arg(model: Option<&str>) -> Option<&str> {
 }
 
 /// Reuse the pinned native CLI restrictions for the alternate pod transport.
-fn pod_cli_arguments(kind: DriverKind, web: bool) -> Result<String> {
+fn pod_cli_arguments(kind: DriverKind, web: WebAccess) -> Result<String> {
     let mut arguments = crate::cli_runner::arguments(kind, web)?;
     match kind {
         DriverKind::ClaudeCli => {
@@ -1108,7 +1156,7 @@ pub fn run_task(
         prompt,
         effort,
         model,
-        false,
+        WebAccess::Off,
         |_| {},
     )
     .map_err(|(err, _)| err)
@@ -1126,7 +1174,7 @@ pub fn run_task_with_progress<F>(
     prompt: &str,
     effort: Option<&str>,
     model: Option<&str>,
-    web: bool,
+    web: WebAccess,
     mut on_progress: F,
 ) -> std::result::Result<DriverResponse, (Error, Option<String>)>
 where
@@ -1173,6 +1221,13 @@ where
         .map(|m| format!("-m \"{m}\" "))
         .unwrap_or_default();
 
+    // Page reading in a pod needs the rule which keeps it off private addresses.
+    let web = if web == WebAccess::Full && !ensure_egress_policy() {
+        emit(Level::Warn, "cli_sandbox_page_reading_off", json!({}));
+        WebAccess::Search
+    } else {
+        web
+    };
     let cli_arguments = pod_cli_arguments(kind, web).map_err(|error| (error, None))?;
     let (script, extra_env) = match kind {
         DriverKind::ClaudeCli => (
@@ -1521,7 +1576,7 @@ mod tests {
 
     #[test]
     fn pod_transport_retains_native_cli_tool_and_config_restrictions() {
-        let claude = pod_cli_arguments(DriverKind::ClaudeCli, false).unwrap();
+        let claude = pod_cli_arguments(DriverKind::ClaudeCli, WebAccess::Off).unwrap();
         for required in [
             "'--tools' ''",
             "'--permission-mode' 'dontAsk'",
@@ -1533,9 +1588,9 @@ mod tests {
         ] {
             assert!(claude.contains(required), "missing {required}");
         }
-        let codex = pod_cli_arguments(DriverKind::CodexCli, false).unwrap();
+        let codex = pod_cli_arguments(DriverKind::CodexCli, WebAccess::Off).unwrap();
         assert!(codex.contains("'web_search=\"disabled\"'"));
-        let with_web = pod_cli_arguments(DriverKind::ClaudeCli, true).unwrap();
+        let with_web = pod_cli_arguments(DriverKind::ClaudeCli, WebAccess::Full).unwrap();
         assert!(with_web.contains("'--tools' 'WebSearch,WebFetch'"));
         assert!(with_web.contains("'--allowedTools' 'WebSearch,WebFetch'"));
         for required in [

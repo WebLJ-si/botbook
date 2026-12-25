@@ -11,6 +11,7 @@ const RECALL: usize = 5;
 const RECALL_CHARS: usize = 7_000;
 
 struct Exchange {
+    task: String,
     created_at: i64,
     session: Option<i64>,
     from_person: bool,
@@ -50,7 +51,7 @@ impl OrgStore {
     fn exchanges(&self, agent: Uuid, owner: Option<Uuid>, limit: i64) -> Result<Vec<Exchange>> {
         let mut statement = self
             .conn
-            .prepare("SELECT t.created_at,s.number,t.from_person,t.input,t.output FROM tasks t LEFT JOIN sessions s ON s.id=t.session_id WHERE t.agent_id=?1 AND t.state='completed' AND t.output IS NOT NULL AND NOT (trim(t.output,' `.'||char(10))='BOTBOOK_NOTHING' AND EXISTS(SELECT 1 FROM scheduled_agent_occurrences o JOIN scheduled_agent_tasks p ON p.id=o.schedule_id WHERE o.task_id=t.id AND p.proactive_level IS NOT NULL)) AND (?2 IS NULL OR t.created_by=?2) ORDER BY t.enqueue_seq DESC LIMIT ?3")
+            .prepare("SELECT t.created_at,s.number,t.from_person,t.input,t.output,t.id FROM tasks t LEFT JOIN sessions s ON s.id=t.session_id WHERE t.agent_id=?1 AND t.state='completed' AND t.output IS NOT NULL AND NOT (trim(t.output,' `.'||char(10))='BOTBOOK_NOTHING' AND EXISTS(SELECT 1 FROM scheduled_agent_occurrences o JOIN scheduled_agent_tasks p ON p.id=o.schedule_id WHERE o.task_id=t.id AND p.proactive_level IS NOT NULL)) AND (?2 IS NULL OR t.created_by=?2) ORDER BY t.enqueue_seq DESC LIMIT ?3")
             .map_err(storage)?;
         let rows = statement
             .query_map(
@@ -62,6 +63,7 @@ impl OrgStore {
                         from_person: r.get(2)?,
                         input: r.get(3)?,
                         answer: r.get(4)?,
+                        task: r.get(5)?,
                     })
                 },
             )
@@ -123,8 +125,19 @@ impl OrgStore {
             .filter(|w| w.chars().count() > 1)
             .map(str::to_owned)
             .collect();
-        let mut ranked: Vec<(usize, Exchange)> = self
-            .exchanges(super::uuid(agent)?, Some(super::uuid(owner)?), SEARCHED)?
+        let trusted = !self.task_is_untrusted(task)?;
+        let mut earlier =
+            self.exchanges(super::uuid(agent)?, Some(super::uuid(owner)?), SEARCHED)?;
+        if trusted {
+            let mut kept = Vec::with_capacity(earlier.len());
+            for exchange in earlier {
+                if !self.task_is_untrusted(super::uuid(exchange.task.clone())?)? {
+                    kept.push(exchange);
+                }
+            }
+            earlier = kept;
+        }
+        let mut ranked: Vec<(usize, Exchange)> = earlier
             .into_iter()
             .map(|e| {
                 let haystack = format!(

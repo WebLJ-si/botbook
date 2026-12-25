@@ -29,6 +29,9 @@ pub struct SetAgentEffortRequest {
     /// Web search and page reading for this agent; on unless turned off.
     #[serde(default)]
     pub web: Option<bool>,
+    /// Page reading; unset, it is on only for an agent without a vault.
+    #[serde(default)]
+    pub web_fetch: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
@@ -71,6 +74,8 @@ pub struct AgentEffortsView {
     pub backup_models: HashMap<Uuid, HashMap<Uuid, String>>,
     pub activity: HashMap<Uuid, AgentActivitySnapshot>,
     pub web_off: Vec<Uuid>,
+    /// Agents which may open web pages now.
+    pub web_fetch_on: Vec<Uuid>,
 }
 
 fn setting_path(root: &FsPath, org: Uuid, filename: &str) -> PathBuf {
@@ -119,27 +124,29 @@ pub(super) async fn list(
     headers: HeaderMap,
 ) -> Result<Json<AgentEffortsView>, ApiError> {
     let root = state.store.root().to_path_buf();
-    let (settings, activity) = db(state.store, org, bearer(&headers)?, move |db, actor| {
-        let settings = db.ui_document::<AgentSettings>(&actor, UiDocument::AgentSettings)?;
-        let mut activity = load_activity_map(&root, org);
-        // What a model reads and writes belongs to whoever may read the task.
-        for snapshot in activity.values_mut() {
-            let visible = actor.admin().is_ok()
-                || snapshot
-                    .task_id
-                    .is_some_and(|task| db.task(&actor, task).is_ok());
-            if !visible {
-                snapshot.hide_content();
+    let (settings, activity, web_fetch_on) =
+        db(state.store, org, bearer(&headers)?, move |db, actor| {
+            let settings = db.ui_document::<AgentSettings>(&actor, UiDocument::AgentSettings)?;
+            let mut activity = load_activity_map(&root, org);
+            // What a model reads and writes belongs to whoever may read the task.
+            for snapshot in activity.values_mut() {
+                let visible = actor.admin().is_ok()
+                    || snapshot
+                        .task_id
+                        .is_some_and(|task| db.task(&actor, task).is_ok());
+                if !visible {
+                    snapshot.hide_content();
+                }
             }
-        }
-        Ok((settings, activity))
-    })
-    .await?;
+            Ok((settings, activity, db.web_fetch_agents(&actor)?))
+        })
+        .await?;
     let AgentSettings {
         efforts,
         models,
         backup_models,
         web_off,
+        ..
     } = settings;
     Ok(Json(AgentEffortsView {
         efforts,
@@ -147,6 +154,7 @@ pub(super) async fn list(
         backup_models,
         activity,
         web_off: web_off.into_iter().collect(),
+        web_fetch_on,
     }))
 }
 
@@ -162,6 +170,7 @@ pub(super) async fn set(
         && body.model.is_none()
         && body.backup_models.is_none()
         && body.web.is_none()
+        && body.web_fetch.is_none()
     {
         return Err(Error::InvalidInput.into());
     }
@@ -212,6 +221,9 @@ pub(super) async fn set(
                         settings.web_off.insert(agent);
                     }
                     None => {}
+                }
+                if let Some(fetch) = body.web_fetch {
+                    settings.web_fetch.insert(agent, fetch);
                 }
                 if let Some(effort) = effort_update {
                     settings.efforts.insert(agent, effort);
