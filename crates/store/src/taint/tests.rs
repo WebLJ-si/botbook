@@ -1,10 +1,10 @@
 use super::*;
 use crate::Store;
 use botbook_core::{DriverKind, EnqueueRequest, Execution, Secret};
-use serde_json::{Value, json};
 
 #[test]
-fn unknown_origin_is_untrusted_and_left_out_of_a_persons_run_and_vaults_stop_page_reading() {
+fn unknown_origin_is_untrusted_and_left_out_of_a_persons_run_and_page_reading_is_off_until_chosen()
+{
     let dir = tempfile::tempdir().unwrap();
     let store = Store::new(dir.path()).unwrap();
     let (org, token) = store
@@ -44,14 +44,8 @@ fn unknown_origin_is_untrusted_and_left_out_of_a_persons_run_and_vaults_stop_pag
     assert!(db.task_is_untrusted(Uuid::new_v4()).unwrap());
 
     let access = |db: &crate::OrgStore| db.web_access_for_task(mine.id).unwrap();
-    assert_eq!(access(&db), WebAccess::Full);
-    db.update_ui_document(&owner, UiDocument::Vaults, |v: &mut Value| {
-        *v = json!({"vaults": [{"name": "N", "path": "x", "assigned_agent_ids": [agent]}]});
-        Ok(())
-    })
-    .unwrap();
     assert_eq!(access(&db), WebAccess::Search);
-    assert!(!db.web_fetch_agents(&owner).unwrap().contains(&agent));
+    assert!(db.web_fetch_agents(&owner).unwrap().is_empty());
     db.update_ui_document(
         &owner,
         UiDocument::AgentSettings,

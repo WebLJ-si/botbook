@@ -29,7 +29,7 @@ pub struct SetAgentEffortRequest {
     /// Web search and page reading for this agent; on unless turned off.
     #[serde(default)]
     pub web: Option<bool>,
-    /// Page reading; unset, it is on only for an agent without a vault.
+    /// Page reading; off unless turned on.
     #[serde(default)]
     pub web_fetch: Option<bool>,
 }

@@ -538,6 +538,13 @@ mod tests {
         assert!(again.duplicate);
         assert_eq!(first.message_id, again.message_id);
         assert_eq!(first.task_id, again.task_id);
+        // Webhook-derived work gets no web and no assigned material.
+        assert!(org.task_is_untrusted(first.task_id).unwrap());
+        assert_eq!(
+            org.web_access_for_task(first.task_id).unwrap(),
+            botbook_core::collaboration::WebAccess::Off
+        );
+        assert_eq!(org.agent_material_for_task(first.task_id).unwrap(), None);
         let changed = br#"{"text":"changed input"}"#;
         let changed_signature = signed(secret, org_id, config.id, &timestamp, "evt-1", changed);
         assert!(matches!(

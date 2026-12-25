@@ -3,7 +3,7 @@
 //! The mark follows reply chains, inter-agent requests and agent answers, and fails closed.
 use super::{OrgStore, storage, uuid};
 use botbook_core::{Principal, Result, Uuid, collaboration::WebAccess};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension};
 use std::collections::HashSet;
 
 use super::ui_documents::{AgentSettings, UiDocument};
@@ -118,29 +118,16 @@ fn tainted(conn: &Connection, start: Node) -> Result<bool> {
     Ok(false)
 }
 
-/// Agents with any vault assigned, directly or through a department.
-fn has_vault(conn: &Connection, vaults: &serde_json::Value, agent: Uuid) -> Result<bool> {
-    let departments = conn
-        .prepare("SELECT department_id FROM organization_department_members WHERE agent_id=?1")
-        .map_err(storage)?
-        .query_map(params![agent.to_string()], |r| r.get::<_, String>(0))
-        .map_err(storage)?
-        .collect::<std::result::Result<Vec<_>, _>>()
-        .map_err(storage)?;
-    let agent = agent.to_string();
-    Ok(vaults["vaults"].as_array().is_some_and(|list| {
-        list.iter().any(|vault| {
-            let listed = |field: &str, wanted: &str| {
-                vault[field]
-                    .as_array()
-                    .is_some_and(|ids| ids.iter().any(|id| id.as_str() == Some(wanted)))
-            };
-            listed("assigned_agent_ids", &agent)
-                || departments
-                    .iter()
-                    .any(|id| listed("assigned_department_ids", id))
-        })
-    }))
+/// Search is on by default. Page reading is not: Botbook cannot guarantee that a fetched address
+/// is public, so only an administrator's choice per agent turns it on.
+fn web_access(settings: &AgentSettings, agent: Uuid) -> WebAccess {
+    if settings.web_off.contains(&agent) {
+        WebAccess::Off
+    } else if settings.web_fetch.get(&agent) == Some(&true) {
+        WebAccess::Full
+    } else {
+        WebAccess::Search
+    }
 }
 
 impl OrgStore {
@@ -163,43 +150,18 @@ impl OrgStore {
             )
             .map_err(storage)?;
         let agent = uuid(agent)?;
-        let settings = self.worker_agent_settings()?;
-        self.web_access(&settings, agent)
+        Ok(web_access(&self.worker_agent_settings()?, agent))
     }
 
     /// The agents which may open web pages, as settings and vault assignments stand now.
     pub fn web_fetch_agents(&self, actor: &Principal) -> Result<Vec<Uuid>> {
         let settings = self.ui_document::<AgentSettings>(actor, UiDocument::AgentSettings)?;
-        let mut allowed = Vec::new();
-        for agent in self.agents(actor)? {
-            if self.web_access(&settings, agent.id)? == WebAccess::Full {
-                allowed.push(agent.id);
-            }
-        }
-        Ok(allowed)
-    }
-
-    /// Page reading is on by default only for an agent without a vault.
-    fn web_access(&self, settings: &AgentSettings, agent: Uuid) -> Result<WebAccess> {
-        if settings.web_off.contains(&agent) {
-            return Ok(WebAccess::Off);
-        }
-        let chosen = settings.web_fetch.get(&agent).copied();
-        let fetch = match chosen {
-            Some(chosen) => chosen,
-            None => {
-                let tx = self.conn.unchecked_transaction().map_err(storage)?;
-                let vaults = UiDocument::Vaults
-                    .load(&tx, &self.folder)?
-                    .unwrap_or_default();
-                !has_vault(&tx, &vaults, agent)?
-            }
-        };
-        Ok(if fetch {
-            WebAccess::Full
-        } else {
-            WebAccess::Search
-        })
+        Ok(self
+            .agents(actor)?
+            .into_iter()
+            .filter(|agent| web_access(&settings, agent.id) == WebAccess::Full)
+            .map(|agent| agent.id)
+            .collect())
     }
 }
 
