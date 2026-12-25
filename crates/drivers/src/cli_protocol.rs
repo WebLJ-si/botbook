@@ -83,6 +83,23 @@ fn text<'a>(value: &'a Value, field: &str) -> Result<&'a str> {
         .and_then(Value::as_str)
         .ok_or(Error::DriverUnavailable)
 }
+/// Claude reports cache reads and writes outside `input_tokens`; ours counts them in the total.
+/// Missing or unrepresentable fields give no usage rather than a guessed count.
+fn claude_usage(usage: &Value) -> Option<TokenUsage> {
+    let optional = |key: &str| usage.get(key).map_or(Some(0), Value::as_u64);
+    let cached_input = optional("cache_read_input_tokens")?;
+    let input = usage
+        .get("input_tokens")?
+        .as_u64()?
+        .checked_add(optional("cache_creation_input_tokens")?)?
+        .checked_add(cached_input)?;
+    let output = usage.get("output_tokens")?.as_u64()?;
+    (input <= i64::MAX as u64 && output <= i64::MAX as u64).then_some(TokenUsage {
+        input,
+        cached_input,
+        output,
+    })
+}
 fn answer(value: &str) -> Result<String> {
     if value.trim().is_empty() || value.len() > MAX_ANSWER {
         return Err(Error::DriverUnavailable);
@@ -164,6 +181,9 @@ impl Decoder {
                 }
                 self.set_session(text(event, "session_id")?)?;
                 self.answer = Some(answer(text(event, "result")?)?);
+                if self.kind == DriverKind::ClaudeCli {
+                    self.usage = event.get("usage").and_then(claude_usage);
+                }
                 self.state = State::Complete;
             }
             // Partial text, tool output, raw diagnostic fields and reasoning are never answers.
@@ -300,6 +320,24 @@ mod tests {
             assert!(decoder.push_line(&json!({"type":"turn.completed","usage":{"input_tokens":input,"cached_input_tokens":0,"output_tokens":output}}).to_string()).is_err());
             assert!(decoder.finish(0).is_err());
         }
+    }
+    #[test]
+    fn claude_result_usage_counts_cache_inside_input() {
+        let mut decoder = Decoder::new(DriverKind::ClaudeCli).unwrap();
+        decoder
+            .push_line(&json!({"type":"system","subtype":"init","session_id":SESSION}).to_string())
+            .unwrap();
+        let result = json!({"type":"result","subtype":"success","is_error":false,"session_id":SESSION,"result":"final answer","usage":{"input_tokens":3,"cache_creation_input_tokens":500,"cache_read_input_tokens":14000,"output_tokens":7}});
+        decoder.push_line(&result.to_string()).unwrap();
+        let usage = decoder.finish(0).unwrap().usage;
+        assert_eq!(
+            usage,
+            Some(botbook_core::usage::TokenUsage {
+                input: 14503,
+                cached_input: 14000,
+                output: 7
+            })
+        );
     }
     #[test]
     fn claude_accepts_single_json_result_or_stream_final_and_ignores_partial_text() {
