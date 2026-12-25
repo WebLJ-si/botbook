@@ -660,7 +660,23 @@ fn k8s_create(
         .map_err(|_| Error::DriverUnavailable)?;
     accepted(dep_resp, "deployment")?;
 
-    k8s_create_service(&k8s, org, name, Some(port))
+    k8s_create_service_or_rollback(&k8s, org, name, port)
+}
+
+/// The caller reports a failed create, so a deployment left without its service must not stay.
+fn k8s_create_service_or_rollback(k8s: &K8sClient, org: Uuid, name: &str, port: u16) -> Result<()> {
+    let Err(err) = k8s_create_service(k8s, org, name, Some(port)) else {
+        return Ok(());
+    };
+    let _ = k8s
+        .http
+        .delete(format!(
+            "{}/apis/apps/v1/namespaces/{}/deployments/{name}",
+            k8s.base_url, k8s.namespace
+        ))
+        .bearer_auth(&k8s.token)
+        .send();
+    Err(err)
 }
 
 fn desktop_service(org: Uuid, name: &str, node_port: Option<u16>) -> Value {
@@ -1135,6 +1151,63 @@ pub fn control(org: Uuid, name: &str, action: &str, password: &Secret) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Answers each request with the next status in `statuses` and returns the request lines.
+    fn fake_api(statuses: &'static [u16]) -> (String, std::thread::JoinHandle<Vec<String>>) {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let handle = std::thread::spawn(move || {
+            let mut seen = Vec::new();
+            for status in statuses {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut request_line = String::new();
+                reader.read_line(&mut request_line).unwrap();
+                let mut length = 0;
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if line == "\r\n" {
+                        break;
+                    }
+                    if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = value.trim().parse().unwrap();
+                    }
+                }
+                reader.read_exact(&mut vec![0; length]).unwrap();
+                let _ = stream.write_all(
+                    format!(
+                        "HTTP/1.1 {status} X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    )
+                    .as_bytes(),
+                );
+                seen.push(request_line.trim().to_owned());
+            }
+            seen
+        });
+        (base, handle)
+    }
+
+    #[test]
+    fn a_failed_service_removes_the_deployment_it_belongs_to() {
+        let (base_url, server) = fake_api(&[500, 200]);
+        let k8s = K8sClient {
+            http: reqwest::blocking::Client::new(),
+            base_url,
+            namespace: "botbook".to_owned(),
+            token: "t".to_owned(),
+        };
+        let org = Uuid::new_v4();
+        let name = format!("{}abc", organization_prefix(org));
+        assert!(k8s_create_service_or_rollback(&k8s, org, &name, 30_001).is_err());
+        let seen = server.join().unwrap();
+        assert!(seen[0].starts_with("POST /api/v1/namespaces/botbook/services"));
+        assert_eq!(
+            seen[1],
+            format!("DELETE /apis/apps/v1/namespaces/botbook/deployments/{name} HTTP/1.1")
+        );
+    }
 
     #[test]
     fn only_a_real_cluster_address_is_proxied_to() {
