@@ -100,7 +100,11 @@ impl ProtocolBudget {
     }
 
     pub fn record_read(&mut self, count: usize) -> Result<()> {
-        if count == 0 || count > self.next_read_limit()? {
+        // A zero-byte read is a closed stream, which is transient, not a malformed message.
+        if count == 0 {
+            return Err(Error::ChannelUnavailable);
+        }
+        if count > self.next_read_limit()? {
             return Err(Error::InvalidInput);
         }
         self.received = self
@@ -553,6 +557,16 @@ mod tests {
             budget.record_read(MAX_PROTOCOL_FRAME_BYTES).unwrap();
         }
         assert!(budget.next_read_limit().is_err());
+    }
+
+    #[test]
+    fn end_of_stream_is_retryable_and_does_not_spend_budget() {
+        let mut budget = ProtocolBudget::fetch();
+        assert!(matches!(
+            budget.record_read(0),
+            Err(Error::ChannelUnavailable)
+        ));
+        assert_eq!(budget.next_read_limit().unwrap(), MAX_PROTOCOL_FRAME_BYTES);
     }
 
     #[test]
