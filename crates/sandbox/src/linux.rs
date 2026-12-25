@@ -166,6 +166,20 @@ fn seccomp() -> Result<()> {
                 libc::SOCK_RAW as u64,
             )?])
             .map_err(|_| SandboxError::Setup)?,
+            // Landlock port rules cover TCP only: deny MPTCP and SCTP, which would bypass them.
+            // shortcut: UDP stays open for DNS; close it when lookups go through a proxy.
+            SeccompRule::new(vec![
+                condition(1, SeccompCmpOp::MaskedEq(0xf), libc::SOCK_STREAM as u64)?,
+                condition(2, SeccompCmpOp::Ne, 0)?,
+                condition(2, SeccompCmpOp::Ne, libc::IPPROTO_TCP as u64)?,
+            ])
+            .map_err(|_| SandboxError::Setup)?,
+            SeccompRule::new(vec![condition(
+                1,
+                SeccompCmpOp::MaskedEq(0xf),
+                libc::SOCK_SEQPACKET as u64,
+            )?])
+            .map_err(|_| SandboxError::Setup)?,
         ],
     );
     let namespace_flags = [
