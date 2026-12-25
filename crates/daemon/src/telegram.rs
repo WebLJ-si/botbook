@@ -189,6 +189,9 @@ fn localized_error(key: &str, language: Language) -> Result<String> {
         "sandbox_unavailable",
         "subscription_required",
         "provider_login_required",
+        "quota_exhausted",
+        "service_stopping",
+        "profile_busy",
     ];
     let key = if ERROR_KEYS.contains(&key) {
         key
@@ -577,6 +580,13 @@ mod tests {
             localized_error("sensitive upstream URL", Language::En).unwrap(),
             "Channel unavailable"
         );
+        // Catalog-backed keys must not collapse to the generic fallback.
+        for key in ["quota_exhausted", "service_stopping", "profile_busy"] {
+            assert_ne!(
+                localized_error(key, Language::En).unwrap(),
+                "Channel unavailable"
+            );
+        }
     }
     #[tokio::test]
     async fn interrupted_send_recovers_uncertain_without_automatic_resend() {
