@@ -145,7 +145,7 @@ Images and video export are not part of it.
 
 ## What an agent treats as a request
 
-A task typed by a signed-in person (chat or new task) reaches the model as that person's request. Session history and the organization charter go with it as background. Input from every other path (mail, webhooks, chat channels, schedules, other agents) stays marked as untrusted data. The server records the origin when the task is created; text inside a message cannot change it.
+A task typed by a signed-in person (chat or new task) reaches the model as that person's request. Session history and the organization charter go with it as background. An administrator's schedule, and work derived only from such tasks, is trusted too. Mail, webhooks, bridges, chat channels, API tasks not marked as a person's and anything of unknown origin are outside content and get no web, vaults, skills or task tools. The server records the origin when the task is created; text inside a message cannot change it.
 
 ## Sign-in and errors
 
@@ -166,8 +166,17 @@ The lines hold routes, statuses, error kinds, request ids and, for a panic, the 
 
 An administrator opens an agent in the world view and uses **Proactivity** in the inspector. The level (off, low, medium, high) sets how often the agent checks (4 hours, 1 hour, 15 minutes) and fills in a default instruction text. Both can be changed, from 10 minutes to 24 hours and up to 8192 bytes of text; your own text is never replaced unless you press **Restore default text**. Turning it on needs a confirmation that the agent may work in the background and use the quota of its connected profile. Results appear in the shared organization room. Changing the agent's profile stops proactivity until it is confirmed again. Turning it off keeps the text.
 
+## Skills and vaults in a run
+
+When a task runs, in chat or in the background, the agent's prompt carries the skills and catalog items assigned to it or to its departments, and excerpts of its assigned Obsidian vaults. Only `.md` and `.txt` files are read, hidden entries and links are skipped, and the newest notes go first. The limits are fixed: 32 KiB of skills, 4 KiB per note and 48 KiB in total, so a large vault reaches the model only in part (file names are listed, up to 200). The excerpts are read-only; a run cannot write to a vault. The text is information for the model, not server instructions. Tasks from outside content get none of it (see below).
+
 ## Internet access
 
-Every agent may search the web and read pages unless an owner or administrator switches **Internet access** off in the agent's inspector (world view). The switch saves at once. Page content is untrusted and can contain misleading instructions; together with vault access it could leak data through a crafted address, so switch it off for agents which handle sensitive material.
+Both switches are in the agent's inspector (world view), for owners and administrators, and save at once.
 
-**Read whole pages** is a second switch under it. It is on by default only for agents without a vault; turn it on for an agent with a vault only if you accept that a misleading page could make it send vault data out. It has no effect while Internet access is off. Chat and mail text in the web interface never loads remote images and never turns addresses into links.
+- **Internet access** (web search) is on for every agent until switched off.
+- **Read whole pages** is off until switched on for that agent. It has no effect while Internet access is off.
+
+Claude and Codex profiles get the web tools; local endpoint and ACP agents have none. A page is untrusted and can contain misleading instructions. With page reading and a vault, such a page could make the agent send vault data out through a crafted address. The same page reading can reach private network addresses: on k3s Botbook creates a network policy first and falls back to search only if it cannot (its enforcement was not tested); outside k3s only the port is limited to 443. Leave page reading off for agents which handle sensitive material. Searches and opened addresses appear in the task's activity. Outside content (mail, webhooks, bridges, chat channels and anything derived from them) gets no web access at all.
+
+Chat and mail text in the web interface never loads remote images and never turns addresses into links.
