@@ -24,15 +24,16 @@ pub(super) async fn refresh_events(
     ApiError,
 > {
     let token = bearer(&headers)?;
+    // Authenticate first so anonymous requests never hold a stream slot.
+    let (mut cursor, _) = db(state.store.clone(), org, token.clone(), |db, actor| {
+        db.dashboard_refresh_since(&actor, 0)
+    })
+    .await?;
     let permit = state
         .dashboard_stream_slots
         .clone()
         .try_acquire_owned()
         .map_err(|_| botbook_core::Error::RateLimited)?;
-    let (mut cursor, _) = db(state.store.clone(), org, token.clone(), |db, actor| {
-        db.dashboard_refresh_since(&actor, 0)
-    })
-    .await?;
     let stream = async_stream::stream! {
         let _permit = permit;
         // Clients receive only a constant invalidation and fetch authorized dashboard data via REST.
