@@ -1164,6 +1164,7 @@ input[type="file"].input::file-selector-button:hover { border-color: var(--prima
   .hide-m, .hide-s { display: none !important; }
   .side { display: none !important; }
   .bottom-nav { display: flex; }
+  .toast { bottom: calc(80px + var(--safe-bottom)); }
   .topbar { min-height: 56px; padding: 0 12px; gap: 8px; }
   .brand-name { font-size: 17px; }
   .page { padding: 14px 12px 24px; }
