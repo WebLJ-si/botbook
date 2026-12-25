@@ -248,6 +248,9 @@ pub(super) async fn view(
         if let Some(sess) = k3s_entry {
             if sess.expires_at <= now_secs() {
                 k3s_cli_sandbox::discard_login(sess.pod_name.as_deref(), sess.log_path.as_deref());
+                if let Ok(mut map) = k3s_sessions().lock() {
+                    map.remove(&connection);
+                }
                 return Ok(ConnectionView {
                     id: connection,
                     profile_id: profile,
