@@ -239,6 +239,8 @@ fn chunk_text(value: &str, max_chars: usize) -> Vec<String> {
     if !current.is_empty() {
         chunks.push(current);
     }
+    // Discord rejects whitespace-only messages; such chunks are dropped.
+    chunks.retain(|chunk| !chunk.trim().is_empty());
     chunks
 }
 
@@ -357,6 +359,11 @@ mod tests {
             .collect::<Vec<_>>();
         assert!(chunks.iter().all(|chunk| chunk.chars().count() <= 2_000));
         assert_eq!(chunks.concat(), content);
+    }
+
+    #[test]
+    fn discord_rich_renderer_drops_whitespace_only_chunks() {
+        assert_eq!(chunk_text("     x", 3), vec!["  x"]);
     }
 
     #[test]

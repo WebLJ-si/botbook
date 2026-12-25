@@ -107,16 +107,20 @@ fn push_sections(value: &str, output: &mut Vec<SectionBlock>) -> Result<(), Erro
     for character in value.chars() {
         let char_width = character.len_utf16();
         if char_count + char_width > SLACK_SECTION_TEXT_MAX_CHARS {
-            output.push(SectionBlock::new(std::mem::take(&mut current)));
-            if output.len() >= SLACK_BLOCKS_MAX {
-                return Err(Error::InvalidInput);
+            // Slack rejects whitespace-only section text, so such a split part is dropped.
+            let part = std::mem::take(&mut current);
+            if !part.trim().is_empty() {
+                output.push(SectionBlock::new(part));
+                if output.len() >= SLACK_BLOCKS_MAX {
+                    return Err(Error::InvalidInput);
+                }
             }
             char_count = 0;
         }
         current.push(character);
         char_count += char_width;
     }
-    if !current.is_empty() {
+    if !current.trim().is_empty() {
         output.push(SectionBlock::new(current));
     }
     if output.len() > SLACK_BLOCKS_MAX {
@@ -311,6 +315,13 @@ mod tests {
                 .all(|section| section.encode_utf16().count() <= SLACK_SECTION_TEXT_MAX_CHARS)
         );
         assert_eq!(sections.concat(), content);
+    }
+
+    #[test]
+    fn slack_rich_renderer_drops_whitespace_only_section_parts() {
+        let content = format!("{}x", " ".repeat(SLACK_SECTION_TEXT_MAX_CHARS));
+        let value = payload(&content, &[]);
+        assert_eq!(section_text(&value), vec!["x"]);
     }
 
     #[test]

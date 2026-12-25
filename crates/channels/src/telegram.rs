@@ -278,6 +278,11 @@ pub fn render(chat: i64, text: &str) -> Result<Vec<Value>> {
     if !chunk.is_empty() {
         parts.push(chunk);
     }
+    // Telegram rejects whitespace-only messages, so such parts are dropped rather than failing mid-delivery.
+    parts.retain(|part| !part.trim().is_empty());
+    if parts.is_empty() {
+        return Err(Error::InvalidInput);
+    }
     Ok(parts
         .into_iter()
         .map(|text| json!({"chat_id":chat,"text":text,"link_preview_options":{"is_disabled":true}}))
@@ -433,6 +438,13 @@ mod tests {
         let (_, request) = job.await.unwrap();
         assert_eq!(request["offset"], 4);
         assert_eq!(request["allowed_updates"], json!(["message"]));
+    }
+    #[test]
+    fn render_drops_whitespace_only_parts() {
+        let parts = render(3, &format!("{}x", "\n".repeat(4097))).unwrap();
+        assert_eq!(parts.len(), 1);
+        assert!(parts[0]["text"].as_str().unwrap().ends_with('x'));
+        assert!(render(3, "  \n ").is_err());
     }
     #[tokio::test]
     async fn polling_skips_undecodable_update_instead_of_wedging() {
