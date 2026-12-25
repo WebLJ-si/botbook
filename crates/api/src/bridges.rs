@@ -104,9 +104,14 @@ pub(super) async fn receive(
             return Err(Error::Forbidden.into());
         }
     }
+    // Anonymous grant traffic is bounded here; the grant token is verified inside the job.
+    let permit = RECEIVE_SLOTS
+        .try_acquire()
+        .map_err(|_| Error::RateLimited)?;
     // Bypass ordinary authenticate solely for the hash-only, immutable bridge-purpose grant path.
     let reservation = state.store.api_operation()?;
     let received = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
         let _reservation = reservation;
         let mut database = state.store.open(org)?;
         database.receive_bridge_message(&token, &envelope)
@@ -241,6 +246,7 @@ pub(super) struct BridgeSendResult {
     receipt: Option<BridgeReceipt>,
 }
 static SEND_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+static RECEIVE_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(8);
 
 /// Reserve lifecycle work before spawning. Dropping an HTTP handler drops its JoinHandle, which
 /// detaches this bounded job; it still records delivery evidence and blocks daemon shutdown.
@@ -329,7 +335,10 @@ pub(super) async fn send(
     Path((org, message)): Path<(Uuid, Uuid)>,
     headers: HeaderMap,
 ) -> Result<(StatusCode, Json<BridgeSendResult>), ApiError> {
-    let job = start_send(state.store, org, bearer(&headers)?, message, deliver)?;
+    let token = bearer(&headers)?;
+    // Authenticate before taking one of the bounded send slots.
+    db(state.store.clone(), org, token.clone(), |_, _| Ok(())).await?;
+    let job = start_send(state.store, org, token, message, deliver)?;
     let result = job.await.map_err(|_| Error::Storage)??;
     Ok((StatusCode::ACCEPTED, Json(result)))
 }
