@@ -88,7 +88,10 @@ fn both_adapters_disable_untrusted_mentions() {
     let (_, slack) = slack_payload(content, &[]);
     let (_, discord) = discord_payloads(content, &[]);
 
-    assert_eq!(slack["text"], content);
+    assert_eq!(
+        slack["text"],
+        "literal @everyone &lt;!channel&gt; &lt;@123&gt; *not markup*"
+    );
     assert_eq!(slack_section_text(&slack), vec![content]);
     assert_eq!(slack["mrkdwn"], false);
     assert_eq!(slack["parse"], "none");

@@ -66,6 +66,11 @@ pub fn render_slack_message_payload(
     else {
         return Err(Error::InvalidInput);
     };
+    // Slack parses <!channel>, <@U..> and similar tokens in top-level text even with parse=none; escape them.
+    let fallback = fallback
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
     if fallback.encode_utf16().count() > SLACK_MESSAGE_TEXT_MAX_CHARS {
         return Err(Error::InvalidInput);
     }
@@ -270,7 +275,10 @@ mod tests {
     fn slack_rich_renderer_uses_plain_text_for_untrusted_markup_and_mentions() {
         let content = "literal <!channel> <@U123> *not markup* https://example.invalid/private";
         let value = payload(content, &[]);
-        assert_eq!(value["text"], content);
+        assert_eq!(
+            value["text"],
+            "literal &lt;!channel&gt; &lt;@U123&gt; *not markup* https://example.invalid/private"
+        );
         assert_eq!(section_text(&value), vec![content]);
         assert_eq!(value["blocks"][0]["text"]["type"], "plain_text");
         assert!(!value["blocks"].to_string().contains("mrkdwn"));
