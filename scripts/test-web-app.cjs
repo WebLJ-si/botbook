@@ -64,7 +64,7 @@ function fixture() {
   const askedKeys = [...source.matchAll(/\btr\(\s*"(\w+)"/g), ...source.matchAll(/\? "(\w+O[nf]+)" : "(\w+O[nf]+)"/g)].flatMap((m) => m.slice(1));
   for (const lang of ['sl', 'en']) assert.deepEqual(askedKeys.filter((key) => !(key in T[lang])), [], `${lang} catalog is complete`);
   for (const [key, text] of Object.entries(T.sl)) if (/<(b|code)>/.test(text)) assert.ok(!source.includes(`esc(tr("${key}"`), `${key} renders its markup`);
-  assert.doesNotMatch(source, /placeholder=tr\(/, 'placeholders are interpolated');
+  assert.doesNotMatch(source, /[a-z-]=tr\(/, 'attributes are interpolated');
 
   const overview = fixture();
   overview.context.fetch = async () => ({ ok: true, headers: {}, text: async () => JSON.stringify([{ id: 1, task_id: 't', role: 'user', content: 'recent hello' }]) });

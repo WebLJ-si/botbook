@@ -3645,13 +3645,12 @@ try {
       <div class="chat-wrap">
         <div class="chat-head">
           <span style="position:relative;display:inline-flex">
-            <span class="halo" style="border-color:${esc(mainAgent ? mainAgent.color : "#3B5BDB")}"></span>
             <span class="avatar" style="background:${esc(mainAgent ? mainAgent.color : "#3B5BDB")};color:#fff;width:40px;height:40px;font-size:16px">${esc(mainAgent ? mainAgent.name.slice(0, 1) : "B")}</span>
           </span>
           <div style="min-width:0;margin-right:auto;display:flex;flex-direction:column;gap:2px">
             ${state.agents.length ? `
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                <select id="main-chat-agent-switch" class="agent-switch-select" title=tr("chatPickAgent")>
+                <select id="main-chat-agent-switch" class="agent-switch-select" title="${esc(tr("chatPickAgent"))}" aria-label="${esc(tr("chatPickAgent"))}">
                   ${state.agents.map((a) => `<option value="${esc(a.id)}" ${mainAgent && a.id === mainAgent.id ? "selected" : ""}>${esc(a.name)}</option>`).join("")}
                 </select>
                 <span class="chip t-mute mono" style="font-size:11.5px">${esc(mainAgent ? mainAgent.model : "")}</span>

@@ -307,6 +307,7 @@ label.eyebrow { display: block; margin-bottom: 6px; }
 .num { font-variant-numeric: tabular-nums; }
 
 .avatar {
+  text-transform: uppercase;
   flex: none; width: 34px; height: 34px; border-radius: 50%;
   display: inline-flex; align-items: center; justify-content: center;
   font-weight: 700; font-size: 13px;
@@ -1141,11 +1142,6 @@ input[type="file"].input::file-selector-button:hover { border-color: var(--prima
 }
 .live-dot.ok { background: #16A34A; box-shadow: 0 0 0 3px rgba(22, 163, 74, .22); }
 .flow-line { stroke-dasharray: 7 5; animation: dashFlow 1.4s linear infinite; }
-.halo {
-  position: absolute; inset: -4px; border-radius: 50%;
-  border: 2px solid var(--primary); pointer-events: none;
-  animation: pulseRing 2.1s ease-out infinite;
-}
 .dots i {
   display: inline-block; width: 6px; height: 6px; border-radius: 50%;
   background: var(--primary); margin-right: 4px; animation: blink 1.2s infinite;
@@ -1216,3 +1212,7 @@ input[role="switch"] {
 }
 input[role="switch"]:checked { background-color: var(--primary); background-position: right; }
 input[role="switch"]:disabled { opacity: .5; cursor: wait; }
+@media (max-width: 640px) {
+  .chat-head { padding: 10px 12px; gap: 8px; }
+  .chat-head > div:nth-child(2) { flex: 1 1 calc(100% - 52px); }
+}
