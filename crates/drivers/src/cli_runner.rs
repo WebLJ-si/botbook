@@ -86,6 +86,7 @@ pub struct CliRunner {
     config: CliRunnerConfig,
     cancellation: Option<Arc<AtomicBool>>,
     profile_lease: Option<crate::runtime::ProfileLease>,
+    web: bool,
 }
 
 fn unavailable<T>(_: T) -> Error {
@@ -110,6 +111,12 @@ impl CliRunner {
             return Err(Error::DriverUnavailable);
         }
         Self::validated(config)
+    }
+
+    /// Web search and page reading for a task run. Off unless the caller turns it on.
+    pub fn with_web(mut self, web: bool) -> Self {
+        self.web = web;
+        self
     }
 
     /// Cooperative daemon shutdown: any pending subprocess is killed and joined promptly.
@@ -138,6 +145,7 @@ impl CliRunner {
             config,
             cancellation: None,
             profile_lease: None,
+            web: false,
         };
         runner.check_paths()?;
         Ok(runner)
@@ -317,7 +325,7 @@ impl CliRunner {
         }
         let mut decoder = Decoder::new(self.config.kind)?;
         let (status, _) = self.run(
-            &arguments(self.config.kind)?,
+            &arguments(self.config.kind, self.web)?,
             input,
             deadline,
             false,
@@ -494,8 +502,9 @@ pub fn encode_prompt(
     Ok(payload.0)
 }
 
-pub(crate) fn arguments(kind: DriverKind) -> Result<Vec<&'static str>> {
-    Ok(match kind {
+/// `web` adds web search and page reading only: never a shell or a tool which writes.
+pub(crate) fn arguments(kind: DriverKind, web: bool) -> Result<Vec<&'static str>> {
+    let mut arguments = match kind {
         DriverKind::ClaudeCli => vec![
             "--print",
             "--output-format",
@@ -582,7 +591,30 @@ pub(crate) fn arguments(kind: DriverKind) -> Result<Vec<&'static str>> {
         DriverKind::Mock | DriverKind::OpenAiEndpoint | DriverKind::Acp => {
             return Err(Error::DriverUnavailable);
         }
-    })
+    };
+    if web {
+        match kind {
+            // Verified with Claude Code 2.1.358: under dontAsk a tool must also be allowed.
+            DriverKind::ClaudeCli => {
+                for index in 1..arguments.len() {
+                    if arguments[index - 1] == "--tools" {
+                        arguments[index] = "WebSearch,WebFetch";
+                    }
+                }
+                arguments.extend(["--allowedTools", "WebSearch,WebFetch"]);
+            }
+            // Codex 0.146.0 accepts `disabled`, `cached`, `indexed` and `live`.
+            DriverKind::CodexCli => {
+                for argument in &mut arguments {
+                    if *argument == "web_search=\"disabled\"" {
+                        *argument = "web_search=\"live\"";
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(arguments)
 }
 
 #[cfg(unix)]
@@ -1450,7 +1482,7 @@ cat > "$workspace/input"
             assert!(
                 runner
                     .run(
-                        &arguments(DriverKind::ClaudeCli).unwrap(),
+                        &arguments(DriverKind::ClaudeCli, false).unwrap(),
                         b"synthetic input".to_vec(),
                         start + Duration::from_secs(5),
                         false,
@@ -1581,5 +1613,21 @@ done
             CliRunner::new(fixture.config(DriverKind::ClaudeCli)),
             Err(Error::DriverUnavailable)
         ));
+    }
+
+    #[test]
+    fn web_adds_only_search_and_page_reading() {
+        let off = arguments(DriverKind::ClaudeCli, false).unwrap().join("\n");
+        assert!(off.contains("--tools\n\n") && !off.contains("Web"));
+        let on = arguments(DriverKind::ClaudeCli, true).unwrap().join("\n");
+        assert!(on.contains("--tools\nWebSearch,WebFetch\n--permission-mode\ndontAsk\n"));
+        assert!(on.ends_with("--allowedTools\nWebSearch,WebFetch"));
+        for forbidden in ["Bash", "Write", "Edit", "dangerously"] {
+            assert!(!on.contains(forbidden));
+        }
+        let codex = arguments(DriverKind::CodexCli, true).unwrap();
+        assert!(codex.contains(&"web_search=\"live\""));
+        assert!(codex.contains(&"features.shell_tool=false"));
+        assert!(codex.windows(2).any(|w| w == ["--sandbox", "read-only"]));
     }
 }

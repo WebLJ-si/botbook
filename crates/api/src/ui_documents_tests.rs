@@ -153,3 +153,48 @@ async fn agent_settings_validate_targets_and_commit_effort_and_model_together() 
     }
     assert_eq!(db.verify_audit().unwrap(), before + 1);
 }
+
+#[tokio::test]
+async fn web_access_is_on_until_an_administrator_turns_it_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::new(dir.path()).unwrap();
+    let (org, token) = store
+        .bootstrap("Web", "owner", &Secret::new("owner test password".into()))
+        .unwrap();
+    let mut db = store.open(org).unwrap();
+    let owner = db.authenticate(&token).unwrap();
+    let agent = db.agents(&owner).unwrap()[0].id;
+    let member = db
+        .create_user(
+            &owner,
+            "member",
+            &Secret::new("member test password".into()),
+            Role::Member,
+            Scope::Write,
+        )
+        .unwrap();
+    let app = crate::router(store.clone());
+    let path = format!("/v1/orgs/{org}/agents/{agent}/effort");
+    let listed = async || {
+        let list = format!("/v1/orgs/{org}/agents/efforts");
+        let res = request(&app, &token, "GET", &list, json!(null)).await;
+        let view: Value =
+            serde_json::from_slice(&to_bytes(res.into_body(), 65536).await.unwrap()).unwrap();
+        view["web_off"].clone()
+    };
+    assert_eq!(listed().await, json!([]));
+    let off = json!({"web":false});
+    assert_eq!(
+        request(&app, &member, "PUT", &path, off.clone())
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    let before = db.verify_audit().unwrap();
+    for (web, expected) in [(false, json!([agent])), (true, json!([]))] {
+        let res = request(&app, &token, "PUT", &path, json!({ "web": web })).await;
+        assert_eq!(res.status(), StatusCode::NO_CONTENT);
+        assert_eq!(listed().await, expected);
+    }
+    assert_eq!(db.verify_audit().unwrap(), before + 2);
+}

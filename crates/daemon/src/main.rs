@@ -28,6 +28,18 @@ fn read_agent_effort(
     read_agent_setting(root, org_id, agent_id, "agent_effort.json")
 }
 
+/// On unless an administrator turned it off; off when the setting cannot be read.
+fn agent_web(
+    root: &std::path::Path,
+    org_id: botbook_core::Uuid,
+    agent_id: botbook_core::Uuid,
+) -> bool {
+    botbook_store::Store::new(root)
+        .and_then(|store| store.open(org_id))
+        .and_then(|db| db.worker_agent_settings())
+        .is_ok_and(|settings| !settings.web_off.contains(&agent_id))
+}
+
 #[derive(Debug, Clone, Default)]
 struct AgentActivityRecord {
     task_id: Option<botbook_core::Uuid>,
@@ -808,6 +820,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                             &prompt,
                                             effort.as_deref(),
                                             custom_model.as_deref(),
+                                            agent_web(store.root(), organization_id, task.agent_id),
                                             |prog| {
                                                 live_cli_progress = prog.clone();
                                                 write_agent_activity(
@@ -853,7 +866,12 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                             paths.home,
                                             paths.config,
                                             paths.workspace,
-                                        )?;
+                                        )?
+                                        .with_web(agent_web(
+                                            store.root(),
+                                            organization_id,
+                                            task.agent_id,
+                                        ));
                                         botbook_daemon::run_task_tool_loop_with_attempt(
                                             &mut org,
                                             task.id,

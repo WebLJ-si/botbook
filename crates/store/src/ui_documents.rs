@@ -4,7 +4,10 @@ use botbook_core::{Error, Principal, Result, Uuid};
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
-use std::{collections::HashMap, path::Path};
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+};
 
 #[derive(Clone, Copy)]
 pub enum UiDocument {
@@ -24,6 +27,9 @@ pub struct AgentSettings {
     /// Per agent, the model to use on each backup profile.
     #[serde(default)]
     pub backup_models: HashMap<Uuid, HashMap<Uuid, String>>,
+    /// Agents without web access; every other agent has it.
+    #[serde(default)]
+    pub web_off: HashSet<Uuid>,
 }
 
 impl UiDocument {

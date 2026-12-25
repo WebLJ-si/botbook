@@ -1031,8 +1031,8 @@ fn safe_model_arg(model: Option<&str>) -> Option<&str> {
 }
 
 /// Reuse the pinned native CLI restrictions for the alternate pod transport.
-fn pod_cli_arguments(kind: DriverKind) -> Result<String> {
-    let mut arguments = crate::cli_runner::arguments(kind)?;
+fn pod_cli_arguments(kind: DriverKind, web: bool) -> Result<String> {
+    let mut arguments = crate::cli_runner::arguments(kind, web)?;
     match kind {
         DriverKind::ClaudeCli => {
             if let Some(index) = arguments.iter().position(|arg| *arg == "--output-format") {
@@ -1108,6 +1108,7 @@ pub fn run_task(
         prompt,
         effort,
         model,
+        false,
         |_| {},
     )
     .map_err(|(err, _)| err)
@@ -1125,6 +1126,7 @@ pub fn run_task_with_progress<F>(
     prompt: &str,
     effort: Option<&str>,
     model: Option<&str>,
+    web: bool,
     mut on_progress: F,
 ) -> std::result::Result<DriverResponse, (Error, Option<String>)>
 where
@@ -1171,7 +1173,7 @@ where
         .map(|m| format!("-m \"{m}\" "))
         .unwrap_or_default();
 
-    let cli_arguments = pod_cli_arguments(kind).map_err(|error| (error, None))?;
+    let cli_arguments = pod_cli_arguments(kind, web).map_err(|error| (error, None))?;
     let (script, extra_env) = match kind {
         DriverKind::ClaudeCli => (
             format!(
@@ -1519,7 +1521,7 @@ mod tests {
 
     #[test]
     fn pod_transport_retains_native_cli_tool_and_config_restrictions() {
-        let claude = pod_cli_arguments(DriverKind::ClaudeCli).unwrap();
+        let claude = pod_cli_arguments(DriverKind::ClaudeCli, false).unwrap();
         for required in [
             "'--tools' ''",
             "'--permission-mode' 'dontAsk'",
@@ -1531,7 +1533,11 @@ mod tests {
         ] {
             assert!(claude.contains(required), "missing {required}");
         }
-        let codex = pod_cli_arguments(DriverKind::CodexCli).unwrap();
+        let codex = pod_cli_arguments(DriverKind::CodexCli, false).unwrap();
+        assert!(codex.contains("'web_search=\"disabled\"'"));
+        let with_web = pod_cli_arguments(DriverKind::ClaudeCli, true).unwrap();
+        assert!(with_web.contains("'--tools' 'WebSearch,WebFetch'"));
+        assert!(with_web.contains("'--allowedTools' 'WebSearch,WebFetch'"));
         for required in [
             "'--sandbox' 'read-only'",
             "'--ignore-user-config'",

@@ -26,6 +26,9 @@ pub struct SetAgentEffortRequest {
     /// Replaces the agent's model choices for its backup profiles; an empty name means default.
     #[serde(default)]
     pub backup_models: Option<HashMap<Uuid, String>>,
+    /// Web search and page reading for this agent; on unless turned off.
+    #[serde(default)]
+    pub web: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
@@ -67,6 +70,7 @@ pub struct AgentEffortsView {
     pub models: HashMap<Uuid, String>,
     pub backup_models: HashMap<Uuid, HashMap<Uuid, String>>,
     pub activity: HashMap<Uuid, AgentActivitySnapshot>,
+    pub web_off: Vec<Uuid>,
 }
 
 fn setting_path(root: &FsPath, org: Uuid, filename: &str) -> PathBuf {
@@ -135,12 +139,14 @@ pub(super) async fn list(
         efforts,
         models,
         backup_models,
+        web_off,
     } = settings;
     Ok(Json(AgentEffortsView {
         efforts,
         models,
         backup_models,
         activity,
+        web_off: web_off.into_iter().collect(),
     }))
 }
 
@@ -152,7 +158,11 @@ pub(super) async fn set(
     body: Result<Json<SetAgentEffortRequest>, JsonRejection>,
 ) -> Result<StatusCode, ApiError> {
     let Json(body) = body.map_err(|_| Error::InvalidInput)?;
-    if body.effort.is_none() && body.model.is_none() && body.backup_models.is_none() {
+    if body.effort.is_none()
+        && body.model.is_none()
+        && body.backup_models.is_none()
+        && body.web.is_none()
+    {
         return Err(Error::InvalidInput.into());
     }
     let effort_update = match body.effort.as_deref() {
@@ -193,6 +203,15 @@ pub(super) async fn set(
                     } else {
                         settings.backup_models.insert(agent, chosen);
                     }
+                }
+                match body.web {
+                    Some(true) => {
+                        settings.web_off.remove(&agent);
+                    }
+                    Some(false) => {
+                        settings.web_off.insert(agent);
+                    }
+                    None => {}
                 }
                 if let Some(effort) = effort_update {
                     settings.efforts.insert(agent, effort);

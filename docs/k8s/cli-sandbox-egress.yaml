@@ -1,0 +1,23 @@
+# Keeps CLI sandbox pods away from private, link-local and cluster addresses; DNS stays open.
+# Apply in Botbook's namespace: kubectl apply -n <namespace> -f cli-sandbox-egress.yaml
+# It has effect only when the cluster's network plugin enforces NetworkPolicy. Not tested on k3s.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: botbook-cli-sandbox-egress
+spec:
+  podSelector:
+    matchLabels:
+      app.botbook.io/cli-sandbox: "true"
+  policyTypes: ["Egress"]
+  egress:
+    - ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: ["10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16"]
+        - ipBlock:
+            cidr: "::/0"
+            except: ["fc00::/7", "fe80::/10"]
