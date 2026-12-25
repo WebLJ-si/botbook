@@ -73,14 +73,14 @@ function fixture() {
     { name: 'botbook-desktop-a', state: 'starting', status: 'k3s 0/1 · 1 Insufficient cpu.', url: 'https://0.0.0.0:1' } ] };
   const machines = desktops.context.test.viewMachines();
   assert.match(machines, /nima dovolj prostega procesorja/);
-  assert.doesNotMatch(machines, />🖥 Upravljaj</, 'a desktop which cannot start offers no remote link');
+  assert.doesNotMatch(machines, /href=[^>]*>Upravljaj</, 'a desktop which cannot start offers no remote link');
 
   const vm = (url) => {
     desktops.state.desktopContainers.containers = [
       { name: 'botbook-desktop-a', state: 'running', status: 'k3s 1/1 ready (HTTPS)', url } ];
     return desktops.context.test.viewMachines();
   };
-  assert.match(vm('https://0.0.0.0:31000'), /href="https:\/\/[^"]*:31000"[^>]*>🖥 Upravljaj/);
+  assert.match(vm('https://0.0.0.0:31000'), /href="https:\/\/[^"]*:31000"[^>]*>Upravljaj/);
   assert.doesNotMatch(vm('https://0.0.0.0:31000'), /data-vm-act="start"/, 'a running desktop has no start button');
   assert.match(vm(null), /data-vm-repair[^>]*>Obnovi povezavo/);
   assert.doesNotMatch(vm(null), /▶ Zaženi/, 'a running desktop without an address is repaired, not started');
@@ -90,7 +90,7 @@ function fixture() {
     desktops.state.desktopContainers.containers = [{ name: 'botbook-desktop-a', state: 'running', status: 'k3s 1/1', url: 'https://0.0.0.0:31000', web_path }];
     return desktops.context.test.viewMachines();
   };
-  assert.match(through('http:', '/desktop/botbook-desktop-a/'), /:31000\/desktop\/botbook-desktop-a\/"[^>]*>🖥 Upravljaj/);
+  assert.match(through('http:', '/desktop/botbook-desktop-a/'), /:31000\/desktop\/botbook-desktop-a\/"[^>]*>Upravljaj/);
   assert.match(through('https:', '/desktop/botbook-desktop-a/'), /data-desktop-open data-vm-name="botbook-desktop-a"/);
   assert.doesNotMatch(through('https:', '/desktop/botbook-desktop-a/'), /31000/, 'a domain visitor is never sent to a direct port');
   assert.match(through('https:', null), /data-vm-act="expose"/);

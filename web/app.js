@@ -119,7 +119,7 @@
       roomsTitle: "Sobe & Organizacija",
       roomsSub: "Skupna listina organizacije in sobe za sodelovanje med agenti.",
       integrationsTitle: "Integracije & Kanali",
-      integrationsSub: "Zunanji sprožilci in kanali — privzeto izklopljeni, dokler jih skrbnik ne vklopi.",
+      integrationsSub: "Zunanji sprožilci in kanali, privzeto izklopljeni, dokler jih skrbnik ne vklopi.",
       securityTitle: "Nastavitve, uporabniki & varnost",
       securitySub: "Prijava ostane v tem brskalniku do odjave ali izteka žetona. Na zaupani napravi zadošča Passkey; podprta sta tudi Passkey (WebAuthn) in TOTP 2FA.",
       username: "Uporabniško ime",
@@ -181,19 +181,19 @@
       chatAnswered: "Agent je odgovoril",
       chatTaskFailed: "Opravilo ni uspelo",
       chatSentToAgent: "Poslano agentu",
-      chatMarkAnswered: "✓✓ Odgovorjeno",
-      chatMarkFailed: "✕ Ni uspelo",
-      chatMarkSent: "✓ Poslano",
+      chatMarkAnswered: "Odgovorjeno",
+      chatMarkFailed: "Ni uspelo",
+      chatMarkSent: "Poslano",
       chatThinking: "Razmišljanje modela",
       chatQueued: "V vrsti za izvedbo...",
       chatThinkingAnswer: "Razmišlja in pripravlja odgovor...",
-      chatNeedsApproval: "<b>⏳ Opravilo čaka na tvojo odobritev</b> pred izvedbo.",
+      chatNeedsApproval: "<b>Opravilo čaka na tvojo odobritev</b> pred izvedbo.",
       chatApproveNow: "Odobri zdaj",
       chatErrInterrupted: "Opravilo je bilo dvakrat prekinjeno zaradi ponovnega zagona strežnika, zato ga ne poganjam znova. Pošlji sporočilo še enkrat.",
       chatErrDriver: "AI ponudnik ali lokalni Ollama strežnik ni bil dosegljiv ali pa model ni pripravljen. Preveri profil pod Modeli & Profili.",
       chatErrQuota: "Dosežena je omejitev/kvota ponudnika.",
       chatErrSandbox: "Izolirani sandbox za tega ponudnika ni na voljo.",
-      chatAgentFailed: "⚠️ Agent ni mogel odgovoriti ({code})",
+      chatAgentFailed: "Agent ni mogel odgovoriti ({code})",
       chatOpenProfiles: "Odpri Modele & Profile",
       chatOpenTasks: "Poglej Opravila",
       chatWhoThinking: "{who} razmišlja in pripravlja odgovor...",
@@ -260,6 +260,7 @@
       worldPolicyAdmin: "Politiko lahko vidi le skrbnik.",
       worldOrgRoom: "Soba organizacije",
       worldLoopChip: "Zanka: {state}",
+      bgDeskStarting: "Namizje {name} se zaganja…",
       worldLoopOn: "vklopljena",
       worldLoopOff: "izklopljena",
       worldEntryPoints: "Vstopne točke",
@@ -371,9 +372,9 @@
       pfCpuMode: "CPU način",
       pfServerStopped: "Strežnik ustavljen",
       pfNoLimits: "Brez zaznanih omejitev",
-      pfSessGpu: "🟢 Seja zagnana z GPU",
-      pfSessCpu: "🟡 Seja v CPU načinu",
-      pfSessStopped: "⚪ AI strežnik ustavljen",
+      pfSessGpu: "Seja zagnana z GPU",
+      pfSessCpu: "Seja v CPU načinu",
+      pfSessStopped: "AI strežnik ustavljen",
       pfGpuDetected: "Zaznana grafična kartica v okolju",
       pfRamUse: "{pct}% porabe",
       pfNoData: "Ni podatka",
@@ -384,8 +385,8 @@
       pfGbInVram: "{gb} GB v VRAM",
       pfNoGpu: "Ni GPU",
       pfLimits: "Omejitve",
-      pfWarning: "⚠️ Opozorilo",
-      pfNoLimitsMark: "✓ Brez omejitev",
+      pfWarning: "Opozorilo",
+      pfNoLimitsMark: "Brez omejitev",
       pfStarting: "Zaganjam...",
       pfApplyRestart: "Uporabi nastavitve (ponovni zagon)",
       pfStartOllama: "Zaženi Ollama ročno",
@@ -417,7 +418,7 @@
       pfNeedLogin: "Potrebna prijava računa",
       pfAgentsColon: "Agenti:",
       pfNoAgentsLinked: "še ni povezanih agentov",
-      pfEnableClaude: "✓ Omogoči Claude naročnino",
+      pfEnableClaude: "Omogoči Claude naročnino",
       pfSignInConnect: "Prijavi se / Poveži",
       pfReconnect: "Ponovno poveži",
       pfEditEndpoint: "Uredi endpoint",
@@ -444,17 +445,17 @@
       maNameHint: "npr. Claude DevOps, Koder Qwen3, Pomočnik",
       maDescHint: "Kaj je naloga tega agenta? (npr. Ti si izkušen Rust & TrueNAS inženir. Odgovarjaj jasno v slovenščini.)",
       maDescNote: "Agent bo ta opis upošteval pri svoji vlogi in odgovorih.",
-      maEffLow: "Nizka (low — hitro, manj žetonov)",
-      maEffMed: "Srednja (medium — uravnoteženo)",
-      maEffHigh: "Visoka (high — poglobljeno razmišljanje)",
-      maEffMax: "Maksimalna (max — najzahtevnejše naloge)",
+      maEffLow: "Nizka (low: hitro, manj žetonov)",
+      maEffMed: "Srednja (medium: uravnoteženo)",
+      maEffHigh: "Visoka (high: poglobljeno razmišljanje)",
+      maEffMax: "Maksimalna (max: najzahtevnejše naloge)",
       maSandboxOptional: "Sandbox namizje (neobvezno)",
       maVaults: "Obsidian Vaulti",
       maCreateAgent: "Ustvari agenta",
       maTaskDesc: "Opis naloge",
       maTaskHint: "Kaj naj agent naredi?",
       maRequireApproval: "Zahtevaj ročno odobritev",
-      mcClaudeDefault: "Privzeti model (Claude CLI — samodejno najnovejši)",
+      mcClaudeDefault: "Privzeti model (Claude CLI, samodejno najnovejši)",
       mcSonnet: "Claude Sonnet (vedno najnovejši · samodejno posodabljanje)",
       mcOpus: "Claude Opus (vedno najnovejši · samodejno posodabljanje)",
       mcHaiku: "Claude Haiku (vedno najnovejši · samodejno posodabljanje)",
@@ -476,7 +477,7 @@
       toAutoOllama: "Samodejno nastavljam Ollama z {gpu} GPU pospeševanjem...",
       toAutoGpuFail: "Samodejni GPU zagon ni uspel: {err}",
       toOllamaFail: "Zagon Ollame ni uspel: {err}",
-      toOllamaStopped: "Lokalni AI strežnik (Ollama) ustavljen — ves VRAM in RAM sta sproščena",
+      toOllamaStopped: "Lokalni AI strežnik (Ollama) ustavljen, ves VRAM in RAM sta sproščena",
       toPasskeyHttps: "Passkey zahteva HTTPS ali localhost v brskalniku.",
       toPasskeyAdded: "Passkey uspešno dodan!",
       toPasskeyRemoved: "Passkey odstranjen",
@@ -488,23 +489,23 @@
       toBackupDone: "Varnostna kopija uspešno ustvarjena!",
       toMachineRevoked: "Mašina preklicana",
       toSessionCreated: "Nova seja ustvarjena",
-      toClaudeEnabled: "Claude naročnina omogočena — profil je pripravljen!",
+      toClaudeEnabled: "Claude naročnina omogočena, profil je pripravljen!",
       toTokenRevoked: "Žeton preklican",
       toSignedOut: "Odjavljeno",
       toDeskSaved: "Sandbox namizje shranjeno na strežniku",
       toMainAgentSaved: "Glavni agent za Glavni chat shranjen",
       toOrgCreated: "Organizacija ustvarjena!",
       toUserAdded: "Uporabnik {name} ({role}) dodan",
-      toPullBg: "Prenos {model} teče v ozadju — lahko mirno menjaš zavihke!",
+      toPullBg: "Prenos {model} teče v ozadju, lahko mirno menjaš zavihke!",
       toPullErr: "Napaka prenosa: {err}",
       toPasteCode: "Prilepi potrditveno kodo",
-      toCodeSent: "Koda poslana — preverjam prijavo...",
+      toCodeSent: "Koda poslana, preverjam prijavo...",
       toSignInFirst: "Najprej se prijavi pod Varnost",
       toEndpointUpdated: "Endpoint posodobljen",
       toDeptCreated: "Oddelek ustvarjen",
       toMembersSaved: "Člani oddelka shranjeni",
       toDeskCreating: "Ustvarjam virtualno namizje \"{label}\"...",
-      toDeskStarting: "Namizje \"{label}\" se zaganja v ozadju — gumb Upravljaj se pojavi samodejno!",
+      toDeskStarting: "Namizje \"{label}\" se zaganja v ozadju, gumb Upravljaj se pojavi samodejno!",
       toMachineAdded: "Mašina dodana",
       toVaultCreated: "Obsidian Vault ustvarjen",
       toVaultAccessSaved: "Dostopi Vaulta shranjeni",
@@ -614,7 +615,7 @@
       lmNotReadCap: "Limiti še niso prebrani.",
       lmReadingCap: "Berem…",
       lmRefresh: "Osveži limite",
-      lmOllamaStarting: "⚡ Ollama se prižiga · {pct}%",
+      lmOllamaStarting: "Ollama se prižiga · {pct}%",
       lmCachedTokens: "{n} žetonov",
       mcDesktopsRemote: "Namizja & Remote",
       mcBridges: "Mostovi med organizacijami",
@@ -629,7 +630,7 @@
       mcTasksSessions: "{tasks} opravil · {sessions} sej",
       mcBackups: "Varnostne kopije",
       mcVirtual: "Virtualna namizja & Screen Sharing",
-      mcVirtualNote: "Izolirana Ubuntu XFCE namizja — klikni <b>Upravljaj</b> zraven namizja za takojšen oddaljen nadzor zaslona v brskalniku.",
+      mcVirtualNote: "Izolirana Ubuntu XFCE namizja, klikni <b>Upravljaj</b> zraven namizja za takojšen oddaljen nadzor zaslona v brskalniku.",
       mcReady: "● Namizja pripravljena",
       mcRunnerDown: "Runner ni dosegljiv",
       mcRunnerOff: "Izklopljeno (BOTBOOK_DESKTOP_RUNNER_ENABLED=1)",
@@ -669,7 +670,7 @@
       vtReadWrite: "Branje & pisanje",
       vtNotAssigned: "Ni še dodeljen agentom",
       vtEditAccess: "Uredi dostope",
-      vtNoVaults: "Nimaš še dodanega Obsidian vaulta. Ustvari ga spodaj — shranjen bo v <code>/data/vaults/...</code> ali na izbrani poti pod <code>/hdd/...</code>.",
+      vtNoVaults: "Nimaš še dodanega Obsidian vaulta. Ustvari ga spodaj, shranjen bo v <code>/data/vaults/...</code> ali na izbrani poti pod <code>/hdd/...</code>.",
       vtVaultNameAria: "Ime vaulta",
       vtVaultNameHint: "Ime vaulta (npr. Podjetje Wiki)",
       vtPathAria: "Pot vaulta",
@@ -692,7 +693,7 @@
       vtLibNote: "Skupna knjižnica skillov in pluginov, ki jih lahko dodajajo uporabniki ali agenti ter jih dodeljujejo poljubnim agentom ob ustvarjanju ali urejanju.",
       vtAddedBy: "Dodal: <b>{name}</b>",
       vtAssign: "Dodeli agentom",
-      vtLibEmpty: "Knjižnica je še prazna — dodaj prvi univerzalni skill ali plugin spodaj.",
+      vtLibEmpty: "Knjižnica je še prazna, dodaj prvi univerzalni skill ali plugin spodaj.",
       vtAddUni: "+ Dodaj univerzalni Skill ali Plugin",
       vtKindAria: "Vrsta",
       vtOptSkill: "Skill (navodila .md)",
@@ -727,8 +728,8 @@
       mdCreateStart: "Ustvari in zaženi namizje",
       mdMachineLabel: "Oznaka mašine",
       mdMachineHint: "npr. MacBook Pro, Windows GPU PC, Linux strežnik",
-      mdMachineNote: "Deluje enako na macOS, Windows in Linux — registrira odobreno vozlišče mašine v organizaciji.",
-      mdLoggedIn: "✓ Uspešno prijavljeno v {name}!",
+      mdMachineNote: "Deluje enako na macOS, Windows in Linux, registrira odobreno vozlišče mašine v organizaciji.",
+      mdLoggedIn: "Uspešno prijavljeno v {name}!",
       mdLoginSaved: "Prijava je shranjena v izolirani mapi profila pod <code>/data</code>.",
       mdFinish: "Končaj",
       mdCheckDriver: "Preveri, da je CLI gonilnik na voljo v okolju, in poskusi ponovno.",
@@ -785,7 +786,7 @@
       rmLast: "Zadnje",
       rmError: "Napaka: {err}",
       rmCreateBackup: "Ustvari backup",
-      rmPickModel: "Izberi konkreten model za Claude, Codex, Antigravity ali lokalni Ollama — ali pusti privzeto.",
+      rmPickModel: "Izberi konkreten model za Claude, Codex, Antigravity ali lokalni Ollama, ali pusti privzeto.",
       rmOllamaGpu: "Lokalni AI strežnik (Ollama + {gpu} GPU) se zaganja...",
       rmOllamaCpu: "Lokalni AI strežnik (Ollama CPU/RAM) se zaganja...",
       rmNoPubKey: "Brskalnik ne podpira izvoza javnega ključa (getPublicKey).",
@@ -797,14 +798,14 @@
       rmPullBegin: "Začenjam prenos modela v ozadju...",
       rmLoadModel: "Nalagam model v VRAM...",
       rmFreeVram: "Sproščam VRAM...",
-      rmPullBg: "Prenos modela poteka v ozadju — lahko mirno brskaš po drugih zavihkih!",
+      rmPullBg: "Prenos modela poteka v ozadju, lahko mirno brskaš po drugih zavihkih!",
       rmLoaded: "Model uspešno naložen v VRAM",
       rmUnloaded: "Model ugasnjen, VRAM sproščen",
       rmEnabling: "Omogočam...",
       rmSetupError: "Napaka nastavitve: {err}",
       rmStopping: "Ustavljam...",
       rmDeleting: "Brišem...",
-      rmCustomModel: "✏️ Vnesi poljuben model...",
+      rmCustomModel: "Vnesi poljuben model...",
       rmProviders: "Claude Code, Codex, Antigravity ali lokalni Ollama model.",
       rmAgentSessions: "Seje agenta",
       rmSessions: "Seje",
@@ -830,7 +831,7 @@
       lxActiveVram: "Aktivno v VRAM: {gb} GB",
       lxZeroVram: "0 GB v VRAM",
       lxUseGpu: "Uporabi GPU (VRAM + RAM razbremenitev)",
-      lxManage: "🖥 Upravljaj",
+      lxManage: "Upravljaj",
       lxEndpointOpt: "openai_endpoint (Lokalni Ollama / Qwen3 / vLLM)",
       lxCliProfile: "CLI Profil",
       lxAgentDashboard: "Dashboard agenta",
@@ -1019,19 +1020,19 @@
       chatAnswered: "The agent answered",
       chatTaskFailed: "The task failed",
       chatSentToAgent: "Sent to the agent",
-      chatMarkAnswered: "✓✓ Answered",
-      chatMarkFailed: "✕ Failed",
-      chatMarkSent: "✓ Sent",
+      chatMarkAnswered: "Answered",
+      chatMarkFailed: "Failed",
+      chatMarkSent: "Sent",
       chatThinking: "Model reasoning",
       chatQueued: "Waiting in the queue...",
       chatThinkingAnswer: "Thinking and preparing an answer...",
-      chatNeedsApproval: "<b>⏳ The task waits for your approval</b> before it runs.",
+      chatNeedsApproval: "<b>The task waits for your approval</b> before it runs.",
       chatApproveNow: "Approve now",
       chatErrInterrupted: "The task was interrupted twice by a server restart, so it is not run again. Send the message again.",
       chatErrDriver: "The AI provider or local Ollama server was unreachable or the model is not ready. Check the profile under Models & Profiles.",
       chatErrQuota: "The provider limit or quota was reached.",
       chatErrSandbox: "The isolated sandbox for this provider is not available.",
-      chatAgentFailed: "⚠️ The agent could not answer ({code})",
+      chatAgentFailed: "The agent could not answer ({code})",
       chatOpenProfiles: "Open Models & Profiles",
       chatOpenTasks: "View tasks",
       chatWhoThinking: "{who} is thinking and preparing an answer...",
@@ -1098,6 +1099,7 @@
       worldPolicyAdmin: "Only an administrator can see the policy.",
       worldOrgRoom: "Organization room",
       worldLoopChip: "Loop: {state}",
+      bgDeskStarting: "Desktop {name} is starting…",
       worldLoopOn: "on",
       worldLoopOff: "off",
       worldEntryPoints: "Entry points",
@@ -1209,9 +1211,9 @@
       pfCpuMode: "CPU mode",
       pfServerStopped: "Server stopped",
       pfNoLimits: "No limits detected",
-      pfSessGpu: "🟢 Session started with the GPU",
-      pfSessCpu: "🟡 Session in CPU mode",
-      pfSessStopped: "⚪ AI server stopped",
+      pfSessGpu: "Session started with the GPU",
+      pfSessCpu: "Session in CPU mode",
+      pfSessStopped: "AI server stopped",
       pfGpuDetected: "Graphics card detected in the environment",
       pfRamUse: "{pct}% used",
       pfNoData: "No data",
@@ -1222,8 +1224,8 @@
       pfGbInVram: "{gb} GB in VRAM",
       pfNoGpu: "No GPU",
       pfLimits: "Limits",
-      pfWarning: "⚠️ Warning",
-      pfNoLimitsMark: "✓ No limits",
+      pfWarning: "Warning",
+      pfNoLimitsMark: "No limits",
       pfStarting: "Starting...",
       pfApplyRestart: "Apply settings (restart)",
       pfStartOllama: "Start Ollama manually",
@@ -1255,7 +1257,7 @@
       pfNeedLogin: "Account sign-in needed",
       pfAgentsColon: "Agents:",
       pfNoAgentsLinked: "no agents linked yet",
-      pfEnableClaude: "✓ Enable the Claude subscription",
+      pfEnableClaude: "Enable the Claude subscription",
       pfSignInConnect: "Sign in / Connect",
       pfReconnect: "Reconnect",
       pfEditEndpoint: "Edit endpoint",
@@ -1452,7 +1454,7 @@
       lmNotReadCap: "Limits not read yet.",
       lmReadingCap: "Reading…",
       lmRefresh: "Refresh limits",
-      lmOllamaStarting: "⚡ Ollama is starting · {pct}%",
+      lmOllamaStarting: "Ollama is starting · {pct}%",
       lmCachedTokens: "{n} tokens",
       mcDesktopsRemote: "Desktops & remote",
       mcBridges: "Bridges between organizations",
@@ -1566,7 +1568,7 @@
       mdMachineLabel: "Machine label",
       mdMachineHint: "e.g. MacBook Pro, Windows GPU PC, Linux server",
       mdMachineNote: "Works the same on macOS, Windows and Linux; it registers an approved machine node in the organization.",
-      mdLoggedIn: "✓ Signed in to {name}!",
+      mdLoggedIn: "Signed in to {name}!",
       mdLoginSaved: "The sign-in is stored in the isolated profile folder under <code>/data</code>.",
       mdFinish: "Finish",
       mdCheckDriver: "Check that the CLI driver is available in the environment and try again.",
@@ -1642,7 +1644,7 @@
       rmSetupError: "Setup error: {err}",
       rmStopping: "Stopping...",
       rmDeleting: "Deleting...",
-      rmCustomModel: "✏️ Enter a custom model...",
+      rmCustomModel: "Enter a custom model...",
       rmProviders: "Claude Code, Codex, Antigravity or a local Ollama model.",
       rmAgentSessions: "Agent sessions",
       rmSessions: "Sessions",
@@ -1668,7 +1670,7 @@
       lxActiveVram: "Active in VRAM: {gb} GB",
       lxZeroVram: "0 GB in VRAM",
       lxUseGpu: "Use the GPU (VRAM + RAM offload)",
-      lxManage: "🖥 Manage",
+      lxManage: "Manage",
       lxEndpointOpt: "openai_endpoint (local Ollama / Qwen3 / vLLM)",
       lxCliProfile: "CLI profile",
       lxAgentDashboard: "Agent dashboard",
@@ -2395,8 +2397,8 @@ try {
     if (!tools.length && !files.length) return "";
     return `
       <div class="chat-activity-chips">
-        ${tools.map((t) => `<span class="chat-chip-tool">🔧 ${esc(t)}</span>`).join("")}
-        ${files.map((f) => `<span class="chat-chip-file" title="${esc(f)}">📄 ${esc(f)}</span>`).join("")}
+        ${tools.map((t) => `<span class="chat-chip-tool">${esc(t)}</span>`).join("")}
+        ${files.map((f) => `<span class="chat-chip-file" title="${esc(f)}">${esc(f)}</span>`).join("")}
       </div>
     `;
   }
@@ -2675,10 +2677,10 @@ try {
     if (!agent || !state.token) return "";
     const cur = state.agentEfforts[agent.id] || "medium";
     return `<select data-inline-effort="${esc(agent.id)}" class="input" title="${esc(tr("chatEffortTitle"))}" style="width:auto;min-height:30px;padding:2px 8px;font-size:12px">
-      <option value="low" ${cur === "low" ? "selected" : ""}>⚡ Effort: low</option>
-      <option value="medium" ${cur === "medium" ? "selected" : ""}>⚡ Effort: medium</option>
-      <option value="high" ${cur === "high" ? "selected" : ""}>⚡ Effort: high</option>
-      <option value="max" ${cur === "max" ? "selected" : ""}>⚡ Effort: max</option>
+      <option value="low" ${cur === "low" ? "selected" : ""}>Effort: low</option>
+      <option value="medium" ${cur === "medium" ? "selected" : ""}>Effort: medium</option>
+      <option value="high" ${cur === "high" ? "selected" : ""}>Effort: high</option>
+      <option value="max" ${cur === "max" ? "selected" : ""}>Effort: max</option>
     </select>`;
   }
 
@@ -2823,7 +2825,7 @@ try {
         const name = (p.display_name || p.model_tag || p.id || "Model").split("/").pop();
         const pct = p.pull_percent != null ? p.pull_percent : (p.percent || 0);
         const total = presetPulls.length + customPulls.length;
-        bgText.textContent = `⬇ ${name} · ${pct}%${total > 1 ? ` (+${total - 1})` : ""}`;
+        bgText.textContent = `${name} · ${pct}%${total > 1 ? ` (+${total - 1})` : ""}`;
         state.bgActivityTargetView = "profiles";
         bgPill.hidden = false;
       } else if (state.ollamaRuntime && state.ollamaRuntime.state === "starting") {
@@ -2832,7 +2834,7 @@ try {
         bgPill.hidden = false;
       } else if (startingVms.length) {
         const vmName = startingVms[0].name.replace(/^botbook-desktop-/, "");
-        bgText.textContent = `🖥 Namizje ${vmName} se zaganja...`;
+        bgText.textContent = tr("bgDeskStarting", { name: vmName });
         state.bgActivityTargetView = "machines";
         bgPill.hidden = false;
       } else {
@@ -3464,19 +3466,19 @@ try {
             </div>
             <div class="setup-steps">
               <div class="setup-step ${state.profiles.length ? "done" : ""}">
-                <span class="setup-step-num">${state.profiles.length ? "✓" : "1"}</span>
+                <span class="setup-step-num">${state.profiles.length ? svgIcon("check", 16) : "1"}</span>
                 <b>${esc(tr("ovAddProfile"))}</b>
                 <p class="muted small">${esc(tr("rmProviders"))}</p>
                 <button class="btn ${state.profiles.length ? "sm" : "primary sm"}" data-open-profile-modal="" type="button">${state.profiles.length ? tr("ovAddAnother") : tr("pfAddProfile")}</button>
               </div>
               <div class="setup-step ${state.agents.length ? "done" : ""}">
-                <span class="setup-step-num">${state.agents.length ? "✓" : "2"}</span>
+                <span class="setup-step-num">${state.agents.length ? svgIcon("check", 16) : "2"}</span>
                 <b>${esc(tr("maCreateAgent"))}</b>
                 <p class="muted small">${esc(tr("ovAgentText"))}</p>
                 <button class="btn ${state.profiles.length && !state.agents.length ? "primary sm" : "sm"}" id="btn-new-agent" type="button">${state.agents.length ? tr("ovAddNew") : tr("maCreateAgent")}</button>
               </div>
               <div class="setup-step ${state.chatMessages.length ? "done" : ""}">
-                <span class="setup-step-num">${state.chatMessages.length ? "✓" : "3"}</span>
+                <span class="setup-step-num">${state.chatMessages.length ? svgIcon("check", 16) : "3"}</span>
                 <b>${esc(tr("ovStartChat"))}</b>
                 <p class="muted small">${esc(tr("ovChatText"))}</p>
                 <button class="btn sm" data-nav="main_chat" type="button">${esc(tr("ovOpenMain"))}</button>
@@ -3610,7 +3612,7 @@ try {
           <div class="chat-feed">
             ${!state.agents.length ? `
               <div class="empty-state" style="margin-top:24px">
-                <div style="font-size:32px">🤖</div>
+                <div class="empty-icon">${svgIcon("chat", 28)}</div>
                 <h3>${esc(tr("chatNoAgentTitle"))}</h3>
                 <p class="muted small" style="max-width:420px">${esc(tr("chatNoAgentText"))}</p>
                 <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">
@@ -4261,7 +4263,7 @@ try {
             <label class="eyebrow" for="ins-ag-desk">${esc(tr("wiSandboxDesk"))}</label>
             <select id="ins-ag-desk" class="input" data-assign-desk="agent:${esc(ag.id)}">
               <option value="">${esc(tr("wiInherit"))}</option>
-              ${state.remoteNodes.map((n) => `<option value="${esc(n.id)}" ${state.deskAssignments[`agent:${ag.id}`] === n.id ? "selected" : ""}>🖥 ${esc(n.label)}</option>`).join("")}
+              ${state.remoteNodes.map((n) => `<option value="${esc(n.id)}" ${state.deskAssignments[`agent:${ag.id}`] === n.id ? "selected" : ""}>${esc(n.label)}</option>`).join("")}
             </select>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
@@ -4284,7 +4286,7 @@ try {
             <label class="eyebrow" for="ins-dp-desk">${esc(tr("wiDeptDesk"))}</label>
             <select id="ins-dp-desk" class="input" data-assign-desk="dept:${esc(dept.id)}">
               <option value="">${esc(tr("wiNoDesk"))}</option>
-              ${state.remoteNodes.map((n) => `<option value="${esc(n.id)}" ${state.deskAssignments[`dept:${dept.id}`] === n.id ? "selected" : ""}>🖥 ${esc(n.label)}</option>`).join("")}
+              ${state.remoteNodes.map((n) => `<option value="${esc(n.id)}" ${state.deskAssignments[`dept:${dept.id}`] === n.id ? "selected" : ""}>${esc(n.label)}</option>`).join("")}
             </select>
           </div>
           <form id="dept-members-form" data-dept-id="${esc(dept.id)}" data-dept-rev="${esc(dept.revision || 0)}" style="display:flex;flex-direction:column;gap:8px">
@@ -4484,7 +4486,7 @@ try {
             const ts = fmtTaskState(t.state);
             return `
             <div class="card rise" style="padding:15px 18px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
-              <div style="min-width:0;flex:1">
+              <div style="min-width:0;flex:1 1 240px">
                 <div style="font-weight:600">${esc(t.title)}</div>
                 <div class="muted small">${esc(t.agent)} · <span class="mono">${esc(t.model)}</span> · ${esc(t.updated)}${t.error ? ` · <span style="color:var(--bad-ink)">${esc(errorText(t.error))}</span>` : ""}</div>
               </div>
@@ -4499,7 +4501,7 @@ try {
           `;
           }).join("") : `
             <div class="empty-state">
-              <div style="font-size:26px">✅</div>
+              <div class="empty-icon">${svgIcon("tasks", 28)}</div>
               <h3>${esc(tr("noTasks"))}</h3>
               <p class="muted small">${esc(tr("tkTraceEmpty"))}</p>
               <button id="btn-new-task" class="btn primary sm" type="button">${svgIcon("plus", 15)} ${esc(tr("newTask"))}</button>
@@ -4585,13 +4587,13 @@ try {
                 ${gpuActive ? tr("pfSessGpu") : (state.localModelsStatus && state.localModelsStatus.reachable ? tr("pfSessCpu") : tr("pfSessStopped"))} · ${esc(gpuModeLabel)}
               </span>
               <span class="chip ${rt.gpu_detected ? "t-info" : "t-mute"}" title="${esc(tr("pfGpuDetected"))}">
-                🎮 ${esc(rt.gpu_summary || tr("lxCheckGpu"))}
+                ${esc(rt.gpu_summary || tr("lxCheckGpu"))}
               </span>
             </div>
             ${state.token && state.localModelsStatus && state.localModelsStatus.enabled ? `
               <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
                 <button id="btn-lm-auto-gpu" class="btn primary sm" ${state.localModelBusy === "runtime" ? "disabled" : ""} type="button">
-                  ⚡ ${state.localModelBusy === "runtime" ? tr("lxSetupGpu") : tr("lxAutoGpu")}
+                  ${state.localModelBusy === "runtime" ? tr("lxSetupGpu") : tr("lxAutoGpu")}
                 </button>
                 ${state.localModelsStatus.reachable ? `<button id="btn-lm-runtime-stop" class="btn sm" ${state.localModelBusy === "runtime" ? "disabled" : ""} type="button">${esc(tr("rmStopZero"))}</button>` : ""}
               </div>
@@ -4769,7 +4771,7 @@ try {
                     </div>
                     <h3 style="font-size:16px">${esc(p.name)}</h3>
                   </div>
-                  <span class="chip ${st.tone}">${st.ready ? "✓ " : ""}${esc(st.label)}</span>
+                  <span class="chip ${st.tone}">${esc(st.label)}</span>
                 </div>
                 ${p.kind === "openai_endpoint" ? `
                   <div class="kv"><span class="muted">${esc(tr("pfDefaultModel"))}</span><span class="mono" style="text-align:right;word-break:break-all">${esc(p.model)}</span></div>
@@ -4781,7 +4783,7 @@ try {
                 <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
                   <span class="muted small">${esc(tr("pfAgentsColon"))}</span>
                   ${linkedAgents.length
-                    ? linkedAgents.map((a) => `<button class="agent-link-pill" data-inspect-agent="${esc(a.id)}" type="button">🤖 ${esc(a.name)}</button>`).join("")
+                    ? linkedAgents.map((a) => `<button class="agent-link-pill" data-inspect-agent="${esc(a.id)}" type="button">${esc(a.name)}</button>`).join("")
                     : `<span class="muted small">${esc(tr("pfNoAgentsLinked"))}</span>`}
                 </div>
                 ${state.token ? `
@@ -4800,7 +4802,7 @@ try {
           </div>
         ` : `
           <div class="empty-state">
-            <div style="font-size:28px">⚡</div>
+            <div class="empty-icon">${svgIcon("cpu", 28)}</div>
             <h3>${esc(tr("pfNoProfileTitle"))}</h3>
             <p class="muted small" style="max-width:440px">${esc(tr("pfNoProfileText"))}</p>
             <button class="btn primary sm" data-open-profile-modal="" type="button">${svgIcon("plus", 15)} ${esc(tr("pfAddFirst"))}</button>
@@ -5187,7 +5189,7 @@ try {
                 <div class="card desktop-card">
                   <div class="desktop-head">
                     <div style="display:flex;align-items:center;gap:8px;min-width:0">
-                      <h3 style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">🖥 ${esc(c.name.replace(/^botbook-desktop-/, ""))}</h3>
+                      <h3 style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.name.replace(/^botbook-desktop-/, ""))}</h3>
                       <span class="chip ${isRunning ? "t-ok" : (isStarting ? "t-warn" : "t-mute")}">
                         ${isStarting ? `<span class="spinner sm-spin"></span> ${esc(tr("pfStarting"))}` : (isRunning ? tr("mcActiveState") : esc(c.state))}
                       </span>
@@ -5226,7 +5228,7 @@ try {
             </div>
           ` : `
             <div class="empty-state">
-              <div style="font-size:28px">🖥</div>
+              <div class="empty-icon">${svgIcon("monitor", 28)}</div>
               <h3>${esc(tr("mcNoDesk"))}</h3>
               <p class="muted small" style="max-width:460px">${state.desktopContainers.enabled
                 ? tr("mcNoDeskOn")
@@ -5276,7 +5278,7 @@ try {
             <div style="display:flex;flex-direction:column;gap:6px;margin-top:10px">
               ${state.remoteNodes.map((n) => `
                 <div class="kv">
-                  <div><b>🖥 ${esc(n.label || tr("mcNode"))}</b> <span class="mono muted">${esc(String(n.id).slice(0, 8))}</span></div>
+                  <div><b>${esc(n.label || tr("mcNode"))}</b> <span class="mono muted">${esc(String(n.id).slice(0, 8))}</span></div>
                   <div style="display:flex;gap:6px;align-items:center">
                     <span class="chip ${n.state === "approved" ? "t-ok" : "t-mute"}">${esc(n.state || "approved")}</span>
                     ${n.state === "approved" ? `<button class="btn sm" data-revoke-node="${esc(n.id)}" type="button">${esc(tr("mcRevokeNode"))}</button>` : ""}
@@ -6811,7 +6813,7 @@ x and y are the centre of a box or ellipse, the anchor of a text and the origin 
     // Marked first: a plan which failed halfway must not run twice.
     try { localStorage.setItem(appliedKey(), JSON.stringify([...appliedPlans(), taskId].slice(-200))); } catch (_) {}
     const progress = form.querySelector("#plan-progress");
-    await applyPlan(plan, (label, ok) => progress.insertAdjacentHTML("beforeend", `<div class="small" style="color:var(${ok ? "--ok-ink" : "--bad-ink"})">${esc(label)} — ${esc(tr(ok ? "planDone" : "planFailed"))}</div>`));
+    await applyPlan(plan, (label, ok) => progress.insertAdjacentHTML("beforeend", `<div class="small" style="color:var(${ok ? "--ok-ink" : "--bad-ink"})">${esc(label)}: ${esc(tr(ok ? "planDone" : "planFailed"))}</div>`));
     button.remove();
     await refreshFromApi();
   }
@@ -7201,9 +7203,9 @@ ${prompt}`;
           <label class="eyebrow" for="pf-kind">${esc(tr("driverKind"))}</label>
           <select id="pf-kind" class="input">
             <option value="openai_endpoint" selected>${esc(tr("lxEndpointOpt"))}</option>
-            <option value="claude_cli">claude_cli (Claude Code — Sonnet 4.6 / Opus 4.6 / Haiku 4.5)</option>
-            <option value="codex_cli">codex_cli (OpenAI Codex — GPT-5.3 Codex / GPT-5.2)</option>
-            <option value="antigravity_cli">antigravity_cli (Google Antigravity — Gemini 2.5 Pro/Flash)</option>
+            <option value="claude_cli">claude_cli (Claude Code: Sonnet 4.6 / Opus 4.6 / Haiku 4.5)</option>
+            <option value="codex_cli">codex_cli (OpenAI Codex: GPT-5.3 Codex / GPT-5.2)</option>
+            <option value="antigravity_cli">antigravity_cli (Google Antigravity: Gemini 2.5 Pro/Flash)</option>
           </select>
         </div>
         <div id="pf-endpoint-fields">
@@ -7249,7 +7251,7 @@ ${prompt}`;
           <label class="eyebrow" for="dp-desk">${esc(tr("maSandboxOptional"))}</label>
           <select id="dp-desk" class="input">
             <option value="">${esc(tr("wiNoDesk"))}</option>
-            ${state.remoteNodes.map((n) => `<option value="${esc(n.id)}">🖥 ${esc(n.label)}</option>`).join("")}
+            ${state.remoteNodes.map((n) => `<option value="${esc(n.id)}">${esc(n.label)}</option>`).join("")}
           </select>
         </div>
         <div class="modal-foot" style="padding:10px 0 0;border-top:0">
@@ -7511,7 +7513,7 @@ ${prompt}`;
             <label class="eyebrow" for="ag-desk">${esc(tr("maSandboxOptional"))}</label>
             <select id="ag-desk" class="input">
               <option value="">${esc(tr("wiInherit"))}</option>
-              ${state.remoteNodes.map((n) => `<option value="${esc(n.id)}">🖥 ${esc(n.label)}</option>`).join("")}
+              ${state.remoteNodes.map((n) => `<option value="${esc(n.id)}">${esc(n.label)}</option>`).join("")}
             </select>
           </div>
         ` : ""}
@@ -8239,7 +8241,7 @@ ${prompt}`;
           <div>
             <span class="eyebrow">${esc(tr("lyAgentsWithAccess"))}</span>
             <div style="display:flex;flex-direction:column;gap:4px;margin-top:4px">
-              ${state.agents.map((a) => `<label style="display:flex;align-items:center;gap:6px"><input type="checkbox" name="va-agents" value="${esc(a.id)}" ${(v.assigned_agent_ids || []).includes(a.id) ? "checked" : ""}> 🤖 ${esc(a.name)}</label>`).join("")}
+              ${state.agents.map((a) => `<label style="display:flex;align-items:center;gap:6px"><input type="checkbox" name="va-agents" value="${esc(a.id)}" ${(v.assigned_agent_ids || []).includes(a.id) ? "checked" : ""}> ${esc(a.name)}</label>`).join("")}
             </div>
           </div>
           ${state.departments.length ? `
@@ -8281,7 +8283,7 @@ ${prompt}`;
           <div>
             <span class="eyebrow">${esc(tr("lyAssignedAgents"))}</span>
             <div style="display:flex;flex-direction:column;gap:4px;margin-top:4px">
-              ${state.agents.map((a) => `<label style="display:flex;align-items:center;gap:6px"><input type="checkbox" name="ca-agents" value="${esc(a.id)}" ${(it.assigned_agent_ids || []).includes(a.id) ? "checked" : ""}> 🤖 ${esc(a.name)}</label>`).join("")}
+              ${state.agents.map((a) => `<label style="display:flex;align-items:center;gap:6px"><input type="checkbox" name="ca-agents" value="${esc(a.id)}" ${(it.assigned_agent_ids || []).includes(a.id) ? "checked" : ""}> ${esc(a.name)}</label>`).join("")}
             </div>
           </div>
           ${state.departments.length ? `

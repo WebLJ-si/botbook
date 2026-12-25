@@ -77,16 +77,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 }
 /* Author display rules must never override the hidden attribute. */
 [hidden] { display: none !important; }
-.login-bg-orb {
-  position: absolute;
-  border-radius: 50%;
-  filter: blur(72px);
-  opacity: .38;
-  pointer-events: none;
-  animation: breathe 6s ease-in-out infinite;
-}
-.orb-1 { width: 340px; height: 340px; background: #9DB4FF; top: -110px; left: -90px; }
-.orb-2 { width: 320px; height: 320px; background: #A7F3D0; bottom: -110px; right: -80px; animation-delay: 2.5s; }
 .login-card {
   width: 100%;
   max-width: 420px;
@@ -203,14 +193,14 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .btn:active:not(:disabled) { transform: scale(.98); }
 .btn:disabled { opacity: .5; cursor: not-allowed; }
 .btn.primary {
-  background: linear-gradient(180deg, #4364E6, var(--primary));
+  background: var(--primary);
   border-color: var(--primary);
   color: #fff;
   box-shadow: 0 1px 2px rgba(59, 91, 219, .24);
 }
 .btn.primary:hover:not(:disabled) {
-  background: linear-gradient(180deg, #3959D9, var(--primary-hover));
-  box-shadow: 0 4px 12px rgba(59, 91, 219, .26);
+  background: var(--primary-hover);
+  box-shadow: var(--shadow-sm);
 }
 .btn.ghost { border-color: transparent; background: transparent; }
 .btn.ghost:hover:not(:disabled) { background: #ECEEF3; }
@@ -265,7 +255,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 
 /* ONBOARDING CHECKLIST BANNER */
 .setup-banner {
-  background: linear-gradient(135deg, #F5F8FF 0%, #FFFFFF 58%, #F4FBF7 100%);
+  background: var(--surface);
   border: 1px solid #CFDDFC;
   padding: 20px; display: flex; flex-direction: column; gap: 14px;
 }
@@ -309,10 +299,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 }
 .agent-link-pill:hover { border-color: var(--primary); background: var(--primary-soft); color: var(--primary-ink); }
 
-.eyebrow {
-  font-size: 11px; font-weight: 700; letter-spacing: .06em;
-  text-transform: uppercase; color: var(--muted);
-}
+.eyebrow { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+label.eyebrow { display: block; margin-bottom: 6px; }
+.empty-icon { color: var(--muted); }
 .muted { color: var(--muted); }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
 .num { font-variant-numeric: tabular-nums; }
@@ -413,11 +402,11 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   height: 9px; border-radius: 999px; background: var(--surface-soft); overflow: hidden;
 }
 .bar-fill {
-  height: 100%; border-radius: 999px; background: linear-gradient(90deg, #3D63DD, #6C8EF5);
+  height: 100%; border-radius: 999px; background: var(--primary);
   transition: width .6s cubic-bezier(.22, 1, .36, 1);
 }
-.bar-fill.ok { background: linear-gradient(90deg, #16804D, #34B374); }
-.bar-fill.warn { background: linear-gradient(90deg, #C76A15, #F59E0B); }
+.bar-fill.ok { background: var(--ok); }
+.bar-fill.warn { background: var(--warn); }
 
 /* CHAT VIEW */
 .chat-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--surface); }
@@ -992,7 +981,7 @@ input[type="file"].input::file-selector-button:hover { border-color: var(--prima
 .bg-pill {
   display: inline-flex; align-items: center; gap: 8px;
   min-height: 36px; padding: 0 13px; border-radius: 999px;
-  border: 1px solid #C5D4FF; background: linear-gradient(135deg, #EEF3FF, #F5F8FF);
+  border: 1px solid #C5D4FF; background: #F5F8FF;
   color: var(--primary-ink); font-weight: 600; font-size: 12.5px;
   max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   box-shadow: var(--shadow-sm);
@@ -1014,7 +1003,7 @@ input[type="file"].input::file-selector-button:hover { border-color: var(--prima
 /* LIVE CHAT THINKING BUBBLE */
 .thinking-bubble {
   display: inline-flex; align-items: center; gap: 10px;
-  background: linear-gradient(135deg, #F3F6FF, #F8FAFC);
+  background: #F5F8FF;
   border: 1px solid #D5E0FC; color: var(--primary-ink);
   border-radius: 18px 18px 18px 4px; padding: 11px 16px;
   font-size: 13.5px; font-weight: 600;
@@ -1031,11 +1020,11 @@ input[type="file"].input::file-selector-button:hover { border-color: var(--prima
 }
 .progress-fill {
   height: 100%; border-radius: 999px;
-  background: linear-gradient(90deg, var(--primary), #6382F6);
+  background: var(--primary);
   transition: width .4s cubic-bezier(.22, 1, .36, 1);
 }
-.progress-fill.ok { background: linear-gradient(90deg, #16A34A, #34D399); }
-.progress-fill.bad { background: linear-gradient(90deg, #DC2626, #F87171); }
+.progress-fill.ok { background: var(--ok); }
+.progress-fill.bad { background: var(--bad-ink); }
 .desktop-card {
   padding: 18px; display: flex; flex-direction: column; gap: 12px;
   transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
@@ -1066,7 +1055,7 @@ input[type="file"].input::file-selector-button:hover { border-color: var(--prima
 /* HARDWARE TELEMETRY & GPU SESSION BANNER */
 .hw-telemetry-banner {
   padding: 18px; display: flex; flex-direction: column; gap: 14px;
-  background: linear-gradient(135deg, #F8FAFF 0%, #FFFFFF 100%);
+  background: #F5F8FF;
   border: 1px solid #CED9FB; border-radius: 16px;
 }
 .hw-grid {
@@ -1077,7 +1066,7 @@ input[type="file"].input::file-selector-button:hover { border-color: var(--prima
   border: 1px solid var(--border-soft); display: flex; flex-direction: column; gap: 4px;
   min-width: 0;
 }
-.hw-tile-label { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.hw-tile-label { font-size: 11px; font-weight: 600; color: var(--muted); }
 .hw-tile-val { font-size: 15px; font-weight: 700; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hw-tile-sub { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hw-bar { height: 5px; background: #E8ECF8; border-radius: 999px; overflow: hidden; margin-top: 2px; }
@@ -1213,3 +1202,6 @@ input[type="file"].input::file-selector-button:hover { border-color: var(--prima
   .world-toolbar > div:first-child { flex-basis: 100%; }
   .world-toolbar p { display: none; }
 }
+
+::selection { background: rgba(61, 99, 221, .22); }
+h1, h2, h3 { text-wrap: balance; }
