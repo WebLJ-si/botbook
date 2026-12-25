@@ -238,7 +238,8 @@ impl Telegram {
             if update.update_id < offset {
                 continue;
             }
-            if let Some(message) = decode_update(update)? {
+            // An undecodable update is skipped, not fatal: one bad update must not wedge the whole batch.
+            if let Ok(Some(message)) = decode_update(update) {
                 batch.messages.push(message);
             }
         }
@@ -432,6 +433,21 @@ mod tests {
         let (_, request) = job.await.unwrap();
         assert_eq!(request["offset"], 4);
         assert_eq!(request["allowed_updates"], json!(["message"]));
+    }
+    #[tokio::test]
+    async fn polling_skips_undecodable_update_instead_of_wedging() {
+        let oversized = "a".repeat(32769);
+        let body = json!({"ok":true,"result":[
+            {"update_id":8,"message":{"message_id":12,"chat":{"id":3},"from":{"id":4,"is_bot":false},"text":oversized}},
+            {"update_id":9,"message":{"message_id":13,"chat":{"id":3},"from":{"id":4,"is_bot":false},"text":"data"}}
+        ]});
+        let (url, job) = fixture("200 OK", &body.to_string()).await;
+        let channel = Telegram::build(Secret::new(TOKEN.into()), url, false).unwrap();
+        let batch = channel.get_updates(8).await.unwrap();
+        assert_eq!(batch.next_offset, 10);
+        assert_eq!(batch.messages.len(), 1);
+        assert_eq!(batch.messages[0].update_id, 9);
+        job.await.unwrap();
     }
     #[tokio::test]
     async fn redirects_cannot_forward_bot_credentials() {
