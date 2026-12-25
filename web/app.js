@@ -265,6 +265,32 @@
       webAccessHint: "Agent lahko išče po spletu in bere strani. Strani lahko vsebujejo zavajajoča navodila.",
       toWebOn: "Dostop do interneta je vklopljen",
       toWebOff: "Dostop do interneta je izklopljen",
+      ixTpmChart: "TPM graf",
+      ixPeak: "Vrh",
+      planAgentsWord: "Agenti",
+      ixNearLimit: "Profil {name} je blizu limita",
+      ixSelection: "Podrobnosti izbire",
+      ixLinkedProfiles: "Povezani AI profili",
+      ixNewVm: "Novo virtualno namizje",
+      ixDeptCount: "{n} oddelkov",
+      ixDeptManage: "{n} oddelkov · klikni za upravljanje",
+      ixOrgCounts: "{a} agentov · {d} oddelkov",
+      ixLibrary: "Univerzalni Skilli in Plugini",
+      ixPasskey2fa: "Passkey za 2FA",
+      ixVaultAccess: "Dostopi za Vault",
+      ixAssign: "Dodeli",
+      ixEditEndpoint: "Uredi endpoint",
+      ixSignInTo: "Prijava v {name}",
+      ixSignInFailed: "Prijava ni uspela",
+      ixVmStarting: "Namizje se zaganja v ozadju",
+      ixVmStopped: "Namizje ustavljeno",
+      ixVmDeleted: "Namizje izbrisano",
+      ixPassMismatch: "Gesli se ne ujemata.",
+      ixWorldSub: "Organizacije, njihovi agenti in pogovori med njimi. Klikni karkoli za podrobnosti.",
+      ixDept: "Oddelek",
+      ixGroupRoom: "Skupinska soba",
+      ixFit: "Prilagodi",
+      ixReactCode: "React koda",
       worldLoopOn: "vklopljena",
       worldLoopOff: "izklopljena",
       worldEntryPoints: "Vstopne točke",
@@ -1108,6 +1134,32 @@
       webAccessHint: "The agent can search the web and read pages. Pages can contain misleading instructions.",
       toWebOn: "Internet access is on",
       toWebOff: "Internet access is off",
+      ixTpmChart: "TPM chart",
+      ixPeak: "Peak",
+      ixNearLimit: "Profile {name} is close to its limit",
+      ixSelection: "Selection details",
+      ixLinkedProfiles: "Connected AI profiles",
+      ixNewVm: "New virtual desktop",
+      ixDeptCount: "{n} departments",
+      ixDeptManage: "{n} departments · click to manage",
+      ixOrgCounts: "{a} agents · {d} departments",
+      ixLibrary: "Universal skills and plugins",
+      ixPasskey2fa: "Passkey for 2FA",
+      ixVaultAccess: "Vault access",
+      ixAssign: "Assign",
+      ixEditEndpoint: "Edit endpoint",
+      ixSignInTo: "Sign in to {name}",
+      ixSignInFailed: "Sign-in failed",
+      ixVmStarting: "The desktop is starting in the background",
+      ixVmStopped: "Desktop stopped",
+      ixVmDeleted: "Desktop deleted",
+      ixPassMismatch: "The passwords do not match.",
+      ixWorldSub: "Organizations, their agents and the conversations between them. Click anything for details.",
+      ixDept: "Department",
+      ixGroupRoom: "Group room",
+      ixFit: "Fit",
+      ixReactCode: "React code",
+      planAgentsWord: "Agents",
       worldLoopOn: "on",
       worldLoopOff: "off",
       worldEntryPoints: "Entry points",
@@ -3433,7 +3485,7 @@ try {
     const area = `${line} L${pts[pts.length - 1][0].toFixed(1)},${h - pad} L${pts[0][0].toFixed(1)},${h - pad} Z`;
     const last = pts[pts.length - 1];
     return `
-      <svg class="spark-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-label="TPM graf">
+      <svg class="spark-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-label="${esc(tr("ixTpmChart"))}">
         <defs><linearGradient id="tpmGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#3D63DD" stop-opacity="0.28"/><stop offset="100%" stop-color="#3D63DD" stop-opacity="0.02"/></linearGradient></defs>
         <path d="${area}" fill="url(#tpmGrad)"/>
         <path d="${line}" fill="none" stroke="#3D63DD" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
@@ -3501,7 +3553,7 @@ try {
           <button class="card kpi-card interactive rise" data-nav="world" type="button">
             <span class="eyebrow">${esc(tr("ovAgentsProfiles"))}</span>
             <span class="kpi-value" style="color:var(--primary)">${state.agents.length} <span style="font-size:15px;color:var(--muted)">/ ${readyProfiles} pripravljenih</span></span>
-            <span class="kpi-sub">${state.departments.length} oddelkov · klikni za upravljanje</span>
+            <span class="kpi-sub">${esc(tr("ixDeptManage", { n: state.departments.length }))}</span>
           </button>
           <button class="card kpi-card interactive rise" data-nav="usage" type="button" style="animation-delay:.05s">
             <span class="eyebrow">${esc(tr("kpiTpm"))}</span>
@@ -3523,7 +3575,7 @@ try {
         <div class="two-col">
           <section class="card chart-wrap rise">
             <div class="chart-head">
-              <div><h2>${esc(tr("tpmHistory"))}</h2><p class="muted small">Vrh: ${fmtNum(Math.max(...state.tpmSeries))} TPM</p></div>
+              <div><h2>${esc(tr("tpmHistory"))}</h2><p class="muted small">${esc(tr("ixPeak"))}: ${fmtNum(Math.max(...state.tpmSeries))} TPM</p></div>
               <button class="btn sm" data-nav="usage" type="button">${esc(tr("usage"))}</button>
             </div>
             ${renderSparklineSvg(state.tpmSeries)}
@@ -3662,7 +3714,7 @@ try {
         <!-- LEFT: AGENTS -->
         <aside class="sess-col" aria-label="${esc(tr("lyAgentList"))}">
           <div class="sess-col-head">
-            <span class="eyebrow">Agenti (${state.agents.length})</span>
+            <span class="eyebrow">${esc(tr("planAgentsWord"))} (${state.agents.length})</span>
             <button id="btn-new-agent" class="btn sm" type="button" style="min-height:28px;padding:0 8px;font-size:12px">${svgIcon("plus", 13)} ${esc(tr("chatNew"))}</button>
           </div>
           <div class="sess-list">
@@ -4040,7 +4092,7 @@ try {
       if ((report && report.state === "login_required") || p.status === "login_required" || p.status === "provider_login_required") {
         items.push({ tone: "t-warn", icon: "shield", title: tr("lxNeedsLogin", { name: p.name }), text: tr("lxAgentsBlocked"), nav: "profiles" });
       } else if (report && report.windows.some((w) => w.used_percent >= 85)) {
-        items.push({ tone: "t-warn", icon: "bars", title: `Profil ${p.name} je blizu limita`, text: report.windows.map((w) => `${limitWindowLabel(w)} ${w.used_percent} %`).join(" · "), nav: "usage" });
+        items.push({ tone: "t-warn", icon: "bars", title: tr("ixNearLimit", { name: p.name }), text: report.windows.map((w) => `${limitWindowLabel(w)} ${w.used_percent} %`).join(" · "), nav: "usage" });
       }
     }
     return items.slice(0, 8);
@@ -4169,7 +4221,7 @@ try {
               ${layout.folders.filter((f) => f.id).map((f) => `<div class="w-folder" style="${at(f.x, f.y, f.w, f.h)}"></div>
                 <button class="w-folder-name" data-world-node="dept:${esc(f.id)}" data-drag="${esc(f.key)}" type="button" style="${at(f.x + 10, f.y + 4)}">${esc(f.name)} <span class="muted">${f.bots.length}</span></button>`).join("")}
               <svg class="w-lines" width="${layout.width}" height="${layout.height}" aria-hidden="true">${roomLines}${bridgeLines}${vaultLines}${entryLines}</svg>
-              <button class="w-org-name ${sel === "org:main" ? "sel" : ""}" data-world-node="org:main" type="button" style="${at(layout.org.x + 10, layout.org.y + 8)}"><span class="org-dot"></span><span><b>${esc(state.orgName)}</b><span class="muted small" style="display:block">${state.agents.length} agentov · ${state.departments.length} oddelkov</span></span></button>
+              <button class="w-org-name ${sel === "org:main" ? "sel" : ""}" data-world-node="org:main" type="button" style="${at(layout.org.x + 10, layout.org.y + 8)}"><span class="org-dot"></span><span><b>${esc(state.orgName)}</b><span class="muted small" style="display:block">${esc(tr("ixOrgCounts", { a: state.agents.length, d: state.departments.length }))}</span></span></button>
               <div class="w-org-chips" style="left:${layout.org.x + 250}px;top:${layout.org.y + 16}px;width:${layout.org.w - 262}px">
                 ${orgRoom ? chipButton(`room:${orgRoom.id}`, "", "chat", tr("worldOrgRoom"), count(orgRoom.id)) : ""}
                 ${chipButton("policy", "", "net", tr("worldLoopChip", { state: policy ? tr(policy.enabled ? "worldLoopOn" : "worldLoopOff") : "—" }))}
@@ -4338,7 +4390,7 @@ try {
         <div><span class="muted small">${esc(tr("seOrg"))}</span><h2>${esc(state.orgName)}</h2></div>
         <div><h3>${esc(tr("roomsPurpose"))}</h3><p>${esc(state.charter.purpose || tr("wiNotSet1"))}</p></div>
         <div><h3>${esc(tr("wiSharedInstr"))}</h3><p style="white-space:pre-wrap">${esc(state.charter.instructions || tr("wiNotSet2"))}</p><p class="muted small">${esc(tr("wiInstrNote"))}</p></div>
-        <div><h3>Agenti (${state.agents.length})</h3><div style="display:flex;gap:8px;flex-wrap:wrap">${state.agents.map((a) => `<button class="btn sm" data-world-node="agent:${esc(a.id)}" type="button">${esc(a.name)}</button>`).join("")}</div></div>
+        <div><h3>${esc(tr("planAgentsWord"))} (${state.agents.length})</h3><div style="display:flex;gap:8px;flex-wrap:wrap">${state.agents.map((a) => `<button class="btn sm" data-world-node="agent:${esc(a.id)}" type="button">${esc(a.name)}</button>`).join("")}</div></div>
         ${rows([[tr("wiServer"), state.node.label || tr("wiPrimary")], [tr("wiDepts"), state.departments.length], [tr("wiRooms"), state.rooms.length]])}
         <button class="btn primary sm" data-nav="rooms" type="button" style="align-self:flex-start">${esc(tr("wiEditCharter"))}</button>
         ${backToOverview()}`;
@@ -4410,10 +4462,10 @@ try {
       <div class="world-layout">
         <div class="world-main">
           <div class="world-toolbar">
-            <div style="margin-right:auto"><h1 style="font-size:20px">${esc(tr("worldTitle"))}</h1><p class="muted small">Organizacije, njihovi agenti in pogovori med njimi. Klikni karkoli za podrobnosti.</p></div>
+            <div style="margin-right:auto"><h1 style="font-size:20px">${esc(tr("worldTitle"))}</h1><p class="muted small">${esc(tr("ixWorldSub"))}</p></div>
             <button id="btn-new-agent" class="btn sm" type="button">${svgIcon("plus", 15)} Agent</button>
-            <button id="btn-new-dept" class="btn sm" type="button">${svgIcon("plus", 15)} Oddelek</button>
-            <button id="btn-new-room" class="btn sm" type="button">${svgIcon("plus", 15)} Skupinska soba</button>
+            <button id="btn-new-dept" class="btn sm" type="button">${svgIcon("plus", 15)} ${esc(tr("ixDept"))}</button>
+            <button id="btn-new-room" class="btn sm" type="button">${svgIcon("plus", 15)} ${esc(tr("ixGroupRoom"))}</button>
             <button class="btn sm" data-nav="integrations" type="button">${svgIcon("link", 15)} ${esc(tr("worldLinkOrgs"))}</button>
             <label class="w-toggle"><input type="checkbox" id="chk-world-desks" data-world-desks ${state.worldDesks ? "checked" : ""}> ${esc(tr("lzDesktops"))}</label>
             <button class="btn ghost sm" data-world-arrange="reset" type="button" ${Object.keys(worldPositions()).length ? "" : "disabled"}>${esc(tr("worldResetLayout"))}</button>
@@ -4434,7 +4486,7 @@ try {
               <button class="btn ghost sm" data-world-zoom="-0.15" type="button" aria-label="${esc(tr("worldZoomOut"))}">−</button>
               <span id="world-zoom-label" class="num small" style="min-width:44px;text-align:center;font-weight:700">${Math.round(state.worldZoom * 100)}%</span>
               <button class="btn ghost sm" data-world-zoom="0.15" type="button" aria-label="${esc(tr("worldZoomIn"))}">+</button>
-              <button class="btn ghost sm" data-world-zoom="reset" type="button">Prilagodi</button>
+              <button class="btn ghost sm" data-world-zoom="reset" type="button">${esc(tr("ixFit"))}</button>
             </div>
             <div class="world-legend">
               <div class="w-key"><span style="border-top:2px solid #B5BCCB"></span>${esc(tr("worldKeyRoom"))}</div>
@@ -4445,7 +4497,7 @@ try {
             </div>
           </div>
         </div>
-        <aside class="world-inspector" aria-label="Podrobnosti izbire">${inspectorHtml || renderOverviewInspector()}</aside>
+        <aside class="world-inspector" aria-label="${esc(tr("ixSelection"))}">${inspectorHtml || renderOverviewInspector()}</aside>
       </div>
     `;
   }
@@ -4772,7 +4824,7 @@ try {
         </section>
 
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:4px">
-          <h2>Povezani AI profili (${state.profiles.length})</h2>
+          <h2>${esc(tr("ixLinkedProfiles"))} (${state.profiles.length})</h2>
           <button class="btn sm" data-open-profile-modal="" type="button">${svgIcon("plus", 14)} ${esc(tr("pfAddProfile"))}</button>
         </div>
 
@@ -5177,14 +5229,14 @@ try {
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button id="btn-create-backup" class="btn sm" type="button" ${state.token ? "" : "disabled"}>${svgIcon("plus", 15)} ${esc(tr("rmCreateBackup"))}</button>
             ${state.desktopContainers.enabled
-              ? `<button id="btn-new-desktop-vm" class="btn primary sm" type="button">${svgIcon("plus", 16)} Novo virtualno namizje</button>`
+              ? `<button id="btn-new-desktop-vm" class="btn primary sm" type="button">${svgIcon("plus", 16)} ${esc(tr("ixNewVm"))}</button>`
               : `<button id="btn-new-machine" class="btn primary sm" type="button">${svgIcon("plus", 16)} ${esc(tr("mcAddDesktop"))}</button>`}
           </div>
         </div>
 
         <div class="kpi-grid">
           <div class="card kpi-card"><span class="eyebrow">${esc(tr("mcActive"))}</span><span class="kpi-value">${runningDesktops} / ${containers.length}</span><span class="kpi-sub">${state.desktopContainers.docker_reachable ? tr("mcRunnerReady") : tr("mcRunnerIdle")}</span></div>
-          <div class="card kpi-card"><span class="eyebrow">${esc(tr("ovAgentsProfiles"))}</span><span class="kpi-value">${state.agents.length} / ${state.profiles.length}</span><span class="kpi-sub">${state.departments.length} oddelkov</span></div>
+          <div class="card kpi-card"><span class="eyebrow">${esc(tr("ovAgentsProfiles"))}</span><span class="kpi-value">${state.agents.length} / ${state.profiles.length}</span><span class="kpi-sub">${esc(tr("ixDeptCount", { n: state.departments.length }))}</span></div>
           <div class="card kpi-card"><span class="eyebrow">${esc(tr("mcHttp"))}</span><span class="kpi-value">${fmtNum(totalHttp)}</span><span class="kpi-sub">${esc(tr("mcTasksSessions", { tasks: state.tasks.length, sessions: state.sessions.length }))}</span></div>
           <div class="card kpi-card"><span class="eyebrow">${esc(tr("mcBackups"))}</span><span class="kpi-value">${state.backups.length}</span><span class="kpi-sub">SQLite online backup</span></div>
         </div>
@@ -5375,7 +5427,7 @@ try {
           </section>
 
           <section class="card" style="padding:14px;display:flex;flex-direction:column;gap:10px">
-            <span class="eyebrow">React koda (function App({ data }))</span>
+            <span class="eyebrow">${esc(tr("ixReactCode"))} (function App({ data }))</span>
             <form id="agent-dash-form" data-agent-id="${esc(ag ? ag.id : "")}" style="display:flex;flex-direction:column;gap:10px">
               <input id="dash-title" class="input" placeholder="${esc(tr("dbNameHint"))}" value="${esc(doc.title || (ag ? `${ag.name} Dashboard` : ""))}">
               <textarea id="dash-code" class="code-editor" spellcheck="false">${esc(code)}</textarea>
@@ -5588,7 +5640,7 @@ try {
         <div class="two-col">
           <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-              <h2>Obsidian Vaulti (${vaults.length})</h2>
+              <h2>${esc(tr("vaultSection"))} (${vaults.length})</h2>
             </div>
             ${vaults.length ? vaults.map((v) => `
               <div class="card" style="padding:12px;background:#F9FAFF;display:flex;flex-direction:column;gap:6px">
@@ -5648,7 +5700,7 @@ try {
         ${pluginSectionHtml()}
 
         <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px">
-          <h2>Univerzalni Skilli in Plugini (${items.length})</h2>
+          <h2>${esc(tr("ixLibrary"))} (${items.length})</h2>
           <p class="muted small">${esc(tr("vtLibNote"))}</p>
           <div class="model-grid">
             ${items.length ? items.map((it) => `
@@ -5741,7 +5793,7 @@ try {
           <div class="two-col">
             <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-                <h2>Passkey za 2FA (Touch ID / Face ID / YubiKey)</h2>
+                <h2>${esc(tr("ixPasskey2fa"))} (Touch ID / Face ID / YubiKey)</h2>
                 <button id="btn-add-passkey" class="btn primary sm" type="button">${svgIcon("plus", 14)} ${esc(tr("seAddPasskey"))}</button>
               </div>
               ${!window.isSecureContext ? `<div class="chip t-warn" style="white-space:normal">${esc(tr("seHttpNote"))}</div>` : ""}
@@ -7249,7 +7301,7 @@ ${prompt}`;
     const p = state.profiles.find((x) => x.id === profileId);
     if (!p) return;
     openModal(`
-      <div class="modal-head"><h2>Uredi endpoint · ${esc(p.name)}</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
+      <div class="modal-head"><h2>${esc(tr("ixEditEndpoint"))} · ${esc(p.name)}</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
       <form id="endpoint-edit-form" data-profile-id="${esc(p.id)}" data-rev="${esc(p.endpointRev || 0)}" class="modal-body">
         <div><label class="eyebrow" for="ep-origin">${esc(tr("endpointOrigin"))}</label><input id="ep-origin" class="input mono" required value="${esc(p.origin)}"></div>
         <div><label class="eyebrow" for="ep-model">${esc(tr("modelName"))}</label><input id="ep-model" class="input mono" required value="${esc(p.model)}"></div>
@@ -7289,7 +7341,7 @@ ${prompt}`;
     const desks = state.desktopContainers.containers || [];
     const nextPort = 1 + Math.max(3000 + desks.length, ...desks.map((d) => Number((/:(\d+)$/.exec(d.url || "") || [])[1]) || 0).filter((p) => p < 30000));
     openModal(`
-      <div class="modal-head"><h2>Novo virtualno namizje</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
+      <div class="modal-head"><h2>${esc(tr("ixNewVm"))}</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
       <form id="desktop-vm-form" class="modal-body">
         <div><label class="eyebrow" for="vm-label">${esc(tr("mdDeskName"))}</label><input id="vm-label" class="input" required placeholder="${esc(tr("mdDeskNameHint"))}"></div>
         <div style="display:flex;gap:10px;flex-wrap:wrap">
@@ -7332,7 +7384,7 @@ ${prompt}`;
     const flow = ++cliLoginFlow;
     const prof = state.profiles.find((p) => p.id === profileId) || { id: profileId, name: tr("lxCliProfile"), kind: "claude_cli" };
     openModal(`
-      <div class="modal-head"><h2>Prijava v ${esc(prof.name)} (${esc(prof.kind)})</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
+      <div class="modal-head"><h2>${esc(tr("ixSignInTo", { name: prof.name }))} (${esc(prof.kind)})</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
       <div id="cli-login-body" class="modal-body">
         <p class="muted">${esc(tr("rmSecureLogin"))}</p>
       </div>
@@ -7373,7 +7425,7 @@ ${prompt}`;
         if (conn.state === "failed" || conn.state === "expired" || conn.state === "cancelled") {
           stopCliLoginPoll();
           box.innerHTML = `
-            <div class="chip t-bad" style="white-space:normal">Prijava ni uspela (${esc(conn.state)})${conn.error ? `: ${esc(conn.error)}` : ""}</div>
+            <div class="chip t-bad" style="white-space:normal">${esc(tr("ixSignInFailed"))} (${esc(conn.state)})${conn.error ? `: ${esc(conn.error)}` : ""}</div>
             ${conn.detail ? `<p class="muted small">${esc(conn.detail)}</p>` : ""}
             <p class="muted small">${esc(tr("mdCheckDriver"))}</p>
             <div class="modal-foot" style="padding:10px 0 0;border-top:0">
@@ -7480,7 +7532,7 @@ ${prompt}`;
         <div class="modal-head"><h2>${esc(tr("newAgent"))}</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
         <div class="modal-body">
           <div class="empty-state">
-            <div style="font-size:26px">🔌</div>
+            <div class="empty-icon">${svgIcon("cpu", 28)}</div>
             <h3>${esc(tr("maNeedProfileTitle"))}</h3>
             <p class="muted small">${esc(tr("rmAddProfileFirst"))}</p>
             <button class="btn primary sm" data-open-profile-modal="" type="button">${svgIcon("plus", 15)} ${esc(tr("maAddFirstProfile"))}</button>
@@ -8250,7 +8302,7 @@ ${prompt}`;
       const v = (state.vaultsState.vaults || []).find((x) => x.id === vid);
       if (!v) return;
       openModal(`
-        <div class="modal-head"><h2>Dostopi za Vault: ${esc(v.name)}</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
+        <div class="modal-head"><h2>${esc(tr("ixVaultAccess"))}: ${esc(v.name)}</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
         <form id="vault-assign-form" data-vault-id="${esc(v.id)}" class="modal-body">
           <div>
             <label class="eyebrow" for="va-mode">${esc(tr("rmAccessMode"))}</label>
@@ -8269,7 +8321,7 @@ ${prompt}`;
             <div>
               <span class="eyebrow">${esc(tr("lyDeptsWithAccess"))}</span>
               <div style="display:flex;flex-direction:column;gap:4px;margin-top:4px">
-                ${state.departments.map((d) => `<label style="display:flex;align-items:center;gap:6px"><input type="checkbox" name="va-depts" value="${esc(d.id)}" ${(v.assigned_department_ids || []).includes(d.id) ? "checked" : ""}> 📁 ${esc(d.name)}</label>`).join("")}
+                ${state.departments.map((d) => `<label style="display:flex;align-items:center;gap:6px"><input type="checkbox" name="va-depts" value="${esc(d.id)}" ${(v.assigned_department_ids || []).includes(d.id) ? "checked" : ""}> ${esc(d.name)}</label>`).join("")}
               </div>
             </div>
           ` : ""}
@@ -8299,7 +8351,7 @@ ${prompt}`;
       const it = (state.catalogItems || []).find((x) => x.id === cid);
       if (!it) return;
       openModal(`
-        <div class="modal-head"><h2>Dodeli: ${esc(it.name)}</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
+        <div class="modal-head"><h2>${esc(tr("ixAssign"))}: ${esc(it.name)}</h2><button class="btn ghost icon" data-close-modal type="button" aria-label="${esc(tr("close"))}">${svgIcon("x", 18)}</button></div>
         <form id="catalog-assign-form" data-catalog-id="${esc(it.id)}" class="modal-body">
           <div>
             <span class="eyebrow">${esc(tr("lyAssignedAgents"))}</span>
@@ -8311,7 +8363,7 @@ ${prompt}`;
             <div>
               <span class="eyebrow">${esc(tr("lyAssignedDepts"))}</span>
               <div style="display:flex;flex-direction:column;gap:4px;margin-top:4px">
-                ${state.departments.map((d) => `<label style="display:flex;align-items:center;gap:6px"><input type="checkbox" name="ca-depts" value="${esc(d.id)}" ${(it.assigned_department_ids || []).includes(d.id) ? "checked" : ""}> 📁 ${esc(d.name)}</label>`).join("")}
+                ${state.departments.map((d) => `<label style="display:flex;align-items:center;gap:6px"><input type="checkbox" name="ca-depts" value="${esc(d.id)}" ${(it.assigned_department_ids || []).includes(d.id) ? "checked" : ""}> ${esc(d.name)}</label>`).join("")}
               </div>
             </div>
           ` : ""}
@@ -8388,7 +8440,7 @@ ${prompt}`;
       try {
         showToast(`${verb} (${name.replace(/^botbook-desktop-/, "")})`, "info");
         await apiFetch(`/v1/orgs/${state.orgId}/desktop-containers/${name}/${action}`, { method: "POST" });
-        showToast(expose ? tr("desktopExposed") : repair ? tr("desktopRepaired") : action === "start" ? "Namizje se zaganja v ozadju" : action === "stop" ? "Namizje ustavljeno" : "Namizje izbrisano", "ok");
+        showToast(expose ? tr("desktopExposed") : repair ? tr("desktopRepaired") : tr(action === "start" ? "ixVmStarting" : action === "stop" ? "ixVmStopped" : "ixVmDeleted"), "ok");
         refreshFromApi();
       } catch (err) {
         restore();
@@ -8678,7 +8730,7 @@ ${prompt}`;
       const errBox = document.getElementById("login-error");
       if (errBox) { errBox.hidden = true; errBox.textContent = ""; }
       if (password !== pass2) {
-        if (errBox) { errBox.textContent = "Gesli se ne ujemata."; errBox.hidden = false; }
+        if (errBox) { errBox.textContent = tr("ixPassMismatch"); errBox.hidden = false; }
         return;
       }
       try {
