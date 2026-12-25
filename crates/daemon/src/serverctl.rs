@@ -1,7 +1,7 @@
 use botbook_core::{Error, Event, Role, Scope, Secret, Uuid, task_list::TaskStateFilter};
 use botbook_daemon::{initialize, primary_org, store, wizard};
 use std::{
-    io::{self, BufRead},
+    io::{self, BufRead, IsTerminal},
     str::FromStr,
 };
 
@@ -21,12 +21,18 @@ fn main() {
     }
 }
 fn secret_line() -> Result<Secret, Error> {
+    // Typed on a terminal: read without echo, as the wizard does.
+    if io::stdin().is_terminal() {
+        let value = rpassword::read_password().map_err(|_| Error::InvalidInput)?;
+        return Ok(Secret::new(value));
+    }
+    secret_from(&mut io::stdin().lock())
+}
+
+/// Piped input: one bounded line, never included in an error or Debug output.
+fn secret_from<R: BufRead>(input: &mut R) -> Result<Secret, Error> {
     let mut line = String::new();
-    // Bounded input, and never include it in an error or Debug output.
-    use std::io::Read;
-    io::stdin()
-        .lock()
-        .take(1025)
+    std::io::Read::take(input, 1025)
         .read_line(&mut line)
         .map_err(|_| Error::InvalidInput)?;
     if line.len() > 1024 {
@@ -404,6 +410,14 @@ mod script_cli_tests {
         ] {
             assert!(parse_task_event_options(args).is_err(), "accepted {args:?}");
         }
+    }
+
+    #[test]
+    fn piped_secret_line_is_trimmed_and_bounded() {
+        let secret = secret_from(&mut "pw-1\r\n".as_bytes()).unwrap();
+        assert_eq!(secret.expose(), "pw-1");
+        let too_long = format!("{}\n", "a".repeat(1025));
+        assert!(secret_from(&mut too_long.as_bytes()).is_err());
     }
 
     #[test]
