@@ -15,7 +15,8 @@ pub const MAX_BOUNDED_MAIL_HEADER_BYTES: usize = 16 * 1024;
 pub const MAX_BOUNDED_MAIL_BODY_BYTES: usize = 64 * 1024;
 const MAX_MAIL_HEADER_LINE_BYTES: usize = 4 * 1024;
 const MAX_MAIL_BODY_LINE_BYTES: usize = 4 * 1024;
-const MAX_MAIL_HEADER_COUNT: usize = 32;
+// Internet-delivered mail easily carries dozens of Received/ARC/DKIM fields.
+const MAX_MAIL_HEADER_COUNT: usize = 128;
 const MAX_FROM_BYTES: usize = 512;
 const MAX_SUBJECT_BYTES: usize = 512;
 const MAX_MESSAGE_ID_BYTES: usize = 256;
@@ -357,6 +358,13 @@ fn parse_plain_text_content_type(
         let (name, value) = parameter
             .split_once('=')
             .ok_or(MailParseError::UnsupportedContentType)?;
+        // Thunderbird adds these to ordinary plain text; they do not change the charset.
+        if ["format", "delsp"]
+            .iter()
+            .any(|known| name.trim().eq_ignore_ascii_case(known))
+        {
+            continue;
+        }
         if !name.trim().eq_ignore_ascii_case("charset") || charset.is_some() {
             return Err(MailParseError::UnsupportedContentType);
         }
@@ -701,6 +709,16 @@ mod parser_tests {
             bounded_raw_mail_fingerprint(&over_cap),
             Err(MailParseError::FingerprintTooLarge)
         );
+    }
+
+    #[test]
+    fn mail_parser_accepts_many_headers_and_flowed_text() {
+        let mut header =
+            "Content-Type: text/plain; charset=utf-8; format=flowed; delsp=no".to_owned();
+        for index in 0..60 {
+            header.push_str(&format!("\r\nX-Trace-{index}: hop"));
+        }
+        assert!(parse_bounded_mail(&raw_message(&header, "body\r\n")).is_ok());
     }
 }
 
