@@ -21,6 +21,8 @@ use std::{
 const TTL: Duration = Duration::from_secs(600);
 const MAX_LINE: usize = 8192;
 const MAX_STREAM: usize = 65536;
+/// Lines buffered between the pipe readers and the worker; a fast burst must not fail the login.
+const LINE_QUEUE: usize = 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -78,6 +80,46 @@ struct Inner {
     sessions: HashMap<Uuid, Session>,
 }
 
+#[cfg(unix)]
+impl Inner {
+    /// Prunes finished sessions, then rejects a closing manager or a second login for the same
+    /// organization and profile, or a third session overall.
+    fn admit(&mut self, org: Uuid, profile: Uuid) -> Result<()> {
+        if self.closing {
+            return Err(Error::DriverUnavailable);
+        }
+        let finished = self
+            .sessions
+            .iter()
+            .filter_map(|(id, session)| {
+                session
+                    .shared
+                    .view
+                    .lock()
+                    .ok()
+                    .filter(|view| view.state.terminal())
+                    .map(|_| *id)
+            })
+            .collect::<Vec<_>>();
+        for id in finished {
+            if let Some(mut session) = self.sessions.remove(&id)
+                && let Some(worker) = session.worker.take()
+            {
+                worker.join().map_err(|_| Error::Storage)?;
+            }
+        }
+        if self.sessions.len() >= 2
+            || self
+                .sessions
+                .values()
+                .any(|session| session.org == org && session.profile == profile)
+        {
+            return Err(Error::Conflict);
+        }
+        Ok(())
+    }
+}
+
 #[derive(Default)]
 pub struct CliConnections {
     inner: Mutex<Inner>,
@@ -113,43 +155,18 @@ impl CliConnections {
         }
         #[cfg(unix)]
         {
-            let mut inner = self.inner.lock().map_err(|_| Error::Storage)?;
-            if inner.closing {
-                return Err(Error::DriverUnavailable);
-            }
-            let finished = inner
-                .sessions
-                .iter()
-                .filter_map(|(id, session)| {
-                    session
-                        .shared
-                        .view
-                        .lock()
-                        .ok()
-                        .filter(|view| view.state.terminal())
-                        .map(|_| *id)
-                })
-                .collect::<Vec<_>>();
-            for id in finished {
-                if let Some(mut session) = inner.sessions.remove(&id)
-                    && let Some(worker) = session.worker.take()
-                {
-                    worker.join().map_err(|_| Error::Storage)?;
-                }
-            }
-            if inner.sessions.len() >= 2
-                || inner
-                    .sessions
-                    .values()
-                    .any(|session| session.org == org && session.profile == profile)
-            {
-                return Err(Error::Conflict);
-            }
+            self.inner
+                .lock()
+                .map_err(|_| Error::Storage)?
+                .admit(org, profile)?;
             // Preserve existing credentials. Codex device login clears prior authentication.
-            // This also verifies the pinned CLI version through the mandatory helper.
+            // This also verifies the pinned CLI version through the mandatory helper. It can
+            // take up to 20 s, so the manager lock is not held here; admit runs again below.
             if runner.check_status()?.logged_in {
                 return Err(Error::Conflict);
             }
+            let mut inner = self.inner.lock().map_err(|_| Error::Storage)?;
+            inner.admit(org, profile)?;
             let provider = runner.kind();
             let mut command = runner.helper_command()?;
             match provider {
@@ -589,7 +606,7 @@ mod supervised {
             let child = command.spawn().map_err(|_| Error::DriverUnavailable)?;
             let group =
                 Pid::from_raw(i32::try_from(child.id()).map_err(|_| Error::DriverUnavailable)?);
-            let (sender, lines) = mpsc::sync_channel(32);
+            let (sender, lines) = mpsc::sync_channel(LINE_QUEUE);
             let mut process = Self {
                 child,
                 group,
@@ -780,6 +797,7 @@ if [ "$1" = --version ]; then
   if [ "$driver" = codex ]; then printf '%s\n' 'codex-cli 0.146.0'; else printf '%s\n' '2.1.220 (Claude Code)'; fi
   exit 0
 fi
+[ -f "$workspace/slow-status" ] && sleep 3
 case " $* " in
   *" status "*)
     if [ "$driver" = codex ]; then printf '%s\n' 'Not logged in' >&2; else printf '%s\n' '{{"loggedIn":false,"authMethod":"none"}}'; fi
@@ -951,6 +969,60 @@ printf '%s\n' "$@" > "$workspace/login-args"
                 .unwrap()
                 .contains("--device-auth")
         );
+    }
+
+    #[test]
+    fn a_slow_status_check_does_not_block_other_sessions() {
+        let fixture = Fixture::new(&format!("{CODEX_PROMPT}\nsleep 30"));
+        let manager = CliConnections::new();
+        let (org, user, profile) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        let first = manager
+            .start(org, user, profile, fixture.runner(DriverKind::CodexCli))
+            .unwrap();
+        wait_state(
+            &manager,
+            org,
+            user,
+            profile,
+            first.id,
+            ConnectionState::Waiting,
+        );
+        // The fixture's status check now sleeps 3 s, so the second start waits in it.
+        fs::write(fixture.root.join("data/workspace/slow-status"), "").unwrap();
+        let other = Uuid::new_v4();
+        std::thread::scope(|scope| {
+            let starting = scope
+                .spawn(|| manager.start(org, user, other, fixture.runner(DriverKind::CodexCli)));
+            std::thread::sleep(Duration::from_millis(500));
+            let started = Instant::now();
+            manager.view(org, user, profile, first.id).unwrap();
+            assert!(started.elapsed() < Duration::from_secs(2));
+            let second = starting.join().unwrap().unwrap();
+            manager.cancel(org, user, other, second.id).unwrap();
+        });
+        manager.cancel(org, user, profile, first.id).unwrap();
+    }
+
+    #[test]
+    fn a_burst_of_output_lines_does_not_fail_the_login() {
+        let fixture = Fixture::new(&format!(
+            "i=0\nwhile [ $i -lt 300 ]; do printf '%s\\n' filler; i=$((i+1)); done\n{CODEX_PROMPT}\nsleep 30"
+        ));
+        let manager = CliConnections::new();
+        let (org, user, profile) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        let initial = manager
+            .start(org, user, profile, fixture.runner(DriverKind::CodexCli))
+            .unwrap();
+        let view = wait_state(
+            &manager,
+            org,
+            user,
+            profile,
+            initial.id,
+            ConnectionState::Waiting,
+        );
+        assert_eq!(view.user_code.as_deref(), Some("ABCD-EFGHI"));
+        manager.cancel(org, user, profile, initial.id).unwrap();
     }
 
     #[test]
