@@ -27,7 +27,7 @@ function fixture() {
   };
   vm.createContext(context);
   vm.runInContext(source.slice(0, source.indexOf('  // Restore persisted session')) + `
-    globalThis.test = { errText, switchLang, savedLang, openProfileModal, openNewDeptModal, openNewMachineModal, viewVaultsCatalog, openNewAgentModal, openNewTaskModal, viewProfiles, viewRooms, viewMainChat, viewChat, T, tr, state, designProblems, designStageSvg, safeCard, authorName, refresh: () => refreshFromApi(), screenBox, nudgeLayer, errorPacket, designModalHtml, designMessage, parseDesign, designDocument, designCardHtml, lettaSectionHtml, lettaLinksModalHtml, lettaReach, pluginSectionHtml, pluginLinksModalHtml, pluginReach, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, reusableSession, chatModeHtml, sessionTitle, liveActivityHtml, typingStep, parsePlan, planCardHtml, codingScript, viewCoding, openDesktop, apiFetch, backupModalHtml, backupChoices, getModelChoicesForProfile, rememberProject, openProject, newProject, codingProjects, addTeamGroup, coding, setCodingField, buildMessage, withoutBrief, planModalHtml, applyPlan, accessRulesFrom, webAccessHtml, proactivityFormHtml, visibleMessages, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, viewAgentDashboard, renderProviderQuotaPills,
+    globalThis.test = { errText, switchLang, savedLang, openProfileModal, openNewDeptModal, openNewMachineModal, viewVaultsCatalog, openNewAgentModal, openNewTaskModal, viewProfiles, viewRooms, viewMainChat, viewChat, T, tr, state, designProblems, designStageSvg, safeCard, authorName, refresh: () => refreshFromApi(), screenBox, nudgeLayer, errorPacket, designModalHtml, designMessage, parseDesign, designDocument, designCardHtml, lettaSectionHtml, lettaLinksModalHtml, lettaReach, pluginSectionHtml, pluginLinksModalHtml, pluginReach, worldLayout, worldLink, worldLayerHtml, zoomWorld, agentAccessHtml, accessOverviewHtml, reusableSession, chatModeHtml, sessionTitle, liveActivityHtml, typingStep, parsePlan, planCardHtml, codingScript, viewCoding, openDesktop, apiFetch, backupModalHtml, backupChoices, getModelChoicesForProfile, rememberProject, openProject, newProject, codingProjects, addTeamGroup, coding, setCodingField, buildMessage, withoutBrief, planModalHtml, applyPlan, accessRulesFrom, renderMarkdown, webAccessHtml, proactivityFormHtml, visibleMessages, agentAccessModalHtml, routeBody, workingAgents, renderLocalModelSpeed, viewMachines, startCliLoginFlow, reconcileChatSession,loadActiveSessionMessages, clearSession, render, startSse, stopSse, createSseParser, loadRoomQuestions, renderRoomQuestions, answerRoomQuestion, computeMetrics, viewOverview, viewUsage, viewWorld, viewAgentDashboard, renderProviderQuotaPills,
       replaceRefresh(fn) { refreshFromApi = fn; },
       replaceRender(fn) { render = fn; }, viewSecurity, refresh: () => refreshFromApi(), openNewDesktopVmModal, renderChatFeedMessages, personName, viewIntegrations, measureStage };
   })();`, context);
@@ -44,6 +44,26 @@ function fixture() {
 }
 
 (async () => {
+  {
+    // Agent and mail text is untrusted: rendering it never loads anything and never makes a link.
+    const md = fixture().context.test.renderMarkdown;
+    const hostile = '![x](https://evil.test/p.png) [bank](https://evil.test) <img src=https://evil.test/a> <a href=https://evil.test>y</a>';
+    for (const text of [hostile, '```\n' + hostile + '\n```', '`' + hostile + '`']) assert.doesNotMatch(md(text), /<(img|a|iframe|video|audio|source|link)\b/i);
+    assert.match(md(hostile), /https:\/\/evil\.test/, 'the real address stays visible');
+    assert.match(fs.readFileSync(`${__dirname}/../web/index.html`, 'utf8'), /img-src 'self' data:/);
+    for (const [link] of source.matchAll(/<a [^>]*target="_blank"[^>]*>/g)) assert.match(link, /rel="noopener noreferrer"/);
+
+    const pages = fixture();
+    pages.state.actor = { role: 'owner' };
+    assert.doesNotMatch(pages.context.test.webAccessHtml({ id: 'a' }), /data-agent-web-fetch/, 'hidden until the server reports it');
+    pages.state.webFetchOn = ['a'];
+    assert.match(pages.context.test.webAccessHtml({ id: 'a' }), /data-agent-web-fetch="a" checked/);
+    pages.state.vaultsState = { vaults: [{ assigned_agent_ids: ['b'] }] };
+    assert.match(pages.context.test.webAccessHtml({ id: 'b' }), /vault/);
+    pages.state.webOff = ['a'];
+    assert.match(pages.context.test.webAccessHtml({ id: 'a' }), /data-agent-web-fetch="a"  disabled/);
+  }
+
   // Internet access: on by default, off only for listed agents, saved as soon as it is switched.
   const web = fixture();
   web.state.actor = { role: 'admin' };

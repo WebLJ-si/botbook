@@ -169,3 +169,5 @@ An administrator opens an agent in the world view and uses **Proactivity** in th
 ## Internet access
 
 Every agent may search the web and read pages unless an owner or administrator switches **Internet access** off in the agent's inspector (world view). The switch saves at once. Page content is untrusted and can contain misleading instructions; together with vault access it could leak data through a crafted address, so switch it off for agents which handle sensitive material.
+
+**Read whole pages** is a second switch under it. It is on by default only for agents without a vault; turn it on for an agent with a vault only if you accept that a misleading page could make it send vault data out. It has no effect while Internet access is off. Chat and mail text in the web interface never loads remote images and never turns addresses into links.

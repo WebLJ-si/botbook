@@ -263,6 +263,11 @@
       bgDeskStarting: "Namizje {name} se zaganja…",
       webAccess: "Dostop do interneta",
       webAccessHint: "Agent lahko išče po spletu in bere strani. Strani lahko vsebujejo zavajajoča navodila.",
+      webFetch: "Branje celih strani",
+      webFetchHint: "Agent lahko odpre stran in prebere vso njeno vsebino.",
+      webFetchVaultHint: "Agent ima dostop do vaulta. Zavajajoča stran ga lahko prepriča, da podatke pošlje ven.",
+      toWebFetchOn: "Branje celih strani je vklopljeno",
+      toWebFetchOff: "Branje celih strani je izklopljeno",
       toWebOn: "Dostop do interneta je vklopljen",
       toWebOff: "Dostop do interneta je izklopljen",
       ixTpmChart: "TPM graf",
@@ -1132,6 +1137,11 @@
       bgDeskStarting: "Desktop {name} is starting…",
       webAccess: "Internet access",
       webAccessHint: "The agent can search the web and read pages. Pages can contain misleading instructions.",
+      webFetch: "Read whole pages",
+      webFetchHint: "The agent can open a page and read all of it.",
+      webFetchVaultHint: "This agent has a vault. A misleading page could persuade it to send that data out.",
+      toWebFetchOn: "Reading whole pages is on",
+      toWebFetchOff: "Reading whole pages is off",
       toWebOn: "Internet access is on",
       toWebOff: "Internet access is off",
       ixTpmChart: "TPM chart",
@@ -1859,6 +1869,7 @@
     catalogItems: [],
     agentEfforts: {},
     webOff: [],
+    webFetchOn: null,
     agentModels: {},
     agentActivity: {},
     limits: {},
@@ -3078,6 +3089,7 @@ try {
       state.catalogItems = Array.isArray(catalogData) ? catalogData : [];
       state.agentEfforts = (effortsData && effortsData.efforts) || {};
       state.webOff = (effortsData && effortsData.web_off) || [];
+      state.webFetchOn = (effortsData && effortsData.web_fetch_on) || null;
       state.agentModels = (effortsData && effortsData.models) || {};
       state.backupModels = (effortsData && effortsData.backup_models) || {};
       state.agentActivity = (effortsData && effortsData.activity) || {};
@@ -3871,11 +3883,16 @@ try {
   function webAccessHtml(agent) {
     const admin = state.actor && (state.actor.role === "owner" || state.actor.role === "admin");
     if (!admin) return "";
-    return `
+    const off = state.webOff.includes(agent.id);
+    const row = (attr, label, checked, disabled, hint) => `
       <div class="switch-row">
-        <label><span>${esc(tr("webAccess"))}</span><input type="checkbox" role="switch" data-agent-web="${esc(agent.id)}" ${state.webOff.includes(agent.id) ? "" : "checked"}></label>
-        <p class="muted small">${esc(tr("webAccessHint"))}</p>
+        <label><span>${esc(tr(label))}</span><input type="checkbox" role="switch" ${attr}="${esc(agent.id)}" ${checked ? "checked" : ""} ${disabled ? "disabled" : ""}></label>
+        <p class="muted small">${esc(tr(hint))}</p>
       </div>`;
+    const hasVault = ((state.vaultsState && state.vaultsState.vaults) || []).some((v) => vaultReaders(v).some((a) => a.id === agent.id));
+    // Older servers do not report page reading, so there is nothing truthful to show.
+    return row("data-agent-web", "webAccess", !off, false, "webAccessHint")
+      + (state.webFetchOn ? row("data-agent-web-fetch", "webFetch", !off && state.webFetchOn.includes(agent.id), off, hasVault ? "webFetchVaultHint" : "webFetchHint") : "");
   }
 
   function syncProactivityFields() {
@@ -9531,8 +9548,23 @@ ${prompt}`;
         await apiFetch(`/v1/orgs/${state.orgId}/agents/${aid}/effort`, { method: "PUT", body: { web } });
         state.webOff = state.webOff.filter((id) => id !== aid).concat(web ? [] : [aid]);
         showToast(tr(web ? "toWebOn" : "toWebOff"), "ok");
+        const pages = document.querySelector ? document.querySelector("[data-agent-web-fetch]") : null;
+        if (pages) { pages.disabled = !web; pages.checked = web && (state.webFetchOn || []).includes(aid); }
       } catch (err) { webBox.checked = !web; showToast(errText(err), "bad"); }
       webBox.disabled = false;
+      return;
+    }
+    const fetchBox = e.target && e.target.closest ? e.target.closest("[data-agent-web-fetch]") : null;
+    if (fetchBox && state.token && state.orgId) {
+      const aid = fetchBox.getAttribute("data-agent-web-fetch");
+      const web_fetch = fetchBox.checked;
+      fetchBox.disabled = true;
+      try {
+        await apiFetch(`/v1/orgs/${state.orgId}/agents/${aid}/effort`, { method: "PUT", body: { web_fetch } });
+        state.webFetchOn = (state.webFetchOn || []).filter((id) => id !== aid).concat(web_fetch ? [aid] : []);
+        showToast(tr(web_fetch ? "toWebFetchOn" : "toWebFetchOff"), "ok");
+      } catch (err) { fetchBox.checked = !web_fetch; showToast(errText(err), "bad"); }
+      fetchBox.disabled = false;
       return;
     }
     const effSel = e.target && e.target.closest ? e.target.closest("[data-inline-effort]") : null;
