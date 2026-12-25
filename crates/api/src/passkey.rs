@@ -254,6 +254,22 @@ fn canonical_origin(raw: &str) -> Result<url::Url, Error> {
     Ok(url)
 }
 
+/// The origin of the request's own Host authority (http only for loopback).
+fn direct_origin(host: &str) -> Result<String, Error> {
+    let host_url = url::Url::parse(&format!("https://{host}")).map_err(|_| Error::Unauthorized)?;
+    let scheme = if matches!(
+        host_url.host_str(),
+        Some("localhost" | "127.0.0.1" | "[::1]")
+    ) {
+        "http"
+    } else {
+        "https"
+    };
+    let origin = format!("{scheme}://{host}");
+    canonical_origin(&origin)?;
+    Ok(origin)
+}
+
 /// Trust explicit browser origins or the direct request authority; never forwarded headers.
 fn expected_origin_with_config(headers: &HeaderMap, configured: &str) -> Result<String, Error> {
     let request_origin = headers
@@ -268,20 +284,7 @@ fn expected_origin_with_config(headers: &HeaderMap, configured: &str) -> Result<
         canonical_origin(origin)?;
         origin.to_owned()
     } else {
-        let host = host.ok_or(Error::Unauthorized)?;
-        let host_url =
-            url::Url::parse(&format!("https://{host}")).map_err(|_| Error::Unauthorized)?;
-        let scheme = if matches!(
-            host_url.host_str(),
-            Some("localhost" | "127.0.0.1" | "[::1]")
-        ) {
-            "http"
-        } else {
-            "https"
-        };
-        let origin = format!("{scheme}://{host}");
-        canonical_origin(&origin)?;
-        origin
+        direct_origin(host.ok_or(Error::Unauthorized)?)?
     };
     let origins: Vec<&str> = configured
         .split(',')
@@ -295,7 +298,9 @@ fn expected_origin_with_config(headers: &HeaderMap, configured: &str) -> Result<
         for value in &origins {
             canonical_origin(value)?;
         }
-        if !origins.contains(&origin.as_str()) {
+        // The built-in UI is same-origin, so its own host must pass even when it is not listed.
+        let direct = host.and_then(|host| direct_origin(host).ok());
+        if !origins.contains(&origin.as_str()) && direct.as_deref() != Some(origin.as_str()) {
             return Err(Error::Unauthorized);
         }
     } else {
@@ -731,6 +736,12 @@ mod tests {
         assert_eq!(
             expected_origin_with_config(&headers, "https://ui.botbook.local").unwrap(),
             "https://ui.botbook.local"
+        );
+        // Same-origin UI requests pass even when only other origins are listed.
+        headers.insert("origin", HeaderValue::from_static("https://botbook.local"));
+        assert_eq!(
+            expected_origin_with_config(&headers, "https://ui.botbook.local").unwrap(),
+            "https://botbook.local"
         );
         for bad in [
             "http://botbook.local",
