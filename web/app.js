@@ -260,6 +260,8 @@
       worldPolicyAdmin: "Politiko lahko vidi le skrbnik.",
       worldOrgRoom: "Soba organizacije",
       worldLoopChip: "Zanka: {state}",
+      worldLoopOn: "vklopljena",
+      worldLoopOff: "izklopljena",
       worldEntryPoints: "Vstopne točke",
       worldLinkOrgs: "Poveži organizaciji",
       worldZoomOut: "Pomanjšaj",
@@ -1096,6 +1098,8 @@
       worldPolicyAdmin: "Only an administrator can see the policy.",
       worldOrgRoom: "Organization room",
       worldLoopChip: "Loop: {state}",
+      worldLoopOn: "on",
+      worldLoopOff: "off",
       worldEntryPoints: "Entry points",
       worldLinkOrgs: "Link organizations",
       worldZoomOut: "Zoom out",
@@ -2552,7 +2556,7 @@ try {
     } else if (waitingForReply && latestTask && latestTask.state === "awaiting_approval") {
       html += `
         <div class="card rise" style="padding:14px 16px;background:var(--warn-bg);border-color:rgba(217,119,6,.3);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
-          <div style="font-size:13px;color:var(--warn-ink)">${esc(tr("chatNeedsApproval"))}</div>
+          <div style="font-size:13px;color:var(--warn-ink)">${tr("chatNeedsApproval")}</div>
           <button class="btn primary sm" data-approve-task="${esc(latestTask.id)}" type="button">${esc(tr("chatApproveNow"))}</button>
         </div>
       `;
@@ -2760,7 +2764,7 @@ try {
             <span class="muted small">${esc(limitReset(w))}</span>
           </div>`).join("");
       } else if (report && report.state === "login_without_limits") {
-        body = `<p class="small">${esc(tr("lmSetupToken"))}</p>`;
+        body = `<p class="small">${tr("lmSetupToken")}</p>`;
       } else if (report && report.state === "login_required") {
         body = `<p class="small">${esc(tr("lmReLogin"))}</p>`;
       } else {
@@ -3531,7 +3535,7 @@ try {
                   <div class="bar-track"><div class="bar-fill ${cls}" style="width:${pct}%"></div></div>
                 </div>
               `;
-            }).join("") : `<p class="muted small">${esc(tr("ovNoProfiles"))}</p>`}
+            }).join("") : `<p class="muted small">${tr("ovNoProfiles")}</p>`}
           </section>
         </div>
 
@@ -3563,7 +3567,7 @@ try {
                 </div>
               </div>
             `;
-            }).join("") : `<p class="muted small">${esc(tr("ovNoMessages"))}</p>`}
+            }).join("") : `<p class="muted small">${tr("ovNoMessages")}</p>`}
           </section>
         </div>
       </div></div>
@@ -3658,7 +3662,7 @@ try {
                   <span class="muted" style="display:block;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.model)}</span>
                 </span>
               </button>
-            `).join("") : `<div class="muted small" style="padding:10px">${esc(tr("chatNoAgents"))}</div>`}
+            `).join("") : `<div class="muted small" style="padding:10px">${tr("chatNoAgents")}</div>`}
           </div>
         </aside>
 
@@ -3673,7 +3677,7 @@ try {
               <button class="sess-item ${s.id === state.activeSessionId ? "active" : ""}" data-select-session="${esc(s.id)}" type="button">
                 <span style="min-width:0;overflow:hidden;text-overflow:ellipsis">${esc(sessionLabel(s))}</span>
               </button>
-            `).join("") : `<div class="muted small" style="padding:10px">${esc(tr("chatNoSessions"))}</div>`}
+            `).join("") : `<div class="muted small" style="padding:10px">${tr("chatNoSessions")}</div>`}
           </div>
         </aside>
 
@@ -5021,8 +5025,8 @@ try {
           <section class="card section-card">
             <div style="display:flex;justify-content:space-between;align-items:center"><h2>${esc(tr("roomsCharter"))}</h2><span class="chip t-mute">Rev. ${esc(state.charter.revision || 0)}</span></div>
             <form id="charter-form" style="display:flex;flex-direction:column;gap:10px">
-              <div><label class="eyebrow" for="ch-purpose">${esc(tr("roomsPurpose"))}</label><textarea id="ch-purpose" class="input" rows="2" placeholder=tr("roomsPurposeHint")>${esc(state.charter.purpose || "")}</textarea></div>
-              <div><label class="eyebrow" for="ch-instr">${esc(tr("roomsInstr"))}</label><textarea id="ch-instr" class="input" rows="3" placeholder=tr("roomsInstrHint")>${esc(state.charter.instructions || "")}</textarea></div>
+              <div><label class="eyebrow" for="ch-purpose">${esc(tr("roomsPurpose"))}</label><textarea id="ch-purpose" class="input" rows="2" placeholder="${esc(tr("roomsPurposeHint"))}">${esc(state.charter.purpose || "")}</textarea></div>
+              <div><label class="eyebrow" for="ch-instr">${esc(tr("roomsInstr"))}</label><textarea id="ch-instr" class="input" rows="3" placeholder="${esc(tr("roomsInstrHint"))}">${esc(state.charter.instructions || "")}</textarea></div>
               <div><button class="btn primary sm" type="submit">${esc(tr("roomsSaveCharter"))}</button></div>
             </form>
           </section>
@@ -5167,7 +5171,7 @@ try {
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
             <div>
               <h2>${esc(tr("mcVirtual"))}</h2>
-              <p class="muted small">${esc(tr("mcVirtualNote"))}</p>
+              <p class="muted small">${tr("mcVirtualNote")}</p>
             </div>
             <span class="chip ${state.desktopContainers.docker_reachable ? "t-ok" : (state.desktopContainers.enabled ? "t-warn" : "t-mute")}">
               ${state.desktopContainers.docker_reachable ? tr("mcReady") : state.desktopContainers.enabled ? tr("mcRunnerDown") : tr("mcRunnerOff")}
@@ -5581,7 +5585,7 @@ try {
                   <button class="btn sm" data-del-vault="${esc(v.id)}" type="button">${esc(tr("seRemove"))}</button>
                 </div>
               </div>
-            `).join("") : `<p class="muted small">${esc(tr("vtNoVaults"))}</p>`}
+            `).join("") : `<p class="muted small">${tr("vtNoVaults")}</p>`}
 
             <form id="vault-create-form" style="display:flex;flex-direction:column;gap:8px;padding-top:10px;border-top:1px solid var(--border-soft)">
               <span class="eyebrow">${esc(tr("vtNewVault"))}</span>
@@ -5598,7 +5602,7 @@ try {
 
           <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px">
             <h2>${esc(tr("vtUniSkill"))}</h2>
-            <p class="muted small">${esc(tr("vtUniNote"))}</p>
+            <p class="muted small">${tr("vtUniNote")}</p>
             ${uSkill ? `
               <div class="card" style="padding:12px;background:#F9FAFF;display:flex;flex-direction:column;gap:6px">
                 <div style="display:flex;justify-content:space-between;align-items:center">
@@ -5726,7 +5730,7 @@ try {
                   </div>
                   <button class="btn sm" data-delete-passkey="${esc(k.id)}" type="button">${esc(tr("seRemove"))}</button>
                 </div>
-              `).join("") : `<p class="muted small">${esc(tr("seNoPasskey"))}</p>`}
+              `).join("") : `<p class="muted small">${tr("seNoPasskey")}</p>`}
               <p class="muted small">${esc(tr("passkeyReauth"))}</p>
               <div style="display:flex;gap:8px;flex-wrap:wrap">
                 <input id="passkey-pass" class="input" type="password" autocomplete="current-password" aria-label="${esc(tr("passkeyPassword"))}" placeholder="${esc(tr("passkeyPassword"))}" style="flex:1;min-width:180px">
@@ -5739,7 +5743,7 @@ try {
               <p class="muted small">${esc(tr("seTotpNote"))}</p>
               ${state.totpEnrollment ? `
                 <div class="card" style="padding:12px;background:#F9FAFF;display:flex;flex-direction:column;gap:8px">
-                  <div class="small">${esc(tr("seSecretKey"))}</div>
+                  <div class="small">${tr("seSecretKey")}</div>
                   <code class="mono" style="word-break:break-all;font-size:12px">${esc(state.totpEnrollment.secret)}</code>
                   <input id="totp-confirm-pass" class="input" type="password" placeholder="${esc(tr("seYourPassword"))}">
                   <input id="totp-confirm-code" class="input mono" inputmode="numeric" placeholder="${esc(tr("seSixDigit"))}">
@@ -7208,7 +7212,7 @@ ${prompt}`;
         </div>
         <label id="pf-consent-wrap" class="small" style="display:none;gap:8px;align-items:flex-start"><input id="pf-consent" type="checkbox"><span>${esc(tr("claudeConsent"))}</span></label>
         <div id="pf-cli-note" class="agent-desc-text" style="display:none">
-          ${esc(tr("mdProfileNote"))}
+          ${tr("mdProfileNote")}
         </div>
         <div class="modal-foot" style="padding:10px 0 0;border-top:0">
           <button class="btn ghost" data-close-modal type="button">${esc(tr("close"))}</button>
@@ -7270,7 +7274,7 @@ ${prompt}`;
           <div style="flex:1"><label class="eyebrow" for="vm-mem">RAM (MB)</label><input id="vm-mem" type="number" min="512" max="32768" step="512" class="input num" value="2048"></div>
           <div style="flex:1"><label class="eyebrow" for="vm-port">${esc(tr("mdPort"))}</label><input id="vm-port" type="number" min="1024" max="65535" class="input num" value="${nextPort}"></div>
         </div>
-        <p class="muted small">${esc(tr("mdDeskNote"))}</p>
+        <p class="muted small">${tr("mdDeskNote")}</p>
         <div class="modal-foot" style="padding:10px 0 0;border-top:0">
           <button class="btn ghost" data-close-modal type="button">${esc(tr("close"))}</button>
           <button class="btn primary" type="submit">${esc(tr("mdCreateStart"))}</button>
@@ -7335,7 +7339,7 @@ ${prompt}`;
           delete state.limitsAsked[profileId];
           box.innerHTML = `
             <div class="chip t-ok" style="padding:10px 14px;font-size:14px">${esc(tr("mdLoggedIn", { name: prof.name }))}</div>
-            <p class="muted small">${esc(tr("mdLoginSaved"))}</p>
+            <p class="muted small">${tr("mdLoginSaved")}</p>
             <div class="modal-foot" style="padding:10px 0 0;border-top:0">
               <button class="btn primary" data-close-modal type="button">${esc(tr("mdFinish"))}</button>
             </div>
@@ -7399,7 +7403,7 @@ ${prompt}`;
               <form id="cli-code-form" data-profile-id="${esc(profileId)}" data-conn-id="${esc(conn.id)}" style="display:flex;flex-direction:column;gap:8px">
                 <label class="eyebrow" for="cli-auth-code">${esc(tr("cliCodeStep"))}</label>
                 <input id="cli-auth-code" class="input mono" type="password" placeholder="${esc(tr("cliCodePlaceholder"))}" autocomplete="off">
-                ${prof.kind === "claude_cli" ? `<p class="muted small" style="margin:0">${esc(tr("mdRenewNote"))}</p>` : ""}
+                ${prof.kind === "claude_cli" ? `<p class="muted small" style="margin:0">${tr("mdRenewNote")}</p>` : ""}
                 <div style="display:flex;gap:8px;justify-content:flex-end">
                   <button class="btn sm" data-cli-cancel="${esc(profileId)}:${esc(conn.id)}" type="button">${esc(tr("mdCancel"))}</button>
                   <button class="btn primary sm" type="submit">${esc(tr("mdSaveSend"))}</button>
@@ -7438,7 +7442,7 @@ ${prompt}`;
       if (box) {
         box.innerHTML = `
           <div class="chip t-bad" style="white-space:normal">${esc(tr("mdLoginFail", { err: errText(err) }))}</div>
-          <p class="muted small">${esc(tr("mdSandboxNote"))}</p>
+          <p class="muted small">${tr("mdSandboxNote")}</p>
           <div class="modal-foot" style="padding:10px 0 0;border-top:0">
             <button class="btn ghost" data-close-modal type="button">${esc(tr("close"))}</button>
           </div>

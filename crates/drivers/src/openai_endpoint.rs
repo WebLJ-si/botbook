@@ -1362,6 +1362,7 @@ mod tests {
         OrganizationContext {
             from_person: false,
             proactivity: None,
+            agent_material: None,
             charter: OrganizationCharter {
                 organization_id: Uuid::new_v4(),
                 purpose: "Shared purpose".into(),
@@ -2080,6 +2081,7 @@ mod tests {
         let organization = OrganizationContext {
             from_person: false,
             proactivity: None,
+            agent_material: None,
             charter: OrganizationCharter {
                 organization_id: Uuid::new_v4(),
                 purpose: "Shared purpose".into(),

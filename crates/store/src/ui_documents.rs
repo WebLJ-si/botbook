@@ -38,7 +38,7 @@ impl UiDocument {
         }
     }
 
-    fn load(self, tx: &Transaction<'_>, folder: &Path) -> Result<Option<Value>> {
+    pub(super) fn load(self, tx: &Transaction<'_>, folder: &Path) -> Result<Option<Value>> {
         if let Self::AgentDashboard(id) = self {
             let exists: bool = tx
                 .query_row(

@@ -165,6 +165,7 @@ pub(super) fn context(
         requester_preferences: None,
         from_person: false,
         proactivity: None,
+        agent_material: None,
     })
 }
 

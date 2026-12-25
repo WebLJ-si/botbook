@@ -53,6 +53,27 @@ pub struct OrganizationContext {
     /// Set by the server only, from an administrator's proactivity setting. Never read from data.
     #[serde(skip)]
     pub proactivity: Option<ProactiveBrief>,
+    /// Assigned skills and vault notes, read when the task runs. Never read back from stored data.
+    #[serde(default, skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub agent_material: Option<AgentMaterial>,
+}
+
+/// What was assigned to the running agent. Reference information, not server instructions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+pub struct AgentMaterial {
+    pub note: &'static str,
+    pub skills: Vec<MaterialText>,
+    pub vault_notes: Vec<MaterialText>,
+    /// Names of vault files, including those whose text did not fit.
+    pub vault_files: Vec<String>,
+    /// True when something was left out or shortened to fit the limit.
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+pub struct MaterialText {
+    pub title: String,
+    pub text: String,
 }
 
 /// Content of the room message which starts a background run.

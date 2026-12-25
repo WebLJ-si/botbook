@@ -11,6 +11,7 @@ use std::{
 };
 
 pub mod access_rules;
+mod agent_material;
 mod agent_removal;
 mod approvals;
 pub mod artifacts;
