@@ -1,3 +1,4 @@
+use botbook_core::collaboration::WebAccess;
 use botbook_core::diagnostics::{DiagnosticKind, Severity};
 use botbook_core::log::{Level, emit as log};
 use botbook_core::{DriverKind, Error, Execution};
@@ -663,6 +664,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                     let mut live_cli_progress =
                         botbook_drivers::k3s_cli_sandbox::LiveCliProgress::default();
                     let mut cli_error_hint: Option<String> = None;
+                    let mut web_unreported = false;
                     let web_seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
                     let web_log: botbook_drivers::cli_runner::WebLog = {
                         let seen = web_seen.clone();
@@ -809,6 +811,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     {
                                         return Err(Error::DriverUnavailable);
                                     }
+                                    // Antigravity has its own web; Codex in a pod reports no use.
+                                    web_unreported |= profile.kind == DriverKind::AntigravityCli
+                                        || (profile.kind == DriverKind::CodexCli
+                                            && org.web_access_for_task(task.id)? != WebAccess::Off);
                                     let paths = org.task_profile_paths(task.id)?;
                                     let effort = read_agent_effort(
                                         store.root(),
@@ -910,6 +916,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     }
                                 }
                                 DriverKind::Acp => {
+                                    // An ACP agent keeps its own shell, file and network tools.
+                                    if org.task_is_untrusted(task.id)? {
+                                        return Err(Error::DriverUnavailable);
+                                    }
                                     let paths = org.task_profile_paths(task.id)?;
                                     let driver = runtime.acp_runner(
                                         store.root(),
@@ -1001,6 +1011,13 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                         live_cli_progress.steps.extend(seen.iter().cloned());
                     }
                     log_web_use(task.id, &live_cli_progress.steps);
+                    // Recorded before the answer is published to anyone.
+                    let used_web = web_unreported
+                        || live_cli_progress.tools.iter().any(|t| t.starts_with("Web"))
+                        || live_cli_progress.steps.iter().any(|s| web_summary(s).is_some());
+                    if used_web {
+                        org.mark_task_web_used(task.id)?;
+                    }
                     let elapsed_ms = task_started_instant.elapsed().as_millis() as u64;
                     log(
                         if result.is_err() { Level::Error } else { Level::Info },

@@ -153,6 +153,15 @@ fn ensure_egress_policy() -> bool {
             .is_ok_and(|response| response.status().is_success())
 }
 
+/// Page reading stays only while the rule against private addresses is confirmed.
+fn pod_web_access(web: WebAccess, confirmed: impl FnOnce() -> bool) -> WebAccess {
+    if web == WebAccess::Full && !confirmed() {
+        emit(Level::Warn, "cli_sandbox_page_reading_off", json!({}));
+        return WebAccess::Search;
+    }
+    web
+}
+
 fn spawn_pod(
     pod_name: &str,
     org_id: Uuid,
@@ -1222,12 +1231,7 @@ where
         .unwrap_or_default();
 
     // Page reading in a pod needs the rule which keeps it off private addresses.
-    let web = if web == WebAccess::Full && !ensure_egress_policy() {
-        emit(Level::Warn, "cli_sandbox_page_reading_off", json!({}));
-        WebAccess::Search
-    } else {
-        web
-    };
+    let web = pod_web_access(web, ensure_egress_policy);
     let cli_arguments = pod_cli_arguments(kind, web).map_err(|error| (error, None))?;
     let (script, extra_env) = match kind {
         DriverKind::ClaudeCli => (
@@ -1572,6 +1576,13 @@ mod tests {
             live.answer, "Hello",
             "the complete block replaces the partial one"
         );
+    }
+
+    #[test]
+    fn pages_are_not_read_without_a_confirmed_egress_rule() {
+        assert_eq!(pod_web_access(WebAccess::Full, || false), WebAccess::Search);
+        assert_eq!(pod_web_access(WebAccess::Full, || true), WebAccess::Full);
+        assert_eq!(pod_web_access(WebAccess::Off, || false), WebAccess::Off);
     }
 
     #[test]

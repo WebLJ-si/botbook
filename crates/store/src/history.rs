@@ -131,7 +131,7 @@ impl OrgStore {
         if trusted {
             let mut kept = Vec::with_capacity(earlier.len());
             for exchange in earlier {
-                if !self.task_is_untrusted(super::uuid(exchange.task.clone())?)? {
+                if !self.task_output_is_untrusted(super::uuid(exchange.task.clone())?)? {
                     kept.push(exchange);
                 }
             }

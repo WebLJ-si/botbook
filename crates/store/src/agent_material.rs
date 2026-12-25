@@ -3,7 +3,7 @@
 use super::{OrgStore, storage, ui_documents::UiDocument, uuid};
 use botbook_core::{
     Result, Uuid,
-    collaboration::{AgentMaterial, MaterialText},
+    collaboration::{AgentMaterial, MaterialText, WebAccess},
 };
 use rusqlite::params;
 use serde::Deserialize;
@@ -96,6 +96,7 @@ impl OrgStore {
         if self.task_is_untrusted(task)? {
             return Ok(None);
         }
+        let pages = self.web_access_for_task(task)? == WebAccess::Full;
         let tx = self.conn.unchecked_transaction().map_err(storage)?;
         let agent: String = tx
             .query_row(
@@ -145,6 +146,8 @@ impl OrgStore {
         let vaults: Vec<_> = state
             .vaults
             .into_iter()
+            // A run which can open pages never holds vault text: a page could ask for it.
+            .filter(|_| !pages)
             .filter(|v| assigned(&v.assigned_agent_ids, &v.assigned_department_ids))
             .collect();
         budget.left += MAX_TOTAL - MAX_SKILL_TOTAL;
@@ -367,5 +370,16 @@ mod tests {
         assert_eq!(material.vault_notes[0].text.len(), MAX_NOTE);
         assert!(material.truncated && !all.contains("secret"));
         assert_eq!(db.agent_material_for_task(theirs).unwrap(), None);
+
+        // Page reading and vault text never meet in one run.
+        db.update_ui_document(&owner, UiDocument::AgentSettings, |v: &mut Value| {
+            *v = json!({"efforts": {}, "models": {}, "web_fetch": {(agent.to_string()): true}});
+            Ok(())
+        })
+        .unwrap();
+        let material = db.agent_material_for_task(mine).unwrap().unwrap();
+        let all = serde_json::to_string(&material).unwrap();
+        assert!(all.contains("skill body") && !all.contains("vault note vault"));
+        assert!(material.vault_files.is_empty());
     }
 }

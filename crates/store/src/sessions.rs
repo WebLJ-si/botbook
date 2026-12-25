@@ -413,7 +413,7 @@ fn context_from_db(conn: &rusqlite::Connection, task: Uuid) -> Result<Option<Ses
     if !super::taint::task_tainted(conn, &current)? {
         let mut kept = Vec::with_capacity(messages.len());
         for message in messages {
-            if !super::taint::task_tainted(conn, &message.task_id.to_string())? {
+            if !super::taint::output_tainted(conn, &message.task_id.to_string())? {
                 kept.push(message);
             }
         }
@@ -428,7 +428,7 @@ fn context_from_db(conn: &rusqlite::Connection, task: Uuid) -> Result<Option<Ses
                 .collect::<std::result::Result<Vec<_>, _>>()
                 .map_err(storage)?;
             for id in earlier {
-                if super::taint::task_tainted(conn, &id)? {
+                if id != current && super::taint::output_tainted(conn, &id)? {
                     summary.clear();
                     break;
                 }

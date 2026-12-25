@@ -66,4 +66,16 @@ fn unknown_origin_is_untrusted_and_left_out_of_a_persons_run_and_page_reading_is
     )
     .unwrap();
     assert_eq!(access(&db), WebAccess::Off);
+
+    // An answer written after using the web is outside content for every later run.
+    let next = db
+        .enqueue_from_person(&owner, &request("and then", "c"), false)
+        .unwrap();
+    assert!(!db.task_output_is_untrusted(mine.id).unwrap());
+    db.mark_task_web_used(mine.id).unwrap();
+    assert!(db.task_output_is_untrusted(mine.id).unwrap());
+    assert!(!db.task_is_untrusted(mine.id).unwrap());
+    assert!(!db.task_is_untrusted(next.id).unwrap());
+    let history = serde_json::to_string(&db.context_for_worker(next.id).unwrap()).unwrap();
+    assert!(!history.contains("my words"));
 }
