@@ -260,7 +260,7 @@ fn handle_request_line(store: &Store, org_id: Uuid, token: &Secret, line: &str) 
         let auth_ok = store
             .open(org_id)
             .and_then(|db| db.authenticate(token))
-            .and_then(|actor| actor.read(false))
+            .and_then(|actor| actor.read(true))
             .is_ok();
         if !auth_ok {
             return Some(jsonrpc_error(request_id, -32001, "unauthorized"));
@@ -704,6 +704,54 @@ mod tests {
 
         // Zero writes/mutations occurred during the read-only MCP session.
         assert_eq!(db.verify_audit().unwrap(), audit_before);
+    }
+
+    #[test]
+    fn guest_token_can_complete_the_mcp_handshake() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path()).unwrap();
+        let (org_id, owner_token) = store
+            .bootstrap(
+                "McpGuest",
+                "owner",
+                &Secret::new("owner guest test password".into()),
+            )
+            .unwrap();
+        let mut db = store.open(org_id).unwrap();
+        let owner = db.authenticate(&owner_token).unwrap();
+        let guest_token = db
+            .create_user(
+                &owner,
+                "guest",
+                &Secret::new("guest handshake test password".into()),
+                Role::Guest,
+                Scope::Read,
+            )
+            .unwrap();
+        let requests = [
+            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}).to_string(),
+            json!({"jsonrpc": "2.0", "id": 2, "method": "ping"}).to_string(),
+            json!({"jsonrpc": "2.0", "id": 3, "method": "tools/list"}).to_string(),
+        ]
+        .join("\n")
+            + "\n";
+        let responses = run_session(
+            &store,
+            CliOptions {
+                org: Some(org_id),
+                token_stdin: false,
+            },
+            Some(guest_token),
+            &requests,
+        )
+        .unwrap();
+        assert_eq!(responses.len(), 3);
+        for response in &responses {
+            assert!(
+                response.get("error").is_none(),
+                "handshake failed: {response}"
+            );
+        }
     }
 
     #[test]
